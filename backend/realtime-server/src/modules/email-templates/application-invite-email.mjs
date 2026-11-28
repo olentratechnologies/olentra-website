@@ -18,11 +18,17 @@ export function inviteExpiresAt(days, from = new Date()) {
   return new Date(from.getTime() + days * DAY_MS);
 }
 
-/** "Fri, 5 Dec 2026, 3:42 pm IST": invite expiry in India time, the same zone the other emails use. */
+const IST_PARTS = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true });
+
+/**
+ * "Sat, 5 Dec 2026, 3:42 PM IST": invite expiry in India time, the same zone the other emails use.
+ * Built from parts so the punctuation is the same on every server and browser, whatever their locale data.
+ */
 export function formatInviteExpiry(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
-  return `${date.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" })} IST`;
+  const part = Object.fromEntries(IST_PARTS.formatToParts(date).map(({ type, value: text }) => [type, text]));
+  return `${part.weekday}, ${part.day} ${part.month} ${part.year}, ${part.hour}:${part.minute} ${String(part.dayPeriod || "").toUpperCase()} IST`;
 }
 
 /** The invitation email with one recipient's personal, single-use application link. */

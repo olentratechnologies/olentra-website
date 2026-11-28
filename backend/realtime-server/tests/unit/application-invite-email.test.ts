@@ -12,7 +12,8 @@ test("the invite email carries the personal link, the recipient's name and the e
   expect(html).toContain("Apply Now");
   expect(html).toContain("Software Engineer Intern");
   expect(html).toContain(formatInviteExpiry("2026-12-05T10:12:00.000Z"));
-  expect(formatInviteExpiry("2026-12-05T10:12:00.000Z")).toMatch(/5 Dec 2026.*3:42.*IST$/i);
+  expect(formatInviteExpiry("2026-12-05T10:12:00.000Z")).toBe("Sat, 5 Dec 2026, 3:42 PM IST");
+  expect(formatInviteExpiry("2026-12-05T20:05:00.000Z")).toBe("Sun, 6 Dec 2026, 1:35 AM IST");
 });
 
 test("the invite email uses the same branded layout as the other internship emails", () => {
