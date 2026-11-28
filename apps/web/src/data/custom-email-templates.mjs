@@ -3,7 +3,8 @@ import { emailAction, emailParagraph, emailSignOff, renderInternshipEmail } from
 import { APPLICATION_INVITE_SUBJECT } from "../../../../backend/realtime-server/src/modules/email-templates/application-invite-email.mjs";
 export { normalizeCustomEmailName, renderCustomEmailGreeting } from "../../../../backend/realtime-server/src/modules/templates/custom-email-greeting.mjs";
 export { renderInternshipTextEmail } from "../../../../backend/realtime-server/src/modules/email-templates/internship-email-layout.mjs";
-export { DEFAULT_INVITE_DAYS, INVITE_EXPIRY_DAYS, inviteExpiresAt, renderApplicationInviteEmail } from "../../../../backend/realtime-server/src/modules/email-templates/application-invite-email.mjs";
+import { formatInviteExpiry } from "../../../../backend/realtime-server/src/modules/email-templates/application-invite-email.mjs";
+export { DEFAULT_INVITE_DAYS, INVITE_EXPIRY_DAYS, formatInviteExpiry, inviteExpiresAt, renderApplicationInviteEmail } from "../../../../backend/realtime-server/src/modules/email-templates/application-invite-email.mjs";
 
 // Email content supplied by the user for the Custom email dashboard.
 export const LINKEDIN_FOLLOWUP_TEMPLATE = Object.freeze({
@@ -39,3 +40,15 @@ export const BUILT_IN_TEMPLATES = Object.freeze([LINKEDIN_FOLLOWUP_TEMPLATE, APP
 
 /** Shown in the dashboard preview instead of a real link. */
 export const SAMPLE_INVITE_URL = "https://www.olentratechnologies.com/careers/intern?invite=your-personal-link";
+
+/** The message an admin shares with a generated invite link (WhatsApp or the device share sheet). */
+export function inviteShareMessage({ name, url, expiresAt }) {
+  const first = String(name || "").trim().split(/\s+/)[0];
+  const expiry = formatInviteExpiry(expiresAt);
+  return `Hi${first ? ` ${first}` : ""}, you're invited to apply for the Software Engineer Intern program at Olentra Technologies.\n\nYour personal link (works once${expiry ? `, expires ${expiry}` : ""}):\n${url}`;
+}
+
+/** Opens WhatsApp with the invite message ready to send; the admin picks the chat. */
+export function whatsappShareUrl(invite) {
+  return `https://wa.me/?text=${encodeURIComponent(inviteShareMessage(invite))}`;
+}

@@ -154,3 +154,44 @@ test("each delivery attempt replaces the link, so only the newest email works", 
   expect(await invites.issueToken(inviteId)).toBeNull();
   await expect(invites.consume(inviteId, "OL-2", session)).rejects.toMatchObject({ code: "INVITE_USED" });
 });
+
+test("an admin can generate a link to share, and the link itself is never stored", async () => {
+  const { domain, store, invites } = closedProgram();
+  const created = await domain.execute("invite.create", { email: " Share@Example.test ", name: "Sam Share", inviteDays: 3 }, admin, key());
+  expect(created.url).toMatch(/^https?:\/\/[^/]+\/careers\/intern\?invite=[A-Za-z0-9_-]{43}$/);
+  expect(created.invite).toMatchObject({ email: "share@example.test", name: "Sam Share", source: "link", status: "sent", campaignId: null });
+  const token = new URL(created.url).searchParams.get("invite")!;
+  expect(JSON.stringify(store.collection("test_commands").rows)).not.toContain(token);
+  expect(invites()[0].tokenHash).toBe(digest(token));
+  expect(await domain.execute("invite.check", { token })).toMatchObject({ status: "valid", email: "share@example.test" });
+
+  // A second invite for the same person is refused; a new link on the existing one replaces the old link.
+  await expect(domain.execute("invite.create", { email: "share@example.test", inviteDays: 7 }, admin, key())).rejects.toMatchObject({ code: "CONFLICT" });
+  const expiresAt = invites()[0].expiresAt.getTime();
+  const renewed = await domain.execute("invite.reissue", { id: created.invite.id }, admin, key());
+  const fresh = new URL(renewed.url).searchParams.get("invite")!;
+  expect(fresh).not.toBe(token);
+  expect(await domain.execute("invite.check", { token })).toEqual({ status: "invalid" });
+  expect(await domain.execute("invite.check", { token: fresh })).toMatchObject({ status: "valid" });
+  expect(invites()[0].expiresAt.getTime()).toBe(expiresAt);
+
+  // The shared link applies like an emailed one, then can't be renewed.
+  await domain.execute("application.submit", application({ email: "share@example.test", inviteToken: fresh }), null, key());
+  await expect(domain.execute("invite.reissue", { id: created.invite.id }, admin, key())).rejects.toMatchObject({ code: "CONFLICT" });
+});
+
+test("generated links refuse people who applied, bad input, revoked invites and non-admins", async () => {
+  const { domain, store } = closedProgram();
+  store.seed("test_applications", [{ _id: "OL-done", email: "done@example.test", status: "Applied" }]);
+  await expect(domain.execute("invite.create", { email: "done@example.test", inviteDays: 7 }, admin, key())).rejects.toMatchObject({ code: "ALREADY_APPLIED" });
+  await expect(domain.execute("invite.create", { email: "not-an-email", inviteDays: 7 }, admin, key())).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  await expect(domain.execute("invite.create", { email: "ok@example.test", inviteDays: 9 }, admin, key())).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  await expect(domain.execute("invite.create", { email: "ok@example.test", inviteDays: 7 }, null, key())).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+  const { invite } = await domain.execute("invite.create", { email: "ok@example.test", inviteDays: 7 }, admin, key());
+  await domain.execute("invite.revoke", { id: invite.id }, admin, key());
+  await expect(domain.execute("invite.reissue", { id: invite.id }, admin, key())).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("revoked") });
+  await expect(domain.execute("invite.reissue", { id: invite.id }, null, key())).rejects.toMatchObject({ code: "FORBIDDEN" });
+  // Once revoked, a fresh invite for the same person is allowed.
+  expect((await domain.execute("invite.create", { email: "ok@example.test", inviteDays: 7 }, admin, key())).invite.status).toBe("sent");
+});

@@ -96,3 +96,16 @@ test("an invite link ignores the program and track switches but still needs a co
   assert.equal(isProgramOpenToInvite({ ...paid, stipend: undefined }, closed), false);
   assert.equal(isProgramOpenToInvite(undefined, closed), false);
 });
+
+test("the WhatsApp share link carries the whole invite message, encoded", async () => {
+  const { inviteShareMessage, whatsappShareUrl } = await import("../src/data/custom-email-templates.mjs");
+  const invite = { name: "Priya Sharma", url: "https://www.olentratechnologies.com/careers/intern?invite=abc_DEF-123", expiresAt: "2026-12-05T10:12:00.000Z" };
+  const message = inviteShareMessage(invite);
+  assert.match(message, /^Hi Priya, you're invited/);
+  assert.match(message, /expires Sat, 5 Dec 2026, 3:42 PM IST/);
+  assert.ok(message.endsWith(invite.url));
+  const url = new URL(whatsappShareUrl(invite));
+  assert.equal(url.origin, "https://wa.me");
+  assert.equal(url.searchParams.get("text"), message);
+  assert.match(inviteShareMessage({ ...invite, name: "" }), /^Hi, you're invited/);
+});

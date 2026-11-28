@@ -568,6 +568,62 @@
   color: var(--ad-subtle, #50668e);
   font-size: 10px;
 }
+.invitesTools {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.inviteSource {
+  display: inline-block !important;
+  margin-top: 5px !important;
+  padding: 1px 7px;
+  border: 1px solid var(--ad-border, #d4def1);
+  border-radius: 999px;
+  color: var(--ad-muted, #637899) !important;
+  font-size: 9px !important;
+  font-weight: 650;
+  letter-spacing: 0.3px;
+}
+.inviteSource[data-source="link"] {
+  border-color: color-mix(in srgb, #25a35a 35%, transparent);
+  color: #1d8a4b !important;
+}
+.linkResult {
+  display: grid;
+  gap: 14px;
+}
+.linkResult input {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace) !important;
+  font-size: 11px !important;
+}
+.shareRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.whatsappButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  color: #fff;
+  background: #1fa855;
+  font-size: 12px;
+  font-weight: 650;
+  text-decoration: none;
+}
+.whatsappButton:hover {
+  background: #188f47;
+}
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
 .srOnly {
   position: absolute;
   width: 1px;

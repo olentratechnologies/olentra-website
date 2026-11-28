@@ -3,6 +3,9 @@ import { DomainError } from "../../shared/errors";
 import type { Principal } from "../../shared/principal";
 import { isAdmin } from "../access/policy";
 import { digest, emailValue, id, stringValue, token as newToken } from "../../shared/ids";
+import { internshipEnv } from "../../config/env";
+import { inviteExpiresAt, isInviteExpiryDays } from "../email-templates/application-invite-email.mjs";
+import { normalizeCustomEmailName } from "../templates/custom-email-greeting.mjs";
 
 type Row = Document & { _id: string };
 type Tx = <T>(key: string, actor: Principal | null, input: unknown, fn: (session: ClientSession) => Promise<T>) => Promise<T>;
@@ -12,6 +15,12 @@ export const INVITE_TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 /** Invites stay listed for the dashboard this long after they expire, then the TTL index removes them. */
 const KEEP_AFTER_EXPIRY_MS = 90 * 24 * 60 * 60 * 1000;
 const LIST_LIMIT = 200;
+const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
+
+/** The careers-page link for an invite token. Same site origin the emails use. */
+export function inviteUrl(token: string, siteOrigin = internshipEnv("INTERNSHIP_SITE_ORIGIN", "INTERN_SITE_ORIGIN") || "http://localhost:3000") {
+  return `${siteOrigin.replace(/\/$/, "")}/careers/intern?invite=${encodeURIComponent(token)}`;
+}
 
 export type InviteStatus = "queued" | "sent" | "used" | "expired" | "revoked";
 export type CheckedInvite =
@@ -40,10 +49,10 @@ const expired = () => new DomainError("INVITE_EXPIRED", "This invite link has ex
  * Personal, single-use application links sent from Custom email.
  * Only a sha256 of each token is stored; the token itself exists only in the delivered email.
  */
-export function createApplicantInvites({ collection, transact }: { collection: (name: string) => Collection<Row>; transact: Tx }) {
+export function createApplicantInvites({ collection, transact, siteOrigin }: { collection: (name: string) => Collection<Row>; transact: Tx; siteOrigin?: string }) {
   const invites = collection("applicant_invites");
   const applications = collection("applications");
-  const methods = new Set(["invite.check", "invite.list", "invite.revoke"]);
+  const methods = new Set(["invite.check", "invite.list", "invite.revoke", "invite.create", "invite.reissue"]);
 
   async function initialize() {
     await Promise.all([
@@ -67,6 +76,7 @@ export function createApplicantInvites({ collection, transact }: { collection: (
     const createdAt = new Date();
     const rows: Row[] = recipients.map(({ email, name }) => ({
       _id: id("INV"),
+      source: "email",
       email,
       name: name || "",
       campaignId,
@@ -134,6 +144,7 @@ export function createApplicantInvites({ collection, transact }: { collection: (
 
   const shape = (row: Row, now = Date.now()) => ({
     id: row._id,
+    source: row.source === "link" ? "link" : "email",
     email: String(row.email),
     name: String(row.name || ""),
     campaignId: row.campaignId || null,
@@ -146,6 +157,22 @@ export function createApplicantInvites({ collection, transact }: { collection: (
     status: inviteStatus(row, now),
   });
 
+  /** Issues a fresh token for an invite and returns it as a link, for the admin to copy and share. */
+  async function withLink(inviteId: string) {
+    if (!inviteId) throw new DomainError("INVALID_REQUEST", "Choose an invite.");
+    const issued = await issueToken(inviteId);
+    if (!issued) {
+      const row = await invites.findOne({ _id: inviteId });
+      if (!row) throw new DomainError("NOT_FOUND", "This invite no longer exists.");
+      const status = inviteStatus(row);
+      // issueToken also refuses an active invite once that email has applied another way.
+      const reason = status === "revoked" ? "was revoked" : status === "expired" ? "has expired" : "can't be used because this person has already applied";
+      throw new DomainError("CONFLICT", `This invite ${reason}, so it can't get a new link.${status === "revoked" || status === "expired" ? " Generate a new invite instead." : ""}`);
+    }
+    const row = await invites.findOne({ _id: inviteId });
+    return { invite: shape(row!), url: inviteUrl(issued.token, siteOrigin) };
+  }
+
   async function execute(method: string, params: Record<string, any>, actor: Principal | null, key: string) {
     if (method === "invite.check") return check(stringValue(params.token));
     if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Only an admin can manage application invites.");
@@ -156,6 +183,26 @@ export function createApplicantInvites({ collection, transact }: { collection: (
       const now = Date.now();
       return rows.map(row => shape(row, now));
     }
+    if (method === "invite.create") {
+      const email = emailValue(params.email);
+      const name = normalizeCustomEmailName(params.name);
+      const inviteDays = Number(params.inviteDays);
+      if (email.length > 254 || !EMAIL_RE.test(email)) throw new DomainError("INVALID_REQUEST", "Enter the invitee's email address.");
+      if (!isInviteExpiryDays(inviteDays)) throw new DomainError("INVALID_REQUEST", "Choose how long the invite link stays valid.");
+      // Only the invite ID is kept as the idempotent result: the link itself is issued after commit and never stored.
+      const { inviteId } = await transact(key, actor, { method, params: { email, name, inviteDays } }, async session => {
+        if (await hasApplied(email, session)) throw new DomainError("ALREADY_APPLIED", "This person has already applied.");
+        const now = new Date();
+        const active = await invites.findOne({ email, usedAt: { $exists: false }, revokedAt: { $exists: false }, expiresAt: { $gt: now } }, { session, sort: { createdAt: -1 } });
+        if (active) throw new DomainError("CONFLICT", `${email} already has an active invite. Use New link on it in the list instead.`);
+        const expiresAt = inviteExpiresAt(inviteDays, now);
+        const row: Row = { _id: id("INV"), source: "link", email, name, campaignId: null, createdBy: actor!.id, createdAt: now, expiresAt, purgeAt: new Date(expiresAt.getTime() + KEEP_AFTER_EXPIRY_MS) };
+        await invites.insertOne(row, { session });
+        return { inviteId: row._id };
+      });
+      return withLink(inviteId);
+    }
+    if (method === "invite.reissue") return withLink(stringValue(params.id));
     // invite.revoke
     const inviteId = stringValue(params.id);
     if (!inviteId) throw new DomainError("INVALID_REQUEST", "Choose an invite to revoke.");
