@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizeCompensationMode, matchesCompensationMode, isProgramAvailable, resolveProgramSelection, programCompensationLabel } from "../src/lib/intern/program-availability.mjs";
+import { normalizeCompensationMode, matchesCompensationMode, isProgramAvailable, isProgramOpenToInvite, resolveProgramSelection, programCompensationLabel } from "../src/lib/intern/program-availability.mjs";
 
 const free = { id: "program-a", enabled: true, fee: 0, stipend: 0 };
 const paid = { id: "program-b", enabled: true, fee: 0, stipend: 12000 };
@@ -86,4 +86,13 @@ test("both-to-single-to-both transitions retain the currently valid program", ()
   assert.equal(selected, "program-b");
   selected = resolveProgramSelection(selected, availableIdsFor("both"));
   assert.equal(selected, "program-b");
+});
+
+test("an invite link ignores the program and track switches but still needs a configured fee and stipend", () => {
+  const closed = { programEnabled: false, compensationMode: "both" };
+  assert.equal(isProgramOpenToInvite({ ...free, enabled: false }, closed), true);
+  assert.equal(isProgramOpenToInvite(paid, { ...closed, compensationMode: "free" }), false);
+  assert.equal(isProgramOpenToInvite({ ...paid, fee: null }, closed), false);
+  assert.equal(isProgramOpenToInvite({ ...paid, stipend: undefined }, closed), false);
+  assert.equal(isProgramOpenToInvite(undefined, closed), false);
 });

@@ -1,4 +1,6 @@
 import { APPLICATIONS_PATH, createApplicationRoutes } from "../interfaces/http/applications.routes";
+import { INVITE_CHECK_PATH, createInviteRoutes } from "../interfaces/http/invites.routes";
+import { APPLICATION_INVITE_SUBJECT, renderApplicationInviteEmail } from "../modules/email-templates/application-invite-email.mjs";
 import type { Server, ServerWebSocket } from "bun";
 import { DomainError } from "../shared/errors";
 import type { createInternshipDomain } from "./command-dispatcher";
@@ -48,6 +50,7 @@ type InternshipRuntime = {
   authRoutes: ReturnType<typeof createAuthRoutes>;
   fileRoutes: ReturnType<typeof createFilesRoutes>;
   applicationRoutes: ReturnType<typeof createApplicationRoutes>;
+  inviteRoutes: ReturnType<typeof createInviteRoutes>;
   directUploads?: DirectUploads;
   limiter: RateLimiter;
   siteFeatures: ReturnType<typeof createSiteFeatureStore>;
@@ -137,6 +140,13 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
     if (runtime) await runtime.close();
     const container = createInternshipContainer({ domain, secret, mailer, siteOrigin });
     const auth = container.auth;
+    /** Custom email deliveries: a missing or switched-off sender is permanent, anything else is retried. */
+    const throwUndelivered = (result: { ok: boolean; error?: string }, fallback: string) => {
+      if (result.ok) return;
+      const message = result.error || fallback;
+      if (/not configured|failed \(503\)/i.test(message)) throw new PermanentOutboxError(message);
+      throw new Error(message);
+    };
     domain.setHooks({
       // These two are sent by the email outbox, which retries when they throw.
       async sendApplicationConfirmation(to, name, programName, applicationId, duration) {
@@ -191,12 +201,12 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
         if (!result.ok) throw new Error(result.error || "Reminder email was not delivered.");
       },
       async sendCustomEmail(notice) {
-        const result = await mailer.sendCustomEmail(notice);
-        if (!result.ok) {
-          const message = result.error || "Custom email was not delivered.";
-          if (/not configured|failed \(503\)/i.test(message)) throw new PermanentOutboxError(message);
-          throw new Error(message);
-        }
+        throwUndelivered(await mailer.sendCustomEmail(notice), "Custom email was not delivered.");
+      },
+      async sendApplicationInvite({ to, name, token, expiresAt }) {
+        const inviteUrl = `${siteOrigin}/careers/intern?invite=${encodeURIComponent(token)}`;
+        const body = renderApplicationInviteEmail({ name, inviteUrl, expiresAt });
+        throwUndelivered(await mailer.sendCustomEmail({ to, subject: APPLICATION_INVITE_SUBJECT, body, format: "html" }), "Invite email was not delivered.");
       },
       async sendInterviewCancelled(notice) {
         const result = await mailer.sendInterviewCancelled({ ...notice, portalUrl: `${siteOrigin}/intern/portal` });
@@ -371,6 +381,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
     const resumeGrants = turnstileSecret ? createResumeGrants(secret, turnstileSecret) : undefined;
     const fileRoutes = createFilesRoutes({ auth, bucket, files, withCors, sendJson, limiter, resumeGrants, direct: directUploads, directEnabled, objectStore });
     const applicationRoutes = createApplicationRoutes({ execute: (method, params, actor, key) => domain.execute(method, params, actor, key), limiter, sendJson });
+    const inviteRoutes = createInviteRoutes({ execute: (method, params, actor) => domain.execute(method, params, actor), limiter, sendJson });
     const siteFeatures = createSiteFeatureStore(domain.collection("site_features") as any);
     const nextRuntime: InternshipRuntime = {
       auth,
@@ -378,6 +389,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
       authRoutes,
       fileRoutes,
       applicationRoutes,
+      inviteRoutes,
       directUploads,
       limiter,
       siteFeatures,
@@ -447,6 +459,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
           return sendJson({ ok: true, data: await runtime.siteFeatures.write(body.state, Number(body.expectedRevision)) }, origin);
         }
         if (url.pathname === APPLICATIONS_PATH && request.method === "POST") return await runtime.applicationRoutes.submit(request, origin);
+        if (url.pathname === INVITE_CHECK_PATH && request.method === "POST") return await runtime.inviteRoutes.check(request, origin, clientAddress(request, instance.requestIP(request)?.address, /^(true|1)$/i.test(process.env.REALTIME_TRUST_PROXY || "")));
         if (url.pathname === RESUME_GRANT_PATH && request.method === "POST") return await runtime.fileRoutes.authorizeResume(request, origin);
         if (url.pathname === "/intern/files/config" && request.method === "GET") return sendJson({ ok: true, data: { directUploads: Boolean(runtime.directUploads) } }, origin);
         if (runtime.directUploads) {
@@ -531,6 +544,10 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
             const email = typeof request.params?.email === "string" ? request.params.email : null;
             await runtime.limiter.consume("apply", null, email);
             result = await runtime.domain.execute(request.method, request.params || {}, null, request.idempotencyKey);
+          } else if (request.method === "invite.check") {
+            // Same per-address limit as the HTTP check, so the socket isn't a way around it.
+            await runtime.limiter.consume("inviteCheck", (socket.data as InternSocketData).address ?? null);
+            result = await runtime.domain.execute(request.method, request.params || {}, null);
           } else if (request.method === "intern.insights") {
             result = { ...(await runtime.insights.get()), viewers: runtime.insightsViewers() };
           } else {

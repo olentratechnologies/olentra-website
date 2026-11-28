@@ -7,6 +7,13 @@
       "runtimeArgs": ["-u", "PORT", "npm", "run", "dev:all"],
       "port": 3000,
       "autoPort": false
+    },
+    {
+      "name": "olentra-web",
+      "runtimeExecutable": "env",
+      "runtimeArgs": ["-u", "PORT", "npm", "run", "dev"],
+      "port": 3000,
+      "autoPort": false
     }
   ]
 }

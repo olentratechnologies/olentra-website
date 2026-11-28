@@ -82,6 +82,7 @@ export default function InternMobileDock({ onNavigate }) {
         Login
       </Link>}
       {showApply && <a
+        // openApplication scrolls in place (keeping any ?invite= in the address) when the form is on screen.
         href="/careers/intern#internship-application"
         className={`${styles.action} ${styles.apply}`}
         onClick={openApplication}

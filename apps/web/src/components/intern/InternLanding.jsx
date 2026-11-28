@@ -22,7 +22,8 @@ import LoadingIndicator from "@olentra/ui/LoadingIndicator";
 import { useInternship } from "./InternshipProvider";
 import { authorizeResumeUpload, saveAttachment } from "@/lib/intern-attachments.mjs";
 import ResumeSecurityCheck, { resumeSecuritySiteKey } from "./ResumeSecurityCheck";
-import { isProgramAvailable, matchesCompensationMode, resolveProgramSelection } from "@/lib/intern/program-availability.mjs";
+import { isProgramAvailable, isProgramOpenToInvite, matchesCompensationMode, resolveProgramSelection } from "@/lib/intern/program-availability.mjs";
+import InviteLinkStatus, { formatInviteDate, useApplicationInvite } from "./InviteLinkStatus";
 import styles from "./intern.module.css";
 import ExtendedWindowBanner from "./ExtendedWindowBanner";
 import InternInsights from "./InternInsights";
@@ -176,26 +177,35 @@ function BackgroundWaves() {
   );
 }
 
-export default function InternLanding() {
+const INVITE_ERRORS = { INVITE_USED: "used", INVITE_EXPIRED: "expired", INVITE_INVALID: "invalid" };
+
+export default function InternLanding({ inviteToken = "" }) {
   const { commands, ready, sessionReady, connected, data } = useInternship();
   const { features, ready: featuresReady } = useSiteFeatures();
+  // A personal invite link shows only the program and the form: no countdown, closed or extended-window notices.
+  const { invite, retry: retryInvite, markUnusable } = useApplicationInvite(inviteToken);
+  const inviteMode = Boolean(inviteToken);
+  const inviteValid = invite?.status === "valid";
   const opportunities = data.opportunities || INTERNSHIP_OPPORTUNITIES;
   const workAreas = opportunities.workAreas || INTERNSHIP_OPPORTUNITIES.workAreas;
   const helpfulSkills = opportunities.helpfulSkills || INTERNSHIP_OPPORTUNITIES.helpfulSkills;
   const internshipDuration = (data.settings.duration || opportunities.duration || INTERNSHIP_OPPORTUNITIES.duration).replace(/\bcalendar\s+/gi, "").trim();
   const visibleTracks = tracks.filter((track) => matchesCompensationMode(data.programs.find((program) => program.id === track.id), data.settings.compensationMode));
-  const availablePrograms = useMemo(() => data.programs.filter((program) => isProgramAvailable(program, data.settings)), [data.programs, data.settings]);
+  const availablePrograms = useMemo(() => data.programs.filter((program) => inviteMode ? isProgramOpenToInvite(program, data.settings) : isProgramAvailable(program, data.settings)), [data.programs, data.settings, inviteMode]);
   const availableTrackIds = useMemo(() => availablePrograms.map((program) => program.id), [availablePrograms]);
   const soleAvailableProgram = availablePrograms.length === 1 ? availablePrograms[0] : null;
   const availableTrackIdsRef = useRef(availableTrackIds);
   availableTrackIdsRef.current = availableTrackIds;
-  const deadlineClosed = useDeadlineClosed(data.settings.applicationDeadline);
-  const canApply = Boolean(featuresReady && features.internships && features.applications && connected && data.opportunities && availablePrograms.length && !deadlineClosed);
+  const deadlineClosed = useDeadlineClosed(inviteMode ? null : data.settings.applicationDeadline);
+  // An invite ignores the Applications switch and the deadline; the server checks the same.
+  const canApply = inviteMode
+    ? Boolean(inviteValid && featuresReady && features.internships && connected && data.opportunities && availablePrograms.length)
+    : Boolean(featuresReady && features.internships && features.applications && connected && data.opportunities && availablePrograms.length && !deadlineClosed);
   // Applications were closed on purpose (deadline passed, applications switched off or no track open),
   // as opposed to the service being unavailable or the form still loading.
-  const reviewing = Boolean(connected && data.opportunities && (deadlineClosed || !features.applications || !availablePrograms.length));
+  const reviewing = !inviteMode && Boolean(connected && data.opportunities && (deadlineClosed || !features.applications || !availablePrograms.length));
   // An admin extended the window and it's still open: show the "extended window" banner.
-  const extendedWindow = Boolean(canApply && data.settings.deadlineExtension && data.settings.deadlineExtension.deadline === data.settings.applicationDeadline);
+  const extendedWindow = !inviteMode && Boolean(canApply && data.settings.deadlineExtension && data.settings.deadlineExtension.deadline === data.settings.applicationDeadline);
   const canApplyRef = useRef(canApply);
   canApplyRef.current = canApply;
   const [trackChoice, setTrackChoice] = useState("");
@@ -434,7 +444,13 @@ export default function InternLanding() {
         ...input,
         resumeAttachmentId: attachment.id,
         resumeAccessToken: attachment.accessToken,
+        ...(inviteMode ? { inviteToken } : {}),
       });
+      if (!result.ok && inviteMode && INVITE_ERRORS[result.errorCode]) {
+        // The link stopped working (used, expired or revoked): show why instead of the form.
+        markUnusable(INVITE_ERRORS[result.errorCode]);
+        return;
+      }
       if (!result.ok) {
         const msg = typeof result.error === "string" ? result.error : result.error?.message || "Unable to save your application. Please try again.";
         setSubmitError(msg);
@@ -576,6 +592,17 @@ export default function InternLanding() {
     input.setCustomValidity(message);
     setVideoError(message);
     return !message;
+  }
+
+  if (inviteMode && !inviteValid) {
+    return (
+      <div className={styles.page}>
+        <BackgroundWaves />
+        <main className={styles.main}>
+          <InviteLinkStatus invite={invite} onRetry={retryInvite} />
+        </main>
+      </div>
+    );
   }
 
   return (
@@ -782,6 +809,7 @@ export default function InternLanding() {
             <InternFaq
               duration={internshipDuration}
               deadline={data.settings.applicationDeadline}
+              hideDeadline={inviteMode}
               tracks={visibleTracks.map((track) => {
                 const program = data.programs.find((item) => item.id === track.id);
                 return { name: track.name, stipend: program?.stipend, fee: program?.fee };
@@ -795,6 +823,9 @@ export default function InternLanding() {
                 <ReferenceArt name="plane" />
                 <div>
                   <h2>Apply for an internship</h2>
+                  {inviteValid && <p className={styles.inviteNotice}>
+                    Personal invitation for <strong>{invite.email}</strong> · single use{formatInviteDate(invite.expiresAt) ? ` · expires ${formatInviteDate(invite.expiresAt)}` : ""}
+                  </p>}
                 </div>
               </div>
               <form
@@ -829,6 +860,7 @@ export default function InternLanding() {
                         autoComplete="name"
                         required
                         maxLength={120}
+                        defaultValue={inviteValid && invite.name ? invite.name : undefined}
                         onInput={(event) =>
                           event.currentTarget.setCustomValidity("")
                         }
@@ -844,7 +876,11 @@ export default function InternLanding() {
                         autoComplete="email"
                         required
                         maxLength={254}
+                        defaultValue={inviteValid ? invite.email : undefined}
+                        readOnly={inviteValid}
+                        aria-describedby={inviteValid ? "intern-email-invite" : undefined}
                       />
+                      {inviteValid && <span id="intern-email-invite" className={styles.inviteEmailHint}>Your invitation is linked to this email address.</span>}
                     </label>
                     {!soleAvailableProgram ? (
                       <label htmlFor="intern-track">
@@ -1181,6 +1217,9 @@ export default function InternLanding() {
             >
               <LaunchAnimation />
             </aside>
+          </div> : inviteMode ? featuresReady && <div className={styles.applicationClosed} id="internship-application" role="status">
+            <h2>The application form isn't available right now</h2>
+            <p>{!connected ? "The internship service is unavailable. Please try again shortly. Your invite link still works." : "The application form is being updated. Please try again shortly. Your invite link still works."}</p>
           </div> : featuresReady && reviewing ? <ApplicationsUnderReview deadline={deadlineClosed ? deadlineTime(data.settings.applicationDeadline) : null} portal={features.portal} /> : featuresReady && <div className={styles.applicationClosed} id="internship-application" role="status">
             <h2>Applications are currently closed</h2>
             <p>{deadlineClosed && connected ? "The application deadline for this internship cycle has passed. Follow Olentra for the next intake." : !connected ? "The internship service is unavailable. Please try again shortly." : !data.opportunities ? "The application form is being updated. Please try again shortly." : "Please check back for the next internship intake."}</p>
@@ -1189,7 +1228,7 @@ export default function InternLanding() {
         </section>
       </main>
       {/* The extended-window banner has its own countdown, so the floating one would only cover it. */}
-      {data.settings.programEnabled && features.applications && !extendedWindow && (
+      {!inviteMode && data.settings.programEnabled && features.applications && !extendedWindow && (
         <ApplicationCountdown deadline={data.settings.applicationDeadline} />
       )}
       {canApply && launchPhase !== "idle" && (

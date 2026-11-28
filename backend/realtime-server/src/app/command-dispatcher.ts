@@ -28,6 +28,7 @@ import { createTemplates } from "../modules/templates/templates.service";
 import { createCustomEmails } from "../modules/templates/custom-email.service";
 import { renderCustomEmailGreeting } from "../modules/templates/custom-email-greeting.mjs";
 import { createViews } from "../modules/views/views.service";
+import { createApplicantInvites } from "../modules/invites/applicant-invites";
 import { AI_APPLICATION_FIELDS, createAiReviews, isRecommendation } from "../modules/ai-review/ai-review.service";
 import { createResources } from "../modules/resources/resources.service";
 import { createCheckins } from "../modules/checkins/checkins.service";
@@ -53,7 +54,7 @@ const alreadyApplied = () => new DomainError("ALREADY_APPLIED", "An application 
 const publicAccount = (row: Row): Principal => ({ id: row._id, role: row.role, name: row.name, email: row.email, applicationId: row.applicationId ?? null, sessionVersion: row.sessionVersion ?? 1 });
 const publicApplication = (row: Row, staff: boolean) => {
   const { _id, claimHash, claimExpiresAt, communicationFence, ...record } = row;
-  if (!staff) { delete record.notes; delete record.internalNotes; delete record.batch; delete record.test; delete record.testSubmittedBy; for (const field of [...BOOKMARK_FIELDS, ...AI_APPLICATION_FIELDS]) delete record[field]; }
+  if (!staff) { delete record.notes; delete record.internalNotes; delete record.batch; delete record.test; delete record.testSubmittedBy; delete record.inviteId; for (const field of [...BOOKMARK_FIELDS, ...AI_APPLICATION_FIELDS]) delete record[field]; }
   return { ...record, id: _id };
 };
 /** Team bookmark on an application; staff-only and never shown to the applicant. */
@@ -82,6 +83,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       reviews.initialize(),
       templates.initialize(),
       customEmails.initialize(),
+      invites.initialize(),
       views.initialize(),
       aiReviews.initialize(),
       resources.initialize(),
@@ -304,7 +306,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   const stories = createStories({ collection, transact });
   const reviews = createReviews({ collection, transact });
   const templates = createTemplates({ collection, transact });
-  const customEmails = createCustomEmails({ collection, transact, outbox });
+  const invites = createApplicantInvites({ collection, transact });
+  const customEmails = createCustomEmails({ collection, transact, outbox, invites });
   const views = createViews({ collection, transact });
   const resources = createResources({ collection, transact });
   const checkins = createCheckins({ collection, transact });
@@ -468,6 +471,9 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       // dashboard: it skips only the "applications are open" checks and is
       // marked as a test. Everything else (emails, AI review, timeline) is identical.
       const test = method === "application.submitTest";
+      // A personal invite link from Custom email stands in for an open window the same way:
+      // it skips the open/closed checks, and is checked and used up inside the transaction.
+      const inviteToken = test ? "" : str(params.inviteToken);
       if (test) {
         company(actor);
         if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Only an admin can submit a test application.");
@@ -493,21 +499,23 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       });
       // Checked before the transaction so no transaction waits on the network; a replay of an
       // already-saved submission still returns its stored result inside `transact`.
-      const open = test || await intakeOpen();
+      const open = test || Boolean(inviteToken) || await intakeOpen();
       return transact(key, test ? actor : null, { method, params }, async session => {
         if (!open) throw new DomainError("CLOSED", "Internship applications are currently closed.");
+        const invite = inviteToken ? await invites.claim(inviteToken, email, session) : null;
         const existing = await applications.findOne({ email }, { session });
         if (existing) throw alreadyApplied();
         const program = await programs.findOne({ _id: programId }, { session });
         const config = await settings.findOne({ _id: "program" }, { session });
         const file = await files.findOne({ _id: fileId, kind: "resume", status: "ready", accessTokenHash: digest(fileToken), applicationId: { $exists: false } }, { session });
         if (!program) throw test ? new DomainError("INVALID_REQUEST", "Choose an internship track.") : new DomainError("CLOSED", "This internship track is not accepting applications.");
-        if (!test && (!program.enabled || !config?.programEnabled || program.fee == null || !acceptsCompensationMode(program.stipend, config.compensationMode))) throw new DomainError("CLOSED", "This internship track is not accepting applications.");
+        // An invite skips the program switch and the deadline, but the fee and stipend setup must still be complete.
+        if (!test && ((!invite && (!program.enabled || !config?.programEnabled)) || program.fee == null || !acceptsCompensationMode(program.stipend, config?.compensationMode))) throw new DomainError("CLOSED", "This internship track is not accepting applications.");
         const deadline = normalizeDeadline(config?.applicationDeadline);
-        if (!test && deadline && Date.parse(deadline) <= Date.now()) throw new DomainError("CLOSED", "The application deadline for this internship cycle has passed.");
+        if (!test && !invite && deadline && Date.parse(deadline) <= Date.now()) throw new DomainError("CLOSED", "The application deadline for this internship cycle has passed.");
         if (!file) throw new DomainError("INVALID_REQUEST", "Upload your resume before applying.");
         const applicationId = id("OL"), now = new Date();
-        const row: Row = { _id: applicationId, name, email, programId, schedule, workMode: INTERNSHIP_OPPORTUNITIES.workMode, duration: normalizeInternshipDuration(config?.duration), program: program.name, appliedOn: now.toISOString().slice(0, 10), status: "Applied", batch: config?.defaultBatch || INITIAL_BATCH, initials: name.split(/\s+/).slice(0, 2).map(x => x[0]).join(""), avatarColor: "#d9e5fb", college: "", phone: "", location: "", skills: normalizeSkills(params.skills), linkedin, videoUrl, hasVideo: hasVideoLink(videoUrl), github, bio: "", resumeAttachmentId: fileId, history: [{ id: id("HST"), title: "Application received", date: now.toISOString(), detail: `Applied to ${program.name}.` }], notes: [], projectIds: [], source: "Website", version: 1 };
+        const row: Row = { _id: applicationId, name, email, programId, schedule, workMode: INTERNSHIP_OPPORTUNITIES.workMode, duration: normalizeInternshipDuration(config?.duration), program: program.name, appliedOn: now.toISOString().slice(0, 10), status: "Applied", batch: config?.defaultBatch || INITIAL_BATCH, initials: name.split(/\s+/).slice(0, 2).map(x => x[0]).join(""), avatarColor: "#d9e5fb", college: "", phone: "", location: "", skills: normalizeSkills(params.skills), linkedin, videoUrl, hasVideo: hasVideoLink(videoUrl), github, bio: "", resumeAttachmentId: fileId, history: [{ id: id("HST"), title: "Application received", date: now.toISOString(), detail: invite ? `Applied to ${program.name} with a personal invite link.` : `Applied to ${program.name}.` }], notes: [], projectIds: [], source: invite ? "Invite" : "Website", version: 1 };
         // Flag likely duplicates: a different email with the same LinkedIn profile.
         const profileKey = linkedinKey(linkedin);
         if (profileKey) {
@@ -520,8 +528,10 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
           }
         }
         if (test) { row.test = true; row.testSubmittedBy = actor!.id; }
+        if (invite) row.inviteId = invite._id;
         row.aiReviewStatus = "pending";
         await applications.insertOne(row, { session });
+        if (invite) await invites.consume(invite._id, applicationId, session);
         await files.updateOne({ _id: fileId, applicationId: { $exists: false } }, { $set: { applicationId } }, { session });
         // Queued inside the transaction, so the AI review exists only if the application does.
         await aiReviews.enqueue(applicationId, fileId, session, { markApplication: false });
@@ -721,6 +731,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     if (stories.supports(method)) return stories.execute(method, params, actor, key);
     if (reviews.supports(method)) return reviews.execute(method, params, actor, key);
     if (customEmails.supports(method)) return customEmails.execute(method, params, actor, key);
+    if (invites.supports(method)) return invites.execute(method, params, actor, key);
     if (templates.supports(method)) return templates.execute(method, params, actor, key);
     if (views.supports(method)) return views.execute(method, params, actor, key);
     if (aiReviews.supports(method)) return aiReviews.execute(method, params, actor, key);
@@ -879,7 +890,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         const campaigns = collection("custom_email_campaigns");
         const campaign = await campaigns.findOne({ _id: campaignId });
         if (!campaign) return { suppressed: true };
-        const markRecipient = async (status: "sent" | "failed") => {
+        const markRecipient = async (status: "sent" | "failed" | "skipped") => {
           await campaigns.updateOne(
             { _id: campaignId },
             { $set: { "recipients.$[recipient].status": status } },
@@ -895,6 +906,18 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
           }
         };
         try {
+          if (campaign.format === "invite") {
+            if (!activeHooks?.sendApplicationInvite) throw new PermanentOutboxError("No invite email sender is configured.");
+            // Each attempt gets a fresh link; null means the invite was revoked or used, expired, or they already applied.
+            const issued = await invites.issueToken(str(row.payload.inviteId));
+            if (!issued) {
+              await markRecipient("skipped");
+              return { suppressed: true };
+            }
+            await activeHooks.sendApplicationInvite({ to, name: issued.name, token: issued.token, expiresAt: issued.expiresAt.toISOString() });
+            await markRecipient("sent");
+            return;
+          }
           if (!activeHooks?.sendCustomEmail) throw new PermanentOutboxError("No custom email sender is configured.");
           const format = campaign.format === "html" ? "html" : "text";
           const body = str(campaign.body);

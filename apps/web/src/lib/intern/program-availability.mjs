@@ -14,6 +14,14 @@ export function isProgramAvailable(program, settings) {
   return Boolean(settings?.programEnabled && program?.enabled && configuredAmount(program.fee) && matchesCompensationMode(program, settings.compensationMode));
 }
 
+/**
+ * A personal invite link skips the program switch, the track switch and the deadline,
+ * but the fee and stipend setup must still be complete. Mirrors the server's rule.
+ */
+export function isProgramOpenToInvite(program, settings) {
+  return Boolean(program && configuredAmount(program.fee) && matchesCompensationMode(program, settings?.compensationMode));
+}
+
 export function resolveProgramSelection(selectedId, availableIds) {
   if (availableIds.length === 1) return availableIds[0];
   return availableIds.includes(selectedId) ? selectedId : "";

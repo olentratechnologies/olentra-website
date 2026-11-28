@@ -3,7 +3,7 @@ import { formatDeadline } from "../../modules/programs/offer-policy.mjs";
 import { emailDefinition, fillEmailTemplate, type AutomatedEmailId, type EmailTemplate } from "../../modules/email-templates/automated-templates";
 import { interviewIcs, interviewTimeLabel } from "../../modules/interviews/ics";
 import type { SigninEmailTemplateVariant } from "../../modules/email-templates/signin-template-settings";
-import { emailAction, emailMessage, emailOfferHelp, emailParagraph, emailSignOff, escapeEmailHtml as escapeHtml, offerHelpText, renderInternshipEmail, renderInternshipTextEmail } from "../../modules/email-templates/internship-email-layout.mjs";
+import { emailAction, emailMessage, emailOfferHelp, emailPanel, emailParagraph, emailSignOff, escapeEmailHtml as escapeHtml, offerHelpText, renderInternshipEmail, renderInternshipTextEmail } from "../../modules/email-templates/internship-email-layout.mjs";
 
 type SendResult = { ok: boolean; delivered: boolean; id?: string; error?: string };
 type ApplicantStatus = "instant-offer" | "direct-enrolled" | "offer-manual-reminder" | "offer-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "certificate";
@@ -87,10 +87,6 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
     return { greeting: `Hi ${firstName},`, firstName, fullName };
   }
 
-  const emailPanel = (content: string) => `
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;">
-      <tr><td bgcolor="#eaf0f6" style="padding:12px 16px;background-color:#eaf0f6;border-radius:6px;color:#243549;">${content}</td></tr>
-    </table>`;
 
   type Attachment = { filename: string; content: string | Buffer; contentType: string };
   async function sendEmail(to: string, subject: string, html: string, text: string, attachments: Attachment[] = []): Promise<SendResult> {

@@ -16,16 +16,31 @@ const pageMetadata = buildMetadata({
   ],
 });
 
-export const metadata = {
+const metadata = {
   ...pageMetadata,
   title: { absolute: pageMetadata.title },
 };
 
-export default function InternPage() {
+/** `?invite=<token>` is a personal application link from Custom email. */
+async function inviteParam(searchParams) {
+  const value = (await searchParams)?.invite;
+  const token = Array.isArray(value) ? value[0] : value;
+  return typeof token === "string" ? token.slice(0, 200) : "";
+}
+
+export async function generateMetadata({ searchParams }) {
+  // Personal invite links must never be indexed. The canonical URL stays /careers/intern.
+  return await inviteParam(searchParams)
+    ? { ...metadata, robots: { index: false, follow: false } }
+    : metadata;
+}
+
+export default async function InternPage({ searchParams }) {
+  const inviteToken = await inviteParam(searchParams);
   return (
     <div className={dockStyles.page}>
       <Navbar />
-      <InternLanding />
+      <InternLanding inviteToken={inviteToken} />
       <Footer />
     </div>
   );

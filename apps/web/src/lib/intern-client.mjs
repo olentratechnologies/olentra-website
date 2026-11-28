@@ -81,6 +81,34 @@ export async function refreshInternSession() {
 }
 export function forgetInternToken() { accessToken = null; clearRefreshAttempt(); }
 
+/**
+ * Whether a personal invite link from Custom email can still be used.
+ * Resolves to { status: "valid", email, name, expiresAt } or { status: "used" | "expired" | "revoked" | "invalid" }.
+ * The token goes in the body, so it stays out of URLs and access logs.
+ */
+export async function checkApplicationInvite(token, { fetchImpl = globalThis.fetch, timeoutMs = 15000 } = {}) {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), timeoutMs);
+  try {
+    const response = await fetchImpl(`${endpoint()}/intern/invites/check`, {
+      method: "POST",
+      credentials: "omit",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+      signal: abort.signal,
+    });
+    let body = null;
+    try { body = await response.json(); } catch { /* non-JSON answer from a proxy */ }
+    if (!response.ok || !body?.ok) throw apiError(body?.error || (response.status >= 500 ? { code: "SERVICE_UNAVAILABLE" } : undefined));
+    return body.data;
+  } catch (error) {
+    if (error?.code) throw error;
+    throw apiError(undefined);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // The public apply form submits with one plain HTTPS request (no WebSocket).
 // Retrying the same application reuses its Idempotency-Key, so a resend after a
 // network drop returns the original reference ID instead of creating a duplicate.

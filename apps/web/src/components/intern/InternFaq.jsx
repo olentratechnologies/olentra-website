@@ -117,12 +117,13 @@ function FaqItem({ item, index, open, onToggle }) {
 }
 
 /** Frequently asked questions for the careers page, with answers drawn from the live program settings. */
-export default function InternFaq({ duration, tracks, deadline }) {
+export default function InternFaq({ duration, tracks, deadline, hideDeadline = false }) {
   const [openId, setOpenId] = useState("duration");
   const [deadlineText, setDeadlineText] = useState("");
   useEffect(() => { setDeadlineText(deadlineAnswer(deadline)); }, [deadline]);
 
-  const questions = buildQuestions({ duration, tracks }).map((item) => (item.id === "deadline" ? { ...item, answer: deadlineText || "Check the deadline timer on this page for the current closing date." } : item));
+  // Invite links have no public deadline, and that answer points at the countdown.
+  const questions = buildQuestions({ duration, tracks }).filter((item) => !(hideDeadline && item.id === "deadline")).map((item) => (item.id === "deadline" ? { ...item, answer: deadlineText || "Check the deadline timer on this page for the current closing date." } : item));
   // Search engines get the answers that don't depend on the visitor's clock.
   const structured = {
     "@context": "https://schema.org",

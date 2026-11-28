@@ -5,9 +5,10 @@ import { Check, FileSpreadsheet, Mail, Send, X } from "lucide-react";
 import { useInternship } from "@/components/intern/InternshipProvider";
 import { useInternQuery } from "../useInternQuery";
 import { readEmailRowsFromFile } from "@/lib/intern/email-recipient-import.mjs";
-import { LINKEDIN_FOLLOWUP_TEMPLATE, normalizeCustomEmailName, renderCustomEmailGreeting, renderInternshipTextEmail } from "@/data/custom-email-templates.mjs";
+import { BUILT_IN_TEMPLATES, DEFAULT_INVITE_DAYS, INVITE_EXPIRY_DAYS, SAMPLE_INVITE_URL, inviteExpiresAt, normalizeCustomEmailName, renderApplicationInviteEmail, renderCustomEmailGreeting, renderInternshipTextEmail } from "@/data/custom-email-templates.mjs";
 import { Button, PageHeader, Panel } from "./DashboardUI";
 import QueryStatus from "./QueryStatus";
+import ApplicationInvitesPanel from "./ApplicationInvitesPanel";
 import styles from "./custom-email.module.css";
 
 const MAX_RECIPIENTS = 500;
@@ -29,14 +30,19 @@ export default function CustomEmailPage() {
   const templateQuery = useInternQuery("template.list", {});
   const savedTemplates = templateQuery.data || NO_TEMPLATES;
   const templates = useMemo(() => [
-    LINKEDIN_FOLLOWUP_TEMPLATE,
+    ...BUILT_IN_TEMPLATES,
     ...savedTemplates.map(template => ({ ...template, format: "text" })),
   ], [savedTemplates]);
-  const [templateId, setTemplateId] = useState(LINKEDIN_FOLLOWUP_TEMPLATE.id);
+  const [templateId, setTemplateId] = useState(BUILT_IN_TEMPLATES[0].id);
   const selectedTemplate = templates.find(template => template.id === templateId) || templates[0];
-  const usesRecipientGreeting = selectedTemplate?.id === LINKEDIN_FOLLOWUP_TEMPLATE.id;
+  // Built-in templates greet each recipient by the name imported with their address.
+  const usesRecipientGreeting = BUILT_IN_TEMPLATES.some(template => template.id === selectedTemplate?.id);
+  // The invite template sends each recipient a personal, single-use application link.
+  const isInvite = selectedTemplate?.format === "invite";
+  const [inviteDays, setInviteDays] = useState(DEFAULT_INVITE_DAYS);
+  const [skippedRecipients, setSkippedRecipients] = useState([]);
   const subject = selectedTemplate?.subject || "";
-  const [content, setContent] = useState(LINKEDIN_FOLLOWUP_TEMPLATE.body);
+  const [content, setContent] = useState(BUILT_IN_TEMPLATES[0].body);
   const [manualText, setManualText] = useState("");
   const [importedRecipients, setImportedRecipients] = useState(() => new Map());
   const [importSummary, setImportSummary] = useState("");
@@ -56,12 +62,16 @@ export default function CustomEmailPage() {
   const uniqueRecipients = useMemo(() => [...new Set([...validManual, ...importedRecipients.keys()])], [validManual, importedRecipients]);
   const duplicateCount = validManual.length + importedRecipients.size - uniqueRecipients.length;
   const previewName = usesRecipientGreeting ? [...importedRecipients.values()].find(Boolean) : undefined;
-  const previewContent = selectedTemplate?.format === "html"
-    ? renderCustomEmailGreeting(content, previewName)
-    : renderInternshipTextEmail(subject, content);
+  const invitePreview = useMemo(() => isInvite
+    ? renderApplicationInviteEmail({ name: previewName, inviteUrl: SAMPLE_INVITE_URL, expiresAt: inviteExpiresAt(inviteDays) })
+    : "", [isInvite, previewName, inviteDays]);
+  const previewContent = isInvite ? invitePreview
+    : selectedTemplate?.format === "html"
+      ? renderCustomEmailGreeting(content, previewName)
+      : renderInternshipTextEmail(subject, content);
   const tooManyRecipients = uniqueRecipients.length > MAX_RECIPIENTS;
   const sendingCampaign = Boolean(campaignStatus && !campaignStatus.complete);
-  const sendDisabled = checkingLatestCampaign || sendBusy || importBusy || sendingCampaign || !selectedTemplate || !subject.trim() || !content.trim() || !uniqueRecipients.length || tooManyRecipients || invalidManual.length > 0;
+  const sendDisabled = checkingLatestCampaign || sendBusy || importBusy || sendingCampaign || !selectedTemplate || !subject.trim() || (!isInvite && !content.trim()) || !uniqueRecipients.length || tooManyRecipients || invalidManual.length > 0;
 
   useEffect(() => {
     let cancelled = false;
@@ -151,15 +161,14 @@ export default function CustomEmailPage() {
   async function send(event) {
     event.preventDefault();
     if (sendInFlight.current || sendDisabled) return;
-    const payload = {
-      recipients: uniqueRecipients.map(email => {
-        const name = usesRecipientGreeting ? importedRecipients.get(email) : "";
-        return name ? { email, name } : email;
-      }),
-      subject,
-      body: content,
-      format: selectedTemplate.format,
-    };
+    const recipients = uniqueRecipients.map(email => {
+      const name = usesRecipientGreeting ? importedRecipients.get(email) : "";
+      return name ? { email, name } : email;
+    });
+    // Invite emails are rendered per recipient on the server, with the link expiry chosen here.
+    const payload = isInvite
+      ? { recipients, format: "invite", inviteDays }
+      : { recipients, subject, body: content, format: selectedTemplate.format };
     if (new TextEncoder().encode(JSON.stringify(payload)).byteLength > MAX_CAMPAIGN_BYTES) {
       setSendError("Split the recipient list into smaller batches to send this campaign.");
       return;
@@ -167,6 +176,7 @@ export default function CustomEmailPage() {
     sendInFlight.current = true;
     setSendBusy(true);
     setSendError("");
+    setSkippedRecipients([]);
     try {
       const result = await commands.sendCustomEmail(payload);
       if (!result.ok) {
@@ -174,6 +184,7 @@ export default function CustomEmailPage() {
         return;
       }
       campaignSelected.current = true;
+      setSkippedRecipients(Array.isArray(result.data.skipped) ? result.data.skipped : []);
       setCampaignStatus({
         campaignId: result.data.campaignId,
         subject,
@@ -182,6 +193,7 @@ export default function CustomEmailPage() {
         queued: result.data.total,
         failed: 0,
         failedRecipients: [],
+        skipped: 0,
         retrying: 0,
         lastError: "",
         createdAt: result.data.createdAt,
@@ -198,7 +210,7 @@ export default function CustomEmailPage() {
     }
   }
 
-  const progress = campaignStatus?.total ? Math.round(((campaignStatus.sent + campaignStatus.failed) / campaignStatus.total) * 100) : 0;
+  const progress = campaignStatus?.total ? Math.round(((campaignStatus.sent + campaignStatus.failed + (campaignStatus.skipped || 0)) / campaignStatus.total) * 100) : 0;
   const campaignAge = campaignStatus?.createdAt ? Date.now() - new Date(campaignStatus.createdAt).getTime() : 0;
   const waitingForWorker = Boolean(sendingCampaign && campaignStatus.queued > 0 && !campaignStatus.retrying && campaignAge > 15_000);
   const campaignTitle = campaignStatus?.complete
@@ -222,7 +234,7 @@ export default function CustomEmailPage() {
       {campaignStatus && <Panel className={styles.statusPanel} aria-live="polite">
         <div className={styles.statusHeading}><div><span className={styles.statusIcon}><Send size={16} /></span><div><h2>{campaignTitle}</h2><p>{campaignStatus.subject}</p></div></div><strong>{progress}%</strong></div>
         <div className={styles.progressTrack} role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${progress}%` }} /></div>
-        <div className={styles.deliveryCounts}><span><b>{campaignStatus.sent}</b> sent</span><span><b>{campaignStatus.queued}</b> queued</span><span><b>{campaignStatus.failed}</b> failed</span></div>
+        <div className={styles.deliveryCounts}><span><b>{campaignStatus.sent}</b> sent</span><span><b>{campaignStatus.queued}</b> queued</span><span><b>{campaignStatus.failed}</b> failed</span>{campaignStatus.skipped > 0 && <span><b>{campaignStatus.skipped}</b> skipped (revoked or already applied)</span>}</div>
         <p className={waitingForWorker ? styles.warning : campaignStatus.retrying > 0 || campaignStatus.failed > 0 ? styles.error : styles.statusMessage} role={waitingForWorker || campaignStatus.retrying > 0 || campaignStatus.failed > 0 ? "alert" : "status"}>{campaignMessage}</p>
         {campaignStatus.failedRecipients?.length > 0 && <details className={styles.failedList}><summary>View failed addresses</summary><ul>{campaignStatus.failedRecipients.map(email => <li key={email}>{email}</li>)}</ul></details>}
       </Panel>}
@@ -237,10 +249,19 @@ export default function CustomEmailPage() {
           <label className={styles.field}>
             Email template
             <select value={selectedTemplate?.id || ""} onChange={chooseTemplate} aria-label="Email template" disabled={sendBusy}>
-              <option value={LINKEDIN_FOLLOWUP_TEMPLATE.id}>{LINKEDIN_FOLLOWUP_TEMPLATE.name} · supplied template</option>
+              {BUILT_IN_TEMPLATES.map(template => <option key={template.id} value={template.id}>{template.name} · built-in template</option>)}
               {savedTemplates.map(template => <option key={template.id} value={template.id}>{template.name}</option>)}
             </select>
           </label>
+          {isInvite && <>
+            <label className={styles.field}>
+              Link expires in
+              <select value={inviteDays} onChange={event => setInviteDays(Number(event.target.value))} disabled={sendBusy}>
+                {INVITE_EXPIRY_DAYS.map(days => <option key={days} value={days}>{days} days</option>)}
+              </select>
+            </label>
+            <p className={styles.inviteNote}>Each recipient gets a personal, single-use link to the internship page. It shows the program details and the application form even while applications are closed, and works only with the address it was sent to. People who have already applied are skipped.</p>
+          </>}
           {selectedTemplate?.format === "text" && <label className={styles.field}>
             Message
             <textarea className={styles.messageEditor} value={content} onChange={event => setContent(event.target.value)} rows={7} maxLength={5000} readOnly={sendBusy} required />
@@ -290,6 +311,7 @@ export default function CustomEmailPage() {
           </details>}
 
           {sendError && <p className={styles.error} role="alert">{sendError}</p>}
+          {skippedRecipients.length > 0 && <p className={styles.helper} role="status">{skippedRecipients.length} already applied and {skippedRecipients.length === 1 ? "was" : "were"} not invited: {skippedRecipients.slice(0, 3).join(", ")}{skippedRecipients.length > 3 ? ` and ${skippedRecipients.length - 3} more` : ""}.</p>}
           <div className={styles.sendRow}>
             <p>{sendHint}</p>
             <Button type="submit" disabled={sendDisabled}><Send size={15} />{sendBusy ? "Queueing…" : sendingCampaign ? campaignStatus.retrying ? "Retrying…" : "Queued" : `Send${uniqueRecipients.length ? ` to ${uniqueRecipients.length}` : " email"}`}</Button>
@@ -298,10 +320,12 @@ export default function CustomEmailPage() {
       </Panel>
 
       <Panel className={styles.previewPanel}>
-        <div className={styles.previewHeading}><div><span>EMAIL PREVIEW</span><h2>{selectedTemplate?.name || "Select a template"}</h2>{previewName && <p>Preview for {previewName}</p>}</div><small>HTML email</small></div>
+        <div className={styles.previewHeading}><div><span>EMAIL PREVIEW</span><h2>{selectedTemplate?.name || "Select a template"}</h2>{isInvite ? <p>Preview with a sample link{previewName ? ` for ${previewName}` : ""}</p> : previewName && <p>Preview for {previewName}</p>}</div><small>HTML email</small></div>
         <div className={styles.subjectPreview}><span>Subject</span><strong>{subject || "Choose a template"}</strong></div>
         <iframe className={styles.htmlPreview} title={`${selectedTemplate.name} email preview`} sandbox="" referrerPolicy="no-referrer" srcDoc={previewContent} />
       </Panel>
+
+      <ApplicationInvitesPanel version={campaignStatus ? `${campaignStatus.campaignId}:${campaignStatus.sent}:${campaignStatus.failed}:${campaignStatus.skipped || 0}` : ""} />
     </div>
   </div>;
 }

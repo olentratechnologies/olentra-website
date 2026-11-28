@@ -371,6 +371,18 @@ export default function Navbar() {
   const isInternPage = pathname === "/careers/intern" || pathname === "/intern/login";
   const isInternLanding = pathname === "/careers/intern";
   const hasInternDock = pathname === "/careers/intern";
+  // On the careers page, scroll to the form in place so the query (e.g. a personal ?invite= link) is kept.
+  // When the form isn't on screen (an invite link that can't be used), it opens the public page instead.
+  const internApplyHref = "/careers/intern#internship-application";
+  const openInternApplication = (event) => {
+    setMobileOpen(false);
+    const section = isInternLanding ? document.getElementById("internship-application") : null;
+    if (!section) return;
+    event.preventDefault();
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    section.scrollIntoView({ behavior: reducedMotion ? "auto" : "smooth", block: "start" });
+    window.history.replaceState(window.history.state, "", "#internship-application");
+  };
   const [mobileOpen, setMobileOpen] = useState(false);
   const [mobileServicesOpen, setMobileServicesOpen] = useState(false);
   const [mobileProductsOpen, setMobileProductsOpen] = useState(false);
@@ -847,13 +859,13 @@ export default function Navbar() {
 
             {/* CTA & Mobile Toggle */}
             <div className="flex items-center gap-3 justify-self-end">
-              {isInternPage ? <div className="hidden min-[1200px]:flex items-center gap-3">{showInternLogin && <Link href="/intern/login" className="inline-flex items-center justify-center h-9 px-4 rounded-full border border-blue-200 text-blue-700 hover:bg-blue-50 text-[11px] font-semibold whitespace-nowrap">Login</Link>}{showInternApply && <a href="/careers/intern#internship-application" className="inline-flex items-center justify-center h-9 px-4 rounded-full bg-[#1877F2] hover:bg-[#1565d8] text-white text-[11px] font-semibold whitespace-nowrap">Apply Now</a>}</div> : <DynamicNavCta
+              {isInternPage ? <div className="hidden min-[1200px]:flex items-center gap-3">{showInternLogin && <Link href="/intern/login" className="inline-flex items-center justify-center h-9 px-4 rounded-full border border-blue-200 text-blue-700 hover:bg-blue-50 text-[11px] font-semibold whitespace-nowrap">Login</Link>}{showInternApply && <a href={internApplyHref} onClick={openInternApplication} className="inline-flex items-center justify-center h-9 px-4 rounded-full bg-[#1877F2] hover:bg-[#1565d8] text-white text-[11px] font-semibold whitespace-nowrap">Apply Now</a>}</div> : <DynamicNavCta
                 mode={ctaMode}
                 onToggle={toggleCtaMode}
                 isLightSection={isLightSection}
                 className={isInternPage ? "hidden min-[1200px]:flex" : "hidden min-[1100px]:flex"}
               />}
-              {isInternPage && !hasInternDock && showInternApply && <a href="/careers/intern#internship-application" className="hidden min-[360px]:inline-flex min-[1200px]:hidden items-center justify-center h-8 px-3 rounded-full bg-[#1877F2] text-white text-[10px] font-semibold whitespace-nowrap">Apply Now</a>}
+              {isInternPage && !hasInternDock && showInternApply && <a href={internApplyHref} onClick={openInternApplication} className="hidden min-[360px]:inline-flex min-[1200px]:hidden items-center justify-center h-8 px-3 rounded-full bg-[#1877F2] text-white text-[10px] font-semibold whitespace-nowrap">Apply Now</a>}
 
               <button
                 onClick={() => setMobileOpen(!mobileOpen)}
@@ -1045,7 +1057,7 @@ export default function Navbar() {
                     );
                   })}
                   <div className="pt-4 flex justify-center">
-                    {isInternPage ? <div className="flex flex-wrap gap-2 w-full">{showInternLogin && <Link href="/intern/login" onClick={() => setMobileOpen(false)} className="inline-flex flex-1 items-center justify-center min-h-10 px-3 rounded-full border border-blue-100 bg-blue-50 text-blue-700 text-xs font-semibold">Login</Link>}{showInternApply && <a href="/careers/intern#internship-application" onClick={() => setMobileOpen(false)} className="inline-flex flex-1 items-center justify-center min-h-10 px-4 rounded-full bg-[#1877F2] text-white text-xs font-semibold">Apply Now</a>}</div> : <DynamicNavCta
+                    {isInternPage ? <div className="flex flex-wrap gap-2 w-full">{showInternLogin && <Link href="/intern/login" onClick={() => setMobileOpen(false)} className="inline-flex flex-1 items-center justify-center min-h-10 px-3 rounded-full border border-blue-100 bg-blue-50 text-blue-700 text-xs font-semibold">Login</Link>}{showInternApply && <a href={internApplyHref} onClick={openInternApplication} className="inline-flex flex-1 items-center justify-center min-h-10 px-4 rounded-full bg-[#1877F2] text-white text-xs font-semibold">Apply Now</a>}</div> : <DynamicNavCta
                       mode={ctaMode}
                       onToggle={toggleCtaMode}
                       onActionClick={() => setMobileOpen(false)}

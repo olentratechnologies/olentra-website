@@ -95,6 +95,14 @@ export function offerHelpText() {
   return [OFFER_HELP.title, ...OFFER_HELP.points.map(([lead, rest]) => `${lead} ${rest}`), `Email: ${SUPPORT_EMAIL}`].join("\n");
 }
 
+/** A soft grey box for notes such as link expiry or security details. Takes HTML. */
+export function emailPanel(content) {
+  return `
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 24px;">
+      <tr><td bgcolor="#eaf0f6" style="padding:12px 16px;background-color:#eaf0f6;border-radius:6px;color:#243549;">${content}</td></tr>
+    </table>`;
+}
+
 export function emailMessage(message) {
   return message.split(/\r?\n[ \t]*\r?\n/).map(paragraph => emailParagraph(escapeEmailHtml(paragraph).replace(/\r?\n/g, "<br>"))).join("\n");
 }

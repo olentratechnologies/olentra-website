@@ -447,6 +447,127 @@
   overflow: auto;
   overflow-wrap: anywhere;
 }
+.inviteNote {
+  margin: -6px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--ad-border, #cfe0f7);
+  border-radius: 9px;
+  color: var(--ad-subtle, #405984);
+  background: var(--ad-panel-alt, #eef5ff);
+  font-size: 10px;
+  line-height: 1.55;
+}
+.invitesPanel {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 14px;
+  min-width: 0;
+  padding: 22px;
+}
+.invitesHeading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.invitesHeading .panelHeading {
+  margin-bottom: 0;
+}
+.invitesSummary {
+  margin: -4px 0 0;
+  color: var(--ad-muted, #536991);
+  font-size: 10px;
+}
+.invitesTableWrap {
+  overflow-x: auto;
+  border: 1px solid var(--ad-border, #d8e1f0);
+  border-radius: 10px;
+}
+.invitesTable {
+  width: 100%;
+  min-width: 640px;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+.invitesTable th {
+  padding: 9px 12px;
+  color: var(--ad-muted, #536991);
+  background: var(--ad-panel-alt, #f0f4fb);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  text-align: left;
+  text-transform: uppercase;
+}
+.invitesTable td {
+  padding: 10px 12px;
+  border-top: 1px solid var(--ad-border, #e1e8f3);
+  color: var(--ad-text, #26354e);
+  vertical-align: middle;
+}
+.invitesTable td strong {
+  display: block;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.invitesTable td strong + span {
+  display: block;
+  margin-top: 2px;
+  color: var(--ad-muted, #637899);
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+.inviteStatus {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border: 1px solid var(--ad-border, #d4def1);
+  border-radius: 999px;
+  color: var(--ad-subtle, #506891);
+  background: var(--ad-panel-alt, #f0f4fb);
+  font-size: 10px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.inviteStatus[data-status="sent"] {
+  border-color: color-mix(in srgb, var(--ad-blue, #2664dc) 35%, transparent);
+  color: var(--ad-blue, #2664dc);
+  background: color-mix(in srgb, var(--ad-blue, #2664dc) 9%, transparent);
+}
+.inviteStatus[data-status="used"] {
+  border-color: color-mix(in srgb, var(--ad-success, #128461) 35%, transparent);
+  color: var(--ad-success, #128461);
+  background: color-mix(in srgb, var(--ad-success, #128461) 9%, transparent);
+}
+.inviteStatus[data-status="revoked"] {
+  border-color: color-mix(in srgb, var(--ad-danger, #be3156) 30%, transparent);
+  color: var(--ad-danger, #be3156);
+  background: color-mix(in srgb, var(--ad-danger, #be3156) 7%, transparent);
+}
+.inviteLink {
+  display: block;
+  margin-top: 4px;
+  color: var(--ad-link, #1954c6);
+  font-size: 10px;
+  font-weight: 600;
+}
+.inviteActions {
+  text-align: right;
+  white-space: nowrap;
+}
+.inviteActions :global(button) {
+  min-height: 28px;
+  padding: 4px 9px;
+  font-size: 10px !important;
+}
+.revokeConfirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ad-subtle, #50668e);
+  font-size: 10px;
+}
 .srOnly {
   position: absolute;
   width: 1px;
@@ -467,7 +588,8 @@
 @media (max-width: 560px) {
   .composer,
   .previewPanel,
-  .statusPanel {
+  .statusPanel,
+  .invitesPanel {
     padding: 16px;
   }
   .panelHeading,

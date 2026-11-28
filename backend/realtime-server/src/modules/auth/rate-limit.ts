@@ -13,6 +13,8 @@ export const RATE_LIMITS = {
   apply: { target: { limit: 5, windowMs: HOUR }, message: "Too many attempts for this email address. Please wait an hour and try again." },
   /** File uploads. `target` is the signed-in account, when there is one. */
   upload: { ip: { limit: 10, windowMs: HOUR }, target: { limit: 60, windowMs: HOUR }, message: "Too many uploads. Please wait an hour and try again." },
+  /** Opening a personal application invite link. */
+  inviteCheck: { ip: { limit: 60, windowMs: 15 * MINUTE }, message: "Too many invite checks. Please wait 15 minutes and try again." },
   verifiedResume: { target: { limit: 3, windowMs: HOUR }, message: "Resume upload limit reached. Verify again to retry your application." },
 } as const;
 export type RateLimitName = keyof typeof RATE_LIMITS;
@@ -29,7 +31,7 @@ export function createRateLimiter(store: AttemptStore, now = Date.now) {
       const policy = RATE_LIMITS[name];
       const rules = [
         ...("ip" in policy ? [{ key: `${name}:ip:${hash(address || "unknown")}`, ...policy.ip }] : []),
-        ...(target ? [{ key: `${name}:target:${hash(target.trim().toLowerCase())}`, ...policy.target }] : []),
+        ...(target && "target" in policy ? [{ key: `${name}:target:${hash(target.trim().toLowerCase())}`, ...policy.target }] : []),
       ];
       const at = new Date(now());
       // The address is checked first, so a blocked client can't create new per-email counters.
