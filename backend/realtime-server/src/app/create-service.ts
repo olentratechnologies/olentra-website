@@ -354,6 +354,9 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
     const stopOutbox = runLeasedJob(jobLeases, "email-outbox", 2000, () => domain.processOutbox(), error => logger.error("Email outbox run failed", { error }));
     if (!domain.githubAccessEnabled) logger.warn("Automatic GitHub repository access is off: GITHUB_APP_* settings are not set");
     const stopGithubAccess = domain.githubAccessEnabled ? runLeasedJob(jobLeases, "github-access", 2 * 60_000, () => domain.runGithubAccess(), error => logger.error("GitHub access run failed", { error })) : () => {};
+    // Quidlo: keeps invitation status current (invited → joined, removed inside Quidlo). Invites are only ever sent by an admin.
+    if (!domain.quidloEnabled) logger.warn("Quidlo invites are off: QUIDLO_EMAIL and QUIDLO_PASSWORD are not set");
+    const stopQuidloSync = domain.quidloEnabled ? runLeasedJob(jobLeases, "quidlo-sync", 10 * 60_000, () => domain.runQuidloSync(), error => logger.error("Quidlo sync failed", { error })) : () => {};
     // AI resume review: off until GROQ_API_KEY is set; one resume at a time keeps within Groq's rate limits.
     const groqKey = process.env.GROQ_API_KEY?.trim();
     if (!groqKey) logger.warn("AI resume review is off: GROQ_API_KEY is not set");
@@ -401,7 +404,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
       broadcastViewers,
       async close() {
         localStopped = true;
-        stopDirectWorker(); stopDirectCleanup(); stopOutbox(); stopGithubAccess(); stopAiReview(); stopUploadCleanup(); stopRetention(); stopReminders();
+        stopDirectWorker(); stopDirectCleanup(); stopOutbox(); stopGithubAccess(); stopQuidloSync(); stopAiReview(); stopUploadCleanup(); stopRetention(); stopReminders();
         broadcastInsights.cancel(); broadcastViewers.cancel();
         await changes.close().catch(() => {});
         if (runtime === nextRuntime) runtime = null;

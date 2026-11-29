@@ -95,6 +95,7 @@ backend/
 /intern/dashboard/projects/[projectId]  Project page: overview, resources, team, tasks
 /intern/dashboard/teams          Intern teams: build teams for a batch, unassigned interns
 /intern/dashboard/teams/[teamId] Team page: overview, members, projects
+/intern/dashboard/quidlo         Quidlo Timesheets invites for interns who accepted an offer (admin)
 /intern/dashboard/certificates   Certificate issuance
 /intern/dashboard/settings       Program configuration, track settings
 /intern/dashboard/staff          Staff accounts & RBAC roles
@@ -198,6 +199,12 @@ INTERNSHIP_TEST_STAFF_EMAIL=staff@example.test
 INTERNSHIP_TEST_STAFF_PASSWORD=<test password>
 INTERNSHIP_INITIAL_ADMIN_EMAIL=staff@example.test
 INTERNSHIP_BENCH_SAMPLES=8
+# Quidlo Timesheets invites (dashboard → Quidlo). Off until both are set. Quidlo's API only accepts a
+# signed-in session, so this is a dedicated Quidlo account with the Administrator role.
+QUIDLO_EMAIL=<dedicated Quidlo admin account>
+QUIDLO_PASSWORD=<its password>
+QUIDLO_WORKSPACE=olentra-technologies
+QUIDLO_PROJECT_IDS=<optional comma-separated Quidlo project IDs for new interns>
 ```
 
 `INTERNSHIP_PORT`, `INTERNSHIP_HOST`, `INTERNSHIP_ALLOWED_ORIGINS`, generic

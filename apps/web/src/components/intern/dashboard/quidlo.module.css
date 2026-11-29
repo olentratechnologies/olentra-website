@@ -1,0 +1,125 @@
+.external {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ad-blue, #2563eb);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.external:hover {
+  text-decoration: underline;
+}
+.notice {
+  margin: 0 0 18px;
+  padding: 12px 16px;
+  border: 1px solid var(--ad-warning-border, #f3d3a8);
+  border-radius: 12px;
+  background: var(--ad-warning-bg, #fff4e5);
+  color: var(--ad-text, #10244d);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.notice code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--ad-warning, #db7b28) 14%, transparent);
+  font-size: 11.5px;
+}
+.syncLine {
+  margin: -12px 0 18px;
+  font-size: 12px;
+  color: var(--ad-subtle, #4f6ba0);
+}
+.syncLine[data-error="true"] {
+  color: var(--ad-danger, #cb3e67);
+}
+.bulk {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.checkCell {
+  width: 36px;
+  text-align: center;
+}
+.checkCell input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--ad-blue, #2563eb);
+  cursor: pointer;
+}
+.type {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: color-mix(in srgb, var(--ad-blue, #2563eb) 14%, transparent);
+  color: var(--ad-blue, #2563eb);
+}
+.type[data-type="instant"] {
+  background: color-mix(in srgb, #d97706 16%, transparent);
+  color: #d97706;
+}
+.type[data-type="direct"] {
+  background: color-mix(in srgb, #0d9488 16%, transparent);
+  color: #0d9488;
+}
+.meta {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--ad-subtle, #7b91b7);
+}
+.error {
+  display: block;
+  max-width: 260px;
+  margin-top: 4px;
+  font-size: 11px;
+  color: var(--ad-danger, #cb3e67);
+}
+.names {
+  display: grid;
+  gap: 4px;
+  max-height: 220px;
+  margin: 0 0 14px;
+  padding: 10px 14px 10px 28px;
+  overflow: auto;
+  border: 1px solid var(--ad-border, #d4e0ff);
+  border-radius: 10px;
+  font-size: 12.5px;
+}
+.seatNote {
+  margin: 0 0 16px;
+  font-size: 12px;
+  color: var(--ad-subtle, #4f6ba0);
+}
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.emailList {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--ad-border, #d4e0ff);
+  border-radius: 10px;
+  background: var(--ad-panel, #fff);
+  color: var(--ad-text, #10244d);
+  font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  resize: vertical;
+}
+
+@media (max-width: 640px) {
+  .bulk {
+    width: 100%;
+  }
+  .bulk > button {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}

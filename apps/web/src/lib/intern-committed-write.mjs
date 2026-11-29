@@ -2,7 +2,8 @@
 // callers either consume the returned record directly or refresh their own
 // lists, so they need not block on the larger workspace snapshot.
 // Bookmarks refresh their own lists, so the star never waits on the snapshot.
-const backgroundWrites = new Set(["program.configure", "settings.update", "application.bookmark"]);
+// Quidlo actions change only Quidlo and their own list, never the workspace snapshot.
+const backgroundWrites = new Set(["program.configure", "settings.update", "application.bookmark", "quidlo.invite", "quidlo.resend", "quidlo.remove", "quidlo.sync"]);
 const locallyReconciled = new Set(["program.configure", "settings.update"]);
 export const canRefreshInternWriteInBackground = method => backgroundWrites.has(method);
 export const canReconcileInternWrite = method => locallyReconciled.has(method);

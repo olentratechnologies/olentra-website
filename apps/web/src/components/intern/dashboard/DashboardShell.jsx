@@ -36,7 +36,7 @@ import {
 } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { useInternship } from "@/components/intern/InternshipProvider";
-import { UserPlus as UserPlusIcon, UsersRound, Video as VideoIcon } from "lucide-react";
+import { Clock3, UserPlus as UserPlusIcon, UsersRound, Video as VideoIcon } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { exportCsv } from "./DashboardUI";
 import {
@@ -67,6 +67,7 @@ const icons = {
   application: ClipboardCheck,
   team: UsersRound,
   offer: FileSignature,
+  clock: Clock3,
 };
 
 function BackgroundWaves() {

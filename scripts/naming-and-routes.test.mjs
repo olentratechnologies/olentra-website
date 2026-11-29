@@ -295,6 +295,7 @@ test("public route invariants and normalized route segments are preserved", () =
     "/intern/dashboard/offers",
     "/intern/dashboard/projects",
     "/intern/dashboard/projects/:param",
+    "/intern/dashboard/quidlo",
     "/intern/dashboard/settings",
     "/intern/dashboard/staff",
     "/intern/dashboard/teams",

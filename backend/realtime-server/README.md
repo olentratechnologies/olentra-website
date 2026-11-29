@@ -66,6 +66,11 @@ behavior, authorization, and MongoDB collection names are unchanged.
 | EMAIL_DELIVERY_TOKEN | — | Shared server-to-server token; matches email-server |
 | INTERNSHIP_SITE_ORIGIN | http://localhost:3000 | Frontend origin for intake checks and links |
 | INTERNSHIP_WORKSPACE_ORIGIN | http://localhost:3002 | Company workspace origin for staff reset links |
+| QUIDLO_EMAIL | — | Dedicated Quidlo account (Administrator role, password sign-in) the server signs in as; with QUIDLO_PASSWORD turns on the dashboard's Quidlo invites |
+| QUIDLO_PASSWORD | — | Password for QUIDLO_EMAIL |
+| QUIDLO_WORKSPACE | olentra-technologies | Quidlo workspace code from its URL |
+| QUIDLO_PROJECT_IDS | — | Optional comma-separated Quidlo project IDs that new interns are added to |
+| QUIDLO_API_URL | https://timesheets-api.quidlo.com/api | Quidlo API base URL |
 
 INTERNSHIP_PORT, INTERNSHIP_HOST, INTERNSHIP_ALLOWED_ORIGINS, generic PORT,
 HOST, ALLOWED_ORIGINS, and INTERN_* names remain deprecated fallbacks for one
