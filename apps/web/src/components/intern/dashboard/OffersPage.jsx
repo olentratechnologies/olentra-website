@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowDownToLine, ArrowUpRight, ExternalLink, FileText } from "lucide-react";
+import { ArrowDownToLine, ArrowUpRight, BellRing, ExternalLink, FileText } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { useInternQuery, useInternSearch } from "../useInternQuery";
 import QueryStatus from "./QueryStatus";
@@ -120,6 +120,7 @@ function OffersWorkspace({ view, chooseView }) {
         <div className={common.toolbar}>
           <SearchBox value={search} onChange={setSearch} placeholder="Search name, email, college or application ID…" />
           <div className={common.filters}>
+            {status === "Accepted" && <OnboardingReminders view={view} />}
             <select aria-label="Offer type" className={styles.select} value={type} onChange={(event) => setType(event.target.value)}>
               <option value="all">All types{counts.types ? ` (${Object.values(counts.types).reduce((a, b) => a + b, 0)})` : ""}</option>
               {Object.entries(TYPE_LABELS).map(([id, label]) => <option key={id} value={id}>{label} ({counts.types?.[id] || 0})</option>)}
@@ -234,4 +235,44 @@ function OfferExport({ params, disabled }) {
     }
   }
   return <Button variant="secondary" onClick={() => void run()} disabled={disabled || busy}><ArrowDownToLine size={16} /> {busy ? "Exporting…" : "Export CSV"}</Button>;
+}
+
+/** "Remind incomplete onboarding": emails everyone who accepted but hasn't submitted onboarding, at most once a day each. */
+function OnboardingReminders({ view }) {
+  const { commands, notify } = useDashboard();
+  const pending = useInternQuery("onboarding.pending", scheduleParams(view));
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const items = pending.data?.items || [];
+  const recent = items.filter((item) => item.lastReminderAt && Date.parse(item.lastReminderAt) > Date.now() - 86_400_000).length;
+  const due = items.length - recent;
+  async function send() {
+    setBusy(true);
+    try {
+      const result = await commands.remindOnboardingAll(scheduleParams(view));
+      if (!result.ok) { notify(typeof result.error === "string" ? result.error : "Couldn’t send the reminders."); return; }
+      const { queued = 0, skipped = 0 } = result.data || {};
+      notify(`Onboarding reminder sent to ${queued} ${queued === 1 ? "intern" : "interns"}.${skipped ? ` ${skipped} already reminded in the last 24 hours.` : ""}`);
+      setOpen(false);
+      await pending.refresh();
+    } finally { setBusy(false); }
+  }
+  return (
+    <>
+      <Button variant="secondary" onClick={() => setOpen(true)} disabled={!pending.data || !items.length} title="Interns who accepted an offer but haven’t submitted onboarding">
+        <BellRing size={15} /> Remind incomplete onboarding{pending.data ? ` (${items.length})` : ""}
+      </Button>
+      <Modal open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }} title={`Remind ${due} ${due === 1 ? "intern" : "interns"} to finish onboarding?`} description="Each one gets the “Onboarding reminder” email with a link to their onboarding form. You can edit that email in Settings → Automated emails.">
+        <ul className={styles.reminderNames}>
+          {items.slice(0, 8).map((item) => <li key={item.applicationId}>{item.name || item.email} · {item.onboardingStatus}{item.lastReminderAt && Date.parse(item.lastReminderAt) > Date.now() - 86_400_000 ? " · reminded today" : ""}</li>)}
+          {items.length > 8 && <li>and {items.length - 8} more</li>}
+        </ul>
+        {recent > 0 && <p className={styles.reminderNote}>{recent} {recent === 1 ? "was" : "were"} already reminded in the last 24 hours and will be skipped.</p>}
+        <div className={styles.reminderActions}>
+          <Button variant="ghost" onClick={() => setOpen(false)} disabled={busy}>Cancel</Button>
+          <Button onClick={() => void send()} disabled={busy || !due}><BellRing size={15} /> {busy ? "Sending…" : `Send ${due} ${due === 1 ? "reminder" : "reminders"}`}</Button>
+        </div>
+      </Modal>
+    </>
+  );
 }

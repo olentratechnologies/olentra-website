@@ -83,13 +83,17 @@ export function internLinks(links: unknown, applicationId: string) {
     link.kind === "repository" ? { ...link, myAccess: ["granted", "invited"].includes(access?.[applicationId]?.status) ? access[applicationId].status : "pending", automatic: link.github?.installed === true } : link);
 }
 
+/** One onboarding reminder per intern per day; one click reminds at most this many. */
+const ONBOARDING_REMINDER_GAP_MS = 24 * 3600_000;
+const MAX_ONBOARDING_REMINDERS = 500;
+
 export function createLifecycle({ collection, transact, outbox, onResumeChanged }: { collection: (name: string) => Collection<Row>; transact: Tx; outbox: Pick<Outbox, "enqueue" | "enqueueMany">; onResumeChanged?: (applicationId: string, fileId: string, session: ClientSession) => Promise<void> }) {
   const applications = collection("applications"), accounts = collection("accounts"), programs = collection("programs"), settings = collection("settings"), files = collection("files");
   const audit = collection("staff_audit");
   const events = collection("events"), notifications = collection("notifications"), activity = collection("activity"), offers = collection("offers"), onboarding = collection("onboarding"), interns = collection("interns"), projects = collection("projects"), tasks = collection("tasks"), submissions = collection("submissions"), certificates = collection("certificates"), interviews = collection("interviews");
   const plans = collection("project_plans");
   const schedules = createOfferSchedules(collection);
-  const names = new Set(["offer.list", "task.createMany", "project.link.save", "project.link.delete", "project.link.access", "offer.enrollDirect", "offer.preview", "offer.versions", "offer.revise", "offer.revision.accept", "offer.revision.decline", "offer.revision.withdraw","intern.assignMentor", "onboarding.document", "onboarding.reviewDocument", "offer.remind", "offer.extend", "application.withdraw", "interview.cancel", "offer.send", "offer.accept", "offer.decline", "onboarding.save", "onboarding.submit", "onboarding.approve", "profile.update", "project.plan.get", "project.plan.save", "project.create", "project.assign", "project.update", "project.delete", "task.remind", "task.create", "task.update", "task.delete", "task.start", "submission.create", "submission.review", "intern.update", "certificate.generate", "interview.schedule"]);
+  const names = new Set(["offer.list", "task.createMany", "project.link.save", "project.link.delete", "project.link.access", "offer.enrollDirect", "offer.preview", "offer.versions", "offer.revise", "offer.revision.accept", "offer.revision.decline", "offer.revision.withdraw","intern.assignMentor", "onboarding.document", "onboarding.reviewDocument", "offer.remind", "onboarding.pending", "onboarding.remind", "onboarding.remindAll", "offer.extend", "application.withdraw", "interview.cancel", "offer.send", "offer.accept", "offer.decline", "onboarding.save", "onboarding.submit", "onboarding.approve", "profile.update", "project.plan.get", "project.plan.save", "project.create", "project.assign", "project.update", "project.delete", "task.remind", "task.create", "task.update", "task.delete", "task.start", "submission.create", "submission.review", "intern.update", "certificate.generate", "interview.schedule"]);
   async function initialize() {
     await Promise.all([
       schedules.initialize(),
@@ -110,6 +114,30 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged 
       projects.createIndex({ team: 1 }),
       tasks.createIndex({ status: 1, reminderDueAt: 1 }),
     ]);
+  }
+  /**
+   * Interns who accepted an offer but haven't submitted onboarding (no form yet, or a draft),
+   * and are still on track to intern: the application wasn't closed and the internship isn't over.
+   */
+  async function pendingOnboarding(schedule?: unknown, ids?: string[], session?: ClientSession) {
+    const opts = session ? { session } : {};
+    const accepted = await offers.find({ status: "Accepted", ...(ids ? { applicationId: { $in: ids } } : {}) }, { ...opts, projection: { applicationId: 1, startOn: 1, onboardingReminderAt: 1, route: 1 } }).limit(20_000).toArray();
+    const appIds = accepted.map(row => String(row.applicationId));
+    const [apps, forms, internRows] = await Promise.all([
+      applications.find({ _id: { $in: appIds } }, { ...opts, projection: { name: 1, email: 1, schedule: 1, status: 1 } }).toArray(),
+      onboarding.find({ applicationId: { $in: appIds } }, { ...opts, projection: { applicationId: 1, status: 1 } }).toArray(),
+      interns.find({ applicationId: { $in: appIds } }, { ...opts, projection: { applicationId: 1, status: 1 } }).toArray(),
+    ]);
+    const appBy = new Map(apps.map(row => [String(row._id), row])), formBy = new Map(forms.map(row => [String(row.applicationId), row])), internBy = new Map(internRows.map(row => [String(row.applicationId), row]));
+    const wanted = schedule === "full_time" || schedule === "part_time" ? schedule : null;
+    return accepted.flatMap(offer => {
+      const applicationId = String(offer.applicationId), app = appBy.get(applicationId), form = formBy.get(applicationId), intern = internBy.get(applicationId);
+      if (!app || !app.email || ["Withdrawn", "Declined", "Rejected"].includes(String(app.status))) return [];
+      if (intern && intern.status !== "Active") return [];
+      if (form && ["Submitted", "Approved"].includes(String(form.status))) return [];
+      if (wanted && app.schedule !== wanted) return [];
+      return [{ applicationId, name: String(app.name || ""), email: String(app.email), scheduleId: String(app.schedule || ""), startOn: typeof offer.startOn === "string" ? offer.startOn : null, onboardingStatus: form ? String(form.status) : "Not started", lastReminderAt: typeof offer.onboardingReminderAt === "string" ? offer.onboardingReminderAt : null }];
+    }).sort((a, b) => a.name.localeCompare(b.name));
   }
   async function active(applicationId: string, session: ClientSession) {
     const intern = await interns.findOne({ applicationId, status: "Active" }, { session });
@@ -138,6 +166,11 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged 
       return { markdown: project.plan?.markdown ?? "", revision: project.plan?.revision ?? 0, ...(actor.role === "intern" ? {} : { visibleToInterns: project.planHidden !== true }) };
     }
     if (method === "offer.list") return listOffers(collection, p, isAdmin(actor));
+    if (method === "onboarding.pending") {
+      if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Admin access is required to see pending onboarding.");
+      const items = await pendingOnboarding(p.schedule);
+      return { count: items.length, items };
+    }
     if (["offer.preview", "offer.versions"].includes(method)) return schedules.execute(method, p, actor);
     return transact(key, actor, { method, params: p }, async session => {
       const result = await (async () => {
@@ -162,6 +195,23 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged 
         await outbox.enqueue("applicantStatus", { applicationId, status: "offer-manual-reminder", offerVersion: String(version), offerSnapshot: JSON.stringify({ ...offer, version }) }, session);
         if (covered) await auditDecision(audit, session, actor, "offer.reminder.resent", applicationId, { expiresOn: offer.expiresOn, version });
         return { queued: true, applicationId };
+      }
+      if (method === "onboarding.remind" || method === "onboarding.remindAll") {
+        if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Admin access is required to send onboarding reminders.");
+        const all = method === "onboarding.remindAll";
+        const applicationId = all ? "" : required(p.applicationId, "application");
+        const pending = await pendingOnboarding(all ? p.schedule : undefined, all ? undefined : [applicationId], session);
+        if (!all && !pending.length) return { queued: 0, skipped: 0, reason: "This intern has no onboarding left to submit." };
+        const cutoff = Date.parse(now) - ONBOARDING_REMINDER_GAP_MS;
+        const due = pending.filter(item => !(Date.parse(item.lastReminderAt || "") > cutoff)).slice(0, MAX_ONBOARDING_REMINDERS);
+        for (const item of due) {
+          await offers.updateOne({ applicationId: item.applicationId, status: "Accepted" }, { $set: { onboardingReminderAt: now } }, opts);
+          await outbox.enqueue("applicantStatus", { applicationId: item.applicationId, status: "onboarding-reminder" }, session);
+          await auditDecision(audit, session, actor, "onboarding.reminded", item.applicationId);
+        }
+        const skipped = pending.length - due.length;
+        if (!all && !due.length) return { queued: 0, skipped, reason: "This intern was already reminded in the last 24 hours." };
+        return { queued: due.length, skipped, applicationIds: due.map(item => item.applicationId) };
       }
       if (method === "offer.extend") {
         staff(actor); const applicationId = required(p.applicationId, "application");

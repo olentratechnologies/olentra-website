@@ -26,6 +26,7 @@ const LABELS = {
   "team.restored": (detail) => `Restored team ${detail?.name || ""}`.trim(),
   "team.mentorSet": (detail) => detail?.mentorName ? `Made ${detail.mentorName} a team's mentor` : "Cleared a team's mentor",
   "team.settings": (detail) => `Set the usual team size to ${detail?.size ?? "?"}`,
+  "onboarding.reminded": () => "Sent an onboarding reminder",
   "quidlo.invite": (detail) => `Invited ${detail?.email || "an intern"} to Quidlo`,
   "quidlo.resend": (detail) => `Resent the Quidlo invitation to ${detail?.email || "an intern"}`,
   "quidlo.remove": (detail) => `Removed ${detail?.email || "an intern"} from Quidlo`,

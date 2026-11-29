@@ -254,6 +254,11 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         Number(currentOffer.currentVersion || 1) !== Number(pinned.version) || currentOffer.expiresOn !== pinned.expiresOn ||
         !currentOffer.expiresOn || currentOffer.expiresOn <= new Date().toISOString())) return { suppressed: true };
       if(status==="offer-reminder"&&!pinned)return {suppressed:true};
+      // An onboarding reminder is dropped once the intern has submitted, or is no longer interning.
+      if (status === "onboarding-reminder") {
+        const [form, intern] = await Promise.all([collection("onboarding").findOne({ applicationId }, { projection: { status: 1 } }), collection("interns").findOne({ applicationId }, { projection: { status: 1 } })]);
+        if (currentOffer?.status !== "Accepted" || ["Submitted", "Approved"].includes(String(form?.status)) || (intern && intern.status !== "Active")) return { suppressed: true };
+      }
       if(pinned && ["offer","instant-offer","offer-revised","offer-reminder"].includes(status)) {
         const expected=currentOffer?.pendingRevision?.version || currentOffer?.currentVersion || 1;
         if(Number(expected)!==Number(pinned.version))return {suppressed:true};

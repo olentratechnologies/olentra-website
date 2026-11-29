@@ -186,6 +186,23 @@ export function OfferReminderActions({ offer, applicationId, name, busy, setBusy
   </div>;
 }
 
+/** Emails one intern who accepted an offer but hasn't submitted onboarding. At most once a day. */
+function OnboardingReminderAction({ offer, applicationId, busy, setBusy }) {
+  const { commands, notify } = useInternship();
+  async function send() {
+    setBusy(true);
+    try {
+      const result = await commands.remindOnboarding(applicationId);
+      notify(result.ok ? (result.data.queued ? "Onboarding reminder queued." : result.data.reason) : result.error);
+      if (result.ok && result.data.queued) await commands.getApplication(applicationId);
+    } finally { setBusy(false); }
+  }
+  return <div className={styles.formActions}>
+    {offer.onboardingReminderAt && <span>Last onboarding reminder {new Date(offer.onboardingReminderAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}</span>}
+    <Button variant="secondary" disabled={busy} onClick={() => void send()}>Send onboarding reminder</Button>
+  </div>;
+}
+
 export function ApplicantWorkflow({ applicationId }) {
   const { data, account, commands, notify } = useInternship();
   const isAdmin = account?.staffRole === "admin";
@@ -566,6 +583,7 @@ export function ApplicantWorkflow({ applicationId }) {
             <h3>Enrollment checklist</h3>
             <StatusBadge status={onboarding?.status || "Not started"} />
           </div>
+          {offer?.status === "Accepted" && !["Submitted", "Approved"].includes(onboarding?.status) && <OnboardingReminderAction offer={offer} applicationId={applicationId} busy={busy} setBusy={setBusy} />}
           <ul className={styles.checklist}>
             <li data-complete={offer?.status === "Accepted"}>
               <CheckCircle2 size={17} />
