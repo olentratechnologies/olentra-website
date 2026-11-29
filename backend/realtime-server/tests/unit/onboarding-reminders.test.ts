@@ -107,3 +107,10 @@ test("the email is dropped at send time once the intern has submitted", async ()
   for (let i = 0; i < 3; i++) await domain.processOutbox();
   expect(sent.map(notice => [notice.to, notice.status])).toEqual([["none@x.test", "onboarding-reminder"]]);
 });
+
+test("remind all can be limited to chosen interns, ignoring anyone not pending", async () => {
+  const { lifecycle, queued } = setup();
+  expect(await lifecycle.execute("onboarding.remindAll", { applicationIds: ["none", "submitted", "none"] }, admin, key())).toEqual({ queued: 1, skipped: 0, applicationIds: ["none"] });
+  expect(queued.map(item => item.payload.applicationId)).toEqual(["none"]);
+  await expect(lifecycle.execute("onboarding.remindAll", { applicationIds: [] }, admin, key())).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+});

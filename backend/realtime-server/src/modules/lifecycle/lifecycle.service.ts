@@ -200,7 +200,10 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged 
         if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Admin access is required to send onboarding reminders.");
         const all = method === "onboarding.remindAll";
         const applicationId = all ? "" : required(p.applicationId, "application");
-        const pending = await pendingOnboarding(all ? p.schedule : undefined, all ? undefined : [applicationId], session);
+        // remindAll may name the interns to remind; otherwise it reminds everyone pending.
+        const chosen = all && Array.isArray(p.applicationIds) ? [...new Set(p.applicationIds.filter((id: unknown) => typeof id === "string" && id).map(String))] as string[] : null;
+        if (chosen && (!chosen.length || chosen.length > MAX_ONBOARDING_REMINDERS)) throw new DomainError("INVALID_REQUEST", "Choose who to remind.");
+        const pending = await pendingOnboarding(all ? p.schedule : undefined, all ? chosen ?? undefined : [applicationId], session);
         if (!all && !pending.length) return { queued: 0, skipped: 0, reason: "This intern has no onboarding left to submit." };
         const cutoff = Date.parse(now) - ONBOARDING_REMINDER_GAP_MS;
         const due = pending.filter(item => !(Date.parse(item.lastReminderAt || "") > cutoff)).slice(0, MAX_ONBOARDING_REMINDERS);

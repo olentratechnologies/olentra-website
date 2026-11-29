@@ -71,24 +71,67 @@
   background: #fff;
 }
 
-.reminderNames {
+.reminderToolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 0 0 10px;
+}
+.reminderList {
   display: grid;
-  gap: 4px;
-  max-height: 220px;
-  margin: 0 0 12px;
-  padding: 10px 14px 10px 28px;
+  max-height: 320px;
+  margin: 0 0 14px;
+  padding: 0;
   overflow: auto;
+  list-style: none;
   border: 1px solid var(--ad-border, #d4e0ff);
   border-radius: 10px;
+}
+.reminderList li + li {
+  border-top: 1px solid var(--ad-border, #d4e0ff);
+}
+.reminderList label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  cursor: pointer;
+}
+.reminderList li[data-disabled="true"] label {
+  cursor: default;
+  opacity: 0.55;
+}
+.reminderList input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--ad-blue, #2563eb);
+}
+.reminderList span {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
   font-size: 12.5px;
 }
+.reminderList small {
+  color: var(--ad-subtle, #7b91b7);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.reminderEmpty {
+  padding: 12px;
+  font-size: 12.5px;
+  color: var(--ad-subtle, #7b91b7);
+}
 .reminderNote {
-  margin: 0 0 14px;
+  margin: 0 auto 0 0;
   font-size: 12px;
   color: var(--ad-subtle, #4f6ba0);
 }
 .reminderActions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   gap: 8px;
 }

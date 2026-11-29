@@ -237,19 +237,44 @@ function OfferExport({ params, disabled }) {
   return <Button variant="secondary" onClick={() => void run()} disabled={disabled || busy}><ArrowDownToLine size={16} /> {busy ? "Exporting…" : "Export CSV"}</Button>;
 }
 
-/** "Remind incomplete onboarding": emails everyone who accepted but hasn't submitted onboarding, at most once a day each. */
+/**
+ * "Remind incomplete onboarding": a checklist of everyone who accepted but hasn't submitted onboarding.
+ * Everyone due starts ticked; anyone reminded in the last 24 hours can't be picked again yet.
+ */
 function OnboardingReminders({ view }) {
   const { commands, notify } = useDashboard();
   const pending = useInternQuery("onboarding.pending", scheduleParams(view));
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [search, setSearch] = useState("");
+  const [chosen, setChosen] = useState(() => new Set());
   const items = pending.data?.items || [];
-  const recent = items.filter((item) => item.lastReminderAt && Date.parse(item.lastReminderAt) > Date.now() - 86_400_000).length;
-  const due = items.length - recent;
+  const remindedToday = (item) => Boolean(item.lastReminderAt) && Date.parse(item.lastReminderAt) > Date.now() - 86_400_000;
+  const due = items.filter((item) => !remindedToday(item));
+  const term = search.trim().toLowerCase();
+  const shown = term ? items.filter((item) => `${item.name} ${item.email}`.toLowerCase().includes(term)) : items;
+  const shownDue = shown.filter((item) => !remindedToday(item));
+  const allShownChosen = shownDue.length > 0 && shownDue.every((item) => chosen.has(item.applicationId));
+
+  function openDialog() {
+    setChosen(new Set(due.map((item) => item.applicationId)));
+    setSearch("");
+    setOpen(true);
+  }
+  function toggle(id) {
+    setChosen((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+  }
+  function toggleShown() {
+    setChosen((current) => {
+      const next = new Set(current);
+      for (const item of shownDue) { if (allShownChosen) next.delete(item.applicationId); else next.add(item.applicationId); }
+      return next;
+    });
+  }
   async function send() {
     setBusy(true);
     try {
-      const result = await commands.remindOnboardingAll(scheduleParams(view));
+      const result = await commands.remindOnboardingAll({ ...scheduleParams(view), applicationIds: [...chosen] });
       if (!result.ok) { notify(typeof result.error === "string" ? result.error : "Couldn’t send the reminders."); return; }
       const { queued = 0, skipped = 0 } = result.data || {};
       notify(`Onboarding reminder sent to ${queued} ${queued === 1 ? "intern" : "interns"}.${skipped ? ` ${skipped} already reminded in the last 24 hours.` : ""}`);
@@ -257,20 +282,37 @@ function OnboardingReminders({ view }) {
       await pending.refresh();
     } finally { setBusy(false); }
   }
+  const count = chosen.size;
   return (
     <>
-      <Button variant="secondary" onClick={() => setOpen(true)} disabled={!pending.data || !items.length} title="Interns who accepted an offer but haven’t submitted onboarding">
+      <Button variant="secondary" onClick={openDialog} disabled={!pending.data || !items.length} title="Interns who accepted an offer but haven’t submitted onboarding">
         <BellRing size={15} /> Remind incomplete onboarding{pending.data ? ` (${items.length})` : ""}
       </Button>
-      <Modal open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }} title={`Remind ${due} ${due === 1 ? "intern" : "interns"} to finish onboarding?`} description="Each one gets the “Onboarding reminder” email with a link to their onboarding form. You can edit that email in Settings → Automated emails.">
-        <ul className={styles.reminderNames}>
-          {items.slice(0, 8).map((item) => <li key={item.applicationId}>{item.name || item.email} · {item.onboardingStatus}{item.lastReminderAt && Date.parse(item.lastReminderAt) > Date.now() - 86_400_000 ? " · reminded today" : ""}</li>)}
-          {items.length > 8 && <li>and {items.length - 8} more</li>}
+      <Modal open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }} title="Remind interns to finish onboarding" description="Tick who should get the “Onboarding reminder” email. You can edit that email in Settings → Automated emails.">
+        <div className={styles.reminderToolbar}>
+          <SearchBox value={search} onChange={setSearch} placeholder="Search name or email…" />
+          <label className={styles.checkRow}>
+            <input type="checkbox" checked={allShownChosen} disabled={!shownDue.length} onChange={toggleShown} /> Select all{term ? " shown" : ""}
+          </label>
+        </div>
+        <ul className={styles.reminderList}>
+          {shown.map((item) => {
+            const today = remindedToday(item);
+            return (
+              <li key={item.applicationId} data-disabled={today}>
+                <label>
+                  <input type="checkbox" checked={!today && chosen.has(item.applicationId)} disabled={today} onChange={() => toggle(item.applicationId)} />
+                  <span><strong>{item.name || item.email}</strong><small>{item.email} · {item.onboardingStatus}{today ? " · reminded in the last 24 hours" : ""}</small></span>
+                </label>
+              </li>
+            );
+          })}
+          {!shown.length && <li className={styles.reminderEmpty}>No one matches “{search}”.</li>}
         </ul>
-        {recent > 0 && <p className={styles.reminderNote}>{recent} {recent === 1 ? "was" : "were"} already reminded in the last 24 hours and will be skipped.</p>}
         <div className={styles.reminderActions}>
+          <span className={styles.reminderNote}>{count} of {due.length} selected</span>
           <Button variant="ghost" onClick={() => setOpen(false)} disabled={busy}>Cancel</Button>
-          <Button onClick={() => void send()} disabled={busy || !due}><BellRing size={15} /> {busy ? "Sending…" : `Send ${due} ${due === 1 ? "reminder" : "reminders"}`}</Button>
+          <Button onClick={() => void send()} disabled={busy || !count}><BellRing size={15} /> {busy ? "Sending…" : `Send ${count} ${count === 1 ? "reminder" : "reminders"}`}</Button>
         </div>
       </Modal>
     </>
