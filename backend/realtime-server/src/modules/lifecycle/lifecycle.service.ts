@@ -86,6 +86,10 @@ export function internLinks(links: unknown, applicationId: string) {
 /** One onboarding reminder per intern per day; one click reminds at most this many. */
 const ONBOARDING_REMINDER_GAP_MS = 24 * 3600_000;
 const MAX_ONBOARDING_REMINDERS = 500;
+/** The email log names entries after the automated email. */
+const ONBOARDING_REMINDER_LABEL = "Onboarding reminder";
+/** queued → retrying → sent | failed; skipped when the intern submitted before it went out. */
+type ReminderDelivery = { status: "queued" | "retrying" | "sent" | "failed" | "skipped"; queuedAt: string; at: string; error: string | null };
 
 export function createLifecycle({ collection, transact, outbox, onResumeChanged }: { collection: (name: string) => Collection<Row>; transact: Tx; outbox: Pick<Outbox, "enqueue" | "enqueueMany">; onResumeChanged?: (applicationId: string, fileId: string, session: ClientSession) => Promise<void> }) {
   const applications = collection("applications"), accounts = collection("accounts"), programs = collection("programs"), settings = collection("settings"), files = collection("files");
@@ -123,11 +127,23 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged 
     const opts = session ? { session } : {};
     const accepted = await offers.find({ status: "Accepted", ...(ids ? { applicationId: { $in: ids } } : {}) }, { ...opts, projection: { applicationId: 1, startOn: 1, onboardingReminderAt: 1, route: 1 } }).limit(20_000).toArray();
     const appIds = accepted.map(row => String(row.applicationId));
-    const [apps, forms, internRows] = await Promise.all([
+    const [apps, forms, internRows, queuedRows, loggedRows] = await Promise.all([
       applications.find({ _id: { $in: appIds } }, { ...opts, projection: { name: 1, email: 1, schedule: 1, status: 1 } }).toArray(),
       onboarding.find({ applicationId: { $in: appIds } }, { ...opts, projection: { applicationId: 1, status: 1 } }).toArray(),
       interns.find({ applicationId: { $in: appIds } }, { ...opts, projection: { applicationId: 1, status: 1 } }).toArray(),
+      // How the latest reminder went: the email queue keeps a week of rows, the email log keeps final results.
+      collection("outbox").find({ type: "applicantStatus", "payload.status": "onboarding-reminder", "payload.applicationId": { $in: appIds } }, { ...opts, projection: { payload: 1, status: 1, attempts: 1, lastError: 1, createdAt: 1, sentAt: 1 } }).toArray(),
+      collection("email_log").find({ applicationId: { $in: appIds }, label: ONBOARDING_REMINDER_LABEL }, { ...opts, projection: { applicationId: 1, status: 1, error: 1, at: 1 } }).toArray(),
     ]);
+    const delivery = new Map<string, ReminderDelivery>();
+    const keep = (applicationId: string, next: ReminderDelivery) => { const current = delivery.get(applicationId); if (!current || next.queuedAt > current.queuedAt) delivery.set(applicationId, next); };
+    const iso = (value: unknown) => value instanceof Date ? value.toISOString() : typeof value === "string" ? value : "";
+    for (const row of loggedRows) keep(String(row.applicationId), { status: row.status === "failed" ? "failed" : "sent", queuedAt: iso(row.at), at: iso(row.at), error: row.error ? String(row.error) : null });
+    for (const row of queuedRows) {
+      const status = row.status === "sent" ? "sent" : row.status === "failed" ? "failed" : row.status === "superseded" ? "skipped" : row.attempts > 0 ? "retrying" : "queued";
+      keep(String(row.payload?.applicationId), { status, queuedAt: iso(row.createdAt), at: iso(row.sentAt) || iso(row.createdAt), error: status === "failed" || status === "retrying" ? String(row.lastError || "") || null : null });
+    }
+    const cutoff = Date.now() - ONBOARDING_REMINDER_GAP_MS;
     const appBy = new Map(apps.map(row => [String(row._id), row])), formBy = new Map(forms.map(row => [String(row.applicationId), row])), internBy = new Map(internRows.map(row => [String(row.applicationId), row]));
     const wanted = schedule === "full_time" || schedule === "part_time" ? schedule : null;
     return accepted.flatMap(offer => {
@@ -136,7 +152,11 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged 
       if (intern && intern.status !== "Active") return [];
       if (form && ["Submitted", "Approved"].includes(String(form.status))) return [];
       if (wanted && app.schedule !== wanted) return [];
-      return [{ applicationId, name: String(app.name || ""), email: String(app.email), scheduleId: String(app.schedule || ""), startOn: typeof offer.startOn === "string" ? offer.startOn : null, onboardingStatus: form ? String(form.status) : "Not started", lastReminderAt: typeof offer.onboardingReminderAt === "string" ? offer.onboardingReminderAt : null }];
+      const lastReminderAt = typeof offer.onboardingReminderAt === "string" ? offer.onboardingReminderAt : null;
+      const lastDelivery = delivery.get(applicationId) ?? null;
+      // A reminder that failed can be sent again straight away; otherwise once a day.
+      const remindedRecently = Date.parse(lastReminderAt || "") > cutoff && lastDelivery?.status !== "failed";
+      return [{ applicationId, name: String(app.name || ""), email: String(app.email), scheduleId: String(app.schedule || ""), startOn: typeof offer.startOn === "string" ? offer.startOn : null, onboardingStatus: form ? String(form.status) : "Not started", lastReminderAt, remindedRecently, delivery: lastDelivery }];
     }).sort((a, b) => a.name.localeCompare(b.name));
   }
   async function active(applicationId: string, session: ClientSession) {
@@ -205,8 +225,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged 
         if (chosen && (!chosen.length || chosen.length > MAX_ONBOARDING_REMINDERS)) throw new DomainError("INVALID_REQUEST", "Choose who to remind.");
         const pending = await pendingOnboarding(all ? p.schedule : undefined, all ? chosen ?? undefined : [applicationId], session);
         if (!all && !pending.length) return { queued: 0, skipped: 0, reason: "This intern has no onboarding left to submit." };
-        const cutoff = Date.parse(now) - ONBOARDING_REMINDER_GAP_MS;
-        const due = pending.filter(item => !(Date.parse(item.lastReminderAt || "") > cutoff)).slice(0, MAX_ONBOARDING_REMINDERS);
+        const due = pending.filter(item => !item.remindedRecently).slice(0, MAX_ONBOARDING_REMINDERS);
         for (const item of due) {
           await offers.updateOne({ applicationId: item.applicationId, status: "Accepted" }, { $set: { onboardingReminderAt: now } }, opts);
           await outbox.enqueue("applicantStatus", { applicationId: item.applicationId, status: "onboarding-reminder" }, session);

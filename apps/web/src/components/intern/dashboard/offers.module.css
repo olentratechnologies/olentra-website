@@ -135,3 +135,50 @@
   justify-content: flex-end;
   gap: 8px;
 }
+
+.deliverySummary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 12px;
+  font-size: 12px;
+  color: var(--ad-subtle, #4f6ba0);
+}
+.deliverySummary > button {
+  margin-left: auto;
+}
+.deliveryCell {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+  margin-left: auto;
+  text-align: right;
+}
+.deliveryError {
+  max-width: 200px;
+  color: var(--ad-danger, #cb3e67) !important;
+}
+.delivery {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--ad-panel-alt, #edf3ff);
+  color: var(--ad-subtle, #4f6ba0);
+}
+.delivery[data-status="sent"] {
+  background: var(--ad-success-bg, #cef2e3);
+  color: var(--ad-success, #159c75);
+}
+.delivery[data-status="queued"],
+.delivery[data-status="retrying"] {
+  background: var(--ad-warning-bg, #ffead7);
+  color: var(--ad-warning, #db7b28);
+}
+.delivery[data-status="failed"] {
+  background: var(--ad-danger-bg, #ffe0ea);
+  color: var(--ad-danger, #d94b78);
+}

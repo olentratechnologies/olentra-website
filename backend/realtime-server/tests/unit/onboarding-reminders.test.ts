@@ -54,8 +54,8 @@ test("lists only interns who accepted, haven't submitted onboarding and are stil
   const result = await lifecycle.execute("onboarding.pending", {}, admin, "");
   expect(result.count).toBe(2);
   expect(result.items).toEqual([
-    { applicationId: "draft", name: "Dara Draft", email: "dara@intern.test", scheduleId: "full_time", startOn: "2026-12-07", onboardingStatus: "Draft", lastReminderAt: null },
-    { applicationId: "none", name: "Nia None", email: "nia@intern.test", scheduleId: "part_time", startOn: "2026-12-07", onboardingStatus: "Not started", lastReminderAt: null },
+    { applicationId: "draft", name: "Dara Draft", email: "dara@intern.test", scheduleId: "full_time", startOn: "2026-12-07", onboardingStatus: "Draft", lastReminderAt: null, remindedRecently: false, delivery: null },
+    { applicationId: "none", name: "Nia None", email: "nia@intern.test", scheduleId: "part_time", startOn: "2026-12-07", onboardingStatus: "Not started", lastReminderAt: null, remindedRecently: false, delivery: null },
   ]);
   expect((await lifecycle.execute("onboarding.pending", { schedule: "part_time" }, admin, "")).items.map((item: any) => item.applicationId)).toEqual(["none"]);
 });
@@ -113,4 +113,31 @@ test("remind all can be limited to chosen interns, ignoring anyone not pending",
   expect(await lifecycle.execute("onboarding.remindAll", { applicationIds: ["none", "submitted", "none"] }, admin, key())).toEqual({ queued: 1, skipped: 0, applicationIds: ["none"] });
   expect(queued.map(item => item.payload.applicationId)).toEqual(["none"]);
   await expect(lifecycle.execute("onboarding.remindAll", { applicationIds: [] }, admin, key())).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+});
+
+test("each pending intern shows how their latest reminder went, and failed ones can be sent again", async () => {
+  const { lifecycle, store } = setup();
+  const day = (hoursAgo: number) => new Date(Date.now() - hoursAgo * 3600_000);
+  const offer = (id: string) => store.collection("offers").rows.find(row => row.applicationId === id)!;
+  offer("draft").onboardingReminderAt = day(1).toISOString();
+  offer("none").onboardingReminderAt = day(2).toISOString();
+  store.seed("outbox", [
+    { _id: "MAIL-old", type: "applicantStatus", payload: { applicationId: "draft", status: "onboarding-reminder" }, status: "sent", attempts: 1, createdAt: day(30), sentAt: day(30) },
+    { _id: "MAIL-new", type: "applicantStatus", payload: { applicationId: "draft", status: "onboarding-reminder" }, status: "pending", attempts: 2, lastError: "SMTP timeout", createdAt: day(1) },
+    { _id: "MAIL-none", type: "applicantStatus", payload: { applicationId: "none", status: "onboarding-reminder" }, status: "failed", attempts: 6, lastError: "Mailbox unavailable", createdAt: day(2) },
+    { _id: "MAIL-other", type: "applicantStatus", payload: { applicationId: "none", status: "offer-manual-reminder" }, status: "sent", createdAt: day(0.5) },
+  ]);
+  store.seed("email_log", [{ _id: "MAIL-older", applicationId: "none", label: "Onboarding reminder", status: "sent", at: day(200) }]);
+  const items = Object.fromEntries((await lifecycle.execute("onboarding.pending", {}, admin, "")).items.map((item: any) => [item.applicationId, item]));
+  expect(items.draft).toMatchObject({ remindedRecently: true, delivery: { status: "retrying", error: "SMTP timeout" } });
+  expect(items.none).toMatchObject({ remindedRecently: false, delivery: { status: "failed", error: "Mailbox unavailable" } });
+  // Only the failed one goes out again today.
+  expect(await lifecycle.execute("onboarding.remindAll", {}, admin, key())).toMatchObject({ queued: 1, skipped: 1, applicationIds: ["none"] });
+});
+
+test("a reminder that is only in the email log still shows as sent", async () => {
+  const { lifecycle, store } = setup();
+  store.seed("email_log", [{ _id: "MAIL-1", applicationId: "draft", label: "Onboarding reminder", status: "sent", at: new Date("2026-11-01T10:00:00Z") }]);
+  const draft = (await lifecycle.execute("onboarding.pending", {}, admin, "")).items.find((item: any) => item.applicationId === "draft");
+  expect(draft.delivery).toEqual({ status: "sent", queuedAt: "2026-11-01T10:00:00.000Z", at: "2026-11-01T10:00:00.000Z", error: null });
 });

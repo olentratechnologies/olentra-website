@@ -237,6 +237,29 @@ function OfferExport({ params, disabled }) {
   return <Button variant="secondary" onClick={() => void run()} disabled={disabled || busy}><ArrowDownToLine size={16} /> {busy ? "Exporting…" : "Export CSV"}</Button>;
 }
 
+const DELIVERY_LABELS = { queued: "Queued", retrying: "Retrying", sent: "Sent", failed: "Failed", skipped: "Not sent" };
+const DELIVERY_ORDER = ["failed", "retrying", "queued", "sent", "skipped"];
+const DELIVERY_HELP = {
+  queued: "Waiting to be sent; usually goes out within a few seconds.",
+  retrying: "The mail server refused it; trying again automatically.",
+  sent: "Accepted by our mail server.",
+  failed: "Couldn’t be sent after several tries. You can send it again.",
+  skipped: "Not sent because the intern submitted onboarding first.",
+};
+
+/** How the intern's latest onboarding reminder went. */
+function DeliveryBadge({ delivery }) {
+  if (!delivery) return <span className={styles.delivery} data-status="none">Never reminded</span>;
+  const when = delivery.at ? new Date(delivery.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "";
+  return (
+    <span className={styles.deliveryCell} title={[DELIVERY_HELP[delivery.status], delivery.error].filter(Boolean).join(" ")}>
+      <span className={styles.delivery} data-status={delivery.status}>{DELIVERY_LABELS[delivery.status]}</span>
+      {when && <small>{when}</small>}
+      {delivery.error && <small className={styles.deliveryError}>{delivery.error}</small>}
+    </span>
+  );
+}
+
 /**
  * "Remind incomplete onboarding": a checklist of everyone who accepted but hasn't submitted onboarding.
  * Everyone due starts ticked; anyone reminded in the last 24 hours can't be picked again yet.
@@ -249,7 +272,16 @@ function OnboardingReminders({ view }) {
   const [search, setSearch] = useState("");
   const [chosen, setChosen] = useState(() => new Set());
   const items = pending.data?.items || [];
-  const remindedToday = (item) => Boolean(item.lastReminderAt) && Date.parse(item.lastReminderAt) > Date.now() - 86_400_000;
+  const remindedToday = (item) => item.remindedRecently === true;
+  const deliveryCounts = items.reduce((totals, item) => { if (item.delivery) totals[item.delivery.status] = (totals[item.delivery.status] || 0) + 1; return totals; }, {});
+  const inFlight = Boolean(deliveryCounts.queued || deliveryCounts.retrying);
+  const { refresh } = pending;
+  // While the dialog is open and emails are still going out, check again every few seconds.
+  useEffect(() => {
+    if (!open || !inFlight) return undefined;
+    const timer = setInterval(() => { void refresh(); }, 5000);
+    return () => clearInterval(timer);
+  }, [open, inFlight, refresh]);
   const due = items.filter((item) => !remindedToday(item));
   const term = search.trim().toLowerCase();
   const shown = term ? items.filter((item) => `${item.name} ${item.email}`.toLowerCase().includes(term)) : items;
@@ -277,8 +309,8 @@ function OnboardingReminders({ view }) {
       const result = await commands.remindOnboardingAll({ ...scheduleParams(view), applicationIds: [...chosen] });
       if (!result.ok) { notify(typeof result.error === "string" ? result.error : "Couldn’t send the reminders."); return; }
       const { queued = 0, skipped = 0 } = result.data || {};
-      notify(`Onboarding reminder sent to ${queued} ${queued === 1 ? "intern" : "interns"}.${skipped ? ` ${skipped} already reminded in the last 24 hours.` : ""}`);
-      setOpen(false);
+      notify(`Onboarding reminder queued for ${queued} ${queued === 1 ? "intern" : "interns"}.${skipped ? ` ${skipped} already reminded in the last 24 hours.` : ""} Delivery status appears in the list within a minute.`);
+      setChosen(new Set());
       await pending.refresh();
     } finally { setBusy(false); }
   }
@@ -286,9 +318,15 @@ function OnboardingReminders({ view }) {
   return (
     <>
       <Button variant="secondary" onClick={openDialog} disabled={!pending.data || !items.length} title="Interns who accepted an offer but haven’t submitted onboarding">
-        <BellRing size={15} /> Remind incomplete onboarding{pending.data ? ` (${items.length})` : ""}
+        <BellRing size={15} /> Remind incomplete onboarding{pending.data ? ` (${items.length}${deliveryCounts.failed ? ` · ${deliveryCounts.failed} failed` : ""})` : ""}
       </Button>
       <Modal open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }} title="Remind interns to finish onboarding" description="Tick who should get the “Onboarding reminder” email. You can edit that email in Settings → Automated emails.">
+        <div className={styles.deliverySummary} role="status">
+          <span>Latest reminders:</span>
+          {DELIVERY_ORDER.filter((status) => deliveryCounts[status]).map((status) => <span key={status} className={styles.delivery} data-status={status}>{deliveryCounts[status]} {DELIVERY_LABELS[status].toLowerCase()}</span>)}
+          {!Object.keys(deliveryCounts).length && <span>none sent yet</span>}
+          <Button variant="ghost" onClick={() => void pending.refresh()} disabled={pending.refreshing}>{pending.refreshing ? "Refreshing…" : "Refresh"}</Button>
+        </div>
         <div className={styles.reminderToolbar}>
           <SearchBox value={search} onChange={setSearch} placeholder="Search name or email…" />
           <label className={styles.checkRow}>
@@ -303,6 +341,7 @@ function OnboardingReminders({ view }) {
                 <label>
                   <input type="checkbox" checked={!today && chosen.has(item.applicationId)} disabled={today} onChange={() => toggle(item.applicationId)} />
                   <span><strong>{item.name || item.email}</strong><small>{item.email} · {item.onboardingStatus}{today ? " · reminded in the last 24 hours" : ""}</small></span>
+                  <DeliveryBadge delivery={item.delivery} />
                 </label>
               </li>
             );
