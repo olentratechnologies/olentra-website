@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Markdown from "react-markdown";
-import { ArrowDownToLine, ArrowUpRight, ClipboardList, ExternalLink, FilePenLine, Github, Globe, PlayCircle } from "lucide-react";
+import { ArrowDownToLine, ArrowUpRight, ClipboardList, ExternalLink, FilePenLine, Github, Globe, PlayCircle, Send } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { useInternQuery, useInternSearch } from "../useInternQuery";
 import QueryStatus from "./QueryStatus";
@@ -40,6 +40,7 @@ export default function AssignmentsPage() {
   const [editingBrief, setEditingBrief] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const query = useInternQuery("assessment.list", schedule === "all" ? {} : { schedule }, { enabled: isAdmin });
+  const eligible = useInternQuery("assessment.eligible", schedule === "all" ? {} : { schedule }, { enabled: isAdmin });
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(timer); }, []);
   const data = query.data;
   const items = useMemo(() => (data?.items || []).filter((item) =>
@@ -63,10 +64,11 @@ export default function AssignmentsPage() {
 
   return (
     <div className={common.page}>
-      <PageHeader title="Day-1 assignments" description="The 24-hour assignment for interns who accepted their offer: hand-ins, scores and decisions. Send it from Offers → Accepted.">
+      <PageHeader title="Day-1 assignments" description="The 24-hour assignment for interns who accepted their offer: hand-ins, scores and decisions.">
+        <AssignAll eligible={eligible} onSent={() => query.refresh()} />
         <Button variant="secondary" onClick={() => setEditingBrief(true)}><FilePenLine size={16} /> Edit brief</Button>
         <Button variant="secondary" onClick={exportRows} disabled={!items.length}><ArrowDownToLine size={16} /> Export CSV</Button>
-        <Link href="/intern/dashboard/offers" className={styles.headerLink}>Send from Offers <ArrowUpRight size={13} /></Link>
+        <Link href="/intern/dashboard/offers" className={styles.headerLink} title="Offers → Accepted → Send Day-1 assignment lets you pick who gets it">Pick who gets it <ArrowUpRight size={13} /></Link>
       </PageHeader>
       <QueryStatus query={query} label="assignments" compact />
       <StatCards items={[
@@ -91,7 +93,7 @@ export default function AssignmentsPage() {
         </div>
         <QueryStatus query={query} label="assignments" />
         {data && !items.length ? (
-          <EmptyState title={data.total ? "No assignments match" : "No assignments sent yet"} description={data.total ? "Try another status, decision or search." : "Send the Day-1 assignment from Offers → Accepted → Send Day-1 assignment."} />
+          <EmptyState title={data.total ? "No assignments match" : "No assignments sent yet"} description={data.total ? "Try another status, decision or search." : "Click “Assign & email all” to give every intern who accepted their offer the assignment and email them."} />
         ) : (
           <div className={common.tableWrap}>
             <table className={common.table}>
@@ -150,6 +152,45 @@ export default function AssignmentsPage() {
       {selected && <ReviewDialog item={selected} criteria={data?.criteria || []} onClose={() => setReviewing(null)} onSaved={() => query.refresh()} now={now} />}
       {editingBrief && <BriefDialog onClose={() => setEditingBrief(false)} />}
     </div>
+  );
+}
+
+/** Server limit per request; larger batches go in several requests. */
+const SEND_CHUNK = 500;
+
+/**
+ * One click: every intern with an accepted offer who doesn't have the assignment yet gets it,
+ * with their own 24-hour deadline, and the "Day-1 assignment" email is queued for each.
+ */
+function AssignAll({ eligible, onSent }) {
+  const { commands, notify } = useDashboard();
+  const [busy, setBusy] = useState(false);
+  const pending = (eligible.data?.items || []).filter((item) => !item.sentAt);
+  async function send() {
+    if (busy || !pending.length) return;
+    setBusy(true);
+    let sent = 0, dueAt = null;
+    const skipped = [];
+    try {
+      const ids = pending.map((item) => item.applicationId);
+      for (let start = 0; start < ids.length; start += SEND_CHUNK) {
+        const result = await commands.sendAssessments({ applicationIds: ids.slice(start, start + SEND_CHUNK) });
+        if (!result.ok) { notify(`${typeof result.error === "string" ? result.error : "Couldn’t send the assignment."}${sent ? ` ${sent} sent before it stopped.` : ""}`); return; }
+        sent += result.data.sent || 0;
+        dueAt = result.data.dueAt || dueAt;
+        skipped.push(...(result.data.skipped || []));
+      }
+      notify(`Day-1 assignment given to ${sent} ${sent === 1 ? "intern" : "interns"}${dueAt ? `, due ${when(dueAt)}` : ""}. The emails are going out now.${skipped.length ? ` ${skipped.length} skipped: ${skipped[0].reason}` : ""}`);
+    } finally {
+      setBusy(false);
+      await Promise.all([eligible.refresh(), onSent()]);
+    }
+  }
+  if (!eligible.data) return <Button disabled><Send size={16} /> Assign & email all</Button>;
+  return (
+    <Button onClick={() => void send()} disabled={busy || !pending.length} title={pending.length ? `Give the Day-1 assignment to all ${pending.length} interns who accepted their offer and don’t have it yet, and email each one. Each gets 24 hours from now.` : "Everyone who accepted an offer already has the assignment."}>
+      <Send size={16} /> {busy ? "Sending…" : pending.length ? `Assign & email all (${pending.length})` : "Everyone has it"}
+    </Button>
   );
 }
 
