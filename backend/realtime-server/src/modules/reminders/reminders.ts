@@ -9,6 +9,8 @@ type Tx = <T>(key: string, actor: Principal | null, input: unknown, fn: (session
 type Row = Document & { _id: string };
 export const REVIEW_AFTER_DAYS = 3;
 const DAY = 86_400_000;
+/** Offers that expired within this long get the "offer expired" email. */
+export const EXPIRED_NOTICE_WINDOW_MS = 2 * DAY;
 
 /** Monday, 9am or later, India time: when the weekly digest goes out. */
 export function isDigestTime(now: Date) {
@@ -21,13 +23,14 @@ export function isDigestTime(now: Date) {
  * and each reminder is marked sent so it goes out once:
  * - interview reminders to applicants ~24 hours ahead (always on)
  * - offer deadline reminders ~24 hours before an unanswered offer or revision closes (always on)
+ * - an "offer expired" email once an unanswered offer's deadline passes (always on)
  * - review reminders for applications waiting 3+ days (setting: reviewReminder)
  * - Monday digest for admins (setting: weeklyDigest)
  */
 export async function runReminders({ collection, outbox, transact, now = new Date() }: { collection: (name: string) => Collection<Row>; outbox: Outbox; transact: Tx; now?: Date }) {
   const applications = collection("applications"), interviews = collection("interviews"), accounts = collection("accounts"), settings = collection("settings"), tasks = collection("tasks");
   const config = await settings.findOne({ _id: "program" }, { projection: { reviewReminder: 1, weeklyDigest: 1, lastDigestWeek: 1 } });
-  const sent = { interviews: 0, offers: 0, reviews: 0, digests: 0 };
+  const sent = { interviews: 0, offers: 0, expired: 0, reviews: 0, digests: 0 };
   const admins = async () => (await accounts.find({ role: "company", staffRole: "admin", disabled: { $ne: true } }, { projection: { email: 1, name: 1 } }).toArray()).filter(row => typeof row.email === "string" && row.email);
 
   const dueTasks = tasks.find({ status: "Todo", reminderDueAt: { $type: "string", $lte: now.toISOString() }, reminderQueued: { $ne: true } });
@@ -79,6 +82,22 @@ export async function runReminders({ collection, outbox, transact, now = new Dat
       return true;
     });
     if (queued) sent.offers++;
+  }
+
+  // Offer expired: one email per deadline, for offers that closed unanswered in the last two days.
+  // The window keeps offers that expired long before this existed from all being emailed at once.
+  const expired = await offers.find({ status: "Sent", expiresOn: { $type: "string", $lte: nowIso, $gt: new Date(now.getTime() - EXPIRED_NOTICE_WINDOW_MS).toISOString() } }).limit(100).toArray();
+  for (const offer of expired) {
+    const deadline = String(offer.expiresOn), version = Number(offer.currentVersion || 1);
+    if (offer.expiredNoticeFor === deadline) continue;
+    const key = createHash("sha256").update(`offer-expired:${offer._id}:${version}:${deadline}`).digest("hex");
+    const queued = await transact(key, null, { offerId: offer._id, version, deadline }, async session => {
+      const claimed = await offers.updateOne({ _id: offer._id, status: "Sent", expiresOn: deadline, expiredNoticeFor: { $ne: deadline } }, { $set: { expiredNoticeFor: deadline, expiredNoticeAt: nowIso } }, { session });
+      if (!claimed.modifiedCount) return false;
+      await outbox.enqueue("applicantStatus", { applicationId: String(offer.applicationId), status: "offer-expired", offerVersion: String(version), offerSnapshot: JSON.stringify({ ...offer, version }) }, session);
+      return true;
+    });
+    if (queued) sent.expired++;
   }
 
   // Review reminders: one email per reviewer listing what's waiting on them.

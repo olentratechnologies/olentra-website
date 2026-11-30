@@ -62,6 +62,8 @@ test("each open offer or revision gets one reminder per deadline", async () => {
   const queued: any[] = [];
   const offers = {
     find: (filter: any) => {
+      // The "offer expired" pass looks for past deadlines; none of these rows has one.
+      if (!filter.$or) return { limit: () => ({ toArray: async () => [] }) };
       expect(filter.$or[0]).toMatchObject({ status: "Sent", expiresOn: { $gt: now.toISOString(), $lte: "2030-01-21T00:00:00.000Z" } });
       return { limit: () => ({ toArray: async () => rows.map(row => ({ ...row })) }) };
     },
