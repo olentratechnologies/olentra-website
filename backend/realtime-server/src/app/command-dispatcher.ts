@@ -39,6 +39,7 @@ import { DEFAULT_RUBRIC, createReviews, type Criterion } from "../modules/review
 import { HAS_VIDEO_BACKFILL, applicationSort, hasVideoLink, videoFilter } from "../modules/applications/video-filter";
 import { createOutbox, OUTBOX_MAX_ATTEMPTS, PermanentOutboxError, type OutboxRow } from "../modules/outbox/outbox";
 import { emailProgress } from "../modules/outbox/email-progress";
+import { createRejections } from "../modules/applications/rejections";
 import { normalizeSkills } from "../modules/applications/skills";
 import { linkedinKey } from "../modules/applications/duplicates";
 import { auditDecision } from "../modules/audit/decision-audit";
@@ -240,10 +241,10 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     } finally { await session.endSession(); }
   }
   /** Builds and sends one status email; throws when it can't be delivered (the outbox retries). */
-  async function deliverApplicantStatus(applicationId: string, status: ApplicantStatusNotice["status"], certificateNumber?: string, offerSnapshot?: string) {
+  async function deliverApplicantStatus(applicationId: string, status: ApplicantStatusNotice["status"], certificateNumber?: string, offerSnapshot?: string, force = false) {
     if (!activeHooks?.sendApplicantStatus) throw new Error("No email sender is configured.");
     {
-      const application = await applications.findOne({ _id: applicationId }, { projection: { email: 1, name: 1, program: 1, college: 1, duration: 1 } });
+      const application = await applications.findOne({ _id: applicationId }, { projection: { email: 1, name: 1, program: 1, college: 1, duration: 1, status: 1 } });
       if (!application) throw new Error(`Application ${applicationId} was not found after its status changed.`);
       const currentOffer = await collection("offers").findOne({applicationId});
       let pinned = offerSnapshot ? JSON.parse(offerSnapshot) : null;
@@ -273,8 +274,13 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       }
       const schedule = pinned || currentOffer;
       if (status === "rejected") {
-        const preferences = await settings.findOne({ _id: "program" }, { projection: { rejectionEmails: 1 } });
-        if (preferences?.rejectionEmails !== true) return { suppressed: true };
+        // Not sent if the decision was changed before it went out.
+        if (application.status !== "Rejected") return { suppressed: true };
+        // "Reject unprocessed applications" sends it on purpose (force); otherwise only when the Settings switch is on.
+        if (!force) {
+          const preferences = await settings.findOne({ _id: "program" }, { projection: { rejectionEmails: 1 } });
+          if (preferences?.rejectionEmails !== true) return { suppressed: true };
+        }
       }
       let pdfAttachment: { filename: string; content: Buffer; contentType: string } | undefined;
       if (["offer-accepted","offer-revision-accepted","direct-enrolled"].includes(status)) {
@@ -328,10 +334,17 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   const feedback = createFeedback({ collection, transact });
   const staffManagement = createStaffManagement({ collection, transact, client });
   const resumeAccess = createResumeAccess({ applications, files });
+  const rejections = createRejections({
+    collection,
+    transact,
+    enqueue: (payload, session) => outbox.enqueue("applicantStatus", payload, session),
+    update: (params, actor, key) => execute("application.update", params, actor, key),
+  });
   async function execute(method: string, params: Record<string, any> = {}, actor: Principal | null = null, key = ""): Promise<any> {
     if (actor?.role === "company") authorizeStaff(method, params, actor);
     if (staffManagement.supports(method)) return staffManagement.execute(method, params, actor, key);
     if (resumeAccess.supports(method)) return resumeAccess.execute(params, actor);
+    if (rejections.supports(method)) return rejections.execute(method, params, actor, key);
     if (actor?.role === "company" && !isAdmin(actor) && (method === "message.list" || method === "message.send")) {
       const application = await applications.findOne({ _id: str(params.applicationId) }, { projection: { status: 1 } });
       if (!application || !can(actor, application.status === "Joined" ? "messages.interns" : "messages.applicants")) throw new DomainError("FORBIDDEN", "Your role cannot access this conversation.");
@@ -697,7 +710,9 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
           let from = existing.status;
           for (const step of steps) { if (step === from) continue; await auditDecision(collection("staff_audit"), session, actor, "application.status", applicationId, { from, to: step }); from = step; }
           const emailStatus = ({ Shortlisted: "shortlisted", Selected: "selected", Rejected: "rejected" } as const)[status as "Shortlisted" | "Selected" | "Rejected"];
-          if (emailStatus) await outbox.enqueue("applicantStatus", { applicationId, status: emailStatus }, session);
+          // An admin's bulk rejection can send the rejection email even with the Settings switch off.
+          const force = emailStatus === "rejected" && params.sendRejectionEmail === true && isAdmin(actor);
+          if (emailStatus) await outbox.enqueue("applicantStatus", { applicationId, status: emailStatus, ...(force ? { force: "1" } : {}) }, session);
         }
         if (status) await collection("notifications").insertOne({ _id: id("NTF"), recipientRole: "intern", applicationId, title: "Application status updated", body: `Your application is now ${status}.`, href: "/intern/portal/application", createdOn: now.toISOString() }, { session });
         await events.insertOne({ _id: id("EVT"), type: "application.updated", applicationIds: [applicationId], createdAt: now }, { session });
@@ -952,7 +967,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
           throw error;
         }
       } else if (row.type === "applicantStatus") {
-        return deliverApplicantStatus(String(row.payload.applicationId), row.payload.status as ApplicantStatusNotice["status"], row.payload.certificateNumber || undefined, row.payload.offerSnapshot);
+        return deliverApplicantStatus(String(row.payload.applicationId), row.payload.status as ApplicantStatusNotice["status"], row.payload.certificateNumber || undefined, row.payload.offerSnapshot, row.payload.force === "1");
       } else throw new Error(`Unknown outbox type ${String(row.type)}`);
     }, limit, (row, outcome, error) => emailLog.recordOutbox(row, outcome, error));
   }

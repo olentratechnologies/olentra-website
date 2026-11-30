@@ -203,3 +203,23 @@
   gap: 6px;
   flex-wrap: wrap;
 }
+
+.runProgress {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+  font-size: 12px;
+  color: var(--ad-subtle, #4f6ba0);
+}
+.runProgress > div {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--ad-panel-alt, #edf3ff);
+}
+.runProgress > div > span {
+  display: block;
+  height: 100%;
+  background: var(--ad-blue, #2563eb);
+  transition: width 0.4s ease;
+}

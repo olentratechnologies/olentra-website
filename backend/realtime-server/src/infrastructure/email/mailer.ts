@@ -156,7 +156,7 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
     if (offerHelp) body = body.split(LEGACY_LATER_START).join("").replace(/\n{3,}/g, "\n\n").trim();
     const details: string[] = [], buttons: { label: string; url: string }[] = [];
     const attachments: Attachment[] = [];
-    if(id !== "application-received" && !id.startsWith("interview-") && id!=="signin") {
+    if(id !== "application-received" && id !== "rejected" && !id.startsWith("interview-") && id!=="signin") {
       const schedule=options.schedule;
       if(schedule?.startOn && schedule?.endOn) {
         if(schedule.historical)details.push("This message records an earlier offer version. Your current accepted terms are available in Certificates & Documents.");
@@ -322,13 +322,7 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
       return sendEmail(to, subject, html, text);
     },
 
-    async sendApplicantStatus(options: ApplicantStatusEmailOptions): Promise<SendResult> {
-      if (options.status !== "rejected") return automated(options.status, options);
-      const subject = `Update on your Olentra internship application (${options.programName})`;
-      const body = `Hi ${options.name},\n\nThank you for taking the time to apply to Olentra Technologies and sharing your background with us. After careful consideration, we are unable to offer you an internship position for this cohort. We received a tremendous number of outstanding applications and had to make difficult decisions. We truly appreciate your interest in Olentra, wish you continued success in your learning and career, and warmly invite you to stay connected with us on LinkedIn and re-apply in future cohorts.`;
-      const html = renderInternshipEmail({ title: subject, preheader: subject, content: emailMessage(body) });
-      return sendEmail(options.to, subject, html, body);
-    },
+    async sendApplicantStatus(options: ApplicantStatusEmailOptions): Promise<SendResult> { return automated(options.status, options); },
     async sendApplicationConfirmation(options: ApplicationEmailOptions): Promise<SendResult> { return automated("application-received", options); },
     async sendMagicLink(options: MagicLinkEmailOptions): Promise<SendResult> { return automated("signin", options); },
 

@@ -22,7 +22,7 @@ const options = { schedule: {durationLabel:"1 calendar month",startOn:"2030-01-2
 
 test("all default templates render required links and details, with no portal links before selection", () => {
   const mailer = createInternshipMailer("");
-  expect(AUTOMATED_EMAILS).toHaveLength(21);
+  expect(AUTOMATED_EMAILS).toHaveLength(22);
   for (const definition of AUTOMATED_EMAILS) {
     const template = validateEmailTemplate(definition.id, definition);
     const rendered = mailer.renderAutomated(definition.id, options, template);

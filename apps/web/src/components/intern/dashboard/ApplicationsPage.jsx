@@ -20,6 +20,7 @@ import { useDashboard } from "./DashboardProvider";
 import { useInternship } from "@/components/intern/InternshipProvider";
 import { SELECTABLE_FROM, bulkActionsFor, canBulkUpdate, eligibleForOffer, runBulk, runBulkRequests } from "@/lib/intern/bulk.mjs";
 import BulkOfferForm from "./BulkOfferForm";
+import RejectUnprocessed from "./RejectUnprocessed";
 import SelectByScoreDialog from "./SelectByScoreDialog";
 import selectByScoreStyles from "./SelectByScoreDialog.module.css";
 import { ScheduleBanner, ScheduleEntry, useScheduleView } from "./ScheduleSplit";
@@ -715,6 +716,7 @@ function ApplicationsWorkspace({ view, chooseView }) {
             {loadingWaiting ? "Loading…" : `Offers waiting (${waitingCount})`}
           </Button>
         )}
+        {isAdmin && <RejectUnprocessed view={view} onDone={() => refreshListsRef.current?.()} />}
         {isAdmin && <Link href="/intern/dashboard/offers" className={styles.testApplyLink} title="Every offer generated: formal, instant and direct enrolments">View offers</Link>}
         {isAdmin && <Link href="/intern/dashboard/applications/test-application" className={styles.testApplyLink} title="Apply as a test candidate, even while applications are closed">Test application</Link>}
         {/* "Delete all" removes every application, so it's only offered in the All view, never inside Full-time or Part-time. */}
