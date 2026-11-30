@@ -26,6 +26,9 @@ export const ASSESSMENT_CRITERIA = [
 export const ASSESSMENT_DECISIONS = ["Qualified", "Not qualified", "On hold"] as const;
 /** The email log names entries after the automated email. */
 const ASSIGNED_LABEL = "Day-1 assignment";
+const REMINDER_LABEL = "Day-1 assignment reminder";
+/** A manual reminder can go to the same intern at most once an hour. */
+export const MANUAL_REMINDER_GAP_MS = 3600_000;
 const CLOSED_APPLICATION = ["Withdrawn", "Declined", "Rejected"];
 
 export const DEFAULT_ASSESSMENT_TITLE = "Day-1 Assignment: Build a Professional 3D Website";
@@ -121,10 +124,10 @@ export function createAssessments({ collection, transact, enqueue }: {
     return { title: text(row?.title) || DEFAULT_ASSESSMENT_TITLE, brief: text(row?.brief) || DEFAULT_ASSESSMENT_BRIEF, customized: Boolean(row?.brief) };
   }
 
-  async function deliveries(ids: string[]) {
+  async function deliveries(ids: string[], status = "assessment-assigned", label = ASSIGNED_LABEL) {
     const [queued, logged] = await Promise.all([
-      collection("outbox").find({ type: "applicantStatus", "payload.status": "assessment-assigned", "payload.applicationId": { $in: ids } }, { projection: { payload: 1, status: 1, attempts: 1, lastError: 1, createdAt: 1, sentAt: 1 } }).toArray(),
-      collection("email_log").find({ applicationId: { $in: ids }, label: ASSIGNED_LABEL }, { projection: { applicationId: 1, status: 1, error: 1, at: 1 } }).toArray(),
+      collection("outbox").find({ type: "applicantStatus", "payload.status": status, "payload.applicationId": { $in: ids } }, { projection: { payload: 1, status: 1, attempts: 1, lastError: 1, createdAt: 1, sentAt: 1 } }).toArray(),
+      collection("email_log").find({ applicationId: { $in: ids }, label }, { projection: { applicationId: 1, status: 1, error: 1, at: 1 } }).toArray(),
     ]);
     const latest = new Map<string, Delivery & { queuedAt: string }>();
     const keep = (id: string, next: Delivery & { queuedAt: string }) => { const current = latest.get(id); if (!current || next.queuedAt > current.queuedAt) latest.set(id, next); };
@@ -219,6 +222,49 @@ export function createAssessments({ collection, transact, enqueue }: {
       const delivery = await deliveries(items.filter(item => item.sentAt).map(item => item.applicationId));
       const rows = items.map(item => ({ ...item, delivery: delivery.get(item.applicationId) ?? null }));
       return { count: rows.length, pending: rows.filter(row => !row.sentAt).length, items: rows };
+    }
+    if (method === "assessment.remindable" || method === "assessment.remind") {
+      // Everyone who hasn't handed in, with whether they can be reminded now.
+      const schedule = p.schedule === "full_time" || p.schedule === "part_time" ? p.schedule : null;
+      const chosen = method === "assessment.remind" && Array.isArray(p.applicationIds) ? [...new Set(p.applicationIds.filter((id: unknown) => typeof id === "string" && id).map(String))] as string[] : null;
+      if (method === "assessment.remind" && (!chosen?.length || chosen.length > MAX_ASSESSMENT_SENDS)) throw new DomainError("INVALID_REQUEST", "Choose who to remind.");
+      const list = async (session?: ClientSession) => {
+        const opts = session ? { session } : {};
+        const rows = await assessments.find({ "submission.submittedAt": { $exists: false }, review: { $exists: false }, ...(chosen ? { applicationId: { $in: chosen } } : {}) }, opts).limit(20_000).toArray();
+        const ids = rows.map(row => String(row.applicationId));
+        const apps = await applications.find({ _id: { $in: ids } }, { ...opts, projection: { name: 1, email: 1, schedule: 1, program: 1, status: 1 } }).toArray();
+        const appBy = new Map(apps.map(row => [String(row._id), row]));
+        return rows.flatMap(row => {
+          const app = appBy.get(String(row.applicationId));
+          if (!app?.email || CLOSED_APPLICATION.includes(String(app.status))) return [];
+          if (schedule && app.schedule !== schedule) return [];
+          const status = assessmentStatus(row, now.getTime());
+          const lastReminderAt = iso(row.lastManualReminderAt) || null;
+          const blocked = status === "Missed" ? "The deadline has passed. Give more time first."
+            : Date.parse(lastReminderAt || "") > now.getTime() - MANUAL_REMINDER_GAP_MS ? "Reminded in the last hour." : null;
+          return [{ id: row._id, applicationId: String(row.applicationId), name: String(app.name || ""), email: String(app.email), scheduleId: String(app.schedule || ""), program: String(app.program || ""), status, dueAt: iso(row.dueAt), openedAt: iso(row.openedAt) || null, lastReminderAt, blocked }];
+        }).sort((a, b) => a.name.localeCompare(b.name));
+      };
+      if (method === "assessment.remindable") {
+        const items = await list();
+        const delivery = await deliveries(items.map(item => item.applicationId), "assessment-reminder", REMINDER_LABEL);
+        const rows = items.map(item => ({ ...item, delivery: delivery.get(item.applicationId) ?? null }));
+        return { count: rows.length, pending: rows.filter(row => !row.blocked).length, items: rows };
+      }
+      return transact(key, actor, { method, params: p }, async session => {
+        const items = await list(session);
+        const found = new Set(items.map(item => item.applicationId));
+        const skipped: { applicationId: string; reason: string }[] = chosen!.filter(id => !found.has(id)).map(applicationId => ({ applicationId, reason: "Already handed in, or has no assignment." }));
+        const reminded: string[] = [];
+        for (const item of items) {
+          if (item.blocked) { skipped.push({ applicationId: item.applicationId, reason: item.blocked }); continue; }
+          await assessments.updateOne({ _id: item.id }, { $set: { lastManualReminderAt: nowIso } }, { session });
+          await enqueue({ applicationId: item.applicationId, status: "assessment-reminder" }, session);
+          await auditDecision(audit, session, actor, "assessment.reminded", item.applicationId, { status: item.status });
+          reminded.push(item.applicationId);
+        }
+        return { reminded: reminded.length, applicationIds: reminded, skipped };
+      });
     }
     if (method === "assessment.list") {
       const schedule = p.schedule === "full_time" || p.schedule === "part_time" ? p.schedule : null;

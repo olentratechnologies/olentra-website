@@ -3,12 +3,12 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Markdown from "react-markdown";
-import { ArrowDownToLine, ArrowUpRight, ClipboardList, ExternalLink, FilePenLine, Github, Globe, PlayCircle, Send } from "lucide-react";
+import { ArrowDownToLine, ArrowUpRight, BellRing, ClipboardList, ExternalLink, FilePenLine, Github, Globe, PlayCircle, Send } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { useInternQuery, useInternSearch } from "../useInternQuery";
 import QueryStatus from "./QueryStatus";
 import { Avatar, Button, EmptyState, Modal, PageHeader, Panel, SearchBox, StatCards, StatusBadge, Tabs, exportCsv } from "./DashboardUI";
-import { DeliveryBadge } from "./DeliveryStatus";
+import { DELIVERY_HELP, DELIVERY_LABELS, DELIVERY_ORDER, DeliveryBadge } from "./DeliveryStatus";
 import { ScheduleBadge, ScheduleBanner, ScheduleEntry, useScheduleView } from "./ScheduleSplit";
 import { scheduleLabel, scheduleParams } from "@/lib/intern/schedule-split.mjs";
 import common from "./pages.module.css";
@@ -94,6 +94,7 @@ function AssignmentsWorkspace({ view, chooseView }) {
       <ScheduleBanner view={view} noun="interns" onChoose={chooseView} />
       <PageHeader title={view === "all" ? "Day-1 assignments" : `${scheduleLabel(view)} Day-1 assignments`} description={`The 24-hour assignment for ${view === "all" ? "" : `${scheduleLabel(view).toLowerCase()} `}interns who accepted their offer: hand-ins, scores and decisions.`}>
         <AssignAll view={view} eligible={eligible} onSent={() => query.refresh()} />
+        <RemindAssignments view={view} onSent={() => query.refresh()} />
         <Button variant="secondary" onClick={() => setEditingBrief(true)}><FilePenLine size={16} /> Edit brief</Button>
         <Button variant="secondary" onClick={exportRows} disabled={!items.length}><ArrowDownToLine size={16} /> Export CSV</Button>
         <Link href={`/intern/dashboard/offers${view === "all" ? "" : `?schedule=${view}`}`} className={styles.headerLink} title="Offers → Accepted → Send Day-1 assignment lets you pick who gets it">Pick who gets it <ArrowUpRight size={13} /></Link>
@@ -334,5 +335,131 @@ function BriefDialog({ onClose }) {
         </div>
       )}
     </Modal>
+  );
+}
+
+const REMIND_SHOW = [
+  { id: "all", label: "Everyone not handed in" },
+  { id: "Not opened", label: "Not opened yet" },
+  { id: "Opened", label: "Opened, not handed in" },
+];
+const REMINDER_HELP = { ...DELIVERY_HELP, skipped: "Not sent because they handed in, or the deadline passed, before it went out." };
+
+/**
+ * "Send reminder": everyone who hasn't handed in their Day-1 assignment, all ticked. Filter to
+ * those who haven't opened it, or opened but not handed in; untick anyone; one click sends the
+ * "Day-1 assignment reminder" email. At most one manual reminder per intern per hour.
+ */
+function RemindAssignments({ view, onSent }) {
+  const { commands, notify } = useDashboard();
+  const listing = useInternQuery("assessment.remindable", scheduleParams(view));
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState("all");
+  const [search, setSearch] = useState("");
+  const [chosen, setChosen] = useState(() => new Set());
+  const items = listing.data?.items || [];
+  const pickable = (item) => !item.blocked;
+  const deliveryCounts = items.reduce((totals, item) => { if (item.delivery) totals[item.delivery.status] = (totals[item.delivery.status] || 0) + 1; return totals; }, {});
+  const inFlight = Boolean(deliveryCounts.queued || deliveryCounts.retrying);
+  const { refresh } = listing;
+  useEffect(() => {
+    if (!open || !inFlight) return undefined;
+    const timer = setInterval(() => { void refresh(); }, 5000);
+    return () => clearInterval(timer);
+  }, [open, inFlight, refresh]);
+  const term = search.trim().toLowerCase();
+  const shown = items.filter((item) => (show === "all" || item.status === show) && (!term || `${item.name} ${item.email}`.toLowerCase().includes(term)));
+  const shownPickable = shown.filter(pickable);
+  const allShownChosen = shownPickable.length > 0 && shownPickable.every((item) => chosen.has(item.applicationId));
+  const pending = items.filter(pickable);
+  const picked = pending.filter((item) => chosen.has(item.applicationId));
+  const count = (status) => items.filter((item) => status === "all" || item.status === status).length;
+
+  function openDialog() {
+    setChosen(new Set(pending.map((item) => item.applicationId)));
+    setSearch("");
+    setShow("all");
+    setOpen(true);
+  }
+  function choose(next) {
+    // Switching the filter ticks exactly who's shown, so one click reminds that group.
+    setShow(next);
+    setChosen(new Set(pending.filter((item) => next === "all" || item.status === next).map((item) => item.applicationId)));
+  }
+  function toggle(id) {
+    setChosen((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+  }
+  function toggleShown() {
+    setChosen((current) => {
+      const next = new Set(current);
+      for (const item of shownPickable) { if (allShownChosen) next.delete(item.applicationId); else next.add(item.applicationId); }
+      return next;
+    });
+  }
+  async function send() {
+    setBusy(true);
+    try {
+      const result = await commands.remindAssessments({ ...scheduleParams(view), applicationIds: picked.map((item) => item.applicationId) });
+      if (!result.ok) { notify(typeof result.error === "string" ? result.error : "Couldn’t send the reminders."); return; }
+      const { reminded = 0, skipped = [] } = result.data || {};
+      notify(`Reminder sent to ${reminded} ${reminded === 1 ? "intern" : "interns"}.${skipped.length ? ` ${skipped.length} skipped: ${skipped[0].reason}` : ""} Delivery status appears in the list within a minute.`);
+      setChosen(new Set());
+      await Promise.all([listing.refresh(), onSent?.()]);
+    } finally { setBusy(false); }
+  }
+  const sending = picked.length;
+  return (
+    <>
+      <Button variant="secondary" onClick={openDialog} disabled={!listing.data || !items.length} title="Remind interns who haven’t handed in their Day-1 assignment">
+        <BellRing size={16} /> Send reminder{listing.data ? ` (${pending.length})` : ""}
+      </Button>
+      <Modal open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }} title="Remind interns about the Day-1 assignment" description="Everyone who hasn’t handed in yet. Ticked interns get the “Day-1 assignment reminder” email with their deadline and a button to open the assignment. You can edit that email in Settings → Automated emails. Anyone past their deadline needs more time first.">
+        <div className={offerStyles.reminderToolbar}>
+          <label className={offerStyles.extendDays}>
+            Show
+            <select className={offerStyles.select} value={show} onChange={(event) => choose(event.target.value)} disabled={busy}>
+              {REMIND_SHOW.map((option) => <option key={option.id} value={option.id}>{option.label} ({count(option.id)})</option>)}
+            </select>
+          </label>
+        </div>
+        <div className={offerStyles.deliverySummary} role="status">
+          <span>Latest reminders:</span>
+          {DELIVERY_ORDER.filter((value) => deliveryCounts[value]).map((value) => <span key={value} className={offerStyles.delivery} data-status={value}>{deliveryCounts[value]} {DELIVERY_LABELS[value].toLowerCase()}</span>)}
+          {!Object.keys(deliveryCounts).length && <span>none sent yet</span>}
+          <Button variant="ghost" onClick={() => void listing.refresh()} disabled={listing.refreshing}>{listing.refreshing ? "Refreshing…" : "Refresh"}</Button>
+        </div>
+        <div className={offerStyles.reminderToolbar}>
+          <SearchBox value={search} onChange={setSearch} placeholder="Search name or email…" />
+          <label className={offerStyles.checkRow}>
+            <input type="checkbox" checked={allShownChosen} disabled={!shownPickable.length || busy} onChange={toggleShown} /> Select all{term || show !== "all" ? " shown" : ""} ({shownPickable.length})
+          </label>
+        </div>
+        <ul className={offerStyles.reminderList}>
+          {shown.map((item) => {
+            const disabled = !pickable(item);
+            return (
+              <li key={item.applicationId} data-disabled={disabled}>
+                <label>
+                  <input type="checkbox" checked={!disabled && chosen.has(item.applicationId)} disabled={disabled || busy} onChange={() => toggle(item.applicationId)} />
+                  <span>
+                    <strong>{item.name || item.email} <StatusBadge status={item.status} /> {view === "all" && <ScheduleBadge schedule={item.scheduleId} />}</strong>
+                    <small>{item.email} · due {when(item.dueAt)}{item.lastReminderAt ? ` · last reminded ${when(item.lastReminderAt)}` : ""}</small>
+                    {item.blocked && <small className={offerStyles.deadlineChange}>{item.blocked}</small>}
+                  </span>
+                  <DeliveryBadge delivery={item.delivery} empty="Not reminded" help={REMINDER_HELP} />
+                </label>
+              </li>
+            );
+          })}
+          {!shown.length && <li className={offerStyles.reminderEmpty}>{term ? `No one matches “${search}”.` : "Everyone here has handed in."}</li>}
+        </ul>
+        <div className={offerStyles.reminderActions}>
+          <span className={offerStyles.reminderNote}>{picked.length} of {pending.length} selected</span>
+          <Button variant="ghost" onClick={() => setOpen(false)} disabled={busy}>Cancel</Button>
+          <Button onClick={() => void send()} disabled={busy || !sending}><BellRing size={15} /> {busy ? "Sending…" : `Send ${sending} ${sending === 1 ? "reminder" : "reminders"}`}</Button>
+        </div>
+      </Modal>
+    </>
   );
 }

@@ -30,6 +30,7 @@ const LABELS = {
   "application.rejectionEmailSent": () => "Sent a rejection email",
   "offer.expiryNotified": () => "Told a candidate their offer expired",
   "assessment.sent": () => "Sent the Day-1 assignment",
+  "assessment.reminded": () => "Reminded an intern about the Day-1 assignment",
   "assessment.reviewed": (detail) => `Reviewed a Day-1 assignment: ${detail?.decision || "?"}${detail?.total != null ? ` (${detail.total}/30)` : ""}`,
   "assessment.reopened": () => "Reopened a Day-1 assignment review",
   "assessment.extended": (detail) => `Extended a Day-1 assignment by ${detail?.hours ?? "?"} hours`,

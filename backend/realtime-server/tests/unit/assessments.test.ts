@@ -158,3 +158,28 @@ test("the assignment emails carry the deadline, one button, and the handed-in li
   expect(received.text).toContain("GitHub repository: https://github.com/ana/3d-site");
   expect(received.text).not.toContain("olentra.test/x");
 });
+
+test("admins can remind everyone who hasn't handed in, filtered by opened or not, once an hour", async () => {
+  const { domain, row, sent, store } = setup();
+  await domain.execute("assessment.sendMany", { applicationIds: ["formal", "joined"] }, admin, key());
+  await domain.execute("assessment.mine", {}, intern("joined"), "");
+  const list = await domain.execute("assessment.remindable", {}, admin, "");
+  expect(Object.fromEntries(list.items.map((item: any) => [item.applicationId, item.status]))).toEqual({ formal: "Not opened", joined: "Opened" });
+  expect(list.pending).toBe(2);
+  const result = await domain.execute("assessment.remind", { applicationIds: ["formal", "joined"] }, admin, key());
+  expect(result).toMatchObject({ reminded: 2, skipped: [] });
+  // Within the hour: blocked with a reason.
+  expect((await domain.execute("assessment.remind", { applicationIds: ["formal"] }, admin, key()))).toMatchObject({ reminded: 0, skipped: [{ applicationId: "formal", reason: "Reminded in the last hour." }] });
+  // Handed in, or past the deadline: can't be reminded.
+  await domain.execute("assessment.submit", links, intern("joined"), key());
+  row("formal").lastManualReminderAt = new Date(Date.now() - 2 * 3600_000).toISOString();
+  row("formal").dueAt = new Date(Date.now() - 60_000).toISOString();
+  const after = await domain.execute("assessment.remindable", {}, admin, "");
+  expect(after.items.map((item: any) => [item.applicationId, item.blocked])).toEqual([["formal", "The deadline has passed. Give more time first."]]);
+  row("formal").dueAt = new Date(Date.now() + 5 * 3600_000).toISOString();
+  for (let i = 0; i < 3; i++) await domain.processOutbox();
+  expect(sent.filter(notice => notice.status === "assessment-reminder").map(notice => notice.to)).toEqual(["formal@x.test"]);
+  expect(store.collection("test_staff_audit").rows.filter(item => item.action === "assessment.reminded")).toHaveLength(2);
+  const recruiter: Principal = { ...admin, id: "recruiter", staffRole: "recruiter", permissions: ["applications.read"] };
+  await expect(domain.execute("assessment.remind", { applicationIds: ["formal"] }, recruiter, key())).rejects.toMatchObject({ code: "FORBIDDEN" });
+});
