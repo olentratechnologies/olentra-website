@@ -5,6 +5,7 @@ import LoadingIndicator from "@olentra/ui/LoadingIndicator";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import CompanyBrand from "@/components/intern/CompanyBrand";
+import EmailProgressBar from "./EmailProgressBar";
 import * as Dialog from "@radix-ui/react-dialog";
 import { InternThemeToggle } from "../InternTheme";
 import * as Popover from "@radix-ui/react-popover";
@@ -450,6 +451,7 @@ export default function DashboardShell({ children }) {
             </Popover.Root>
           </div>
         </header>
+        {account?.role === "company" && workspaceReady && <EmailProgressBar />}
 
         <div key={`${account?.id || "none"}:${account?.staffRole || ""}:${(account?.permissions || []).join(",")}`}>
           {!allowed ? <section role="alert" className={styles.popover}><h2>Access unavailable</h2><p>Your internship role does not have permission to open this page. Contact an internship admin if access is needed.</p></section> : pendingPathname || contentState ? <WorkspaceLoading pathname={pendingPathname || pathname} state={pendingPathname ? "loading" : contentState} onRetry={retryWorkspace} /> : section === "projects" && !can("projects.read") ? <ProjectSummary /> : children}

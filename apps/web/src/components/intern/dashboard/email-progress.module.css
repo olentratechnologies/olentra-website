@@ -1,0 +1,123 @@
+/* Fixed, so it stays in view however far the page is scrolled (the dashboard's main area clips sticky children). */
+div.bar[data-tone] {
+  position: fixed;
+  top: 14px;
+  right: 24px;
+  z-index: 60;
+  width: min(460px, calc(100vw - 32px));
+}
+.bar {
+  padding: 10px 14px 0;
+  overflow: hidden;
+  border: 1px solid var(--ad-border, #d4e0ff);
+  border-radius: 12px;
+  background: var(--ad-panel, #ffffff);
+  box-shadow: 0 6px 20px rgba(23, 54, 103, 0.12);
+  color: var(--ad-text, #1d2b4f);
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 10px;
+}
+.icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+.bar[data-tone="active"] { --accent: var(--ad-blue, #2563eb); }
+.bar[data-tone="done"] { --accent: var(--ad-success, #159c75); }
+.bar[data-tone="failed"] { --accent: var(--ad-danger, #d94b78); }
+.bar[data-tone="active"] .icon svg {
+  animation: emailPulse 1.2s ease-in-out infinite;
+}
+.text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+.text strong {
+  font-size: 13.5px;
+}
+.text small {
+  overflow: hidden;
+  font-size: 11.5px;
+  color: var(--ad-subtle, #4f6ba0);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.text .error {
+  color: var(--ad-danger, #d94b78);
+  white-space: normal;
+}
+.pct {
+  flex: none;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+.close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ad-subtle, #4f6ba0);
+  cursor: pointer;
+}
+.close:hover {
+  background: var(--ad-panel-alt, #edf3ff);
+}
+.track {
+  height: 4px;
+  margin: 0 -14px;
+  background: var(--ad-panel-alt, #edf3ff);
+}
+.fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.6s ease;
+}
+.bar[data-tone="active"] .fill {
+  background-image: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.45) 50%, transparent 100%);
+  background-color: var(--accent);
+  background-size: 200% 100%;
+  animation: emailShimmer 1.4s linear infinite;
+}
+@keyframes emailPulse {
+  50% { transform: translateY(-2px); }
+}
+@keyframes emailShimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bar[data-tone="active"] .icon svg,
+  .bar[data-tone="active"] .fill {
+    animation: none;
+  }
+}
+@media (max-width: 640px) {
+  div.bar[data-tone] {
+    top: 8px;
+    right: 16px;
+  }
+  .bar {
+    padding: 8px 12px 0;
+  }
+  .track {
+    margin: 0 -12px;
+  }
+}

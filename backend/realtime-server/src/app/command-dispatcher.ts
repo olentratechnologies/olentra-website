@@ -38,6 +38,7 @@ import { createFeedback } from "../modules/feedback/feedback.service";
 import { DEFAULT_RUBRIC, createReviews, type Criterion } from "../modules/reviews/reviews.service";
 import { HAS_VIDEO_BACKFILL, applicationSort, hasVideoLink, videoFilter } from "../modules/applications/video-filter";
 import { createOutbox, OUTBOX_MAX_ATTEMPTS, PermanentOutboxError, type OutboxRow } from "../modules/outbox/outbox";
+import { emailProgress } from "../modules/outbox/email-progress";
 import { normalizeSkills } from "../modules/applications/skills";
 import { linkedinKey } from "../modules/applications/duplicates";
 import { auditDecision } from "../modules/audit/decision-audit";
@@ -338,6 +339,10 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       if (scope && !scope.includes(str(params.applicationId))) throw new DomainError("FORBIDDEN", "You can only message interns you mentor.");
     }
     if (method === "intern.public") return anonymousData();
+    if (method === "email.progress") {
+      if (actor?.role !== "company") throw new DomainError("FORBIDDEN", "Staff access is required.");
+      return emailProgress(db.collection<OutboxRow>(prefix + "outbox"), params, { includeErrors: isAdmin(actor) });
+    }
     if (method === "application.list") {
       company(actor);
       const page = Math.max(1, Math.min(100000, Number(params.page) || 1)), limit = Math.max(1, Math.min(100, Number(params.pageSize) || 20));

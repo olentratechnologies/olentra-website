@@ -44,6 +44,8 @@ export function createOutbox(rows: Collection<OutboxRow>, now: () => number = Da
       await Promise.all([
         rows.createIndex({ status: 1, nextAttemptAt: 1 }),
         rows.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+        // The dashboard's live "Sending emails" bar reads recent rows by time.
+        rows.createIndex({ createdAt: 1 }),
       ]);
     },
     async enqueue(type: OutboxType, payload: Record<string, string>, session?: ClientSession) {
