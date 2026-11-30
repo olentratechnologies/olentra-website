@@ -9,13 +9,14 @@ import { useInternQuery, useInternSearch } from "../useInternQuery";
 import QueryStatus from "./QueryStatus";
 import { Avatar, Button, EmptyState, Modal, PageHeader, Panel, SearchBox, StatCards, StatusBadge, Tabs, exportCsv } from "./DashboardUI";
 import { DeliveryBadge } from "./DeliveryStatus";
+import { ScheduleBadge, ScheduleBanner, ScheduleEntry, useScheduleView } from "./ScheduleSplit";
+import { scheduleLabel, scheduleParams } from "@/lib/intern/schedule-split.mjs";
 import common from "./pages.module.css";
 import offerStyles from "./offers.module.css";
 import styles from "./assignments.module.css";
 
 const STATUSES = ["Not opened", "Opened", "Submitted", "Submitted late", "Missed", "Reviewed"];
 const DECISIONS = ["Qualified", "Not qualified", "On hold"];
-const SCHEDULES = [{ id: "all", label: "All interns" }, { id: "full_time", label: "Full-time" }, { id: "part_time", label: "Part-time" }];
 const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "—");
 
 /** "5h 20m left" / "3h overdue" */
@@ -27,11 +28,38 @@ function timeLeft(iso, now) {
   return ms >= 0 ? `${text} left` : `${text} overdue`;
 }
 
-/** Every Day-1 assignment sent: who opened it, who handed in (on time or late), scores and decisions. Admin only. */
+/** Day-1 assignments are worked on as Full-time or Part-time (or All), chosen first, like Offers and Applications. */
 export default function AssignmentsPage() {
   const { account } = useDashboard();
+  const [view, chooseView] = useScheduleView();
   const isAdmin = account?.role === "company" && account?.staffRole === "admin";
-  const [schedule, setSchedule] = useState("all");
+  if (!isAdmin) return <div className={common.page}><PageHeader title="Assignments" description="Only admins can view Day-1 assignments." /></div>;
+  if (!view) {
+    return (
+      <div className={common.page}>
+        <ScheduleEntry
+          title="Day-1 assignments"
+          description="Choose which interns to work with: send the 24-hour assignment, follow hand-ins and review them."
+          noun="interns"
+          method="assessment.eligible"
+          totalOf={(data) => data?.count}
+          details={(data) => [
+            ["accepted their offer", data.count],
+            ["still need the assignment", data.pending],
+            ["have it", (data.count || 0) - (data.pending || 0)],
+          ]}
+          onChoose={chooseView}
+        />
+      </div>
+    );
+  }
+  return <AssignmentsWorkspace key={view} view={view} chooseView={chooseView} />;
+}
+
+/** Every Day-1 assignment sent in one schedule view: who opened it, who handed in (on time or late), scores and decisions. */
+function AssignmentsWorkspace({ view, chooseView }) {
+  const { account } = useDashboard();
+  const isAdmin = account?.role === "company" && account?.staffRole === "admin";
   const [status, setStatus] = useState("all");
   const [decision, setDecision] = useState("all");
   const [search, setSearch] = useState("");
@@ -39,8 +67,8 @@ export default function AssignmentsPage() {
   const [reviewing, setReviewing] = useState(null);
   const [editingBrief, setEditingBrief] = useState(false);
   const [now, setNow] = useState(() => Date.now());
-  const query = useInternQuery("assessment.list", schedule === "all" ? {} : { schedule }, { enabled: isAdmin });
-  const eligible = useInternQuery("assessment.eligible", schedule === "all" ? {} : { schedule }, { enabled: isAdmin });
+  const query = useInternQuery("assessment.list", scheduleParams(view), { enabled: isAdmin });
+  const eligible = useInternQuery("assessment.eligible", scheduleParams(view), { enabled: isAdmin });
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(timer); }, []);
   const data = query.data;
   const items = useMemo(() => (data?.items || []).filter((item) =>
@@ -49,7 +77,6 @@ export default function AssignmentsPage() {
     (!term || `${item.name} ${item.email} ${item.program}`.toLowerCase().includes(term)),
   ), [data, status, decision, term]);
 
-  if (!isAdmin) return <div className={common.page}><PageHeader title="Assignments" description="Only admins can view Day-1 assignments." /></div>;
   const counts = data?.counts || {};
   const submittedCount = (counts.Submitted || 0) + (counts["Submitted late"] || 0);
   const tabs = [{ id: "all", label: "All", count: data?.total || 0 }, ...STATUSES.map((value) => ({ id: value, label: value, count: counts[value] || 0 }))];
@@ -64,11 +91,12 @@ export default function AssignmentsPage() {
 
   return (
     <div className={common.page}>
-      <PageHeader title="Day-1 assignments" description="The 24-hour assignment for interns who accepted their offer: hand-ins, scores and decisions.">
-        <AssignAll eligible={eligible} onSent={() => query.refresh()} />
+      <ScheduleBanner view={view} noun="interns" onChoose={chooseView} />
+      <PageHeader title={view === "all" ? "Day-1 assignments" : `${scheduleLabel(view)} Day-1 assignments`} description={`The 24-hour assignment for ${view === "all" ? "" : `${scheduleLabel(view).toLowerCase()} `}interns who accepted their offer: hand-ins, scores and decisions.`}>
+        <AssignAll view={view} eligible={eligible} onSent={() => query.refresh()} />
         <Button variant="secondary" onClick={() => setEditingBrief(true)}><FilePenLine size={16} /> Edit brief</Button>
         <Button variant="secondary" onClick={exportRows} disabled={!items.length}><ArrowDownToLine size={16} /> Export CSV</Button>
-        <Link href="/intern/dashboard/offers" className={styles.headerLink} title="Offers → Accepted → Send Day-1 assignment lets you pick who gets it">Pick who gets it <ArrowUpRight size={13} /></Link>
+        <Link href={`/intern/dashboard/offers${view === "all" ? "" : `?schedule=${view}`}`} className={styles.headerLink} title="Offers → Accepted → Send Day-1 assignment lets you pick who gets it">Pick who gets it <ArrowUpRight size={13} /></Link>
       </PageHeader>
       <QueryStatus query={query} label="assignments" compact />
       <StatCards items={[
@@ -82,9 +110,6 @@ export default function AssignmentsPage() {
         <div className={common.toolbar}>
           <SearchBox value={search} onChange={setSearch} placeholder="Search name, email or role…" />
           <div className={common.filters}>
-            <select aria-label="Schedule" className={offerStyles.select} value={schedule} onChange={(event) => setSchedule(event.target.value)}>
-              {SCHEDULES.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
-            </select>
             <select aria-label="Decision" className={offerStyles.select} value={decision} onChange={(event) => setDecision(event.target.value)}>
               <option value="all">All decisions</option>
               {DECISIONS.map((value) => <option key={value} value={value}>{value} ({data?.decisions?.[value] || 0})</option>)}
@@ -113,7 +138,7 @@ export default function AssignmentsPage() {
                     <td>
                       <Link className={common.personCell} href={`/intern/dashboard/applications/${item.applicationId}`}>
                         <Avatar person={{ name: item.name }} size={32} />
-                        <span><strong>{item.name || "Intern"}</strong><small>{item.email}</small></span>
+                        <span><strong>{item.name || "Intern"} {view === "all" && <ScheduleBadge schedule={item.scheduleId} />}</strong><small>{item.email}</small></span>
                       </Link>
                     </td>
                     <td>
@@ -162,10 +187,11 @@ const SEND_CHUNK = 500;
  * One click: every intern with an accepted offer who doesn't have the assignment yet gets it,
  * with their own 24-hour deadline, and the "Day-1 assignment" email is queued for each.
  */
-function AssignAll({ eligible, onSent }) {
+function AssignAll({ view, eligible, onSent }) {
   const { commands, notify } = useDashboard();
   const [busy, setBusy] = useState(false);
   const pending = (eligible.data?.items || []).filter((item) => !item.sentAt);
+  const group = view === "all" ? "" : `${scheduleLabel(view).toLowerCase()} `;
   async function send() {
     if (busy || !pending.length) return;
     setBusy(true);
@@ -174,13 +200,13 @@ function AssignAll({ eligible, onSent }) {
     try {
       const ids = pending.map((item) => item.applicationId);
       for (let start = 0; start < ids.length; start += SEND_CHUNK) {
-        const result = await commands.sendAssessments({ applicationIds: ids.slice(start, start + SEND_CHUNK) });
+        const result = await commands.sendAssessments({ ...scheduleParams(view), applicationIds: ids.slice(start, start + SEND_CHUNK) });
         if (!result.ok) { notify(`${typeof result.error === "string" ? result.error : "Couldn’t send the assignment."}${sent ? ` ${sent} sent before it stopped.` : ""}`); return; }
         sent += result.data.sent || 0;
         dueAt = result.data.dueAt || dueAt;
         skipped.push(...(result.data.skipped || []));
       }
-      notify(`Day-1 assignment given to ${sent} ${sent === 1 ? "intern" : "interns"}${dueAt ? `, due ${when(dueAt)}` : ""}. The emails are going out now.${skipped.length ? ` ${skipped.length} skipped: ${skipped[0].reason}` : ""}`);
+      notify(`Day-1 assignment given to ${sent} ${group}${sent === 1 ? "intern" : "interns"}${dueAt ? `, due ${when(dueAt)}` : ""}. The emails are going out now.${skipped.length ? ` ${skipped.length} skipped: ${skipped[0].reason}` : ""}`);
     } finally {
       setBusy(false);
       await Promise.all([eligible.refresh(), onSent()]);
@@ -188,8 +214,8 @@ function AssignAll({ eligible, onSent }) {
   }
   if (!eligible.data) return <Button disabled><Send size={16} /> Assign & email all</Button>;
   return (
-    <Button onClick={() => void send()} disabled={busy || !pending.length} title={pending.length ? `Give the Day-1 assignment to all ${pending.length} interns who accepted their offer and don’t have it yet, and email each one. Each gets 24 hours from now.` : "Everyone who accepted an offer already has the assignment."}>
-      <Send size={16} /> {busy ? "Sending…" : pending.length ? `Assign & email all (${pending.length})` : "Everyone has it"}
+    <Button onClick={() => void send()} disabled={busy || !pending.length} title={pending.length ? `Give the Day-1 assignment to all ${pending.length} ${group}interns who accepted their offer and don’t have it yet, and email each one. Each gets 24 hours from now.` : `Every ${group}intern who accepted an offer already has the assignment.`}>
+      <Send size={16} /> {busy ? "Sending…" : pending.length ? `Assign & email all ${group}(${pending.length})` : `All ${group}interns have it`}
     </Button>
   );
 }
