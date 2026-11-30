@@ -28,6 +28,7 @@ const LABELS = {
   "team.settings": (detail) => `Set the usual team size to ${detail?.size ?? "?"}`,
   "onboarding.reminded": () => "Sent an onboarding reminder",
   "application.rejectionEmailSent": () => "Sent a rejection email",
+  "offer.expiryNotified": () => "Told a candidate their offer expired",
   "offer.extended": (detail) => `Extended an offer by ${detail?.days ?? "?"} ${detail?.days === 1 ? "day" : "days"}`,
   "quidlo.invite": (detail) => `Invited ${detail?.email || "an intern"} to Quidlo`,
   "quidlo.resend": (detail) => `Resent the Quidlo invitation to ${detail?.email || "an intern"}`,

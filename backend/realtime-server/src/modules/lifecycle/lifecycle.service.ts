@@ -100,6 +100,8 @@ const OFFER_EXTENSION_GAP_MS = 10 * 60_000;
 const MAX_OFFER_EXTENSIONS = 500;
 const OFFER_EXTENSION_DAYS = 30;
 const OFFER_EXTENDED_LABEL = "Extended offer";
+const OFFER_EXPIRED_LABEL = "Offer expired";
+const MAX_EXPIRY_NOTICES = 500;
 /** queued → retrying → sent | failed; skipped when the intern submitted before it went out. */
 type ReminderDelivery = { status: "queued" | "retrying" | "sent" | "failed" | "skipped"; queuedAt: string; at: string; error: string | null };
 
@@ -109,7 +111,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged 
   const events = collection("events"), notifications = collection("notifications"), activity = collection("activity"), offers = collection("offers"), onboarding = collection("onboarding"), interns = collection("interns"), projects = collection("projects"), tasks = collection("tasks"), submissions = collection("submissions"), certificates = collection("certificates"), interviews = collection("interviews");
   const plans = collection("project_plans");
   const schedules = createOfferSchedules(collection);
-  const names = new Set(["offer.list", "task.createMany", "project.link.save", "project.link.delete", "project.link.access", "offer.enrollDirect", "offer.preview", "offer.versions", "offer.revise", "offer.revision.accept", "offer.revision.decline", "offer.revision.withdraw","intern.assignMentor", "onboarding.document", "onboarding.reviewDocument", "offer.remind", "onboarding.pending", "onboarding.remind", "onboarding.remindAll", "offer.extendable", "offer.extendMany", "offer.extend", "application.withdraw", "interview.cancel", "offer.send", "offer.accept", "offer.decline", "onboarding.save", "onboarding.submit", "onboarding.approve", "profile.update", "project.plan.get", "project.plan.save", "project.create", "project.assign", "project.update", "project.delete", "task.remind", "task.create", "task.update", "task.delete", "task.start", "submission.create", "submission.review", "intern.update", "certificate.generate", "interview.schedule"]);
+  const names = new Set(["offer.list", "task.createMany", "project.link.save", "project.link.delete", "project.link.access", "offer.enrollDirect", "offer.preview", "offer.versions", "offer.revise", "offer.revision.accept", "offer.revision.decline", "offer.revision.withdraw","intern.assignMentor", "onboarding.document", "onboarding.reviewDocument", "offer.remind", "onboarding.pending", "onboarding.remind", "onboarding.remindAll", "offer.extendable", "offer.extendMany", "offer.expiredNotices", "offer.notifyExpired", "offer.extend", "application.withdraw", "interview.cancel", "offer.send", "offer.accept", "offer.decline", "onboarding.save", "onboarding.submit", "onboarding.approve", "profile.update", "project.plan.get", "project.plan.save", "project.create", "project.assign", "project.update", "project.delete", "task.remind", "task.create", "task.update", "task.delete", "task.start", "submission.create", "submission.review", "intern.update", "certificate.generate", "interview.schedule"]);
   async function initialize() {
     await Promise.all([
       schedules.initialize(),
@@ -213,6 +215,33 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged 
       return [{ applicationId, name: String(app.name || ""), email: String(app.email), scheduleId: String(app.schedule || ""), startOn: typeof offer.startOn === "string" ? offer.startOn : null, state: expiresOn && expiresOn <= now ? "Expired" : "Open", expiresOn, newExpiresOn, blocked, lastExtendedAt, delivery: delivery.get(applicationId) ?? null }];
     }).sort((a, b) => a.name.localeCompare(b.name));
   }
+  /**
+   * Offers whose deadline passed with no answer, however long ago, and whether each candidate has
+   * been told (the automatic "Offer expired" email or an earlier click). A failed email can be resent.
+   */
+  async function expiredOffers(schedule?: unknown, ids?: string[], session?: ClientSession) {
+    const opts = session ? { session } : {};
+    const now = new Date().toISOString();
+    const rows = await offers.find({ status: "Sent", expiresOn: { $type: "string", $lte: now }, ...(ids ? { applicationId: { $in: ids } } : {}) }, { ...opts, projection: { applicationId: 1, expiresOn: 1, startOn: 1, expiredNoticeFor: 1, expiredNoticeAt: 1, route: 1 } }).limit(20_000).toArray();
+    const appIds = rows.map(row => String(row.applicationId));
+    const [apps, delivery] = await Promise.all([
+      applications.find({ _id: { $in: appIds } }, { ...opts, projection: { name: 1, email: 1, schedule: 1, status: 1 } }).toArray(),
+      latestDeliveries("offer-expired", OFFER_EXPIRED_LABEL, appIds, session),
+    ]);
+    const appBy = new Map(apps.map(row => [String(row._id), row]));
+    const wanted = schedule === "full_time" || schedule === "part_time" ? schedule : null;
+    return rows.flatMap(offer => {
+      const applicationId = String(offer.applicationId), app = appBy.get(applicationId);
+      if (!app || !app.email || ["Withdrawn", "Declined", "Rejected", "Joined"].includes(String(app.status))) return [];
+      if (wanted && app.schedule !== wanted) return [];
+      const latest = delivery.get(applicationId) ?? null;
+      const told = offer.expiredNoticeFor === offer.expiresOn;
+      const blocked = latest?.status === "queued" || latest?.status === "retrying" ? "The email is already on its way." : null;
+      // Told and not failed: nothing more to send. A failed one can go again.
+      const notified = told && latest?.status !== "failed" && latest?.status !== "skipped" && !blocked;
+      return [{ applicationId, name: String(app.name || ""), email: String(app.email), scheduleId: String(app.schedule || ""), expiresOn: String(offer.expiresOn), startOn: typeof offer.startOn === "string" ? offer.startOn : null, notified, notifiedAt: told && typeof offer.expiredNoticeAt === "string" ? offer.expiredNoticeAt : null, blocked, delivery: latest }];
+    }).sort((a, b) => b.expiresOn.localeCompare(a.expiresOn));
+  }
   async function active(applicationId: string, session: ClientSession) {
     const intern = await interns.findOne({ applicationId, status: "Active" }, { session });
     if (!intern) throw new DomainError("CONFLICT", "An active internship is required.");
@@ -244,6 +273,11 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged 
       if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Admin access is required to see pending onboarding.");
       const items = await pendingOnboarding(p.schedule);
       return { count: items.length, items };
+    }
+    if (method === "offer.expiredNotices") {
+      if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Admin access is required to notify expired offers.");
+      const items = await expiredOffers(p.schedule);
+      return { count: items.length, pending: items.filter(item => !item.notified && !item.blocked).length, items };
     }
     if (method === "offer.extendable") {
       if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Admin access is required to extend offers.");
@@ -293,6 +327,26 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged 
         const skipped = pending.length - due.length;
         if (!all && !due.length) return { queued: 0, skipped, reason: "This intern was already reminded in the last 24 hours." };
         return { queued: due.length, skipped, applicationIds: due.map(item => item.applicationId) };
+      }
+      if (method === "offer.notifyExpired") {
+        if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Admin access is required to notify expired offers.");
+        const chosen = Array.isArray(p.applicationIds) ? [...new Set(p.applicationIds.filter((id: unknown) => typeof id === "string" && id).map(String))] as string[] : [];
+        if (!chosen.length || chosen.length > MAX_EXPIRY_NOTICES) throw new DomainError("INVALID_REQUEST", "Choose who to notify.");
+        const items = await expiredOffers(p.schedule, chosen, session);
+        const found = new Set(items.map(item => item.applicationId));
+        const skipped: { applicationId: string; reason: string }[] = chosen.filter(id => !found.has(id)).map(applicationId => ({ applicationId, reason: "This offer isn't expired, or was answered or extended." }));
+        const notified: string[] = [];
+        for (const item of items) {
+          if (item.blocked) { skipped.push({ applicationId: item.applicationId, reason: item.blocked }); continue; }
+          if (item.notified) { skipped.push({ applicationId: item.applicationId, reason: "Already told their offer expired." }); continue; }
+          const offer = await offers.findOneAndUpdate({ applicationId: item.applicationId, status: "Sent", expiresOn: item.expiresOn }, { $set: { expiredNoticeFor: item.expiresOn, expiredNoticeAt: now } }, { ...opts, returnDocument: "after" });
+          if (!offer) { skipped.push({ applicationId: item.applicationId, reason: "This offer changed. Refresh and try again." }); continue; }
+          const version = Number(offer.currentVersion || 1);
+          await outbox.enqueue("applicantStatus", { applicationId: item.applicationId, status: "offer-expired", offerVersion: String(version), offerSnapshot: JSON.stringify({ ...offer, version }) }, session);
+          await auditDecision(audit, session, actor, "offer.expiryNotified", item.applicationId, { expiresOn: item.expiresOn });
+          notified.push(item.applicationId);
+        }
+        return { notified: notified.length, applicationIds: notified, skipped };
       }
       if (method === "offer.extendMany") {
         if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Admin access is required to extend offers.");

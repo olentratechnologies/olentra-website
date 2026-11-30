@@ -87,3 +87,38 @@ test("the email goes out when nothing changed", async () => {
   for (let i = 0; i < 3; i++) await domain.processOutbox();
   expect(sent.map(notice => [notice.to, notice.status])).toEqual([["lapsed@x.test", "offer-expired"]]);
 });
+
+const admin: any = { id: "admin", role: "company", staffRole: "admin", name: "Admin", email: "admin@example.test", applicationId: null, sessionVersion: 1 };
+let notifySeq = 0;
+const notifyKey = () => `notify-expired-${String(++notifySeq).padStart(6, "0")}`;
+
+test("admins can tell everyone whose offer expired, however long ago, once", async () => {
+  const store = createMemoryDb();
+  seed(store, "test_");
+  store.seed("test_accounts", [{ _id: "admin", role: "company", staffRole: "admin", sessionVersion: 1, email: "admin@example.test", name: "Admin" }]);
+  const sent: any[] = [];
+  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null });
+  domain.setHooks({ sendApplicantStatus: async (notice: any) => { sent.push(notice); } });
+  const listed = await domain.execute("offer.expiredNotices", {}, admin, "");
+  expect(listed.items.map((item: any) => item.applicationId)).toEqual(["lapsed", "old"]);
+  expect(listed.pending).toBe(2);
+  const result = await domain.execute("offer.notifyExpired", { applicationIds: ["lapsed", "old", "open"] }, admin, notifyKey());
+  expect(result).toMatchObject({ notified: 2, skipped: [{ applicationId: "open" }] });
+  for (let i = 0; i < 3; i++) await domain.processOutbox();
+  expect(sent.map(notice => [notice.to, notice.status]).sort()).toEqual([["lapsed@x.test", "offer-expired"], ["old@x.test", "offer-expired"]]);
+  // Told now: not offered again, and the hourly job won't repeat it.
+  expect((await domain.execute("offer.expiredNotices", {}, admin, "")).pending).toBe(0);
+  expect((await domain.execute("offer.notifyExpired", { applicationIds: ["old"] }, admin, notifyKey())).notified).toBe(0);
+  const outbox = createOutbox(store.collection("test_outbox") as any);
+  expect((await runReminders({ collection: (name: string) => name === "tasks" ? { find: () => [] } as any : store.collection(`test_${name}`) as any, outbox, transact: async (_k: any, _a: any, _i: any, fn: any) => fn({}) })).expired).toBe(0);
+  expect(store.collection("test_staff_audit").rows.filter(row => row.action === "offer.expiryNotified")).toHaveLength(2);
+});
+
+test("only admins can notify expired offers", async () => {
+  const store = createMemoryDb();
+  seed(store, "test_");
+  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null });
+  const recruiter = { ...admin, id: "recruiter", staffRole: "recruiter", permissions: ["applications.read"] };
+  await expect(domain.execute("offer.expiredNotices", {}, recruiter, "")).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(domain.execute("offer.notifyExpired", { applicationIds: ["old"] }, recruiter, notifyKey())).rejects.toMatchObject({ code: "FORBIDDEN" });
+});

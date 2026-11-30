@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowDownToLine, ArrowUpRight, BellRing, CalendarPlus, ExternalLink, FileText } from "lucide-react";
+import { ArrowDownToLine, ArrowUpRight, BellRing, CalendarPlus, ExternalLink, FileText, MailX } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { useInternQuery, useInternSearch } from "../useInternQuery";
 import QueryStatus from "./QueryStatus";
@@ -122,6 +122,7 @@ function OffersWorkspace({ view, chooseView }) {
           <SearchBox value={search} onChange={setSearch} placeholder="Search name, email, college or application ID…" />
           <div className={common.filters}>
             {status === "Accepted" && <OnboardingReminders view={view} />}
+            {status === "Expired" && <NotifyExpired view={view} />}
             {["all", "Open", "Expired"].includes(status) && <ExtendOffers view={view} onDone={() => { void query.refresh(); void totals.refresh(); }} />}
             <select aria-label="Offer type" className={styles.select} value={type} onChange={(event) => setType(event.target.value)}>
               <option value="all">All types{counts.types ? ` (${Object.values(counts.types).reduce((a, b) => a + b, 0)})` : ""}</option>
@@ -450,6 +451,111 @@ function ExtendOffers({ view, onDone }) {
           <span className={styles.reminderNote}>{count} of {pickableCount} selected</span>
           <Button variant="ghost" onClick={() => setOpen(false)} disabled={busy}>Cancel</Button>
           <Button onClick={() => void send()} disabled={busy || !count || listing.refreshing}><CalendarPlus size={15} /> {busy ? "Sending…" : `Extend ${count} ${count === 1 ? "offer" : "offers"} by ${days} ${days === 1 ? "day" : "days"}`}</Button>
+        </div>
+      </Modal>
+    </>
+  );
+}
+
+const EXPIRED_HELP = { ...DELIVERY_HELP, skipped: "Not sent because the offer was answered or extended before it went out. You can send it again." };
+
+/**
+ * "Notify expired offers": everyone whose offer expired unanswered, however long ago. Sends the
+ * "Offer expired" email to the ticked ones; anyone already told is shown but can't be picked.
+ */
+function NotifyExpired({ view }) {
+  const { commands, notify } = useDashboard();
+  const listing = useInternQuery("offer.expiredNotices", scheduleParams(view));
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [search, setSearch] = useState("");
+  const [chosen, setChosen] = useState(() => new Set());
+  const items = listing.data?.items || [];
+  const pickable = (item) => !item.notified && !item.blocked;
+  const deliveryCounts = items.reduce((totals, item) => { if (item.delivery) totals[item.delivery.status] = (totals[item.delivery.status] || 0) + 1; return totals; }, {});
+  const inFlight = Boolean(deliveryCounts.queued || deliveryCounts.retrying);
+  const { refresh } = listing;
+  useEffect(() => {
+    if (!open || !inFlight) return undefined;
+    const timer = setInterval(() => { void refresh(); }, 5000);
+    return () => clearInterval(timer);
+  }, [open, inFlight, refresh]);
+  const term = search.trim().toLowerCase();
+  const shown = term ? items.filter((item) => `${item.name} ${item.email}`.toLowerCase().includes(term)) : items;
+  const shownPickable = shown.filter(pickable);
+  const allShownChosen = shownPickable.length > 0 && shownPickable.every((item) => chosen.has(item.applicationId));
+  const pending = items.filter(pickable);
+  const picked = pending.filter((item) => chosen.has(item.applicationId));
+
+  function openDialog() {
+    // Everyone not told yet starts ticked: one click tells them all.
+    setChosen(new Set(pending.map((item) => item.applicationId)));
+    setSearch("");
+    setOpen(true);
+  }
+  function toggle(id) {
+    setChosen((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+  }
+  function toggleShown() {
+    setChosen((current) => {
+      const next = new Set(current);
+      for (const item of shownPickable) { if (allShownChosen) next.delete(item.applicationId); else next.add(item.applicationId); }
+      return next;
+    });
+  }
+  async function send() {
+    setBusy(true);
+    try {
+      const result = await commands.notifyExpiredOffers({ ...scheduleParams(view), applicationIds: picked.map((item) => item.applicationId) });
+      if (!result.ok) { notify(typeof result.error === "string" ? result.error : "Couldn’t send the emails."); return; }
+      const { notified = 0, skipped = [] } = result.data || {};
+      notify(`“Offer expired” email queued for ${notified} ${notified === 1 ? "candidate" : "candidates"}.${skipped.length ? ` ${skipped.length} skipped: ${skipped[0].reason}` : ""}`);
+      setChosen(new Set());
+      await listing.refresh();
+    } finally { setBusy(false); }
+  }
+  const count = picked.length;
+  return (
+    <>
+      <Button variant="secondary" onClick={openDialog} disabled={!listing.data || !items.length} title="Tell candidates whose offer expired that it has closed">
+        <MailX size={15} /> Notify expired offers{listing.data ? ` (${pending.length}${deliveryCounts.failed ? ` · ${deliveryCounts.failed} failed` : ""})` : ""}
+      </Button>
+      <Modal open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }} title="Notify expired offers" description="Everyone whose offer expired without an answer. Ticked candidates get the “Offer expired” email; anyone already told is shown but can’t be picked. You can edit that email in Settings → Automated emails. To give someone more time instead, use Send extended offer.">
+        <div className={styles.deliverySummary} role="status">
+          <span>“Offer expired” emails:</span>
+          {DELIVERY_ORDER.filter((value) => deliveryCounts[value]).map((value) => <span key={value} className={styles.delivery} data-status={value}>{deliveryCounts[value]} {DELIVERY_LABELS[value].toLowerCase()}</span>)}
+          {!Object.keys(deliveryCounts).length && <span>none sent yet</span>}
+          <Button variant="ghost" onClick={() => void listing.refresh()} disabled={listing.refreshing}>{listing.refreshing ? "Refreshing…" : "Refresh"}</Button>
+        </div>
+        <div className={styles.reminderToolbar}>
+          <SearchBox value={search} onChange={setSearch} placeholder="Search name or email…" />
+          <label className={styles.checkRow}>
+            <input type="checkbox" checked={allShownChosen} disabled={!shownPickable.length} onChange={toggleShown} /> Select all{term ? " shown" : ""}
+          </label>
+        </div>
+        <ul className={styles.reminderList}>
+          {shown.map((item) => {
+            const disabled = !pickable(item);
+            return (
+              <li key={item.applicationId} data-disabled={disabled}>
+                <label>
+                  <input type="checkbox" checked={!disabled && chosen.has(item.applicationId)} disabled={disabled} onChange={() => toggle(item.applicationId)} />
+                  <span>
+                    <strong>{item.name || item.email}</strong>
+                    <small>{item.email} · expired {deadlineLabel(item.expiresOn)}</small>
+                    {(item.notified || item.blocked) && <small className={styles.deadlineChange}>{item.blocked || "Already told"}</small>}
+                  </span>
+                  <DeliveryBadge delivery={item.delivery} empty={item.notified ? "Told" : "Not told yet"} help={EXPIRED_HELP} />
+                </label>
+              </li>
+            );
+          })}
+          {!shown.length && <li className={styles.reminderEmpty}>{term ? `No one matches “${search}”.` : "No expired offers."}</li>}
+        </ul>
+        <div className={styles.reminderActions}>
+          <span className={styles.reminderNote}>{count} of {pending.length} selected</span>
+          <Button variant="ghost" onClick={() => setOpen(false)} disabled={busy}>Cancel</Button>
+          <Button onClick={() => void send()} disabled={busy || !count}><MailX size={15} /> {busy ? "Sending…" : `Email ${count} ${count === 1 ? "candidate" : "candidates"}`}</Button>
         </div>
       </Modal>
     </>
