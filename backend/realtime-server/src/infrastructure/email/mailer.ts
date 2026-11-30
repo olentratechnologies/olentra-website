@@ -6,7 +6,7 @@ import type { SigninEmailTemplateVariant } from "../../modules/email-templates/s
 import { emailAction, emailMessage, emailOfferHelp, emailPanel, emailParagraph, emailSignOff, escapeEmailHtml as escapeHtml, offerHelpText, renderInternshipEmail, renderInternshipTextEmail } from "../../modules/email-templates/internship-email-layout.mjs";
 
 type SendResult = { ok: boolean; delivered: boolean; id?: string; error?: string };
-type ApplicantStatus = "instant-offer" | "direct-enrolled" | "offer-manual-reminder" | "offer-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate";
+type ApplicantStatus = "instant-offer" | "direct-enrolled" | "offer-manual-reminder" | "offer-extended" | "offer-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate";
 
 interface ApplicantStatusEmailOptions {
   to: string;
@@ -132,7 +132,7 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
       .trim();
   }
 
-  const OFFER_HELP_EMAILS = new Set<string>(["offer", "instant-offer", "offer-manual-reminder", "offer-reminder"]);
+  const OFFER_HELP_EMAILS = new Set<string>(["offer", "instant-offer", "offer-manual-reminder", "offer-extended", "offer-reminder"]);
   const LEGACY_LATER_START = "Would you like to start on a later date? Email us at intern.support@olentratechnologies.com with the date you’d like to join, and we’ll let you know whether we can adjust your schedule. You can also write to us at the same address with any other questions about your offer.";
   function renderAutomated(id: AutomatedEmailId, options: Record<string, any>, template: EmailTemplate = emailDefinition(id)) {
     const definition = emailDefinition(id);
@@ -145,6 +145,7 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
       referenceId: String(options.applicationId || "pending"),
       interviewTime: time,
       decisionDeadline: formatDeadline(options.schedule?.expiresOn) || "the deadline shown in your candidate portal",
+      previousDeadline: formatDeadline(options.schedule?.previousExpiresOn) || "your earlier deadline",
       ...scheduleDisplay(options.schedule),
     });
     if (resolved.greeting === "Hello,") {
@@ -160,6 +161,7 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
       if(schedule?.startOn && schedule?.endOn) {
         if(schedule.historical)details.push("This message records an earlier offer version. Your current accepted terms are available in Certificates & Documents.");
         details.push(`Duration: ${schedule.durationLabel||scheduleDisplay(schedule).duration}`, `Start date: ${displayDate(schedule.startOn)}`, `Completion date: ${displayDate(schedule.endOn)}`, `Work arrangement: ${schedule.workMode||"Remote"}${schedule.schedule?` · ${schedule.schedule}`:""}`);
+        if(id==="offer-extended"&&schedule.expiresOn)details.push(...(schedule.previousExpiresOn?[`Previous deadline: ${formatDeadline(schedule.previousExpiresOn)}`]:[]),`New deadline: ${formatDeadline(schedule.expiresOn)}`);
         if(["offer","instant-offer","offer-revised","offer-reminder"].includes(id)&&schedule.expiresOn) {
           if(id==="offer"&&schedule.extendedOn)details.push("Your decision deadline has been extended.");
           details.push(`Respond by: ${formatDeadline(schedule.expiresOn)}`,"Need more time? Write to intern.support@olentratechnologies.com before the deadline.");
@@ -240,6 +242,8 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
     }
     if (["offer", "offer-reminder", "offer-accepted", "onboarding", "certificate", "offer-revised", "offer-revision-accepted", "offer-revision-declined", "offer-revision-withdrawn"].includes(id)) buttons.push({ label: "Open candidate portal", url: options.portalUrl });
     if (id === "offer-manual-reminder") buttons.push({ label: "Review my offer", url: options.portalUrl });
+    // One button only: straight to the offer.
+    if (id === "offer-extended") buttons.push({ label: "Review & accept my offer", url: options.portalUrl });
     if (id === "onboarding-reminder") buttons.push({ label: "Complete my onboarding", url: options.portalUrl });
     if (id === "offer-accepted" && options.linkedinShareUrl) {
       buttons.push({ label: "Share on LinkedIn (optional)", url: options.linkedinShareUrl });

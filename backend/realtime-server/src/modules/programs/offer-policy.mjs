@@ -42,6 +42,16 @@ export function decisionDeadline(nowIso, days) {
   return endOfDayIst(addCivilDays(civilToday(new Date(nowIso)), days));
 }
 
+/**
+ * A deadline moved `days` days later from the offer's own deadline: 15 → 18, 18 → 21 for 3 days.
+ * A deadline already in the past counts from today instead, so the candidate still gets `days` real days.
+ */
+export function extendedDeadline(currentIso, days, nowIso = new Date().toISOString()) {
+  const current = Date.parse(currentIso);
+  const base = Number.isFinite(current) && current > Date.parse(nowIso) ? new Date(current) : new Date(nowIso);
+  return endOfDayIst(addCivilDays(civilToday(base), days));
+}
+
 /** The earliest start date an offer closing at `deadlineIso` allows. */
 export function earliestStartFor(deadlineIso, leadDays) {
   return addCivilDays(deadlineDay(deadlineIso), normalizeLeadDays(leadDays));

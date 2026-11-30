@@ -14,7 +14,7 @@ const newId = (p: string) => `${p}-${randomUUID()}`;
 import { auditDecision } from "../audit/decision-audit";
 import { linkIsFor, linksWithout } from "./link-audience";
 import { civilToday } from "../programs/schedule.mjs";
-import { decisionDeadline, formatDeadline, normalizeLeadDays, offerWindowProblem } from "../programs/offer-policy.mjs";
+import { decisionDeadline, extendedDeadline, formatDeadline, normalizeLeadDays, offerWindowProblem } from "../programs/offer-policy.mjs";
 import { mentorScope } from "../access/mentor-scope";
 import { missingDocuments, type ChecklistItem } from "../onboarding/documents";
 /** The moment an offer stops accepting answers: 11:59 PM IST, `days` calendar days after `fromIso`. */
@@ -28,6 +28,13 @@ const staff = (actor: Principal | null) => { if (actor?.role !== "company") thro
 const day = () => civilToday();
 const validDate = (v: unknown) => { const value = text(v), parsed = new Date(value); return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value; };
 const validUrl = (value: unknown) => { const v = text(value); if (v) { try { if (!["https:", "http:"].includes(new URL(v).protocol)) throw 0; } catch { throw new DomainError("INVALID_REQUEST", "Use an http or https link."); } } return v; };
+
+/** Days to add to each offer's deadline in a bulk extension. */
+function extensionDays(value: unknown) {
+  const days = Number(value ?? 3);
+  if (!Number.isInteger(days) || days < 1 || days > OFFER_EXTENSION_DAYS) throw new DomainError("INVALID_REQUEST", `Extend by 1 to ${OFFER_EXTENSION_DAYS} days.`);
+  return days;
+}
 
 function reminderSchedule(days: unknown, assignedOn: string) {
   if (days !== null && (typeof days !== "number" || !Number.isInteger(days) || days < 1 || days > 30)) {
@@ -88,6 +95,11 @@ const ONBOARDING_REMINDER_GAP_MS = 24 * 3600_000;
 const MAX_ONBOARDING_REMINDERS = 500;
 /** The email log names entries after the automated email. */
 const ONBOARDING_REMINDER_LABEL = "Onboarding reminder";
+/** One extended-offer email per offer per 10 minutes (double-click safety); one click extends at most this many. */
+const OFFER_EXTENSION_GAP_MS = 10 * 60_000;
+const MAX_OFFER_EXTENSIONS = 500;
+const OFFER_EXTENSION_DAYS = 30;
+const OFFER_EXTENDED_LABEL = "Extended offer";
 /** queued → retrying → sent | failed; skipped when the intern submitted before it went out. */
 type ReminderDelivery = { status: "queued" | "retrying" | "sent" | "failed" | "skipped"; queuedAt: string; at: string; error: string | null };
 
@@ -97,7 +109,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged 
   const events = collection("events"), notifications = collection("notifications"), activity = collection("activity"), offers = collection("offers"), onboarding = collection("onboarding"), interns = collection("interns"), projects = collection("projects"), tasks = collection("tasks"), submissions = collection("submissions"), certificates = collection("certificates"), interviews = collection("interviews");
   const plans = collection("project_plans");
   const schedules = createOfferSchedules(collection);
-  const names = new Set(["offer.list", "task.createMany", "project.link.save", "project.link.delete", "project.link.access", "offer.enrollDirect", "offer.preview", "offer.versions", "offer.revise", "offer.revision.accept", "offer.revision.decline", "offer.revision.withdraw","intern.assignMentor", "onboarding.document", "onboarding.reviewDocument", "offer.remind", "onboarding.pending", "onboarding.remind", "onboarding.remindAll", "offer.extend", "application.withdraw", "interview.cancel", "offer.send", "offer.accept", "offer.decline", "onboarding.save", "onboarding.submit", "onboarding.approve", "profile.update", "project.plan.get", "project.plan.save", "project.create", "project.assign", "project.update", "project.delete", "task.remind", "task.create", "task.update", "task.delete", "task.start", "submission.create", "submission.review", "intern.update", "certificate.generate", "interview.schedule"]);
+  const names = new Set(["offer.list", "task.createMany", "project.link.save", "project.link.delete", "project.link.access", "offer.enrollDirect", "offer.preview", "offer.versions", "offer.revise", "offer.revision.accept", "offer.revision.decline", "offer.revision.withdraw","intern.assignMentor", "onboarding.document", "onboarding.reviewDocument", "offer.remind", "onboarding.pending", "onboarding.remind", "onboarding.remindAll", "offer.extendable", "offer.extendMany", "offer.extend", "application.withdraw", "interview.cancel", "offer.send", "offer.accept", "offer.decline", "onboarding.save", "onboarding.submit", "onboarding.approve", "profile.update", "project.plan.get", "project.plan.save", "project.create", "project.assign", "project.update", "project.delete", "task.remind", "task.create", "task.update", "task.delete", "task.start", "submission.create", "submission.review", "intern.update", "certificate.generate", "interview.schedule"]);
   async function initialize() {
     await Promise.all([
       schedules.initialize(),
@@ -127,22 +139,12 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged 
     const opts = session ? { session } : {};
     const accepted = await offers.find({ status: "Accepted", ...(ids ? { applicationId: { $in: ids } } : {}) }, { ...opts, projection: { applicationId: 1, startOn: 1, onboardingReminderAt: 1, route: 1 } }).limit(20_000).toArray();
     const appIds = accepted.map(row => String(row.applicationId));
-    const [apps, forms, internRows, queuedRows, loggedRows] = await Promise.all([
+    const [apps, forms, internRows, delivery] = await Promise.all([
       applications.find({ _id: { $in: appIds } }, { ...opts, projection: { name: 1, email: 1, schedule: 1, status: 1 } }).toArray(),
       onboarding.find({ applicationId: { $in: appIds } }, { ...opts, projection: { applicationId: 1, status: 1 } }).toArray(),
       interns.find({ applicationId: { $in: appIds } }, { ...opts, projection: { applicationId: 1, status: 1 } }).toArray(),
-      // How the latest reminder went: the email queue keeps a week of rows, the email log keeps final results.
-      collection("outbox").find({ type: "applicantStatus", "payload.status": "onboarding-reminder", "payload.applicationId": { $in: appIds } }, { ...opts, projection: { payload: 1, status: 1, attempts: 1, lastError: 1, createdAt: 1, sentAt: 1 } }).toArray(),
-      collection("email_log").find({ applicationId: { $in: appIds }, label: ONBOARDING_REMINDER_LABEL }, { ...opts, projection: { applicationId: 1, status: 1, error: 1, at: 1 } }).toArray(),
+      latestDeliveries("onboarding-reminder", ONBOARDING_REMINDER_LABEL, appIds, session),
     ]);
-    const delivery = new Map<string, ReminderDelivery>();
-    const keep = (applicationId: string, next: ReminderDelivery) => { const current = delivery.get(applicationId); if (!current || next.queuedAt > current.queuedAt) delivery.set(applicationId, next); };
-    const iso = (value: unknown) => value instanceof Date ? value.toISOString() : typeof value === "string" ? value : "";
-    for (const row of loggedRows) keep(String(row.applicationId), { status: row.status === "failed" ? "failed" : "sent", queuedAt: iso(row.at), at: iso(row.at), error: row.error ? String(row.error) : null });
-    for (const row of queuedRows) {
-      const status = row.status === "sent" ? "sent" : row.status === "failed" ? "failed" : row.status === "superseded" ? "skipped" : row.attempts > 0 ? "retrying" : "queued";
-      keep(String(row.payload?.applicationId), { status, queuedAt: iso(row.createdAt), at: iso(row.sentAt) || iso(row.createdAt), error: status === "failed" || status === "retrying" ? String(row.lastError || "") || null : null });
-    }
     const cutoff = Date.now() - ONBOARDING_REMINDER_GAP_MS;
     const appBy = new Map(apps.map(row => [String(row._id), row])), formBy = new Map(forms.map(row => [String(row.applicationId), row])), internBy = new Map(internRows.map(row => [String(row.applicationId), row]));
     const wanted = schedule === "full_time" || schedule === "part_time" ? schedule : null;
@@ -157,6 +159,58 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged 
       // A reminder that failed can be sent again straight away; otherwise once a day.
       const remindedRecently = Date.parse(lastReminderAt || "") > cutoff && lastDelivery?.status !== "failed";
       return [{ applicationId, name: String(app.name || ""), email: String(app.email), scheduleId: String(app.schedule || ""), startOn: typeof offer.startOn === "string" ? offer.startOn : null, onboardingStatus: form ? String(form.status) : "Not started", lastReminderAt, remindedRecently, delivery: lastDelivery }];
+    }).sort((a, b) => a.name.localeCompare(b.name));
+  }
+  /** How each person's latest email of this kind went: the email queue keeps a week of rows, the email log keeps final results. */
+  async function latestDeliveries(status: string, label: string, appIds: string[], session?: ClientSession) {
+    const opts = session ? { session } : {};
+    const [queuedRows, loggedRows] = await Promise.all([
+      collection("outbox").find({ type: "applicantStatus", "payload.status": status, "payload.applicationId": { $in: appIds } }, { ...opts, projection: { payload: 1, status: 1, attempts: 1, lastError: 1, createdAt: 1, sentAt: 1 } }).toArray(),
+      collection("email_log").find({ applicationId: { $in: appIds }, label }, { ...opts, projection: { applicationId: 1, status: 1, error: 1, at: 1 } }).toArray(),
+    ]);
+    const delivery = new Map<string, ReminderDelivery>();
+    const keep = (applicationId: string, next: ReminderDelivery) => { const current = delivery.get(applicationId); if (!current || next.queuedAt > current.queuedAt) delivery.set(applicationId, next); };
+    const iso = (value: unknown) => value instanceof Date ? value.toISOString() : typeof value === "string" ? value : "";
+    for (const row of loggedRows) keep(String(row.applicationId), { status: row.status === "failed" ? "failed" : "sent", queuedAt: iso(row.at), at: iso(row.at), error: row.error ? String(row.error) : null });
+    for (const row of queuedRows) {
+      const state = row.status === "sent" ? "sent" : row.status === "failed" ? "failed" : row.status === "superseded" ? "skipped" : row.attempts > 0 ? "retrying" : "queued";
+      keep(String(row.payload?.applicationId), { status: state, queuedAt: iso(row.createdAt), at: iso(row.sentAt) || iso(row.createdAt), error: state === "failed" || state === "retrying" ? String(row.lastError || "") || null : null });
+    }
+    return delivery;
+  }
+  /**
+   * Offers nobody answered (Open, or past the deadline), each with the deadline `days` more days would give
+   * and why that can't be done, if it can't. Accepted, declined and withdrawn offers aren't included.
+   */
+  async function extendableOffers(days: number, schedule?: unknown, ids?: string[], session?: ClientSession) {
+    const opts = session ? { session } : {};
+    const now = new Date().toISOString();
+    const [open, config] = await Promise.all([
+      offers.find({ status: "Sent", ...(ids ? { applicationId: { $in: ids } } : {}) }, { ...opts, projection: { applicationId: 1, startOn: 1, expiresOn: 1, route: 1, lastExtendedAt: 1 } }).limit(20_000).toArray(),
+      settings.findOne({ _id: "program" }, opts),
+    ]);
+    const leadDays = normalizeLeadDays(config?.onboardingLeadDays);
+    const appIds = open.map(row => String(row.applicationId));
+    const [apps, delivery] = await Promise.all([
+      applications.find({ _id: { $in: appIds } }, { ...opts, projection: { name: 1, email: 1, schedule: 1, status: 1 } }).toArray(),
+      latestDeliveries("offer-extended", OFFER_EXTENDED_LABEL, appIds, session),
+    ]);
+    const appBy = new Map(apps.map(row => [String(row._id), row]));
+    const wanted = schedule === "full_time" || schedule === "part_time" ? schedule : null;
+    const cutoff = Date.parse(now) - OFFER_EXTENSION_GAP_MS;
+    return open.flatMap(offer => {
+      const applicationId = String(offer.applicationId), app = appBy.get(applicationId);
+      if (!app || !app.email || ["Withdrawn", "Declined", "Rejected", "Joined"].includes(String(app.status))) return [];
+      if (wanted && app.schedule !== wanted) return [];
+      const expiresOn = typeof offer.expiresOn === "string" ? offer.expiresOn : null;
+      const newExpiresOn = extendedDeadline(expiresOn, days, now);
+      const lastExtendedAt = typeof offer.lastExtendedAt === "string" ? offer.lastExtendedAt : null;
+      let blocked: string | null = null;
+      if (offer.route === "instant") blocked = "Instant offers stay open until the start date. Use Revise schedule instead.";
+      else if (!expiresOn) blocked = "This offer has no deadline, so it never expires.";
+      else if (typeof offer.startOn === "string" && offerWindowProblem({ startOn: offer.startOn, deadlineIso: newExpiresOn, leadDays })) blocked = `Too close to the start date (${leadDays}-day onboarding lead time). Use Revise schedule to move it.`;
+      else if (Date.parse(lastExtendedAt || "") > cutoff) blocked = "Extended in the last 10 minutes.";
+      return [{ applicationId, name: String(app.name || ""), email: String(app.email), scheduleId: String(app.schedule || ""), startOn: typeof offer.startOn === "string" ? offer.startOn : null, state: expiresOn && expiresOn <= now ? "Expired" : "Open", expiresOn, newExpiresOn, blocked, lastExtendedAt, delivery: delivery.get(applicationId) ?? null }];
     }).sort((a, b) => a.name.localeCompare(b.name));
   }
   async function active(applicationId: string, session: ClientSession) {
@@ -189,6 +243,11 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged 
     if (method === "onboarding.pending") {
       if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Admin access is required to see pending onboarding.");
       const items = await pendingOnboarding(p.schedule);
+      return { count: items.length, items };
+    }
+    if (method === "offer.extendable") {
+      if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Admin access is required to extend offers.");
+      const items = await extendableOffers(extensionDays(p.days), p.schedule);
       return { count: items.length, items };
     }
     if (["offer.preview", "offer.versions"].includes(method)) return schedules.execute(method, p, actor);
@@ -234,6 +293,32 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged 
         const skipped = pending.length - due.length;
         if (!all && !due.length) return { queued: 0, skipped, reason: "This intern was already reminded in the last 24 hours." };
         return { queued: due.length, skipped, applicationIds: due.map(item => item.applicationId) };
+      }
+      if (method === "offer.extendMany") {
+        if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Admin access is required to extend offers.");
+        const days = extensionDays(p.days);
+        const chosen = Array.isArray(p.applicationIds) ? [...new Set(p.applicationIds.filter((id: unknown) => typeof id === "string" && id).map(String))] as string[] : [];
+        if (!chosen.length || chosen.length > MAX_OFFER_EXTENSIONS) throw new DomainError("INVALID_REQUEST", "Choose whose offers to extend.");
+        const items = await extendableOffers(days, p.schedule, chosen, session);
+        const found = new Set(items.map(item => item.applicationId));
+        const skipped: { applicationId: string; reason: string }[] = chosen.filter(id => !found.has(id)).map(applicationId => ({ applicationId, reason: "This offer was already answered or withdrawn." }));
+        const extended: string[] = [];
+        for (const item of items) {
+          if (item.blocked) { skipped.push({ applicationId: item.applicationId, reason: item.blocked }); continue; }
+          const offer = await offers.findOneAndUpdate(
+            { applicationId: item.applicationId, status: "Sent", expiresOn: item.expiresOn },
+            { $set: { expiresOn: item.newExpiresOn, extendedOn: now, lastExtendedAt: now, previousExpiresOn: item.expiresOn }, $unset: { reminderSentFor: "" } },
+            { ...opts, returnDocument: "after" },
+          );
+          if (!offer) { skipped.push({ applicationId: item.applicationId, reason: "This offer changed while extending. Try again." }); continue; }
+          await applications.updateOne({ _id: item.applicationId }, { $push: { history: { id: newId("HST"), title: "Offer extended", detail: `You now have until ${formatDeadline(item.newExpiresOn)} to decide.`, date: now } } as any }, opts);
+          const version = Number(offer.currentVersion || 1);
+          await outbox.enqueue("applicantStatus", { applicationId: item.applicationId, status: "offer-extended", offerVersion: String(version), offerSnapshot: JSON.stringify({ ...offer, version }) }, session);
+          await auditDecision(audit, session, actor, "offer.extended", item.applicationId, { from: item.expiresOn, to: item.newExpiresOn, days, wasExpired: item.state === "Expired" });
+          extended.push(item.applicationId);
+        }
+        // affectedApplications gives each extended candidate the usual in-portal notification below.
+        return { extended: extended.length, applicationIds: extended, affectedApplications: extended, skipped };
       }
       if (method === "offer.extend") {
         staff(actor); const applicationId = required(p.applicationId, "application");
@@ -671,9 +756,9 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged 
       const rows = Array.isArray(result) ? result : [result];
       const applicationIds = [...new Set(rows.flatMap((row: any) => [row.applicationId, ...(row.team || []), ...(row.affectedApplications || [])]).filter(Boolean))];
       if (actor?.applicationId && !applicationIds.includes(actor.applicationId)) applicationIds.push(actor.applicationId);
-      const labels: Record<string, string> = { "offer.revise": "Internship schedule revision awaiting your decision", "offer.revision.accept": "Schedule revision accepted", "offer.revision.decline": "Schedule revision declined", "offer.revision.withdraw": "Schedule revision withdrawn", "offer.enrollDirect": "Welcome! Your internship is confirmed", "offer.send": "Your internship offer is ready", "application.withdraw": "Application withdrawn", "interview.cancel": "Interview cancelled", "offer.extend": "Your offer deadline was extended", "onboarding.document": "Onboarding document uploaded", "intern.assignMentor": "Your mentor was updated", "onboarding.reviewDocument": "Onboarding document reviewed", "offer.accept": "Internship offer accepted", "offer.decline": "Internship offer declined", "onboarding.submit": "Onboarding ready for approval", "onboarding.approve": "Your onboarding was approved", "project.link.access": "Repository access granted", "project.create": "You joined a project", "project.assign": "You joined a project", "project.update": "Your project was updated", "project.delete": "Your project was deleted", "task.create": "A new task is ready", "task.createMany": "A new task is ready", "task.update": "Your task was updated", "task.delete": "Your task was deleted", "submission.create": "Work ready to review", "submission.review": "Your work was reviewed", "intern.update": "Internship status updated", "certificate.generate": "Your certificate is ready", "interview.schedule": "Interview scheduled" };
+      const labels: Record<string, string> = { "offer.revise": "Internship schedule revision awaiting your decision", "offer.revision.accept": "Schedule revision accepted", "offer.revision.decline": "Schedule revision declined", "offer.revision.withdraw": "Schedule revision withdrawn", "offer.enrollDirect": "Welcome! Your internship is confirmed", "offer.send": "Your internship offer is ready", "application.withdraw": "Application withdrawn", "interview.cancel": "Interview cancelled", "offer.extend": "Your offer deadline was extended", "offer.extendMany": "Your offer deadline was extended", "onboarding.document": "Onboarding document uploaded", "intern.assignMentor": "Your mentor was updated", "onboarding.reviewDocument": "Onboarding document reviewed", "offer.accept": "Internship offer accepted", "offer.decline": "Internship offer declined", "onboarding.submit": "Onboarding ready for approval", "onboarding.approve": "Your onboarding was approved", "project.link.access": "Repository access granted", "project.create": "You joined a project", "project.assign": "You joined a project", "project.update": "Your project was updated", "project.delete": "Your project was deleted", "task.create": "A new task is ready", "task.createMany": "A new task is ready", "task.update": "Your task was updated", "task.delete": "Your task was deleted", "submission.create": "Work ready to review", "submission.review": "Your work was reviewed", "intern.update": "Internship status updated", "certificate.generate": "Your certificate is ready", "interview.schedule": "Interview scheduled" };
       const interviewScheduledAt = method === "interview.schedule" && !Array.isArray(result) && "scheduledAt" in result ? text(result.scheduledAt) : "";
-      const label = method === "project.link.access" && (result as any)?.status !== "granted" ? undefined : labels[method];
+      const label = (method === "project.link.access" && (result as any)?.status !== "granted") || (method === "offer.extendMany" && !(result as any)?.extended) ? undefined : labels[method];
       if (label && actor) {
         if (applicationIds.length) await notifications.insertMany(applicationIds.map((applicationId: string) => ({ _id: newId("NTF"), recipientRole: actor.role === "company" ? "intern" : "company", applicationId, title: label, body: method === "interview.schedule" ? `Your interview is scheduled for ${interviewScheduledAt}. Open your portal for meeting details.` : label, href: actor.role === "company" ? (method === "project.link.access" ? `/intern/portal/projects/${encodeURIComponent(String((result as any).id))}` : "/intern/portal") : `/intern/dashboard/applications/${applicationId}`, createdOn: new Date().toISOString() })), { session });
         const activityApplications = applicationIds.length

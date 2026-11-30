@@ -182,3 +182,24 @@
   background: var(--ad-danger-bg, #ffe0ea);
   color: var(--ad-danger, #d94b78);
 }
+
+.extendDays {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.reminderList .deadlineChange {
+  color: var(--ad-text, #1d2b4f);
+  font-size: 11.5px;
+}
+.reminderList li[data-disabled="true"] .deadlineChange {
+  color: var(--ad-subtle, #7b91b7);
+}
+.reminderList strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowDownToLine, ArrowUpRight, BellRing, ExternalLink, FileText } from "lucide-react";
+import { ArrowDownToLine, ArrowUpRight, BellRing, CalendarPlus, ExternalLink, FileText } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { useInternQuery, useInternSearch } from "../useInternQuery";
 import QueryStatus from "./QueryStatus";
@@ -121,6 +121,7 @@ function OffersWorkspace({ view, chooseView }) {
           <SearchBox value={search} onChange={setSearch} placeholder="Search name, email, college or application ID…" />
           <div className={common.filters}>
             {status === "Accepted" && <OnboardingReminders view={view} />}
+            {["all", "Open", "Expired"].includes(status) && <ExtendOffers view={view} onDone={() => { void query.refresh(); void totals.refresh(); }} />}
             <select aria-label="Offer type" className={styles.select} value={type} onChange={(event) => setType(event.target.value)}>
               <option value="all">All types{counts.types ? ` (${Object.values(counts.types).reduce((a, b) => a + b, 0)})` : ""}</option>
               {Object.entries(TYPE_LABELS).map(([id, label]) => <option key={id} value={id}>{label} ({counts.types?.[id] || 0})</option>)}
@@ -247,12 +248,12 @@ const DELIVERY_HELP = {
   skipped: "Not sent because the intern submitted onboarding first.",
 };
 
-/** How the intern's latest onboarding reminder went. */
-function DeliveryBadge({ delivery }) {
-  if (!delivery) return <span className={styles.delivery} data-status="none">Never reminded</span>;
+/** How the latest email of this kind went. */
+function DeliveryBadge({ delivery, empty = "Never reminded", help = DELIVERY_HELP }) {
+  if (!delivery) return <span className={styles.delivery} data-status="none">{empty}</span>;
   const when = delivery.at ? new Date(delivery.at).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "";
   return (
-    <span className={styles.deliveryCell} title={[DELIVERY_HELP[delivery.status], delivery.error].filter(Boolean).join(" ")}>
+    <span className={styles.deliveryCell} title={[help[delivery.status], delivery.error].filter(Boolean).join(" ")}>
       <span className={styles.delivery} data-status={delivery.status}>{DELIVERY_LABELS[delivery.status]}</span>
       {when && <small>{when}</small>}
       {delivery.error && <small className={styles.deliveryError}>{delivery.error}</small>}
@@ -352,6 +353,125 @@ function OnboardingReminders({ view }) {
           <span className={styles.reminderNote}>{count} of {due.length} selected</span>
           <Button variant="ghost" onClick={() => setOpen(false)} disabled={busy}>Cancel</Button>
           <Button onClick={() => void send()} disabled={busy || !count}><BellRing size={15} /> {busy ? "Sending…" : `Send ${count} ${count === 1 ? "reminder" : "reminders"}`}</Button>
+        </div>
+      </Modal>
+    </>
+  );
+}
+
+const EXTEND_DAYS = [1, 2, 3, 5, 7, 10, 14, 21, 30];
+const EXTENDED_HELP = { ...DELIVERY_HELP, skipped: "Not sent because the candidate answered, or the offer changed, before it went out." };
+/** "18 Nov": an offer deadline's day in India time. */
+const deadlineLabel = (iso) => (iso ? new Date(iso).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" }) : "—");
+
+/**
+ * "Send extended offer": everyone who hasn't answered (Open or Expired) as a checklist.
+ * Each deadline moves by the chosen days from its own date; expired ones count from today.
+ */
+function ExtendOffers({ view, onDone }) {
+  const { commands, notify } = useDashboard();
+  const [days, setDays] = useState(3);
+  const listing = useInternQuery("offer.extendable", { ...scheduleParams(view), days });
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [search, setSearch] = useState("");
+  const [chosen, setChosen] = useState(() => new Set());
+  const items = listing.data?.items || [];
+  const pickable = (item) => !item.blocked;
+  const deliveryCounts = items.reduce((totals, item) => { if (item.delivery) totals[item.delivery.status] = (totals[item.delivery.status] || 0) + 1; return totals; }, {});
+  const inFlight = Boolean(deliveryCounts.queued || deliveryCounts.retrying);
+  const { refresh } = listing;
+  useEffect(() => {
+    if (!open || !inFlight) return undefined;
+    const timer = setInterval(() => { void refresh(); }, 5000);
+    return () => clearInterval(timer);
+  }, [open, inFlight, refresh]);
+  const term = search.trim().toLowerCase();
+  const shown = term ? items.filter((item) => `${item.name} ${item.email}`.toLowerCase().includes(term)) : items;
+  const shownPickable = shown.filter(pickable);
+  const allShownChosen = shownPickable.length > 0 && shownPickable.every((item) => chosen.has(item.applicationId));
+  const pickableCount = items.filter(pickable).length;
+  const chosenNow = items.filter((item) => pickable(item) && chosen.has(item.applicationId));
+
+  function openDialog() {
+    // Everyone who can be extended starts ticked, like the onboarding reminder.
+    setChosen(new Set(items.filter(pickable).map((item) => item.applicationId)));
+    setSearch("");
+    setOpen(true);
+  }
+  function toggle(id) {
+    setChosen((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+  }
+  function toggleShown() {
+    setChosen((current) => {
+      const next = new Set(current);
+      for (const item of shownPickable) { if (allShownChosen) next.delete(item.applicationId); else next.add(item.applicationId); }
+      return next;
+    });
+  }
+  async function send() {
+    setBusy(true);
+    try {
+      const result = await commands.extendOffers({ ...scheduleParams(view), days, applicationIds: chosenNow.map((item) => item.applicationId) });
+      if (!result.ok) { notify(typeof result.error === "string" ? result.error : "Couldn’t extend the offers."); return; }
+      const { extended = 0, skipped = [] } = result.data || {};
+      notify(`Extended ${extended} ${extended === 1 ? "offer" : "offers"} by ${days} ${days === 1 ? "day" : "days"} and emailed ${extended === 1 ? "the candidate" : "each candidate"}.${skipped.length ? ` ${skipped.length} skipped: ${skipped[0].reason}` : ""} Delivery status appears in the list within a minute.`);
+      setChosen(new Set());
+      await listing.refresh();
+      onDone?.();
+    } finally { setBusy(false); }
+  }
+  const count = chosenNow.length;
+  return (
+    <>
+      <Button variant="secondary" onClick={openDialog} disabled={!listing.data || !items.length} title="Give candidates who haven’t answered more time, and email them">
+        <CalendarPlus size={15} /> Send extended offer{listing.data ? ` (${items.length}${deliveryCounts.failed ? ` · ${deliveryCounts.failed} failed` : ""})` : ""}
+      </Button>
+      <Modal open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }} title="Send extended offer" description="Each ticked candidate’s deadline moves later by the days you choose, counted from their own deadline (or from today if it has passed), and they get the “Extended offer” email with one button to their offer. You can edit that email in Settings → Automated emails.">
+        <div className={styles.reminderToolbar}>
+          <label className={styles.extendDays}>
+            Extend by
+            <select className={styles.select} value={days} onChange={(event) => setDays(Number(event.target.value))} disabled={busy}>
+              {EXTEND_DAYS.map((value) => <option key={value} value={value}>{value} {value === 1 ? "day" : "days"}</option>)}
+            </select>
+          </label>
+          {listing.refreshing && <span className={styles.reminderNote}>Updating dates…</span>}
+        </div>
+        <div className={styles.deliverySummary} role="status">
+          <span>Latest extended offers:</span>
+          {DELIVERY_ORDER.filter((value) => deliveryCounts[value]).map((value) => <span key={value} className={styles.delivery} data-status={value}>{deliveryCounts[value]} {DELIVERY_LABELS[value].toLowerCase()}</span>)}
+          {!Object.keys(deliveryCounts).length && <span>none sent yet</span>}
+          <Button variant="ghost" onClick={() => void listing.refresh()} disabled={listing.refreshing}>{listing.refreshing ? "Refreshing…" : "Refresh"}</Button>
+        </div>
+        <div className={styles.reminderToolbar}>
+          <SearchBox value={search} onChange={setSearch} placeholder="Search name or email…" />
+          <label className={styles.checkRow}>
+            <input type="checkbox" checked={allShownChosen} disabled={!shownPickable.length} onChange={toggleShown} /> Select all{term ? " shown" : ""}
+          </label>
+        </div>
+        <ul className={styles.reminderList}>
+          {shown.map((item) => {
+            const blocked = Boolean(item.blocked);
+            return (
+              <li key={item.applicationId} data-disabled={blocked}>
+                <label>
+                  <input type="checkbox" checked={!blocked && chosen.has(item.applicationId)} disabled={blocked} onChange={() => toggle(item.applicationId)} />
+                  <span>
+                    <strong>{item.name || item.email} <StatusBadge status={item.state} /></strong>
+                    <small>{item.email}</small>
+                    <small className={styles.deadlineChange}>{blocked ? item.blocked : <>{deadlineLabel(item.expiresOn)} → <b>{deadlineLabel(item.newExpiresOn)}</b>{item.state === "Expired" ? " (from today)" : ""}</>}</small>
+                  </span>
+                  <DeliveryBadge delivery={item.delivery} empty="Never extended" help={EXTENDED_HELP} />
+                </label>
+              </li>
+            );
+          })}
+          {!shown.length && <li className={styles.reminderEmpty}>{term ? `No one matches “${search}”.` : "Everyone has answered their offer."}</li>}
+        </ul>
+        <div className={styles.reminderActions}>
+          <span className={styles.reminderNote}>{count} of {pickableCount} selected</span>
+          <Button variant="ghost" onClick={() => setOpen(false)} disabled={busy}>Cancel</Button>
+          <Button onClick={() => void send()} disabled={busy || !count || listing.refreshing}><CalendarPlus size={15} /> {busy ? "Sending…" : `Extend ${count} ${count === 1 ? "offer" : "offers"} by ${days} ${days === 1 ? "day" : "days"}`}</Button>
         </div>
       </Modal>
     </>

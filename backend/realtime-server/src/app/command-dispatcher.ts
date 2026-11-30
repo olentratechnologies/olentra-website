@@ -250,7 +250,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         if(status==="offer")return {suppressed:true};
         pinned=await collection("offer_versions").findOne({applicationId,version:1});
       }
-      if (status === "offer-manual-reminder" && (!pinned || !currentOffer || currentOffer.status !== "Sent" ||
+      // A personal reminder or extension goes out only while that exact offer and deadline are still open.
+      if ((status === "offer-manual-reminder" || status === "offer-extended") && (!pinned || !currentOffer || currentOffer.status !== "Sent" ||
         Number(currentOffer.currentVersion || 1) !== Number(pinned.version) || currentOffer.expiresOn !== pinned.expiresOn ||
         !currentOffer.expiresOn || currentOffer.expiresOn <= new Date().toISOString())) return { suppressed: true };
       if(status==="offer-reminder"&&!pinned)return {suppressed:true};
