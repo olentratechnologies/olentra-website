@@ -28,11 +28,18 @@ export const ASSESSMENT_DECISIONS = ["Qualified", "Not qualified", "On hold"] as
 const ASSIGNED_LABEL = "Day-1 assignment";
 const CLOSED_APPLICATION = ["Withdrawn", "Declined", "Rejected"];
 
-export const DEFAULT_ASSESSMENT_TITLE = "Day-1 Assignment: Enterprise 3D Website";
+export const DEFAULT_ASSESSMENT_TITLE = "Day-1 Assignment: Build a Professional 3D Website";
 export const DEFAULT_ASSESSMENT_BRIEF = `Welcome aboard! This is your first task at Olentra. You have **24 hours** from when you receive it.
 
 ## What to build
-An **enterprise-level, responsive 3D website** for a fictional company: a hero 3D scene, product or feature sections, an about section and a contact section. Make it polished, fast and accessible: something a real company would be proud to launch.
+Build **any professional, responsive 3D website you like**. It can be your own portfolio, a supermarket, a product launch: the idea is yours. Whatever you choose, it should feel **enterprise-level**: a 3D experience at its heart, clear sections, an about or details area and a working contact section. Make it polished, fast and accessible, something a real company would be proud to launch.
+
+## Need an idea? Pick one of these, or bring your own
+1. **Developer or designer portfolio:** an interactive 3D workspace scene that opens into your project showcase, skills, experience and a "hire me" contact form.
+2. **Smart supermarket / online grocery store:** a 3D storefront or aisle where visitors browse categories, rotate products in 3D, see today's offers and contact the store.
+3. **Real-estate developer:** a 3D tour of an apartment project with a floor-plan explorer, amenities, location highlights and a site-visit enquiry form.
+4. **Electric vehicle brand launch:** a 360° 3D car configurator (colours, wheels, interior), key specifications and a test-drive booking form.
+5. **SaaS or fintech product:** a 3D animated product hero (for example a payment card or a dashboard), features, pricing plans and a "request a demo" form.
 
 ## Tech stack (required)
 - **Frontend:** Next.js, with 3D using Three.js, React Three Fiber or similar

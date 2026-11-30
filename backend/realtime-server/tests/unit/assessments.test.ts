@@ -46,6 +46,7 @@ test("sending gives each intern a 24-hour deadline and the email, once", async (
   expect(due).toBeGreaterThan(23.9 * 3600_000);
   expect(due).toBeLessThan(24.1 * 3600_000);
   expect(row("formal").brief).toContain("Bun with Elysia");
+  expect(row("formal").brief).toContain("Electric vehicle brand launch");
   expect((await domain.execute("assessment.sendMany", { applicationIds: ["formal"] }, admin, key())).sent).toBe(0);
   for (let i = 0; i < 3; i++) await domain.processOutbox();
   expect(sent.map(notice => [notice.to, notice.status]).sort()).toEqual([["formal@x.test", "assessment-assigned"], ["joined@x.test", "assessment-assigned"]]);
@@ -58,7 +59,7 @@ test("interns see only their own assignment, opening it is recorded, and they ha
   await domain.execute("assessment.sendMany", { applicationIds: ["formal"] }, admin, key());
   expect((await domain.execute("assessment.mine", {}, intern("joined"), "")).assessment).toBeNull();
   const mine = await domain.execute("assessment.mine", {}, intern("formal"), "");
-  expect(mine.assessment).toMatchObject({ title: "Day-1 Assignment: Enterprise 3D Website", status: "Opened" });
+  expect(mine.assessment).toMatchObject({ title: "Day-1 Assignment: Build a Professional 3D Website", status: "Opened" });
   expect(row("formal").openedAt).toBeTruthy();
   await expect(domain.execute("assessment.submit", { ...links, repoUrl: "https://gitlab.com/ana/site" }, intern("formal"), key())).rejects.toMatchObject({ code: "INVALID_REQUEST" });
   const submitted = await domain.execute("assessment.submit", links, intern("formal"), key());
@@ -135,7 +136,7 @@ test("the brief can be edited and reset; new sends use the saved version", async
   await domain.execute("assessment.sendMany", { applicationIds: ["formal"] }, admin, key());
   expect(row("formal").title).toBe("Custom task");
   await domain.execute("assessment.brief.save", { reset: true }, admin, key());
-  expect(await domain.execute("assessment.brief.get", {}, admin, "")).toMatchObject({ title: "Day-1 Assignment: Enterprise 3D Website", customized: false });
+  expect(await domain.execute("assessment.brief.get", {}, admin, "")).toMatchObject({ title: "Day-1 Assignment: Build a Professional 3D Website", customized: false });
 });
 
 test("link checks", () => {
@@ -148,8 +149,8 @@ test("link checks", () => {
 
 test("the assignment emails carry the deadline, one button, and the handed-in links", () => {
   const mailer = createInternshipMailer("");
-  const assigned = mailer.renderAutomated("assessment-assigned", { name: "Alex Kumar", portalUrl: "https://olentra.test/intern/portal/assignment", assessment: { title: "Day-1 Assignment: Enterprise 3D Website", dueAt: "2026-12-01T12:30:00.000Z" } });
-  expect(assigned.subject).toBe("Your Day-1 assignment: Day-1 Assignment: Enterprise 3D Website");
+  const assigned = mailer.renderAutomated("assessment-assigned", { name: "Alex Kumar", portalUrl: "https://olentra.test/intern/portal/assignment", assessment: { title: "Day-1 Assignment: Build a Professional 3D Website", dueAt: "2026-12-01T12:30:00.000Z" } });
+  expect(assigned.subject).toBe("Your Olentra Day-1 assignment is ready");
   expect(assigned.text).toContain("Open my assignment: https://olentra.test/intern/portal/assignment");
   expect(assigned.text.match(/olentra\.test/g)).toHaveLength(1);
   expect(assigned.text).toContain("Due: Tuesday, 01 December 2026, 6:00 PM IST");
