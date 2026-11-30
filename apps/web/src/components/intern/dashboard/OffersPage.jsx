@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowDownToLine, ArrowUpRight, BellRing, CalendarPlus, ExternalLink, FileText, MailX } from "lucide-react";
+import { ArrowDownToLine, ArrowUpRight, BellRing, CalendarPlus, ClipboardList, ExternalLink, FileText, MailX } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { useInternQuery, useInternSearch } from "../useInternQuery";
 import QueryStatus from "./QueryStatus";
@@ -122,6 +122,7 @@ function OffersWorkspace({ view, chooseView }) {
           <SearchBox value={search} onChange={setSearch} placeholder="Search name, email, college or application ID…" />
           <div className={common.filters}>
             {status === "Accepted" && <OnboardingReminders view={view} />}
+            {status === "Accepted" && <SendAssignment view={view} />}
             {status === "Expired" && <NotifyExpired view={view} />}
             {["all", "Open", "Expired"].includes(status) && <ExtendOffers view={view} onDone={() => { void query.refresh(); void totals.refresh(); }} />}
             <select aria-label="Offer type" className={styles.select} value={type} onChange={(event) => setType(event.target.value)}>
@@ -556,6 +557,111 @@ function NotifyExpired({ view }) {
           <span className={styles.reminderNote}>{count} of {pending.length} selected</span>
           <Button variant="ghost" onClick={() => setOpen(false)} disabled={busy}>Cancel</Button>
           <Button onClick={() => void send()} disabled={busy || !count}><MailX size={15} /> {busy ? "Sending…" : `Email ${count} ${count === 1 ? "candidate" : "candidates"}`}</Button>
+        </div>
+      </Modal>
+    </>
+  );
+}
+
+const ASSIGNED_HELP = { ...DELIVERY_HELP, skipped: "Not sent because they handed in, or their offer changed, before it went out." };
+const dueLabel = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
+
+/**
+ * "Send Day-1 assignment": everyone with an accepted offer who doesn't have the assignment yet,
+ * all ticked. Each gets their own 24-hour deadline and the "Day-1 assignment" email.
+ */
+function SendAssignment({ view }) {
+  const { commands, notify } = useDashboard();
+  const listing = useInternQuery("assessment.eligible", scheduleParams(view));
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [search, setSearch] = useState("");
+  const [chosen, setChosen] = useState(() => new Set());
+  const items = listing.data?.items || [];
+  const pickable = (item) => !item.sentAt;
+  const deliveryCounts = items.reduce((totals, item) => { if (item.delivery) totals[item.delivery.status] = (totals[item.delivery.status] || 0) + 1; return totals; }, {});
+  const inFlight = Boolean(deliveryCounts.queued || deliveryCounts.retrying);
+  const { refresh } = listing;
+  useEffect(() => {
+    if (!open || !inFlight) return undefined;
+    const timer = setInterval(() => { void refresh(); }, 5000);
+    return () => clearInterval(timer);
+  }, [open, inFlight, refresh]);
+  const term = search.trim().toLowerCase();
+  const shown = term ? items.filter((item) => `${item.name} ${item.email}`.toLowerCase().includes(term)) : items;
+  const shownPickable = shown.filter(pickable);
+  const allShownChosen = shownPickable.length > 0 && shownPickable.every((item) => chosen.has(item.applicationId));
+  const pending = items.filter(pickable);
+  const picked = pending.filter((item) => chosen.has(item.applicationId));
+
+  function openDialog() {
+    setChosen(new Set(pending.map((item) => item.applicationId)));
+    setSearch("");
+    setOpen(true);
+  }
+  function toggle(id) {
+    setChosen((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+  }
+  function toggleShown() {
+    setChosen((current) => {
+      const next = new Set(current);
+      for (const item of shownPickable) { if (allShownChosen) next.delete(item.applicationId); else next.add(item.applicationId); }
+      return next;
+    });
+  }
+  async function send() {
+    setBusy(true);
+    try {
+      const result = await commands.sendAssessments({ ...scheduleParams(view), applicationIds: picked.map((item) => item.applicationId) });
+      if (!result.ok) { notify(typeof result.error === "string" ? result.error : "Couldn’t send the assignment."); return; }
+      const { sent = 0, skipped = [], dueAt } = result.data || {};
+      notify(`Day-1 assignment sent to ${sent} ${sent === 1 ? "intern" : "interns"}${dueAt ? `, due ${dueLabel(dueAt)}` : ""}.${skipped.length ? ` ${skipped.length} skipped: ${skipped[0].reason}` : ""} Track it on the Assignments page.`);
+      setChosen(new Set());
+      await listing.refresh();
+    } finally { setBusy(false); }
+  }
+  const count = picked.length;
+  return (
+    <>
+      <Button variant="secondary" onClick={openDialog} disabled={!listing.data || !items.length} title="Send the 24-hour Day-1 assignment to interns who accepted their offer">
+        <ClipboardList size={15} /> Send Day-1 assignment{listing.data ? ` (${pending.length})` : ""}
+      </Button>
+      <Modal open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }} title="Send Day-1 assignment" description="Ticked interns get the Day-1 assignment in their portal and by email, with 24 hours from now to hand in a video link, their live website and their GitHub repository. Anyone who already has it is shown but can’t be picked. Edit the brief on the Assignments page.">
+        <div className={styles.deliverySummary} role="status">
+          <span>Assignment emails:</span>
+          {DELIVERY_ORDER.filter((value) => deliveryCounts[value]).map((value) => <span key={value} className={styles.delivery} data-status={value}>{deliveryCounts[value]} {DELIVERY_LABELS[value].toLowerCase()}</span>)}
+          {!Object.keys(deliveryCounts).length && <span>none sent yet</span>}
+          <Button variant="ghost" onClick={() => void listing.refresh()} disabled={listing.refreshing}>{listing.refreshing ? "Refreshing…" : "Refresh"}</Button>
+        </div>
+        <div className={styles.reminderToolbar}>
+          <SearchBox value={search} onChange={setSearch} placeholder="Search name or email…" />
+          <label className={styles.checkRow}>
+            <input type="checkbox" checked={allShownChosen} disabled={!shownPickable.length} onChange={toggleShown} /> Select all{term ? " shown" : ""}
+          </label>
+        </div>
+        <ul className={styles.reminderList}>
+          {shown.map((item) => {
+            const disabled = !pickable(item);
+            return (
+              <li key={item.applicationId} data-disabled={disabled}>
+                <label>
+                  <input type="checkbox" checked={!disabled && chosen.has(item.applicationId)} disabled={disabled} onChange={() => toggle(item.applicationId)} />
+                  <span>
+                    <strong>{item.name || item.email}</strong>
+                    <small>{item.email}{item.program ? ` · ${item.program}` : ""}</small>
+                    {item.sentAt && <small className={styles.deadlineChange}>Sent {dueLabel(item.sentAt)} · due {dueLabel(item.dueAt)}</small>}
+                  </span>
+                  <DeliveryBadge delivery={item.delivery} empty={item.sentAt ? "Sent" : "Not sent yet"} help={ASSIGNED_HELP} />
+                </label>
+              </li>
+            );
+          })}
+          {!shown.length && <li className={styles.reminderEmpty}>{term ? `No one matches “${search}”.` : "No accepted offers yet."}</li>}
+        </ul>
+        <div className={styles.reminderActions}>
+          <span className={styles.reminderNote}>{count} of {pending.length} selected</span>
+          <Button variant="ghost" onClick={() => setOpen(false)} disabled={busy}>Cancel</Button>
+          <Button onClick={() => void send()} disabled={busy || !count}><ClipboardList size={15} /> {busy ? "Sending…" : `Send to ${count} ${count === 1 ? "intern" : "interns"}`}</Button>
         </div>
       </Modal>
     </>

@@ -6,7 +6,7 @@ import type { SigninEmailTemplateVariant } from "../../modules/email-templates/s
 import { emailAction, emailMessage, emailOfferHelp, emailPanel, emailParagraph, emailSignOff, escapeEmailHtml as escapeHtml, offerHelpText, renderInternshipEmail, renderInternshipTextEmail } from "../../modules/email-templates/internship-email-layout.mjs";
 
 type SendResult = { ok: boolean; delivered: boolean; id?: string; error?: string };
-type ApplicantStatus = "instant-offer" | "direct-enrolled" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate";
+type ApplicantStatus = "instant-offer" | "direct-enrolled" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "assessment-assigned" | "assessment-reminder" | "assessment-received" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate";
 
 interface ApplicantStatusEmailOptions {
   to: string;
@@ -17,6 +17,7 @@ interface ApplicantStatusEmailOptions {
   certificateVerifyUrl?: string;
   linkedinShareUrl?: string;
   schedule?: Record<string, any>;
+  assessment?: { title: string; dueAt: string; videoUrl?: string; liveUrl?: string; repoUrl?: string; late?: boolean };
   pdfAttachment?: { filename: string; content: string | Buffer; contentType: string };
 }
 
@@ -146,6 +147,8 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
       interviewTime: time,
       decisionDeadline: formatDeadline(options.schedule?.expiresOn) || "the deadline shown in your candidate portal",
       previousDeadline: formatDeadline(options.schedule?.previousExpiresOn) || "your earlier deadline",
+      assignmentTitle: String(options.assessment?.title || "Day-1 assignment"),
+      assignmentDeadline: formatDeadline(options.assessment?.dueAt) || "the deadline shown in your candidate portal",
       ...scheduleDisplay(options.schedule),
     });
     if (resolved.greeting === "Hello,") {
@@ -156,7 +159,11 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
     if (offerHelp) body = body.split(LEGACY_LATER_START).join("").replace(/\n{3,}/g, "\n\n").trim();
     const details: string[] = [], buttons: { label: string; url: string }[] = [];
     const attachments: Attachment[] = [];
-    if(id !== "application-received" && id !== "rejected" && !id.startsWith("interview-") && id!=="signin") {
+    if(id.startsWith("assessment-")&&options.assessment) {
+      if(id==="assessment-received")details.push(`Video: ${options.assessment.videoUrl}`,`Live website: ${options.assessment.liveUrl}`,`GitHub repository: ${options.assessment.repoUrl}`,...(options.assessment.late?["Submitted after the deadline."]:[]));
+      else details.push(`Due: ${formatDeadline(options.assessment.dueAt)}`);
+    }
+    if(id !== "application-received" && id !== "rejected" && !id.startsWith("interview-") && !id.startsWith("assessment-") && id!=="signin") {
       const schedule=options.schedule;
       if(schedule?.startOn && schedule?.endOn) {
         if(schedule.historical)details.push("This message records an earlier offer version. Your current accepted terms are available in Certificates & Documents.");
@@ -244,6 +251,7 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
     if (id === "offer-manual-reminder") buttons.push({ label: "Review my offer", url: options.portalUrl });
     // One button only: straight to the offer.
     if (id === "offer-extended") buttons.push({ label: "Review & accept my offer", url: options.portalUrl });
+    if (id === "assessment-assigned" || id === "assessment-reminder") buttons.push({ label: "Open my assignment", url: options.portalUrl });
     if (id === "onboarding-reminder") buttons.push({ label: "Complete my onboarding", url: options.portalUrl });
     if (id === "offer-accepted" && options.linkedinShareUrl) {
       buttons.push({ label: "Share on LinkedIn (optional)", url: options.linkedinShareUrl });

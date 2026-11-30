@@ -40,6 +40,7 @@ import { HAS_VIDEO_BACKFILL, applicationSort, hasVideoLink, videoFilter } from "
 import { createOutbox, OUTBOX_MAX_ATTEMPTS, PermanentOutboxError, type OutboxRow } from "../modules/outbox/outbox";
 import { emailProgress } from "../modules/outbox/email-progress";
 import { createRejections } from "../modules/applications/rejections";
+import { createAssessments } from "../modules/assessments/assessments";
 import { normalizeSkills } from "../modules/applications/skills";
 import { linkedinKey } from "../modules/applications/duplicates";
 import { auditDecision } from "../modules/audit/decision-audit";
@@ -99,6 +100,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       checkins.initialize(),
       feedback.initialize(),
       outbox.initialize(),
+      assessments.initialize(),
       emailLog.initialize(),
       communications.initialize(),
       staffManagement.initialize(),
@@ -285,6 +287,15 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
           if (preferences?.rejectionEmails !== true) return { suppressed: true };
         }
       }
+      // Day-1 assignment emails carry the assignment and are dropped once they no longer apply.
+      let assessment: ApplicantStatusNotice["assessment"];
+      if (status.startsWith("assessment-")) {
+        const row = await collection("assessments").findOne({ applicationId });
+        if (!row || row.review?.decision) return { suppressed: true };
+        if (status !== "assessment-received" && (row.submission?.submittedAt || ["Withdrawn", "Declined", "Rejected"].includes(String(application.status)))) return { suppressed: true };
+        if (status === "assessment-reminder" && Date.parse(row.dueAt) <= Date.now()) return { suppressed: true };
+        assessment = { title: str(row.title), dueAt: str(row.dueAt), ...(row.submission ? { videoUrl: str(row.submission.videoUrl), liveUrl: str(row.submission.liveUrl), repoUrl: str(row.submission.repoUrl), late: Boolean(row.submission.late) } : {}) };
+      }
       let pdfAttachment: { filename: string; content: Buffer; contentType: string } | undefined;
       if (["offer-accepted","offer-revision-accepted","direct-enrolled"].includes(status)) {
         const offer = schedule;
@@ -316,6 +327,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         schedule: schedule ? { ...schedule, historical:Boolean(pinned && currentOffer?.currentVersion && Number(currentOffer.currentVersion)!==Number(pinned.version) && !["offer","offer-revised"].includes(status)), durationLabel:schedule.durationLabel||(schedule.duration?durationLabel(schedule.duration):legacyDuration(schedule.startOn,schedule.endOn)), workMode:schedule.workMode||"remote" } : {durationLabel: String((application as any).duration||"To be confirmed" )},
         ...(certificateNumber ? { certificateNumber } : {}),
         ...(pdfAttachment ? { pdfAttachment } : {}),
+        ...(assessment ? { assessment } : {}),
       });
       // The sender skips some emails on purpose (e.g. a selection that was undone); say so, so it isn't logged as sent.
       if ((delivered as { suppressed?: boolean } | undefined)?.suppressed) return { suppressed: true };
@@ -343,11 +355,13 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     enqueue: (payload, session) => outbox.enqueue("applicantStatus", payload, session),
     update: (params, actor, key) => execute("application.update", params, actor, key),
   });
+  const assessments = createAssessments({ collection, transact, enqueue: (payload, session) => outbox.enqueue("applicantStatus", payload, session) });
   async function execute(method: string, params: Record<string, any> = {}, actor: Principal | null = null, key = ""): Promise<any> {
     if (actor?.role === "company") authorizeStaff(method, params, actor);
     if (staffManagement.supports(method)) return staffManagement.execute(method, params, actor, key);
     if (resumeAccess.supports(method)) return resumeAccess.execute(params, actor);
     if (rejections.supports(method)) return rejections.execute(method, params, actor, key);
+    if (assessments.supports(method)) return assessments.execute(method, params, actor, key);
     if (actor?.role === "company" && !isAdmin(actor) && (method === "message.list" || method === "message.send")) {
       const application = await applications.findOne({ _id: str(params.applicationId) }, { projection: { status: 1 } });
       if (!application || !can(actor, application.status === "Joined" ? "messages.interns" : "messages.applicants")) throw new DomainError("FORBIDDEN", "Your role cannot access this conversation.");

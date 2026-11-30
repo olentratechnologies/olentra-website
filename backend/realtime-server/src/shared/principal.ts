@@ -15,9 +15,11 @@ export type ApplicantStatusNotice = {
   to: string;
   name: string;
   programName: string;
-  status: "instant-offer" | "direct-enrolled" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate";
+  status: "instant-offer" | "direct-enrolled" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "assessment-assigned" | "assessment-reminder" | "assessment-received" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate";
   certificateNumber?: string;
   schedule?: Record<string, any>;
+  /** The Day-1 assignment, for assessment-* emails. */
+  assessment?: { title: string; dueAt: string; videoUrl?: string; liveUrl?: string; repoUrl?: string; late?: boolean };
   pdfAttachment?: { filename: string; content: Buffer; contentType: string };
 };
 

@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { portalRepositoryAccess } from "@/lib/intern/repository-access.mjs";
 import { useInternship } from "@/components/intern/InternshipProvider";
+import { useInternQuery } from "@/components/intern/useInternQuery";
 import { ALL_BADGES, earnedBadges } from "@/lib/intern/badges.mjs";
 import { PlanetArtwork } from "../dashboard/DashboardVisuals";
 import {
@@ -133,6 +134,7 @@ export default function PortalDashboard() {
         <PlanetArtwork className={styles.bannerPlanet} />
       </section>
       {my.offer?.pendingRevision && <Notice><div><strong>Internship schedule revision {Date.parse(my.offer.pendingRevision.expiresOn)<=Date.now()?"deadline passed":"awaiting your decision"}</strong><p>Your currently accepted dates remain effective. Review the proposed correction and its reason in My application.</p></div><Link href="/intern/portal/application#schedule-revision">Review schedule revision <ArrowRight size={14}/></Link></Notice>}
+      <AssignmentBanner />
       {journey.pending && (
         <Notice>
           <div>
@@ -350,5 +352,23 @@ export default function PortalDashboard() {
         </Panel>
       )}
     </>
+  );
+}
+
+/** "Your Day-1 assignment is due in 13h" until it's handed in. */
+function AssignmentBanner() {
+  const peek = useInternQuery("assessment.mine", { peek: true });
+  const assessment = peek.data?.assessment;
+  if (!assessment || assessment.submitted || assessment.reviewed) return null;
+  const ms = Date.parse(assessment.dueAt) - Date.now();
+  const hours = Math.max(0, Math.floor(ms / 3600_000)), minutes = Math.max(0, Math.floor((ms % 3600_000) / 60_000));
+  return (
+    <Notice>
+      <div>
+        <strong>Your Day-1 assignment is {ms > 0 ? `due in ${hours ? `${hours}h ` : ""}${minutes}m` : "past its deadline"}</strong>
+        <p>{assessment.title}. Hand in your video link, live website and GitHub repository{ms > 0 ? " before the deadline" : "; late hand-ins are still accepted"}.</p>
+      </div>
+      <Link href="/intern/portal/assignment">Open my assignment <ArrowRight size={14} /></Link>
+    </Notice>
   );
 }

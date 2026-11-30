@@ -4,6 +4,7 @@ import type { Principal } from "../../shared/principal";
 import type { Collection, Document } from "mongodb";
 import type { Outbox } from "../outbox/outbox";
 import { isoWeek } from "../checkins/weeks";
+import { ASSESSMENT_REMINDER_HOURS } from "../assessments/assessments";
 
 type Tx = <T>(key: string, actor: Principal | null, input: unknown, fn: (session: ClientSession) => Promise<T>) => Promise<T>;
 type Row = Document & { _id: string };
@@ -24,13 +25,14 @@ export function isDigestTime(now: Date) {
  * - interview reminders to applicants ~24 hours ahead (always on)
  * - offer deadline reminders ~24 hours before an unanswered offer or revision closes (always on)
  * - an "offer expired" email once an unanswered offer's deadline passes (always on)
+ * - a Day-1 assignment reminder ~4 hours before it's due, if nothing is handed in (always on)
  * - review reminders for applications waiting 3+ days (setting: reviewReminder)
  * - Monday digest for admins (setting: weeklyDigest)
  */
 export async function runReminders({ collection, outbox, transact, now = new Date() }: { collection: (name: string) => Collection<Row>; outbox: Outbox; transact: Tx; now?: Date }) {
   const applications = collection("applications"), interviews = collection("interviews"), accounts = collection("accounts"), settings = collection("settings"), tasks = collection("tasks");
   const config = await settings.findOne({ _id: "program" }, { projection: { reviewReminder: 1, weeklyDigest: 1, lastDigestWeek: 1 } });
-  const sent = { interviews: 0, offers: 0, expired: 0, reviews: 0, digests: 0 };
+  const sent = { interviews: 0, offers: 0, expired: 0, assessments: 0, reviews: 0, digests: 0 };
   const admins = async () => (await accounts.find({ role: "company", staffRole: "admin", disabled: { $ne: true } }, { projection: { email: 1, name: 1 } }).toArray()).filter(row => typeof row.email === "string" && row.email);
 
   const dueTasks = tasks.find({ status: "Todo", reminderDueAt: { $type: "string", $lte: now.toISOString() }, reminderQueued: { $ne: true } });
@@ -98,6 +100,20 @@ export async function runReminders({ collection, outbox, transact, now = new Dat
       return true;
     });
     if (queued) sent.expired++;
+  }
+
+  // Day-1 assignment reminders: once, a few hours before the deadline, if nothing is handed in.
+  const assessments = collection("assessments");
+  const dueSoon = await assessments.find({ dueAt: { $gt: nowIso, $lte: new Date(now.getTime() + ASSESSMENT_REMINDER_HOURS * 3600_000).toISOString() }, reminderSentAt: { $exists: false }, "submission.submittedAt": { $exists: false }, review: { $exists: false } }).limit(500).toArray();
+  for (const row of dueSoon) {
+    const key = createHash("sha256").update(`assessment-reminder:${row._id}:${row.dueAt}`).digest("hex");
+    const queued = await transact(key, null, { assessmentId: row._id, dueAt: row.dueAt }, async session => {
+      const claimed = await assessments.updateOne({ _id: row._id, dueAt: row.dueAt, reminderSentAt: { $exists: false } }, { $set: { reminderSentAt: nowIso } }, { session });
+      if (!claimed.modifiedCount) return false;
+      await outbox.enqueue("applicantStatus", { applicationId: String(row.applicationId), status: "assessment-reminder" }, session);
+      return true;
+    });
+    if (queued) sent.assessments++;
   }
 
   // Review reminders: one email per reviewer listing what's waiting on them.

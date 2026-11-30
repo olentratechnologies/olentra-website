@@ -1,0 +1,309 @@
+import { randomUUID } from "node:crypto";
+import type { ClientSession, Collection, Document } from "mongodb";
+import { DomainError } from "../../shared/errors";
+import type { Principal } from "../../shared/principal";
+import { isAdmin } from "../access/policy";
+import { auditDecision } from "../audit/decision-audit";
+
+/**
+ * The Day-1 assignment for interns who accepted an offer: one brief, sent per intern with their own
+ * 24-hour deadline, handed in as three links (video, live site, public GitHub repo), then scored by
+ * an admin. It hangs off the accepted offer rather than a project, because interns who accepted a
+ * formal offer aren't active interns (and so can't get tasks) until onboarding is approved.
+ */
+export const ASSESSMENT_HOURS = 24;
+export const ASSESSMENT_REMINDER_HOURS = 4;
+export const MAX_ASSESSMENT_SENDS = 500;
+const EXTEND_HOURS = [12, 24, 48];
+export const ASSESSMENT_CRITERIA = [
+  { id: "frontend", label: "3D & frontend quality" },
+  { id: "backend", label: "Backend (Bun + Elysia)" },
+  { id: "email", label: "Working SMTP contact email" },
+  { id: "deployment", label: "Deployment" },
+  { id: "code", label: "Code quality & GitHub" },
+  { id: "communication", label: "Communication in the video" },
+] as const;
+export const ASSESSMENT_DECISIONS = ["Qualified", "Not qualified", "On hold"] as const;
+/** The email log names entries after the automated email. */
+const ASSIGNED_LABEL = "Day-1 assignment";
+const CLOSED_APPLICATION = ["Withdrawn", "Declined", "Rejected"];
+
+export const DEFAULT_ASSESSMENT_TITLE = "Day-1 Assignment: Enterprise 3D Website";
+export const DEFAULT_ASSESSMENT_BRIEF = `Welcome aboard! This is your first task at Olentra. You have **24 hours** from when you receive it.
+
+## What to build
+An **enterprise-level, responsive 3D website** for a fictional company: a hero 3D scene, product or feature sections, an about section and a contact section. Make it polished, fast and accessible: something a real company would be proud to launch.
+
+## Tech stack (required)
+- **Frontend:** Next.js, with 3D using Three.js, React Three Fiber or similar
+- **Backend:** Bun with Elysia
+- **Contact section:** the form must send a real email through your Elysia backend over **SMTP using an app password** (for example a Gmail app password)
+
+## Keep it secure
+- Keep the app password and every other secret in **environment variables**
+- **Never commit secrets** to your repository
+
+## Deploy it
+Deploy anywhere you like. **Vercel** is a good choice for the Next.js frontend; host the backend on any platform. The live site must work, **including the contact form**.
+
+## What to hand in (all three)
+1. **Video link** (5–10 minutes) explaining your website, its architecture, how the contact email works and the decisions you made. Use YouTube (unlisted), Loom or Google Drive (anyone with the link can view).
+2. **Live website link**
+3. **Public GitHub repository link**, with a README covering setup, environment variables and deployment
+
+## AI tools
+You may use **any AI tools** you like. Be ready to explain everything you submit.
+
+## Why this matters
+This is a short test. Based on it, you'll be qualified to join upcoming projects and the selection process. If your skills and output match what we expect, the next steps will come from the Olentra team. Within **two days** we'll assign projects and divide everyone into teams working on individual projects. AI tools will be provided to you soon.
+
+## How we evaluate
+3D & frontend quality · Backend (Bun + Elysia) · Working SMTP contact email · Deployment · Code quality & GitHub · Communication in your video
+
+Good luck. We're excited to see what you build!`;
+
+type Row = Document & { _id: string };
+type Delivery = { status: "queued" | "retrying" | "sent" | "failed" | "skipped"; at: string; error: string | null };
+const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
+const iso = (value: unknown) => value instanceof Date ? value.toISOString() : typeof value === "string" ? value : "";
+
+/** An https link, or why it isn't one. */
+function httpsUrl(value: unknown, label: string) {
+  const raw = text(value);
+  if (!raw) throw new DomainError("INVALID_REQUEST", `Add your ${label}.`);
+  let url: URL;
+  try { url = new URL(raw); } catch { throw new DomainError("INVALID_REQUEST", `Your ${label} isn't a valid link. Copy it from the browser's address bar.`); }
+  if (url.protocol !== "https:") throw new DomainError("INVALID_REQUEST", `Your ${label} must start with https://.`);
+  if (url.username || url.password) throw new DomainError("INVALID_REQUEST", `Remove the username or password from your ${label}.`);
+  if (raw.length > 500) throw new DomainError("INVALID_REQUEST", `Your ${label} is too long.`);
+  return url;
+}
+
+/** Validates the three hand-in links. Exported for tests. */
+export function validateDeliverables(input: Record<string, unknown>) {
+  const video = httpsUrl(input.videoUrl, "video link");
+  const live = httpsUrl(input.liveUrl, "live website link");
+  const repo = httpsUrl(input.repoUrl, "GitHub repository link");
+  if (repo.hostname.replace(/^www\./, "") !== "github.com" || !/^\/[\w.-]+\/[\w.-]+\/?$/.test(repo.pathname.replace(/\.git$/, ""))) {
+    throw new DomainError("INVALID_REQUEST", "Your GitHub link must point to a repository, like https://github.com/your-name/your-repo.");
+  }
+  if (["github.com", "www.github.com"].includes(live.hostname)) throw new DomainError("INVALID_REQUEST", "Your live website link should be the deployed site (for example on Vercel), not the GitHub repository.");
+  const notes = text(input.notes);
+  if (notes.length > 3000) throw new DomainError("INVALID_REQUEST", "Keep your notes to 3,000 characters.");
+  return { videoUrl: video.toString(), liveUrl: live.toString(), repoUrl: repo.toString().replace(/\/$/, ""), notes };
+}
+
+export type AssessmentStatus = "Not opened" | "Opened" | "Submitted" | "Submitted late" | "Missed" | "Reviewed";
+export function assessmentStatus(row: Document, now = Date.now()): AssessmentStatus {
+  if (row.review?.decision) return "Reviewed";
+  if (row.submission?.submittedAt) return row.submission.late ? "Submitted late" : "Submitted";
+  if (Date.parse(row.dueAt) <= now) return "Missed";
+  return row.openedAt ? "Opened" : "Not opened";
+}
+
+export function createAssessments({ collection, transact, enqueue }: {
+  collection: (name: string) => Collection<Row>;
+  transact: <T>(key: string, actor: Principal | null, input: unknown, fn: (session: ClientSession) => Promise<T>) => Promise<T>;
+  enqueue: (payload: Record<string, string>, session: ClientSession) => Promise<unknown>;
+}) {
+  const assessments = collection("assessments"), offers = collection("offers"), applications = collection("applications"), interns = collection("interns"), settings = collection("settings");
+  const audit = collection("staff_audit");
+
+  async function brief(session?: ClientSession) {
+    const row = await settings.findOne({ _id: "assessment" }, session ? { session } : {});
+    return { title: text(row?.title) || DEFAULT_ASSESSMENT_TITLE, brief: text(row?.brief) || DEFAULT_ASSESSMENT_BRIEF, customized: Boolean(row?.brief) };
+  }
+
+  async function deliveries(ids: string[]) {
+    const [queued, logged] = await Promise.all([
+      collection("outbox").find({ type: "applicantStatus", "payload.status": "assessment-assigned", "payload.applicationId": { $in: ids } }, { projection: { payload: 1, status: 1, attempts: 1, lastError: 1, createdAt: 1, sentAt: 1 } }).toArray(),
+      collection("email_log").find({ applicationId: { $in: ids }, label: ASSIGNED_LABEL }, { projection: { applicationId: 1, status: 1, error: 1, at: 1 } }).toArray(),
+    ]);
+    const latest = new Map<string, Delivery & { queuedAt: string }>();
+    const keep = (id: string, next: Delivery & { queuedAt: string }) => { const current = latest.get(id); if (!current || next.queuedAt > current.queuedAt) latest.set(id, next); };
+    for (const row of logged) keep(String(row.applicationId), { status: row.status === "failed" ? "failed" : "sent", queuedAt: iso(row.at), at: iso(row.at), error: row.error ? String(row.error) : null });
+    for (const row of queued) {
+      const status = row.status === "sent" ? "sent" : row.status === "failed" ? "failed" : row.status === "superseded" ? "skipped" : row.attempts > 0 ? "retrying" : "queued";
+      keep(String(row.payload?.applicationId), { status, queuedAt: iso(row.createdAt), at: iso(row.sentAt) || iso(row.createdAt), error: status === "failed" || status === "retrying" ? String(row.lastError || "") || null : null });
+    }
+    return latest;
+  }
+
+  /** Everyone with an accepted offer who is still on track, and whether they already have the assignment. */
+  async function eligible(params: { schedule?: unknown; ids?: string[] }, session?: ClientSession) {
+    const opts = session ? { session } : {};
+    const accepted = await offers.find({ status: "Accepted", ...(params.ids ? { applicationId: { $in: params.ids } } : {}) }, { ...opts, projection: { applicationId: 1, startOn: 1 } }).limit(20_000).toArray();
+    const ids = accepted.map(row => String(row.applicationId));
+    const [apps, internRows, sent] = await Promise.all([
+      applications.find({ _id: { $in: ids } }, { ...opts, projection: { name: 1, email: 1, schedule: 1, status: 1, program: 1 } }).toArray(),
+      interns.find({ applicationId: { $in: ids } }, { ...opts, projection: { applicationId: 1, status: 1 } }).toArray(),
+      assessments.find({ applicationId: { $in: ids } }, { ...opts, projection: { applicationId: 1, sentAt: 1, dueAt: 1 } }).toArray(),
+    ]);
+    const appBy = new Map(apps.map(row => [String(row._id), row])), internBy = new Map(internRows.map(row => [String(row.applicationId), row])), sentBy = new Map(sent.map(row => [String(row.applicationId), row]));
+    const schedule = params.schedule === "full_time" || params.schedule === "part_time" ? params.schedule : null;
+    return accepted.flatMap(offer => {
+      const applicationId = String(offer.applicationId), app = appBy.get(applicationId), intern = internBy.get(applicationId), already = sentBy.get(applicationId);
+      if (!app?.email || CLOSED_APPLICATION.includes(String(app.status))) return [];
+      if (intern && intern.status !== "Active") return [];
+      if (schedule && app.schedule !== schedule) return [];
+      return [{ applicationId, name: String(app.name || ""), email: String(app.email), scheduleId: String(app.schedule || ""), program: String(app.program || ""), startOn: typeof offer.startOn === "string" ? offer.startOn : null, sentAt: already ? iso(already.sentAt) : null, dueAt: already ? iso(already.dueAt) : null }];
+    }).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** What an admin sees per assignment. */
+  function adminRow(row: Row, app: Row | undefined, delivery: Delivery | null, now: number) {
+    return {
+      id: row._id, applicationId: row.applicationId, name: String(app?.name || row.name || ""), email: String(app?.email || row.email || ""), scheduleId: String(app?.schedule || ""), program: String(app?.program || ""),
+      sentAt: iso(row.sentAt), dueAt: iso(row.dueAt), openedAt: iso(row.openedAt) || null, extendedAt: iso(row.extendedAt) || null,
+      status: assessmentStatus(row, now), submission: row.submission || null, review: row.review || null, delivery,
+    };
+  }
+
+  /** What the intern sees: the brief they were sent, the deadline and their hand-in. */
+  function internView(row: Row) {
+    // The review itself stays with the company; the intern only sees that it was reviewed.
+    return { id: row._id, title: row.title, brief: row.brief, sentAt: iso(row.sentAt), dueAt: iso(row.dueAt), status: assessmentStatus(row), submission: row.submission || null, reviewed: Boolean(row.review?.decision) };
+  }
+
+  async function execute(method: string, p: Record<string, any>, actor: Principal | null, key: string) {
+    const now = new Date(), nowIso = now.toISOString();
+
+    // ---- Interns ----
+    if (method === "assessment.mine" || method === "assessment.submit") {
+      if (actor?.role !== "intern" || !actor.applicationId) throw new DomainError("FORBIDDEN", "Sign in with your candidate account.");
+      const applicationId = actor.applicationId;
+      if (method === "assessment.mine") {
+        const row = await assessments.findOne({ applicationId });
+        if (!row) return { assessment: null };
+        // "peek" is the portal's nav and dashboard checking for one; only opening the page counts as opened.
+        if (p.peek === true) return { assessment: { id: row._id, title: row.title, dueAt: iso(row.dueAt), status: assessmentStatus(row), submitted: Boolean(row.submission?.submittedAt), reviewed: Boolean(row.review?.decision) } };
+        if (!row.openedAt) await assessments.updateOne({ _id: row._id, openedAt: { $exists: false } }, { $set: { openedAt: nowIso } });
+        return { assessment: internView({ ...row, openedAt: row.openedAt || nowIso }) };
+      }
+      const deliverables = validateDeliverables(p);
+      return transact(key, actor, { method, params: p }, async session => {
+        const row = await assessments.findOne({ applicationId }, { session });
+        if (!row) throw new DomainError("NOT_FOUND", "You don't have an assignment yet.");
+        if (row.review?.decision) throw new DomainError("CONFLICT", "Your assignment has already been reviewed, so it can't be changed.");
+        const late = Date.parse(row.dueAt) < now.getTime();
+        const submission = { ...deliverables, submittedAt: nowIso, late, version: Number(row.submission?.version || 0) + 1, firstSubmittedAt: row.submission?.firstSubmittedAt || nowIso };
+        await assessments.updateOne({ _id: row._id }, { $set: { submission, ...(row.openedAt ? {} : { openedAt: nowIso }) } }, { session });
+        await enqueue({ applicationId, status: "assessment-received", assessmentVersion: String(submission.version) }, session);
+        await collection("notifications").insertOne({ _id: `NTF-${randomUUID()}`, recipientRole: "company", applicationId, title: late ? "Day-1 assignment submitted late" : "Day-1 assignment submitted", body: `${String(row.name || "An intern")} handed in their Day-1 assignment.`, href: "/intern/dashboard/assignments", createdOn: nowIso }, { session });
+        return { assessment: internView({ ...row, submission }) };
+      });
+    }
+
+    // ---- Admins ----
+    if (!actor || !isAdmin(actor)) throw new DomainError("FORBIDDEN", "Admin access is required for Day-1 assignments.");
+    if (method === "assessment.brief.get") return { ...(await brief()), defaultTitle: DEFAULT_ASSESSMENT_TITLE, defaultBrief: DEFAULT_ASSESSMENT_BRIEF, criteria: ASSESSMENT_CRITERIA, hours: ASSESSMENT_HOURS };
+    if (method === "assessment.brief.save") {
+      const reset = p.reset === true;
+      const title = text(p.title), body = text(p.brief);
+      if (!reset && (!title || title.length > 160 || !body || body.length > 20_000)) throw new DomainError("INVALID_REQUEST", "Enter a title of up to 160 characters and a brief of up to 20,000 characters.");
+      return transact(key, actor, { method, params: p }, async session => {
+        await settings.updateOne({ _id: "assessment" }, reset ? { $unset: { title: "", brief: "" } } : { $set: { title, brief: body, updatedAt: nowIso } }, { session, upsert: true });
+        await auditDecision(audit, session, actor, "assessment.briefSaved", "assessment", { reset });
+        return brief(session);
+      });
+    }
+    if (method === "assessment.eligible") {
+      const items = await eligible({ schedule: p.schedule });
+      const delivery = await deliveries(items.filter(item => item.sentAt).map(item => item.applicationId));
+      const rows = items.map(item => ({ ...item, delivery: delivery.get(item.applicationId) ?? null }));
+      return { count: rows.length, pending: rows.filter(row => !row.sentAt).length, items: rows };
+    }
+    if (method === "assessment.list") {
+      const schedule = p.schedule === "full_time" || p.schedule === "part_time" ? p.schedule : null;
+      const rows = await assessments.find({}).sort({ sentAt: -1 }).limit(20_000).toArray();
+      const ids = rows.map(row => String(row.applicationId));
+      const [apps, delivery] = await Promise.all([
+        applications.find({ _id: { $in: ids } }, { projection: { name: 1, email: 1, schedule: 1, program: 1 } }).toArray(),
+        deliveries(ids),
+      ]);
+      const appBy = new Map(apps.map(row => [String(row._id), row]));
+      const items = rows.filter(row => !schedule || appBy.get(String(row.applicationId))?.schedule === schedule).map(row => adminRow(row, appBy.get(String(row.applicationId)), delivery.get(String(row.applicationId)) ?? null, now.getTime()));
+      const counts: Record<string, number> = {};
+      for (const item of items) counts[item.status] = (counts[item.status] || 0) + 1;
+      const decisions: Record<string, number> = {};
+      for (const item of items) if (item.review?.decision) decisions[item.review.decision] = (decisions[item.review.decision] || 0) + 1;
+      return { total: items.length, counts, decisions, criteria: ASSESSMENT_CRITERIA, items };
+    }
+    if (method === "assessment.sendMany") {
+      const chosen = Array.isArray(p.applicationIds) ? [...new Set(p.applicationIds.filter((id: unknown) => typeof id === "string" && id).map(String))] as string[] : [];
+      if (!chosen.length || chosen.length > MAX_ASSESSMENT_SENDS) throw new DomainError("INVALID_REQUEST", "Choose who should get the assignment.");
+      return transact(key, actor, { method, params: p }, async session => {
+        const { title, brief: body } = await brief(session);
+        const items = await eligible({ ids: chosen }, session);
+        const found = new Set(items.map(item => item.applicationId));
+        const skipped: { applicationId: string; reason: string }[] = chosen.filter(id => !found.has(id)).map(applicationId => ({ applicationId, reason: "No accepted offer, or no longer on track." }));
+        const sent: string[] = [];
+        const dueAt = new Date(now.getTime() + ASSESSMENT_HOURS * 3600_000).toISOString();
+        for (const item of items) {
+          if (item.sentAt) { skipped.push({ applicationId: item.applicationId, reason: "Already has the assignment." }); continue; }
+          const row: Row = { _id: `ASM-${randomUUID()}`, applicationId: item.applicationId, name: item.name, email: item.email, title, brief: body, sentAt: nowIso, dueAt, sentBy: actor.id };
+          // The unique index on applicationId stops a double send racing past the check above.
+          await assessments.insertOne(row, { session });
+          await enqueue({ applicationId: item.applicationId, status: "assessment-assigned" }, session);
+          await auditDecision(audit, session, actor, "assessment.sent", item.applicationId, { dueAt });
+          sent.push(item.applicationId);
+        }
+        return { sent: sent.length, applicationIds: sent, skipped, dueAt };
+      });
+    }
+    if (method === "assessment.review") {
+      const id = text(p.id);
+      const decision = text(p.decision);
+      if (!ASSESSMENT_DECISIONS.includes(decision as any)) throw new DomainError("INVALID_REQUEST", "Choose Qualified, Not qualified or On hold.");
+      const scores: Record<string, number> = {};
+      for (const criterion of ASSESSMENT_CRITERIA) {
+        const value = Number(p.scores?.[criterion.id]);
+        if (!Number.isInteger(value) || value < 1 || value > 5) throw new DomainError("INVALID_REQUEST", `Score “${criterion.label}” from 1 to 5.`);
+        scores[criterion.id] = value;
+      }
+      const notes = text(p.notes);
+      if (notes.length > 5000) throw new DomainError("INVALID_REQUEST", "Keep review notes to 5,000 characters.");
+      return transact(key, actor, { method, params: p }, async session => {
+        const row = await assessments.findOne({ _id: id }, { session });
+        if (!row) throw new DomainError("NOT_FOUND", "Assignment not found.");
+        if (!row.submission?.submittedAt && decision !== "Not qualified") throw new DomainError("CONFLICT", "Nothing was handed in. Only “Not qualified” can be recorded without a submission.");
+        const total = Object.values(scores).reduce((sum, value) => sum + value, 0);
+        const review = { scores, total, max: ASSESSMENT_CRITERIA.length * 5, notes, decision, reviewerId: actor.id, reviewerName: actor.name, reviewedAt: nowIso };
+        await assessments.updateOne({ _id: row._id }, { $set: { review } }, { session });
+        await auditDecision(audit, session, actor, "assessment.reviewed", String(row.applicationId), { decision, total });
+        return adminRow({ ...row, review }, undefined, null, now.getTime());
+      });
+    }
+    if (method === "assessment.reopen") {
+      // Undo a review so it can be scored again (or the intern can resubmit).
+      return transact(key, actor, { method, params: p }, async session => {
+        const row = await assessments.findOneAndUpdate({ _id: text(p.id), review: { $exists: true } }, { $unset: { review: "" } }, { session, returnDocument: "after" });
+        if (!row) throw new DomainError("CONFLICT", "This assignment hasn't been reviewed.");
+        await auditDecision(audit, session, actor, "assessment.reopened", String(row.applicationId));
+        return adminRow(row, undefined, null, now.getTime());
+      });
+    }
+    if (method === "assessment.extend") {
+      const hours = Number(p.hours);
+      if (!EXTEND_HOURS.includes(hours)) throw new DomainError("INVALID_REQUEST", "Extend by 12, 24 or 48 hours.");
+      return transact(key, actor, { method, params: p }, async session => {
+        const row = await assessments.findOne({ _id: text(p.id) }, { session });
+        if (!row) throw new DomainError("NOT_FOUND", "Assignment not found.");
+        if (row.review?.decision) throw new DomainError("CONFLICT", "This assignment has been reviewed. Reopen it first.");
+        // From the later of the current deadline and now, so a missed deadline still gets real time.
+        const base = Math.max(Date.parse(row.dueAt), now.getTime());
+        const dueAt = new Date(base + hours * 3600_000).toISOString();
+        await assessments.updateOne({ _id: row._id }, { $set: { dueAt, extendedAt: nowIso, previousDueAt: row.dueAt }, $unset: { reminderSentAt: "" } }, { session });
+        await auditDecision(audit, session, actor, "assessment.extended", String(row.applicationId), { from: row.dueAt, to: dueAt, hours });
+        return adminRow({ ...row, dueAt, extendedAt: nowIso }, undefined, null, now.getTime());
+      });
+    }
+    throw new DomainError("NOT_IMPLEMENTED", "This action is not available.");
+  }
+
+  return {
+    initialize: () => Promise.all([assessments.createIndex({ applicationId: 1 }, { unique: true }), assessments.createIndex({ dueAt: 1 })]),
+    supports: (method: string) => method.startsWith("assessment."),
+    execute,
+  };
+}

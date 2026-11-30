@@ -20,6 +20,7 @@ import {
   Check,
   ChevronDown,
   ClipboardCheck,
+  ClipboardList,
   FileSignature,
   Mail,
   Download,
@@ -69,6 +70,7 @@ const icons = {
   team: UsersRound,
   offer: FileSignature,
   clock: Clock3,
+  assignment: ClipboardList,
 };
 
 function BackgroundWaves() {

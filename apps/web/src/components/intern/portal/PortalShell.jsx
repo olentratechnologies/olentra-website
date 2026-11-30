@@ -16,6 +16,7 @@ import {
   Check,
   ChevronDown,
   ClipboardCheck,
+  ClipboardList,
   FileClock,
   House,
   LogOut,
@@ -28,6 +29,7 @@ import {
   X,
 } from "lucide-react";
 import { useInternship } from "@/components/intern/InternshipProvider";
+import { useInternQuery } from "@/components/intern/useInternQuery";
 import {
   Button,
   EmptyState,
@@ -76,6 +78,7 @@ const navigation = [
     label: "My Projects",
     icon: BriefcaseBusiness,
   },
+  { href: "/intern/portal/assignment", label: "Day-1 Assignment", icon: ClipboardList, assessment: true },
   { href: "/intern/portal/submissions", label: "Submissions", icon: FileClock },
   { href: "/intern/portal/certificates", label: "Certificates & Documents", icon: Award },
   { href: "/intern/portal/profile", label: "My Profile", icon: UserRound },
@@ -98,6 +101,9 @@ export default function PortalShell({ children }) {
   } = useInternship();
   const pathname = usePathname();
   const router = useRouter();
+  // The Day-1 Assignment link only shows once one has been sent.
+  const assessmentPeek = useInternQuery("assessment.mine", { peek: true }, { enabled: account?.role === "intern" });
+  const hasAssessment = Boolean(assessmentPeek.data?.assessment);
   const { navigate, pendingPathname } = useWorkspaceNavigation(pathname);
   const visiblePathname = pendingPathname || pathname;
   const contentState = workspaceState || (!ready ? "loading" : null);
@@ -248,7 +254,7 @@ export default function PortalShell({ children }) {
         </button>
         <p className={styles.workspaceLabel}>YOUR INTERNSHIP</p>
         <nav>
-          {navigation.map(({ href, label, icon: Icon }) => (
+          {navigation.filter((item) => !item.assessment || hasAssessment).map(({ href, label, icon: Icon }) => (
             <Link
               key={href}
               href={href}
