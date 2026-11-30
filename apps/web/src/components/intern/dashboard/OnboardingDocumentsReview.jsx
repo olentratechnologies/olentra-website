@@ -7,7 +7,7 @@ import { downloadAttachment } from "@/lib/intern-attachments.mjs";
 import styles from "./staff.module.css";
 
 /** Admins review each onboarding document: download, approve or ask for changes. */
-export default function OnboardingDocumentsReview({ applicationId, checklist, documents, locked, commands, notify }) {
+export default function OnboardingDocumentsReview({ applicationId, checklist, documents, locked, commands, notify, onReviewed }) {
   const [busyId, setBusyId] = useState("");
   if (!checklist?.length) return null;
   async function review(item, decision) {
@@ -20,7 +20,7 @@ export default function OnboardingDocumentsReview({ applicationId, checklist, do
     try {
       const result = await commands.reviewOnboardingDocument(applicationId, item.id, decision, note);
       if (!result.ok) notify(typeof result.error === "string" ? result.error : result.error?.message || "Couldn't save that review.");
-      else notify(decision === "Approved" ? `${item.label} approved.` : "Changes requested. The intern has been notified.");
+      else { notify(decision === "Approved" ? `${item.label} approved.` : "Changes requested. The intern has been notified."); await onReviewed?.(); }
     } finally { setBusyId(""); }
   }
   return (

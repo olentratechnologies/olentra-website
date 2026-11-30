@@ -223,3 +223,57 @@
   background: var(--ad-blue, #2563eb);
   transition: width 0.4s ease;
 }
+
+.approvalsModal {
+  width: min(760px, calc(100vw - 32px));
+}
+.approvalRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+}
+.approvalRow input {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  accent-color: var(--ad-blue, #2563eb);
+}
+.approvalToggle {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.approvalToggle > svg {
+  flex: none;
+  margin-top: 2px;
+}
+.approvalDetails {
+  display: grid;
+  gap: 10px;
+  padding: 4px 12px 14px 40px;
+}
+.approvalDetails dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 8px 16px;
+  margin: 0;
+  font-size: 12.5px;
+}
+.approvalDetails dt {
+  font-size: 11px;
+  color: var(--ad-subtle, #7b91b7);
+}
+.approvalDetails dd {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}

@@ -13,6 +13,7 @@ import { buildOfferLetterPdfBytes, downloadOfferLetterPdf } from "@/lib/intern/o
 import common from "./pages.module.css";
 import styles from "./offers.module.css";
 import { DELIVERY_HELP, DELIVERY_LABELS, DELIVERY_ORDER, DeliveryBadge } from "./DeliveryStatus";
+import OnboardingApprovals from "./OnboardingApprovals";
 
 const STATUSES = ["Open", "Accepted", "Declined", "Expired", "Withdrawn", "Superseded"];
 const TYPE_LABELS = { formal: "Formal offer", instant: "Instant offer", direct: "Direct enrolment" };
@@ -121,6 +122,7 @@ function OffersWorkspace({ view, chooseView }) {
         <div className={common.toolbar}>
           <SearchBox value={search} onChange={setSearch} placeholder="Search name, email, college or application ID…" />
           <div className={common.filters}>
+            {status === "Accepted" && <OnboardingApprovals view={view} />}
             {status === "Accepted" && <OnboardingReminders view={view} />}
             {status === "Accepted" && <SendAssignment view={view} />}
             {status === "Expired" && <NotifyExpired view={view} />}
