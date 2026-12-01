@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Markdown from "react-markdown";
-import { ArrowDownToLine, ArrowUpRight, BellRing, ClipboardList, ExternalLink, FilePenLine, Github, Globe, PlayCircle, Send } from "lucide-react";
+import { ArrowDownToLine, ArrowUpRight, BellRing, ClipboardList, ExternalLink, FilePenLine, Github, Globe, PlayCircle, Send, TimerReset } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { useInternQuery, useInternSearch } from "../useInternQuery";
 import QueryStatus from "./QueryStatus";
@@ -95,6 +95,7 @@ function AssignmentsWorkspace({ view, chooseView }) {
       <PageHeader title={view === "all" ? "Day-1 assignments" : `${scheduleLabel(view)} Day-1 assignments`} description={`The 24-hour assignment for ${view === "all" ? "" : `${scheduleLabel(view).toLowerCase()} `}interns who accepted their offer: hand-ins, scores and decisions.`}>
         <AssignAll view={view} eligible={eligible} onSent={() => query.refresh()} />
         <RemindAssignments view={view} onSent={() => query.refresh()} />
+        <ExtendAssignments view={view} onDone={() => query.refresh()} />
         <Button variant="secondary" onClick={() => setEditingBrief(true)}><FilePenLine size={16} /> Edit brief</Button>
         <Button variant="secondary" onClick={exportRows} disabled={!items.length}><ArrowDownToLine size={16} /> Export CSV</Button>
         <Link href={`/intern/dashboard/offers${view === "all" ? "" : `?schedule=${view}`}`} className={styles.headerLink} title="Offers → Accepted → Send Day-1 assignment lets you pick who gets it">Pick who gets it <ArrowUpRight size={13} /></Link>
@@ -228,6 +229,7 @@ function ReviewDialog({ item, criteria, onClose, onSaved, now }) {
   const [notes, setNotes] = useState(item.review?.notes || "");
   const [decision, setDecision] = useState(item.review?.decision || "");
   const [busy, setBusy] = useState(false);
+  const [emailExtension, setEmailExtension] = useState(true);
   const reviewed = Boolean(item.review);
   const total = criteria.reduce((sum, c) => sum + (Number(scores[c.id]) || 0), 0);
   const complete = criteria.every((c) => scores[c.id]) && decision;
@@ -243,7 +245,7 @@ function ReviewDialog({ item, criteria, onClose, onSaved, now }) {
     } finally { setBusy(false); }
   }
   const save = () => run(() => commands.reviewAssessment({ id: item.id, scores, notes, decision }), `${item.name || "Intern"} marked ${decision}.`);
-  const extend = (hours) => run(() => commands.extendAssessment(item.id, hours), `Deadline extended by ${hours} hours.`);
+  const extend = (hours) => run(() => commands.extendAssessment(item.id, hours, emailExtension && !item.submission), `Deadline extended by ${hours} hours.${emailExtension && !item.submission ? " We’re emailing them the new deadline." : ""}`);
   const reopen = () => run(() => commands.reopenAssessment(item.id), "Review reopened.");
 
   return (
@@ -282,7 +284,12 @@ function ReviewDialog({ item, criteria, onClose, onSaved, now }) {
       </fieldset>
       {reviewed && <p className={styles.muted}>Reviewed by {item.review.reviewerName || "an admin"} on {when(item.review.reviewedAt)}. Reopen to change it.</p>}
       <div className={offerStyles.reminderActions}>
-        {!reviewed && <span className={styles.extend}>More time: {[12, 24, 48].map((hours) => <Button key={hours} variant="ghost" disabled={busy} onClick={() => void extend(hours)}>+{hours}h</Button>)}</span>}
+        {!reviewed && (
+          <span className={styles.extend}>
+            More time: {[12, 24, 48].map((hours) => <Button key={hours} variant="ghost" disabled={busy} onClick={() => void extend(hours)}>+{hours}h</Button>)}
+            {!item.submission && <label className={styles.extendEmail}><input type="checkbox" checked={emailExtension} onChange={(event) => setEmailExtension(event.target.checked)} disabled={busy} /> Email them</label>}
+          </span>
+        )}
         <Button variant="ghost" onClick={onClose} disabled={busy}>Close</Button>
         {reviewed
           ? <Button variant="secondary" onClick={() => void reopen()} disabled={busy}>Reopen review</Button>
@@ -458,6 +465,138 @@ function RemindAssignments({ view, onSent }) {
           <span className={offerStyles.reminderNote}>{picked.length} of {pending.length} selected</span>
           <Button variant="ghost" onClick={() => setOpen(false)} disabled={busy}>Cancel</Button>
           <Button onClick={() => void send()} disabled={busy || !sending}><BellRing size={15} /> {busy ? "Sending…" : `Send ${sending} ${sending === 1 ? "reminder" : "reminders"}`}</Button>
+        </div>
+      </Modal>
+    </>
+  );
+}
+
+const EXTEND_SHOW = [
+  { id: "all", label: "Everyone not handed in", match: () => true },
+  { id: "missed", label: "Deadline passed", match: (item) => item.status === "Missed" },
+  { id: "running", label: "Still running", match: (item) => item.status !== "Missed" },
+];
+const EXTENDED_HELP = { ...DELIVERY_HELP, skipped: "Not sent because they handed in, or the deadline changed again, before it went out." };
+
+/** The deadline each intern would get: the later of their current deadline and now, plus the extra hours. */
+function newDeadline(dueAt, hours, now) {
+  const current = Date.parse(dueAt);
+  return new Date(Math.max(Number.isFinite(current) ? current : now, now) + hours * 3600_000).toISOString();
+}
+
+/**
+ * "Give more time": everyone who hasn't handed in (missed deadlines included), all ticked. Pick
+ * +12h / +24h / +48h, filter to a group or untick anyone, and optionally email the new deadline.
+ */
+function ExtendAssignments({ view, onDone }) {
+  const { commands, notify } = useDashboard();
+  const listing = useInternQuery("assessment.extendable", scheduleParams(view));
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState("all");
+  const [hours, setHours] = useState(24);
+  const [emailThem, setEmailThem] = useState(true);
+  const [search, setSearch] = useState("");
+  const [chosen, setChosen] = useState(() => new Set());
+  const [now, setNow] = useState(() => Date.now());
+  const items = listing.data?.items || [];
+  const filter = EXTEND_SHOW.find((option) => option.id === show) || EXTEND_SHOW[0];
+  const term = search.trim().toLowerCase();
+  const shown = items.filter((item) => filter.match(item) && (!term || `${item.name} ${item.email}`.toLowerCase().includes(term)));
+  const allShownChosen = shown.length > 0 && shown.every((item) => chosen.has(item.applicationId));
+  const picked = items.filter((item) => chosen.has(item.applicationId));
+  const deliveryCounts = items.reduce((totals, item) => { if (item.delivery) totals[item.delivery.status] = (totals[item.delivery.status] || 0) + 1; return totals; }, {});
+  const inFlight = Boolean(deliveryCounts.queued || deliveryCounts.retrying);
+  const { refresh } = listing;
+  useEffect(() => {
+    if (!open) return undefined;
+    const timer = setInterval(() => { setNow(Date.now()); if (inFlight) void refresh(); }, 5000);
+    return () => clearInterval(timer);
+  }, [open, inFlight, refresh]);
+
+  function openDialog() {
+    setChosen(new Set(items.map((item) => item.applicationId)));
+    setSearch(""); setShow("all"); setHours(24); setEmailThem(true); setNow(Date.now()); setOpen(true);
+  }
+  function choose(next) {
+    const option = EXTEND_SHOW.find((entry) => entry.id === next) || EXTEND_SHOW[0];
+    setShow(next);
+    setChosen(new Set(items.filter(option.match).map((item) => item.applicationId)));
+  }
+  function toggle(id) {
+    setChosen((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+  }
+  function toggleShown() {
+    setChosen((current) => {
+      const next = new Set(current);
+      for (const item of shown) { if (allShownChosen) next.delete(item.applicationId); else next.add(item.applicationId); }
+      return next;
+    });
+  }
+  async function send() {
+    setBusy(true);
+    try {
+      const result = await commands.extendAssessments({ applicationIds: picked.map((item) => item.applicationId), hours, notify: emailThem });
+      if (!result.ok) { notify(typeof result.error === "string" ? result.error : "Couldn’t give more time."); return; }
+      const { extended = 0, skipped = [] } = result.data || {};
+      notify(`Gave ${extended} ${extended === 1 ? "intern" : "interns"} ${hours} more hours.${emailThem && extended ? " The emails with their new deadline are going out now." : ""}${skipped.length ? ` ${skipped.length} skipped: ${skipped[0].reason}` : ""}`);
+      setChosen(new Set());
+      await Promise.all([listing.refresh(), onDone?.()]);
+    } finally { setBusy(false); }
+  }
+  return (
+    <>
+      <Button variant="secondary" onClick={openDialog} disabled={!listing.data || !items.length} title="Extend the Day-1 assignment deadline for interns who haven’t handed in">
+        <TimerReset size={16} /> Give more time{listing.data ? ` (${items.length})` : ""}
+      </Button>
+      <Modal open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }} title="Give more time on the Day-1 assignment" description="Everyone who hasn’t handed in yet, including anyone past their deadline. Each intern’s new deadline is the later of their current deadline and now, plus the hours you choose, and the automatic reminder is set again for 4 hours before it.">
+        <div className={offerStyles.reminderToolbar}>
+          <label className={offerStyles.extendDays}>
+            Show
+            <select className={offerStyles.select} value={show} onChange={(event) => choose(event.target.value)} disabled={busy}>
+              {EXTEND_SHOW.map((option) => <option key={option.id} value={option.id}>{option.label} ({items.filter(option.match).length})</option>)}
+            </select>
+          </label>
+          <div className={styles.hoursChoice} role="radiogroup" aria-label="Extra time">
+            {(listing.data?.hours || [12, 24, 48]).map((value) => (
+              <button type="button" key={value} role="radio" aria-checked={hours === value} data-on={hours === value} onClick={() => setHours(value)} disabled={busy}>+{value}h</button>
+            ))}
+          </div>
+          <label className={offerStyles.checkRow}>
+            <input type="checkbox" checked={emailThem} onChange={(event) => setEmailThem(event.target.checked)} disabled={busy} /> Email them the new deadline
+          </label>
+        </div>
+        <div className={offerStyles.deliverySummary} role="status">
+          <span>Latest “extended” emails:</span>
+          {DELIVERY_ORDER.filter((value) => deliveryCounts[value]).map((value) => <span key={value} className={offerStyles.delivery} data-status={value}>{deliveryCounts[value]} {DELIVERY_LABELS[value].toLowerCase()}</span>)}
+          {!Object.keys(deliveryCounts).length && <span>none sent yet</span>}
+        </div>
+        <div className={offerStyles.reminderToolbar}>
+          <SearchBox value={search} onChange={setSearch} placeholder="Search name or email…" />
+          <label className={offerStyles.checkRow}>
+            <input type="checkbox" checked={allShownChosen} disabled={!shown.length || busy} onChange={toggleShown} /> Select all{term || show !== "all" ? " shown" : ""} ({shown.length})
+          </label>
+        </div>
+        <ul className={offerStyles.reminderList}>
+          {shown.map((item) => (
+            <li key={item.applicationId}>
+              <label>
+                <input type="checkbox" checked={chosen.has(item.applicationId)} disabled={busy} onChange={() => toggle(item.applicationId)} />
+                <span>
+                  <strong>{item.name || item.email} <StatusBadge status={item.status} /> {view === "all" && <ScheduleBadge schedule={item.scheduleId} />}</strong>
+                  <small>{item.email} · due {when(item.dueAt)} ({timeLeft(item.dueAt, now)}){item.extendedAt ? " · extended before" : ""}</small>
+                  {chosen.has(item.applicationId) && <small className={offerStyles.deadlineChange}>New deadline: {when(newDeadline(item.dueAt, hours, now))}</small>}
+                </span>
+                <DeliveryBadge delivery={item.delivery} empty="Not extended" help={EXTENDED_HELP} />
+              </label>
+            </li>
+          ))}
+          {!shown.length && <li className={offerStyles.reminderEmpty}>{term ? `No one matches “${search}”.` : "Everyone here has handed in."}</li>}
+        </ul>
+        <div className={offerStyles.reminderActions}>
+          <span className={offerStyles.reminderNote}>{picked.length} of {items.length} selected</span>
+          <Button variant="ghost" onClick={() => setOpen(false)} disabled={busy}>Cancel</Button>
+          <Button onClick={() => void send()} disabled={busy || !picked.length}><TimerReset size={15} /> {busy ? "Saving…" : `Give ${picked.length} ${picked.length === 1 ? "intern" : "interns"} +${hours}h`}</Button>
         </div>
       </Modal>
     </>

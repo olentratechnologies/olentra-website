@@ -33,7 +33,7 @@ const LABELS = {
   "assessment.reminded": () => "Reminded an intern about the Day-1 assignment",
   "assessment.reviewed": (detail) => `Reviewed a Day-1 assignment: ${detail?.decision || "?"}${detail?.total != null ? ` (${detail.total}/30)` : ""}`,
   "assessment.reopened": () => "Reopened a Day-1 assignment review",
-  "assessment.extended": (detail) => `Extended a Day-1 assignment by ${detail?.hours ?? "?"} hours`,
+  "assessment.extended": (detail) => `Extended a Day-1 assignment by ${detail?.hours ?? "?"} hours${detail?.bulk ? " (bulk)" : ""}${detail?.notify ? " and emailed the intern" : ""}`,
   "handbook.created": (detail) => `Created the handbook “${detail?.title || "?"}”`,
   "handbook.saved": (detail) => `Edited the handbook “${detail?.title || "?"}”`,
   "handbook.published": (detail) => `Published “${detail?.title || "handbook"}” v${detail?.version ?? "?"}${detail?.important ? " (everyone re-acknowledges)" : " (minor fix)"}`,

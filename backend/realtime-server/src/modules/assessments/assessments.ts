@@ -14,7 +14,7 @@ import { auditDecision } from "../audit/decision-audit";
 export const ASSESSMENT_HOURS = 24;
 export const ASSESSMENT_REMINDER_HOURS = 4;
 export const MAX_ASSESSMENT_SENDS = 500;
-const EXTEND_HOURS = [12, 24, 48];
+export const EXTEND_HOURS = [12, 24, 48];
 export const ASSESSMENT_CRITERIA = [
   { id: "frontend", label: "3D & frontend quality" },
   { id: "backend", label: "Backend (Bun + Elysia)" },
@@ -27,6 +27,7 @@ export const ASSESSMENT_DECISIONS = ["Qualified", "Not qualified", "On hold"] as
 /** The email log names entries after the automated email. */
 const ASSIGNED_LABEL = "Day-1 assignment";
 const REMINDER_LABEL = "Day-1 assignment reminder";
+const EXTENDED_LABEL = "Day-1 assignment extended";
 /** A manual reminder can go to the same intern at most once an hour. */
 export const MANUAL_REMINDER_GAP_MS = 3600_000;
 const CLOSED_APPLICATION = ["Withdrawn", "Declined", "Rejected"];
@@ -103,6 +104,12 @@ export function validateDeliverables(input: Record<string, unknown>) {
   return { videoUrl: video.toString(), liveUrl: live.toString(), repoUrl: repo.toString().replace(/\/$/, ""), notes };
 }
 
+/** More time counts from the later of the current deadline and now, so a missed deadline still gets real time. */
+export function extendedDueAt(dueAt: string, hours: number, now = Date.now()) {
+  const current = Date.parse(dueAt);
+  return new Date(Math.max(Number.isFinite(current) ? current : now, now) + hours * 3600_000).toISOString();
+}
+
 export type AssessmentStatus = "Not opened" | "Opened" | "Submitted" | "Submitted late" | "Missed" | "Reviewed";
 export function assessmentStatus(row: Document, now = Date.now()): AssessmentStatus {
   if (row.review?.decision) return "Reviewed";
@@ -158,6 +165,22 @@ export function createAssessments({ collection, transact, enqueue }: {
       if (schedule && app.schedule !== schedule) return [];
       return [{ applicationId, name: String(app.name || ""), email: String(app.email), scheduleId: String(app.schedule || ""), program: String(app.program || ""), startOn: typeof offer.startOn === "string" ? offer.startOn : null, sentAt: already ? iso(already.sentAt) : null, dueAt: already ? iso(already.dueAt) : null }];
     }).sort((a, b) => a.name.localeCompare(b.name));
+  }
+
+  /** Assignments not handed in or reviewed yet, for interns whose application is still open. */
+  async function openAssignments(params: { schedule?: unknown; ids?: string[] | null }, session?: ClientSession) {
+    const opts = session ? { session } : {};
+    const schedule = params.schedule === "full_time" || params.schedule === "part_time" ? params.schedule : null;
+    const rows = await assessments.find({ "submission.submittedAt": { $exists: false }, review: { $exists: false }, ...(params.ids ? { applicationId: { $in: params.ids } } : {}) }, opts).limit(20_000).toArray();
+    const ids = rows.map(row => String(row.applicationId));
+    const apps = await applications.find({ _id: { $in: ids } }, { ...opts, projection: { name: 1, email: 1, schedule: 1, program: 1, status: 1 } }).toArray();
+    const appBy = new Map(apps.map(row => [String(row._id), row]));
+    return rows.flatMap(row => {
+      const app = appBy.get(String(row.applicationId));
+      if (!app?.email || CLOSED_APPLICATION.includes(String(app.status))) return [];
+      if (schedule && app.schedule !== schedule) return [];
+      return [{ row, app }];
+    }).sort((a, b) => String(a.app.name || "").localeCompare(String(b.app.name || "")));
   }
 
   /** What an admin sees per assignment. */
@@ -228,23 +251,13 @@ export function createAssessments({ collection, transact, enqueue }: {
       const schedule = p.schedule === "full_time" || p.schedule === "part_time" ? p.schedule : null;
       const chosen = method === "assessment.remind" && Array.isArray(p.applicationIds) ? [...new Set(p.applicationIds.filter((id: unknown) => typeof id === "string" && id).map(String))] as string[] : null;
       if (method === "assessment.remind" && (!chosen?.length || chosen.length > MAX_ASSESSMENT_SENDS)) throw new DomainError("INVALID_REQUEST", "Choose who to remind.");
-      const list = async (session?: ClientSession) => {
-        const opts = session ? { session } : {};
-        const rows = await assessments.find({ "submission.submittedAt": { $exists: false }, review: { $exists: false }, ...(chosen ? { applicationId: { $in: chosen } } : {}) }, opts).limit(20_000).toArray();
-        const ids = rows.map(row => String(row.applicationId));
-        const apps = await applications.find({ _id: { $in: ids } }, { ...opts, projection: { name: 1, email: 1, schedule: 1, program: 1, status: 1 } }).toArray();
-        const appBy = new Map(apps.map(row => [String(row._id), row]));
-        return rows.flatMap(row => {
-          const app = appBy.get(String(row.applicationId));
-          if (!app?.email || CLOSED_APPLICATION.includes(String(app.status))) return [];
-          if (schedule && app.schedule !== schedule) return [];
-          const status = assessmentStatus(row, now.getTime());
-          const lastReminderAt = iso(row.lastManualReminderAt) || null;
-          const blocked = status === "Missed" ? "The deadline has passed. Give more time first."
-            : Date.parse(lastReminderAt || "") > now.getTime() - MANUAL_REMINDER_GAP_MS ? "Reminded in the last hour." : null;
-          return [{ id: row._id, applicationId: String(row.applicationId), name: String(app.name || ""), email: String(app.email), scheduleId: String(app.schedule || ""), program: String(app.program || ""), status, dueAt: iso(row.dueAt), openedAt: iso(row.openedAt) || null, lastReminderAt, blocked }];
-        }).sort((a, b) => a.name.localeCompare(b.name));
-      };
+      const list = async (session?: ClientSession) => (await openAssignments({ schedule, ids: chosen }, session)).map(({ row, app }) => {
+        const status = assessmentStatus(row, now.getTime());
+        const lastReminderAt = iso(row.lastManualReminderAt) || null;
+        const blocked = status === "Missed" ? "The deadline has passed. Give more time first."
+          : Date.parse(lastReminderAt || "") > now.getTime() - MANUAL_REMINDER_GAP_MS ? "Reminded in the last hour." : null;
+        return { id: row._id, applicationId: String(row.applicationId), name: String(app.name || ""), email: String(app.email), scheduleId: String(app.schedule || ""), program: String(app.program || ""), status, dueAt: iso(row.dueAt), openedAt: iso(row.openedAt) || null, lastReminderAt, blocked };
+      });
       if (method === "assessment.remindable") {
         const items = await list();
         const delivery = await deliveries(items.map(item => item.applicationId), "assessment-reminder", REMINDER_LABEL);
@@ -264,6 +277,36 @@ export function createAssessments({ collection, transact, enqueue }: {
           reminded.push(item.applicationId);
         }
         return { reminded: reminded.length, applicationIds: reminded, skipped };
+      });
+    }
+    if (method === "assessment.extendable") {
+      // Everyone who hasn't handed in (missed deadlines included), with their latest "extended" email.
+      const items = (await openAssignments({ schedule: p.schedule })).map(({ row, app }) => ({
+        id: row._id, applicationId: String(row.applicationId), name: String(app.name || ""), email: String(app.email), scheduleId: String(app.schedule || ""), program: String(app.program || ""),
+        status: assessmentStatus(row, now.getTime()), dueAt: iso(row.dueAt), extendedAt: iso(row.extendedAt) || null, openedAt: iso(row.openedAt) || null,
+      }));
+      const delivery = await deliveries(items.map(item => item.applicationId), "assessment-extended", EXTENDED_LABEL);
+      return { count: items.length, hours: EXTEND_HOURS, items: items.map(item => ({ ...item, delivery: delivery.get(item.applicationId) ?? null })) };
+    }
+    if (method === "assessment.extendMany") {
+      const hours = Number(p.hours);
+      if (!EXTEND_HOURS.includes(hours)) throw new DomainError("INVALID_REQUEST", "Extend by 12, 24 or 48 hours.");
+      const chosen = Array.isArray(p.applicationIds) ? [...new Set(p.applicationIds.filter((id: unknown) => typeof id === "string" && id).map(String))] as string[] : [];
+      if (!chosen.length || chosen.length > MAX_ASSESSMENT_SENDS) throw new DomainError("INVALID_REQUEST", "Choose who should get more time.");
+      const notify = p.notify !== false;
+      return transact(key, actor, { method, params: p }, async session => {
+        const open = await openAssignments({ ids: chosen }, session);
+        const found = new Set(open.map(({ row }) => String(row.applicationId)));
+        const skipped: { applicationId: string; reason: string }[] = chosen.filter(id => !found.has(id)).map(applicationId => ({ applicationId, reason: "Already handed in or reviewed, or no assignment." }));
+        const extended: { applicationId: string; dueAt: string }[] = [];
+        for (const { row } of open) {
+          const dueAt = extendedDueAt(row.dueAt, hours, now.getTime());
+          await assessments.updateOne({ _id: row._id }, { $set: { dueAt, extendedAt: nowIso, previousDueAt: row.dueAt }, $unset: { reminderSentAt: "" } }, { session });
+          if (notify) await enqueue({ applicationId: String(row.applicationId), status: "assessment-extended", dueAt }, session);
+          await auditDecision(audit, session, actor, "assessment.extended", String(row.applicationId), { from: row.dueAt, to: dueAt, hours, bulk: true, notify });
+          extended.push({ applicationId: String(row.applicationId), dueAt });
+        }
+        return { extended: extended.length, items: extended, skipped, hours, notified: notify };
       });
     }
     if (method === "assessment.list") {
@@ -343,11 +386,11 @@ export function createAssessments({ collection, transact, enqueue }: {
         const row = await assessments.findOne({ _id: text(p.id) }, { session });
         if (!row) throw new DomainError("NOT_FOUND", "Assignment not found.");
         if (row.review?.decision) throw new DomainError("CONFLICT", "This assignment has been reviewed. Reopen it first.");
-        // From the later of the current deadline and now, so a missed deadline still gets real time.
-        const base = Math.max(Date.parse(row.dueAt), now.getTime());
-        const dueAt = new Date(base + hours * 3600_000).toISOString();
+        const dueAt = extendedDueAt(row.dueAt, hours, now.getTime());
+        const notify = p.notify === true && !row.submission?.submittedAt;
         await assessments.updateOne({ _id: row._id }, { $set: { dueAt, extendedAt: nowIso, previousDueAt: row.dueAt }, $unset: { reminderSentAt: "" } }, { session });
-        await auditDecision(audit, session, actor, "assessment.extended", String(row.applicationId), { from: row.dueAt, to: dueAt, hours });
+        if (notify) await enqueue({ applicationId: String(row.applicationId), status: "assessment-extended", dueAt }, session);
+        await auditDecision(audit, session, actor, "assessment.extended", String(row.applicationId), { from: row.dueAt, to: dueAt, hours, notify });
         return adminRow({ ...row, dueAt, extendedAt: nowIso }, undefined, null, now.getTime());
       });
     }

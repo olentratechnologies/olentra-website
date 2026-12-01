@@ -183,3 +183,54 @@ test("admins can remind everyone who hasn't handed in, filtered by opened or not
   const recruiter: Principal = { ...admin, id: "recruiter", staffRole: "recruiter", permissions: ["applications.read"] };
   await expect(domain.execute("assessment.remind", { applicationIds: ["formal"] }, recruiter, key())).rejects.toMatchObject({ code: "FORBIDDEN" });
 });
+
+test("give more time to many at once: from the later of the deadline and now, emailed, reminder re-armed", async () => {
+  const { domain, row, sent, store } = setup();
+  await domain.execute("assessment.sendMany", { applicationIds: ["formal", "joined"] }, admin, key());
+  const formalDue = Date.parse(row("formal").dueAt);
+  row("formal").reminderSentAt = new Date().toISOString();
+  row("joined").dueAt = new Date(Date.now() - 3600_000).toISOString();
+  const listing = await domain.execute("assessment.extendable", {}, admin, "");
+  expect(listing.items.map((item: any) => [item.applicationId, item.status])).toEqual([["formal", "Not opened"], ["joined", "Missed"]]);
+  expect(listing.hours).toEqual([12, 24, 48]);
+
+  const result = await domain.execute("assessment.extendMany", { applicationIds: ["formal", "joined", "open"], hours: 24 }, admin, key());
+  expect(result).toMatchObject({ extended: 2, skipped: [{ applicationId: "open" }], notified: true });
+  expect(Date.parse(row("formal").dueAt) - formalDue).toBe(24 * 3600_000);
+  expect(Date.parse(row("joined").dueAt) - Date.now()).toBeGreaterThan(23.9 * 3600_000);
+  expect(row("formal").reminderSentAt).toBeUndefined();
+  expect(row("joined").previousDueAt).toBeTruthy();
+  expect((await domain.execute("assessment.list", {}, admin, "")).items.find((item: any) => item.applicationId === "joined").status).toBe("Not opened");
+  for (let i = 0; i < 3; i++) await domain.processOutbox();
+  const notices = sent.filter(notice => notice.status === "assessment-extended");
+  expect(notices.map(notice => notice.to).sort()).toEqual(["formal@x.test", "joined@x.test"]);
+  expect(notices[0].assessment.previousDueAt).toBeTruthy();
+  expect(store.collection("test_staff_audit").rows.filter(item => item.action === "assessment.extended" && item.detail.bulk)).toHaveLength(2);
+
+  // Handed in since: skipped. Without "Email them": no email.
+  await domain.execute("assessment.submit", links, intern("joined"), key());
+  expect(await domain.execute("assessment.extendMany", { applicationIds: ["formal", "joined"], hours: 12, notify: false }, admin, key())).toMatchObject({ extended: 1, skipped: [{ applicationId: "joined" }], notified: false });
+  for (let i = 0; i < 3; i++) await domain.processOutbox();
+  expect(sent.filter(notice => notice.status === "assessment-extended")).toHaveLength(2);
+  await expect(domain.execute("assessment.extendMany", { applicationIds: ["formal"], hours: 5 }, admin, key())).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  await expect(domain.execute("assessment.extendMany", { applicationIds: [], hours: 24 }, admin, key())).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  const recruiter: Principal = { ...admin, id: "recruiter", staffRole: "recruiter", permissions: ["applications.read"] };
+  await expect(domain.execute("assessment.extendMany", { applicationIds: ["formal"], hours: 24 }, recruiter, key())).rejects.toMatchObject({ code: "FORBIDDEN" });
+});
+
+test("only the latest extension email goes out; a single extension emails only when asked", async () => {
+  const { domain, row, sent } = setup();
+  await domain.execute("assessment.sendMany", { applicationIds: ["formal"] }, admin, key());
+  await domain.execute("assessment.extend", { id: row("formal")._id, hours: 12 }, admin, key());
+  await domain.execute("assessment.extend", { id: row("formal")._id, hours: 24, notify: true }, admin, key());
+  await domain.execute("assessment.extendMany", { applicationIds: ["formal"], hours: 12 }, admin, key());
+  for (let i = 0; i < 3; i++) await domain.processOutbox();
+  const notices = sent.filter(notice => notice.status === "assessment-extended");
+  expect(notices).toHaveLength(1);
+  expect(notices[0].assessment.dueAt).toBe(row("formal").dueAt);
+  const mail = createInternshipMailer("").renderAutomated("assessment-extended", { name: "Alex Kumar", portalUrl: "https://olentra.test/intern/portal/assignment", assessment: { title: "Day-1 Assignment", dueAt: "2026-12-02T12:30:00.000Z", previousDueAt: "2026-12-01T12:30:00.000Z" } });
+  expect(mail.subject).toBe("More time for your Day-1 assignment");
+  expect(mail.text).toContain("Previous deadline: Tuesday, 01 December 2026, 6:00 PM IST");
+  expect(mail.text).toContain("New deadline: Wednesday, 02 December 2026, 6:00 PM IST");
+  expect(mail.text).toContain("Open my assignment: https://olentra.test/intern/portal/assignment");
+});
