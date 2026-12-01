@@ -8,6 +8,8 @@ import { auditDecision } from "../audit/decision-audit";
 import { ZoomError, type ZoomClient, type ZoomMeeting } from "../zoom/zoom-client";
 import { maskEmail, participantFields, webhookDedupeKey } from "../zoom/zoom-webhook";
 import { createAttendanceRecords } from "./attendance-records";
+import { coversDate, localDate } from "./attendance-calculator";
+export { coversDate };
 
 /**
  * Zoom attendance, part one (foundation and identity check):
@@ -24,14 +26,51 @@ export const ATTENDANCE_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 export const WEBHOOK_RETENTION_DAYS = 30;
 const SCHEDULES = ["full_time", "part_time"];
 const CLOSED_APPLICATION = ["Withdrawn", "Declined", "Rejected"];
-/** Zoom allows 3 registration requests per person per meeting per day; we use at most 2. */
+/** Zoom allows 3 registration requests per person per meeting per day; automatic runs use at most 2. */
 const MAX_REGISTER_ATTEMPTS_PER_DAY = 2;
+/** An admin re-registering named interns may use Zoom's full daily allowance. */
+const ZOOM_REGISTER_LIMIT_PER_DAY = 3;
 const PARTICIPANT_EVENTS = ["meeting.participant_joined", "meeting.participant_left", "meeting.participant_joined_waiting_room", "meeting.participant_left_waiting_room"];
 
 type Row = Document & { _id: string };
 type Tx = <T>(key: string, actor: Principal | null, input: unknown, fn: (session: ClientSession) => Promise<T>) => Promise<T>;
 type Logger = { info?: (message: string, data?: Record<string, unknown>) => void; warn: (message: string, data?: Record<string, unknown>) => void; error?: (message: string, data?: Record<string, unknown>) => void };
-export type AttendanceMember = { applicationId: string; name: string; email: string; batch: string; scheduleId: string };
+/** startOn/endOn: the internship dates from the accepted offer (YYYY-MM-DD), when known. */
+export type AttendanceMember = { applicationId: string; name: string; email: string; batch: string; scheduleId: string; startOn: string | null; endOn: string | null };
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const civil = (value: unknown) => (typeof value === "string" && DAY.test(value) ? value : null);
+export const windowKey = (member: Pick<AttendanceMember, "startOn" | "endOn">) => `${member.startOn || ""}..${member.endOn || ""}`;
+
+export type MeetingDate = { id: string; date: string };
+/** The meeting's upcoming occurrences as local dates (deleted ones left out). Exported for tests. */
+export function meetingDates(meeting: ZoomMeeting, timezone: string, today: string): MeetingDate[] {
+  return (meeting.occurrences || [])
+    .filter(item => item.status !== "deleted" && item.occurrence_id && item.start_time)
+    .map(item => ({ id: String(item.occurrence_id), date: localDate(item.start_time, timezone) }))
+    .filter(item => item.date >= today)
+    .sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/**
+ * Where an intern's registration stands against their internship dates:
+ * - "Ended" / "No meetings in dates": nothing to register (internship over, or no meeting falls in it);
+ * - "Needs re-registration": registered, but for other dates (or another email) — redone only when an
+ *   admin asks, because it emails the intern a new link and the old one stops working;
+ * - otherwise Registered, Failed or Not registered. Exported for tests.
+ */
+export function registrationState(member: AttendanceMember, reg: Row | undefined, dates: MeetingDate[] | null, email: string, today: string) {
+  const mine = dates ? dates.filter(item => coversDate(member, item.date)) : null;
+  if (member.endOn && member.endOn < today) return { status: "Ended", occurrences: [] as MeetingDate[] };
+  if (mine && !mine.length) return { status: "No meetings in dates", occurrences: mine };
+  const occurrences = mine || [];
+  if (reg?.status === "Registered") {
+    const lastWanted = occurrences.at(-1)?.date || "";
+    const stale = emailOf(reg.email) !== email || reg.windowKey !== windowKey(member) || (lastWanted && reg.coveredTo && lastWanted > reg.coveredTo);
+    return { status: stale ? "Needs re-registration" : "Registered", occurrences };
+  }
+  return { status: reg?.status === "Failed" ? "Failed" : "Not registered", occurrences };
+}
 
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 const iso = (value: unknown) => (value instanceof Date ? value.toISOString() : typeof value === "string" ? value : "");
@@ -84,7 +123,8 @@ export function meetingReadiness(meeting: ZoomMeeting) {
   if (meeting.type !== 8) issues.push(meeting.type === 3 ? "The meeting is recurring with no fixed time. In Zoom, edit it to recur daily (or weekly) at a fixed time." : "The meeting isn't a recurring meeting with a fixed time. Create it in Zoom as a recurring meeting (daily or weekly, fixed time).");
   const approval = meeting.settings?.approval_type, registrationType = meeting.settings?.registration_type;
   if (approval !== 0) issues.push(approval === 2 || approval === undefined ? "Registration is off." : "Registrations need manual approval; they should be approved automatically.");
-  if (meeting.type === 8 && registrationType !== 1) issues.push("Registrants should register once and attend every occurrence.");
+  // Each intern is registered only for the meetings inside their internship dates.
+  if (meeting.type === 8 && registrationType !== 3) issues.push("Registrants should register once and choose their dates, so each intern is registered only for their internship dates.");
   return { ready: issues.length === 0, fixable: meeting.type === 8 && issues.length > 0, issues };
 }
 
@@ -101,6 +141,7 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
   const series = collection("attendance_series"), registrations = collection("attendance_registrations"), events = collection("zoom_webhook_events");
   const applications = collection("applications"), offers = collection("offers"), interns = collection("interns"), audit = collection("staff_audit");
   const box: SecretBox | null = linkKey ? createSecretBox(linkKey) : null;
+  const clock = now ?? (() => new Date());
 
   async function initialize() {
     await Promise.all([
@@ -117,7 +158,7 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
   /** Interns who should attend: accepted offer or joined, application open, not dropped or completed. */
   async function members(ids?: string[]): Promise<AttendanceMember[]> {
     const [accepted, joined] = await Promise.all([
-      offers.find({ status: "Accepted", ...(ids ? { applicationId: { $in: ids } } : {}) }, { projection: { applicationId: 1 } }).limit(50_000).toArray(),
+      offers.find({ status: "Accepted", ...(ids ? { applicationId: { $in: ids } } : {}) }, { projection: { applicationId: 1, startOn: 1, endOn: 1 } }).limit(50_000).toArray(),
       applications.find({ status: "Joined", ...(ids ? { _id: { $in: ids } } : {}) }, { projection: { _id: 1 } }).limit(50_000).toArray(),
     ]);
     const all = [...new Set([...accepted.map(row => String(row.applicationId)), ...joined.map(row => String(row._id))])];
@@ -127,10 +168,11 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
       interns.find({ applicationId: { $in: all } }, { projection: { applicationId: 1, status: 1, batch: 1 } }).toArray(),
     ]);
     const internBy = new Map(internRows.map(row => [String(row.applicationId), row]));
+    const offerBy = new Map(accepted.map(row => [String(row.applicationId), row]));
     return apps.flatMap(app => {
-      const applicationId = String(app._id), intern = internBy.get(applicationId);
+      const applicationId = String(app._id), intern = internBy.get(applicationId), offer = offerBy.get(applicationId);
       if (!app.email || CLOSED_APPLICATION.includes(String(app.status)) || ["Dropped", "Completed"].includes(String(intern?.status))) return [];
-      return [{ applicationId, name: String(app.name || ""), email: emailOf(app.email), batch: text(intern?.batch) || text(app.batch), scheduleId: String(app.schedule || "") }];
+      return [{ applicationId, name: String(app.name || ""), email: emailOf(app.email), batch: text(intern?.batch) || text(app.batch), scheduleId: String(app.schedule || ""), startOn: civil(offer?.startOn), endOn: civil(offer?.endOn) }];
     }).sort((a, b) => a.name.localeCompare(b.name));
   }
   const eligibleFor = (row: Row, member: AttendanceMember) => {
@@ -154,51 +196,71 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
   /** The email an intern registers with: an admin-approved Zoom email, or their application email. */
   const desiredEmail = (member: AttendanceMember, reg: Row | undefined) => emailOf(reg?.emailOverride) || member.email;
 
+  /** The meeting's upcoming dates from Zoom, kept on the series so lists can show them without calling Zoom. */
+  async function loadMeetingDates(row: Row, client: ZoomClient, now: Date) {
+    const meeting = await client.getMeeting(row.zoomMeetingId);
+    const readiness = meetingReadiness(meeting);
+    const dates = meetingDates(meeting, row.timezone, localDate(now, row.timezone));
+    await series.updateOne({ _id: row._id }, { $set: { meetingDates: dates, meetingDatesAt: now.toISOString() } });
+    return { meeting, readiness, dates };
+  }
+
   /**
-   * Registers eligible interns who aren't registered yet (or whose Zoom email changed). Reuses an
-   * existing Zoom registration for the same email instead of registering again, and never tries one
-   * person more than twice a day (Zoom allows three). Safe to run repeatedly.
+   * Registers eligible interns for the meetings inside their internship dates (from their accepted
+   * offer). New interns and failed ones are registered automatically. Someone already registered for
+   * other dates (or with another email) is only re-registered when an admin asks for them by name
+   * (`update`): that removes the old registration (its link stops working) and Zoom emails the new
+   * one. Never more than two tries a day automatically, three on an admin's request (Zoom's limit).
    */
-  async function syncRegistrations(row: Row, { applicationIds, now = new Date() }: { applicationIds?: string[]; now?: Date } = {}) {
+  async function syncRegistrations(row: Row, { applicationIds, update = false, now = clock() }: { applicationIds?: string[]; update?: boolean; now?: Date } = {}) {
     const client = requireZoom();
     if (!box) throw new DomainError("SERVICE_UNAVAILABLE", "Set ATTENDANCE_LINK_KEY (a 32-byte key) on the server so join links can be stored encrypted.");
+    let loaded: Awaited<ReturnType<typeof loadMeetingDates>>;
+    try { loaded = await loadMeetingDates(row, client, now); } catch (error) { throw new DomainError("SERVICE_UNAVAILABLE", zoomMessage(error)); }
+    if (!loaded.readiness.ready) throw new DomainError("CONFLICT", `The Zoom meeting isn't ready for per-intern dates: ${loaded.readiness.issues[0]} Use “Check Zoom meeting” to fix it.`);
+    const today = localDate(now, row.timezone);
     const everyone = (await members(applicationIds)).filter(member => eligibleFor(row, member));
     const existing = await registrations.find({ seriesId: row._id, ...(applicationIds ? { applicationId: { $in: applicationIds } } : {}) }).toArray();
     const regBy = new Map(existing.map(reg => [String(reg.applicationId), reg]));
-    const dayAgo = now.getTime() - 86_400_000;
-    const result = { registered: 0, reused: 0, alreadyRegistered: 0, failed: 0, waiting: 0, errors: [] as { applicationId: string; message: string }[] };
-    const due = everyone.filter(member => {
+    const dayAgo = now.getTime() - 86_400_000, limit = update && applicationIds ? ZOOM_REGISTER_LIMIT_PER_DAY : MAX_REGISTER_ATTEMPTS_PER_DAY;
+    const result = { registered: 0, updated: 0, alreadyRegistered: 0, needsUpdate: 0, ended: 0, noMeetings: 0, failed: 0, waiting: 0, errors: [] as { applicationId: string; message: string }[] };
+    const due: { member: AttendanceMember; occurrences: MeetingDate[]; redo: boolean }[] = [];
+    for (const member of everyone) {
       const reg = regBy.get(member.applicationId);
-      if (reg?.status === "Registered" && emailOf(reg.email) === desiredEmail(member, reg)) { result.alreadyRegistered++; return false; }
+      const state = registrationState(member, reg, loaded.dates, desiredEmail(member, reg), today);
+      if (state.status === "Registered") { result.alreadyRegistered++; continue; }
+      if (state.status === "Ended") { result.ended++; continue; }
+      if (state.status === "No meetings in dates") { result.noMeetings++; continue; }
+      if (state.status === "Needs re-registration" && !update) { result.needsUpdate++; continue; }
       const recent = (reg?.attemptLog || []).filter((at: string) => Date.parse(at) > dayAgo).length;
-      if (recent >= MAX_REGISTER_ATTEMPTS_PER_DAY) { result.waiting++; return false; }
-      return true;
-    });
+      if (recent >= limit) { result.waiting++; continue; }
+      due.push({ member, occurrences: state.occurrences, redo: state.status === "Needs re-registration" });
+    }
     if (!due.length) return result;
-    // One list call lets us reuse registrations that already exist (made by hand, or by an earlier run).
-    let known = new Map<string, { id: string; join_url?: string }>();
+    // Existing Zoom registrations for these emails (made by hand, or before dates were used) are replaced.
+    let known = new Map<string, { id: string }>();
     try {
       known = new Map((await client.listRegistrants(row.zoomMeetingId)).map(registrant => [emailOf(registrant.email), registrant]));
     } catch (error) {
       throw new DomainError("SERVICE_UNAVAILABLE", zoomMessage(error));
     }
-    for (const member of due) {
+    for (const { member, occurrences, redo } of due) {
       const reg = regBy.get(member.applicationId), email = desiredEmail(member, reg), nowIso = new Date().toISOString();
       const _id = regId(row._id, member.applicationId);
-      const base = { seriesId: row._id, applicationId: member.applicationId, name: member.name, email, updatedAt: nowIso };
+      const base = { seriesId: row._id, applicationId: member.applicationId, name: member.name, updatedAt: nowIso };
       try {
-        let registrant = known.get(email);
-        let reused = Boolean(registrant?.join_url);
-        if (!registrant?.join_url) {
-          // Count the attempt before calling Zoom, so failures count towards Zoom's daily limit too.
-          await registrations.updateOne({ _id }, { $set: { ...base, attemptLog: [...(reg?.attemptLog || []).filter((at: string) => Date.parse(at) > dayAgo), nowIso] }, $setOnInsert: { status: "Not registered" } }, { upsert: true });
-          const created = await client.addRegistrant(row.zoomMeetingId, { email, ...registrantName(member.name) });
-          registrant = { id: created.registrant_id, join_url: created.join_url };
-          reused = false;
-        }
-        if (!registrant?.id || !registrant.join_url) throw new ZoomError("Zoom didn't return a registrant ID and join link.", 200);
-        await registrations.updateOne({ _id }, { $set: { ...base, registrantId: registrant.id, joinUrl: box.seal(registrant.join_url), status: "Registered", lastError: null, registeredAt: nowIso } }, { upsert: true });
-        if (reused) result.reused++; else result.registered++;
+        // Count the attempt before calling Zoom, so failures count towards Zoom's daily limit too.
+        await registrations.updateOne({ _id }, { $set: { ...base, attemptLog: [...(reg?.attemptLog || []).filter((at: string) => Date.parse(at) > dayAgo), nowIso] }, $setOnInsert: { status: "Not registered", email } }, { upsert: true });
+        for (const old of new Set([reg?.registrantId, known.get(email)?.id].filter(Boolean) as string[])) await client.deleteRegistrant(row.zoomMeetingId, old);
+        if (reg?.registrantId) await registrations.updateOne({ _id }, { $set: { status: "Not registered", registrantId: null, joinUrl: null, email } });
+        const created = await client.addRegistrant(row.zoomMeetingId, { email, ...registrantName(member.name) }, occurrences.map(item => item.id));
+        if (!created?.registrant_id || !created.join_url) throw new ZoomError("Zoom didn't return a registrant ID and join link.", 200);
+        await registrations.updateOne({ _id }, { $set: {
+          ...base, email, registrantId: created.registrant_id, joinUrl: box.seal(created.join_url), status: "Registered", lastError: null, registeredAt: nowIso,
+          windowKey: windowKey(member), startOn: member.startOn, endOn: member.endOn,
+          coveredFrom: occurrences[0]?.date || null, coveredTo: occurrences.at(-1)?.date || null, occurrenceCount: occurrences.length,
+        } }, { upsert: true });
+        if (redo) result.updated++; else result.registered++;
       } catch (error) {
         const message = zoomMessage(error);
         await registrations.updateOne({ _id }, { $set: { ...base, status: "Failed", lastError: message } }, { upsert: true });
@@ -229,7 +291,7 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
   }
 
   /** Runs registration sync for every active series (background job). */
-  async function syncAll(now = new Date()) {
+  async function syncAll(now = clock()) {
     if (!zoom || !box) return { series: 0 };
     let count = 0;
     for (const row of await series.find({ active: true }).toArray()) {
@@ -243,7 +305,7 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
     }
     return { series: count };
   }
-  const summary = (result: Awaited<ReturnType<typeof syncRegistrations>>) => ({ registered: result.registered, reused: result.reused, alreadyRegistered: result.alreadyRegistered, failed: result.failed, waiting: result.waiting });
+  const summary = (result: Awaited<ReturnType<typeof syncRegistrations>>) => ({ registered: result.registered, updated: result.updated, alreadyRegistered: result.alreadyRegistered, needsUpdate: result.needsUpdate, ended: result.ended, noMeetings: result.noMeetings, failed: result.failed, waiting: result.waiting });
 
   // Sessions, records, the sync and the intern's view (part two).
   const records = createAttendanceRecords({
@@ -306,7 +368,7 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
         recurrence: meeting.recurrence || null, approvalType: meeting.settings?.approval_type ?? null, registrationType: meeting.settings?.registration_type ?? null,
         authentication: Boolean(meeting.settings?.meeting_authentication), nextOccurrence: meeting.occurrences?.find(item => item.status !== "deleted")?.start_time || null, ...readiness,
       };
-      await series.updateOne({ _id: row._id }, { $set: { zoomCheck } });
+      await series.updateOne({ _id: row._id }, { $set: { zoomCheck, meetingDates: meetingDates(meeting, row.timezone, localDate(clock(), row.timezone)), meetingDatesAt: nowIso } });
       return zoomCheck;
     }
     if (method === "attendance.series.enableRegistration") {
@@ -315,7 +377,7 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
       const meeting = await client.getMeeting(row.zoomMeetingId).catch(error => { throw new DomainError("SERVICE_UNAVAILABLE", zoomMessage(error)); });
       if (meeting.type !== 8) throw new DomainError("CONFLICT", meetingReadiness(meeting).issues[0] || "The meeting must be recurring with a fixed time.");
       try {
-        await client.updateMeeting(row.zoomMeetingId, { settings: { approval_type: 0, registration_type: 1 } });
+        await client.updateMeeting(row.zoomMeetingId, { settings: { approval_type: 0, registration_type: 3 } });
       } catch (error) { throw new DomainError("SERVICE_UNAVAILABLE", zoomMessage(error)); }
       await transact(key, actor, { method, params: p }, async session => auditDecision(audit, session, actor, "attendance.registrationEnabled", row._id, { zoomMeetingId: row.zoomMeetingId }));
       return { enabled: true };
@@ -326,11 +388,19 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
       const everyone = (await members()).filter(member => eligibleFor(row, member) && (!schedule || member.scheduleId === schedule));
       const regs = await registrations.find({ seriesId: row._id }, { projection: { joinUrl: 0, attemptLog: 0 } }).toArray();
       const regBy = new Map(regs.map(reg => [String(reg.applicationId), reg]));
+      const today = localDate(clock(), row.timezone);
+      // Meeting dates as of the last check with Zoom (kept on the series), so this list never calls Zoom.
+      const dates: MeetingDate[] | null = Array.isArray(row.meetingDates) ? row.meetingDates.filter((item: MeetingDate) => item.date >= today) : null;
       const items = everyone.map(member => {
         const reg = regBy.get(member.applicationId);
         const email = desiredEmail(member, reg);
-        const status = !reg || !reg.status ? "Not registered" : reg.status === "Registered" && emailOf(reg.email) !== email ? "Needs re-registration" : String(reg.status);
-        return { ...member, zoomEmail: email, emailOverride: emailOf(reg?.emailOverride) || null, status, registrantId: reg?.registrantId ? `…${String(reg.registrantId).slice(-6)}` : null, registeredAt: iso(reg?.registeredAt) || null, lastError: reg?.lastError || null };
+        const state = registrationState(member, reg, dates, email, today);
+        return {
+          ...member, zoomEmail: email, emailOverride: emailOf(reg?.emailOverride) || null, status: state.status,
+          meetings: dates ? state.occurrences.length : null, firstMeeting: state.occurrences[0]?.date || null, lastMeeting: state.occurrences.at(-1)?.date || null,
+          registeredFor: reg?.status === "Registered" ? (reg.windowKey ? { from: reg.coveredFrom || null, to: reg.coveredTo || null, count: reg.occurrenceCount ?? null } : "all") : null,
+          registrantId: reg?.registrantId ? `…${String(reg.registrantId).slice(-6)}` : null, registeredAt: iso(reg?.registeredAt) || null, lastError: reg?.lastError || null,
+        };
       });
       const counts: Record<string, number> = {};
       for (const item of items) counts[item.status] = (counts[item.status] || 0) + 1;
@@ -340,7 +410,10 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
       const row = await find();
       const ids = Array.isArray(p.applicationIds) ? [...new Set(p.applicationIds.filter((id: unknown) => typeof id === "string" && id).map(String))] as string[] : undefined;
       if (ids && (!ids.length || ids.length > 1000)) throw new DomainError("INVALID_REQUEST", "Choose who to register.");
-      const result = await syncRegistrations(row, { applicationIds: ids });
+      // Re-registering (new email and link for someone already registered) only for interns named here.
+      const update = p.update === true;
+      if (update && !ids) throw new DomainError("INVALID_REQUEST", "Choose which interns to re-register.");
+      const result = await syncRegistrations(row, { applicationIds: ids, update });
       const last = { at: new Date().toISOString(), by: actor.name, ...summary(result) };
       await series.updateOne({ _id: row._id }, { $set: { lastRegistrationSync: last } });
       await transact(key, actor, { method, params: p }, async session => auditDecision(audit, session, actor, "attendance.registrationsSynced", row._id, summary(result)));

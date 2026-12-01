@@ -126,16 +126,28 @@ function world() {
   store.seed("test_interns", ["ana", "ben", "cy"].map(id => ({ _id: `I-${id}`, applicationId: id, status: "Active", batch: "Batch 1" })));
   store.seed("test_accounts", [{ _id: "admin", role: "company", staffRole: "admin", sessionVersion: 1, email: "admin@example.test", name: "Admin" }]);
   let clock = new Date("2026-12-07T03:00:00Z");
+  // Weekday meetings at 10:00 IST from Mon 7 to Fri 18 Dec 2026.
+  const weekdays = ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"];
   const zoom = {
     pastInstances: [] as { uuid: string; start_time: string }[],
     participants: new Map<string, any[] | (() => never)>(),
-    occurrences: [] as { occurrence_id: string; start_time: string; duration: number; status: string }[],
+    occurrences: weekdays.map(date => ({ occurrence_id: String(Date.parse(`${date}T04:30:00Z`)), start_time: `${date}T04:30:00Z`, duration: 30, status: "available" })),
+    registrants: new Map<string, { id: string; email: string; occurrences: string[] }>(),
     calls: [] as string[],
   };
   const fake: any = {
-    getMeeting: async () => ({ id: Number(MEETING), type: 8, topic: "Stand-up", settings: { approval_type: 0, registration_type: 1 }, occurrences: zoom.occurrences }),
-    listRegistrants: async () => [],
-    addRegistrant: async (_id: string, person: any) => ({ registrant_id: `R-${person.email.split("@")[0]}`, join_url: `https://zoom.us/w/1?tk=${person.email}` }),
+    getMeeting: async () => ({ id: Number(MEETING), type: 8, topic: "Stand-up", settings: { approval_type: 0, registration_type: 3 }, occurrences: zoom.occurrences }),
+    listRegistrants: async () => [...zoom.registrants.values()],
+    deleteRegistrant: async (_id: string, registrantId: string) => {
+      zoom.calls.push(`delete ${registrantId}`);
+      for (const [email, row] of zoom.registrants) if (row.id === registrantId) zoom.registrants.delete(email);
+    },
+    addRegistrant: async (_id: string, person: any, occurrenceIds: string[] = []) => {
+      const id = `R-${person.email.split("@")[0]}`;
+      zoom.calls.push(`add ${person.email} ${occurrenceIds.map(item => new Date(Number(item)).toISOString().slice(5, 10)).join(",")}`);
+      zoom.registrants.set(person.email, { id, email: person.email, occurrences: occurrenceIds });
+      return { registrant_id: id, join_url: `https://zoom.us/w/1?tk=${person.email}` };
+    },
     listPastInstances: async () => { zoom.calls.push("instances"); return zoom.pastInstances; },
     listPastParticipants: async (uuid: string) => {
       zoom.calls.push(`participants ${uuid}`);
@@ -318,4 +330,45 @@ test("a meeting set up after today's start time begins tomorrow, never with a se
   expect(w.store.collection("test_attendance_sessions").rows).toHaveLength(0);
   await w.tick("2026-12-08T03:00:00Z");
   expect(w.store.collection("test_attendance_sessions").rows.map(row => row.date)).toEqual(["2026-12-08"]);
+});
+
+test("each intern is registered and expected only inside their internship dates; old registrations are redone only on request", async () => {
+  const w = world();
+  // Ana 8–9 Dec; Ben's internship ended on 6 Dec; Cy has no dates on record (every meeting).
+  w.store.seed("test_offers", [
+    { _id: "O-ana", applicationId: "ana", status: "Accepted", startOn: "2026-12-08", endOn: "2026-12-09" },
+    { _id: "O-ben", applicationId: "ben", status: "Accepted", startOn: "2026-11-07", endOn: "2026-12-06" },
+  ]);
+  const series = await w.createSeries();
+  expect(w.zoom.calls.filter(call => call.startsWith("add")).sort()).toEqual([
+    "add ana@x.test 12-08,12-09",
+    "add cy@x.test 12-07,12-08,12-09,12-10,12-11,12-14,12-15,12-16,12-17,12-18",
+  ]);
+  const listing = await w.domain.execute("attendance.registrations", { id: series.id }, admin, "");
+  expect(Object.fromEntries(listing.items.map((item: any) => [item.applicationId, [item.status, item.meetings, item.firstMeeting]]))).toEqual({
+    ana: ["Registered", 2, "2026-12-08"], ben: ["Ended", 0, null], cy: ["Registered", 10, "2026-12-07"],
+  });
+
+  // 7 Dec: only Cy is expected (Ana starts tomorrow, Ben has finished).
+  await w.tick("2026-12-07T03:00:00Z");
+  expect(w.records().map(row => row.applicationId)).toEqual(["cy"]);
+
+  // Ana's card shows her first meeting; Ben has no card and no link.
+  const ana = await w.domain.execute("attendance.mine", { peek: true }, internOf("ana"), "");
+  expect(ana.meetings[0]).toMatchObject({ next: { date: "2026-12-08", today: false }, internship: { startOn: "2026-12-08", endOn: "2026-12-09" } });
+  expect((await w.domain.execute("attendance.mine", { peek: true }, internOf("ben"), "")).meetings).toEqual([]);
+  await expect(w.domain.execute("attendance.join", { seriesId: series.id }, internOf("ben"), "")).rejects.toThrow("ended");
+
+  // A registration made before dates were used (or whose dates changed) waits for an admin.
+  const regs = w.store.collection("test_attendance_registrations").rows;
+  delete regs.find(row => row.applicationId === "ana")!.windowKey;
+  const calls = w.zoom.calls.length;
+  expect(await w.domain.execute("attendance.registrations.sync", { id: series.id }, admin, key())).toMatchObject({ needsUpdate: 1, registered: 0, updated: 0 });
+  expect(w.zoom.calls.length).toBe(calls);
+  expect(await w.domain.execute("attendance.registrations.sync", { id: series.id, applicationIds: ["ana"], update: true }, admin, key())).toMatchObject({ updated: 1 });
+  expect(w.zoom.calls.slice(calls)).toEqual(["delete R-ana", "add ana@x.test 12-08,12-09"]);
+
+  // An accepted change of dates shows up as needing re-registration.
+  w.store.collection("test_offers").rows.find(row => row._id === "O-ana")!.endOn = "2026-12-10";
+  expect((await w.domain.execute("attendance.registrations", { id: series.id }, admin, "")).items.find((item: any) => item.applicationId === "ana")).toMatchObject({ status: "Needs re-registration", meetings: 3 });
 });

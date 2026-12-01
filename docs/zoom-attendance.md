@@ -6,7 +6,11 @@ Only Zoom connection times are recorded. There is no camera, screen or activity 
 
 ## How it works
 
-1. **Registration.** Every eligible intern (accepted offer or joined, by batch and Full-time / Part-time) is registered once for the recurring Zoom meeting. Zoom returns a **registrant ID** and a **personal join link**. The link is stored encrypted (AES-256-GCM, `ATTENDANCE_LINK_KEY`). New interns are registered every hour, and an intern who clicks Join before that is registered on the spot.
+1. **Registration.** The Zoom meeting is set to "register once and choose dates". Every eligible intern (accepted offer or joined, by batch and Full-time / Part-time) is registered only for the meetings between their internship **start and end dates** from their accepted offer, so Zoom's confirmation email lists just their dates.
+   - Zoom returns a **registrant ID** and a **personal join link**. The link is stored encrypted (AES-256-GCM, `ATTENDANCE_LINK_KEY`).
+   - New interns are registered every hour, and an intern who clicks Join before that is registered on the spot. Interns whose internship has ended aren't registered.
+   - Someone already registered for other dates (their dates were revised, their Zoom email changed, the meeting was extended, or they were registered before per-intern dates) shows **Needs re-registration**. They are only redone when an admin clicks **Re-register** on them, because Zoom then emails them a new link and the old one stops working.
+   - Interns are also only *expected* on days inside their dates, so nobody is marked after their internship ends.
 2. **The day's session.** Two hours before the meeting, the day's session is created with a snapshot of who is expected. The snapshot is topped up when the meeting starts, then never changes, so interns who join or leave the programme later don't rewrite history. The attendance policy is copied onto the session too.
 3. **During the meeting.** Zoom's webhook sends joins and leaves. They are verified, stored and acknowledged at once, then applied every minute in the background. Admins see live, provisional attendance (refreshed every 20 seconds).
 4. **After the meeting.** Zoom's participant list (`GET /past_meetings/{uuid}/participants`, or the report API if that isn't allowed) is fetched 2, 5, 10, 20, 30, 60, 120 and 180 minutes after the end. The result is final only when Zoom's list is complete: every row has a leave time, and everyone seen live is in it. After the last try, the session shows **Requires review**. An admin can then retry, or finalize with the data available.
@@ -60,6 +64,7 @@ Turn it on (a reason is required, and the change is audited) only after a test m
    - `meeting:update:meeting:admin` (only used to turn registration on)
    - `meeting:write:registrant:admin`
    - `meeting:read:list_registrants:admin`
+   - `meeting:delete:registrant:admin` (to replace a registration when an intern's dates change)
    - `meeting:read:list_past_instances:admin`
    - `meeting:read:list_past_participants:admin`
    - `report:read:list_meeting_participants:admin`
@@ -101,7 +106,7 @@ On the production box, `~/olentra-zoom-setup.sh` asks for the four Zoom values w
    - Policy.
 2. **Check Zoom meeting.**
    - It must be a recurring meeting with a fixed time (type 8), hosted by a licensed user.
-   - **Turn on registration** sets auto-approval and "register once, attend all".
+   - **Turn on registration** sets auto-approval and "register once and choose dates".
 3. **Register interns now** (afterwards it runs hourly).
 4. Optional, after the test: in Zoom, turn on "Only authenticated users can join". Don't restrict it to a domain, because interns use personal accounts.
 

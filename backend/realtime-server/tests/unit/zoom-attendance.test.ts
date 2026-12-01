@@ -102,7 +102,9 @@ test("meeting series validation and Zoom readiness", () => {
     .toMatchObject({ zoomMeetingId: "81234567890", days: ["mon", "fri"], eligibility: { batches: ["Batch 1"], schedules: [] }, policy: { graceMinutes: 5, minPercent: 80, minMinutes: 0, required: true }, timezone: "Asia/Kolkata" });
   expect(() => validateSeries({ title: "x", zoomMeetingId: "12", startTime: "10:00", durationMinutes: 30, days: ["mon"] })).toThrow("meeting ID");
   expect(() => validateSeries({ title: "x", zoomMeetingId: "812345678", startTime: "25:00", durationMinutes: 30, days: ["mon"] })).toThrow("HH:MM");
-  expect(meetingReadiness({ id: 1, type: 8, settings: { approval_type: 0, registration_type: 1 } })).toEqual({ ready: true, fixable: false, issues: [] });
+  expect(meetingReadiness({ id: 1, type: 8, settings: { approval_type: 0, registration_type: 3 } })).toEqual({ ready: true, fixable: false, issues: [] });
+  // "Register once, attend all" can't give each intern their own dates.
+  expect(meetingReadiness({ id: 1, type: 8, settings: { approval_type: 0, registration_type: 1 } })).toMatchObject({ ready: false, fixable: true });
   expect(meetingReadiness({ id: 1, type: 8, settings: { approval_type: 2 } })).toMatchObject({ ready: false, fixable: true });
   expect(meetingReadiness({ id: 1, type: 3, settings: { approval_type: 0 } }).issues[0]).toContain("no fixed time");
 });
@@ -118,12 +120,20 @@ function setup() {
   const registrants = new Map<string, { id: string; email: string; join_url: string }>([["cy@x.test", { id: "R-cy", email: "cy@x.test", join_url: "https://zoom.us/w/1?tk=cy" }]]);
   const zoomCalls: string[] = [];
   let failFor = "";
+  // Ten upcoming daily occurrences at 10:00 IST, starting tomorrow.
+  const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  const occurrences = Array.from({ length: 10 }, (_, index) => ({ occurrence_id: String(1_900_000_000_000 + index), start_time: `${day(index + 1)}T04:30:00Z`, duration: 30, status: "available" }));
+  const meeting: any = { id: 81234567890, type: 8, topic: "Stand-up", settings: { approval_type: 0, registration_type: 3 }, occurrences };
   const fake: any = {
-    getMeeting: async () => ({ id: 81234567890, type: 8, topic: "Stand-up", settings: { approval_type: 2 } }),
+    getMeeting: async () => structuredClone(meeting),
     updateMeeting: async (_id: string, patch: any) => { zoomCalls.push(`update ${JSON.stringify(patch)}`); },
     listRegistrants: async () => { zoomCalls.push("list"); return [...registrants.values()]; },
-    addRegistrant: async (_id: string, person: any) => {
-      zoomCalls.push(`add ${person.email}`);
+    deleteRegistrant: async (_id: string, registrantId: string) => {
+      zoomCalls.push(`delete ${registrantId}`);
+      for (const [email, row] of registrants) if (row.id === registrantId) registrants.delete(email);
+    },
+    addRegistrant: async (_id: string, person: any, occurrenceIds?: string[]) => {
+      zoomCalls.push(`add ${person.email}${occurrenceIds ? ` x${occurrenceIds.length}` : ""}`);
       if (person.email === failFor) { const { ZoomError } = await import("../../src/modules/zoom/zoom-client"); throw new ZoomError("Registering for the Zoom meeting failed (400: Invalid email).", 400); }
       const row = { id: `R-${person.email.split("@")[0]}`, email: person.email, join_url: `https://zoom.us/w/1?tk=${person.email}` };
       registrants.set(person.email, row);
@@ -132,17 +142,19 @@ function setup() {
   };
   const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null, zoom: { client: fake, webhookSecret: SECRET, linkKey: KEY } });
   const createSeries = (input: Record<string, unknown> = {}) => domain.execute("attendance.series.save", { title: "Daily stand-up", zoomMeetingId: "81234567890", startTime: "10:00", durationMinutes: 30, days: ["mon", "tue", "wed", "thu", "fri"], eligibility: { batches: ["Batch 1"] }, ...input }, admin, key());
-  return { store, domain, zoomCalls, createSeries, setFail: (email: string) => { failFor = email; } };
+  return { store, domain, zoomCalls, createSeries, meeting, occurrences, setFail: (email: string) => { failFor = email; } };
 }
 
-test("registration: eligible interns only, reuses existing registrants, encrypted links, idempotent", async () => {
+test("registration: eligible interns only, replaces stray Zoom registrations, encrypted links, idempotent", async () => {
   const { store, domain, zoomCalls, createSeries, setFail } = setup();
   const series = await createSeries();
   setFail("ben@x.test");
   const first = await domain.execute("attendance.registrations.sync", { id: series.id }, admin, key());
-  // ana (accepted), ben (joined, fails), cy (already registered in Zoom: reused). Not withdrawn, completed or Batch 2.
-  expect(first).toMatchObject({ registered: 1, reused: 1, failed: 1, alreadyRegistered: 0 });
-  expect(zoomCalls.filter(call => call.startsWith("add")).sort()).toEqual(["add ana@x.test", "add ben@x.test"]);
+  // ana (accepted), ben (joined, fails), cy (registered in Zoom by hand: replaced so their dates are right).
+  // Not withdrawn, completed or Batch 2. No offer dates here, so every upcoming meeting.
+  expect(first).toMatchObject({ registered: 2, failed: 1, alreadyRegistered: 0 });
+  expect(zoomCalls.filter(call => call.startsWith("add")).sort()).toEqual(["add ana@x.test x10", "add ben@x.test x10", "add cy@x.test x10"]);
+  expect(zoomCalls).toContain("delete R-cy");
   const rows = store.collection("test_attendance_registrations").rows;
   const ana = rows.find(row => row.applicationId === "ana")!;
   expect(ana).toMatchObject({ status: "Registered", registrantId: "R-ana", email: "ana@x.test" });
@@ -160,12 +172,16 @@ test("registration: eligible interns only, reuses existing registrants, encrypte
   expect(listing.items.map((item: any) => [item.applicationId, item.status])).toEqual([["ana", "Registered"], ["ben", "Registered"], ["cy", "Registered"]]);
   expect(JSON.stringify(listing)).not.toContain("tk=");
 
-  // A different Zoom email (admin-approved, with a reason) re-registers with that email.
+  // A different Zoom email (admin-approved, with a reason) needs re-registering, which only happens
+  // when an admin asks for that intern: it emails them a new link and the old one stops working.
   await expect(domain.execute("attendance.registration.setEmail", { id: series.id, applicationId: "ana", email: "ana.personal@gmail.com" }, admin, key())).rejects.toThrow("reason");
   await domain.execute("attendance.registration.setEmail", { id: series.id, applicationId: "ana", email: "Ana.Personal@gmail.com", reason: "Uses her personal Zoom" }, admin, key());
   expect((await domain.execute("attendance.registrations", { id: series.id }, admin, "")).items.find((item: any) => item.applicationId === "ana")).toMatchObject({ status: "Needs re-registration", zoomEmail: "ana.personal@gmail.com" });
   setFail("");
-  expect(await domain.execute("attendance.registrations.sync", { id: series.id }, admin, key())).toMatchObject({ registered: 1 });
+  expect(await domain.execute("attendance.registrations.sync", { id: series.id }, admin, key())).toMatchObject({ registered: 0, needsUpdate: 1 });
+  await expect(domain.execute("attendance.registrations.sync", { id: series.id, update: true }, admin, key())).rejects.toThrow("Choose which interns");
+  expect(await domain.execute("attendance.registrations.sync", { id: series.id, applicationIds: ["ana"], update: true }, admin, key())).toMatchObject({ updated: 1 });
+  expect(zoomCalls).toContain("delete R-ana");
   expect(rows.find(row => row.applicationId === "ana")).toMatchObject({ email: "ana.personal@gmail.com", registrantId: "R-ana.personal" });
   expect(store.collection("test_staff_audit").rows.map(row => row.action)).toEqual(expect.arrayContaining(["attendance.seriesCreated", "attendance.registrationsSynced", "attendance.zoomEmailChanged"]));
 });
@@ -177,15 +193,22 @@ test("a person is tried at most twice a day", async () => {
   await domain.execute("attendance.registrations.sync", { id: series.id }, admin, key());
   await domain.execute("attendance.registrations.sync", { id: series.id }, admin, key());
   expect(await domain.execute("attendance.registrations.sync", { id: series.id }, admin, key())).toMatchObject({ waiting: 1, failed: 0 });
-  expect(zoomCalls.filter(call => call === "add b2@x.test")).toHaveLength(2);
+  expect(zoomCalls.filter(call => call.startsWith("add b2@x.test"))).toHaveLength(2);
+  // An admin naming the intern may use Zoom's third try of the day, and no more.
+  expect(await domain.execute("attendance.registrations.sync", { id: series.id, applicationIds: ["b2"], update: true }, admin, key())).toMatchObject({ failed: 1 });
+  expect(await domain.execute("attendance.registrations.sync", { id: series.id, applicationIds: ["b2"], update: true }, admin, key())).toMatchObject({ waiting: 1 });
+  expect(zoomCalls.filter(call => call.startsWith("add b2@x.test"))).toHaveLength(3);
 });
 
 test("checking the Zoom meeting and turning registration on", async () => {
-  const { domain, zoomCalls, createSeries } = setup();
+  const { domain, zoomCalls, createSeries, meeting: meetingOf } = setup();
   const series = await createSeries();
+  meetingOf.settings = { approval_type: 2 };
   expect(await domain.execute("attendance.series.check", { id: series.id }, admin, "")).toMatchObject({ topic: "Stand-up", ready: false, fixable: true });
+  // Registering is refused until the meeting lets each intern have their own dates.
+  await expect(domain.execute("attendance.registrations.sync", { id: series.id }, admin, key())).rejects.toThrow("isn't ready");
   expect(await domain.execute("attendance.series.enableRegistration", { id: series.id }, admin, key())).toEqual({ enabled: true });
-  expect(zoomCalls).toContain(`update ${JSON.stringify({ settings: { approval_type: 0, registration_type: 1 } })}`);
+  expect(zoomCalls).toContain(`update ${JSON.stringify({ settings: { approval_type: 0, registration_type: 3 } })}`);
 });
 
 test("the identity check maps participant events by registrant ID, then registered email, and keeps the rest", async () => {

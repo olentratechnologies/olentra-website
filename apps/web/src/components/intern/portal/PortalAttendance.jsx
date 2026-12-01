@@ -60,6 +60,7 @@ function MeetingCard({ meeting, compact = false }) {
         <strong>{meeting.title} {next && <Badge status={STATE[next.status] || next.status} />}</strong>
         <p>
           {next?.status === "Cancelled" ? "This meeting is cancelled." : next?.status === "In progress" ? "The meeting has started. Join with your own link so your attendance is recorded." : next?.status === "Starting" ? "It’s time: the host will let everyone in shortly." : `${meeting.durationMinutes} minutes. Join with your own link from here so Zoom knows it’s you.`}
+          {meeting.internship?.endOn ? ` Your daily meetings run until ${new Date(`${meeting.internship.endOn}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", day: "numeric", month: "long" })}, the end of your internship.` : ""}
           {registrationNote ? ` ${registrationNote}` : ""}
         </p>
         <ErrorMessage>{error}</ErrorMessage>

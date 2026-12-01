@@ -410,3 +410,17 @@
     width: 100%;
   }
 }
+.rowActions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.redoList {
+  max-height: 220px;
+  margin: 0 0 12px;
+  padding-left: 18px;
+  overflow: auto;
+  font-size: 13px;
+  color: var(--ad-muted, #385781);
+}

@@ -458,6 +458,7 @@
 }
 .statusBadge[data-status="cancelled"],
 .statusBadge[data-status="ended"],
+.statusBadge[data-status="no-meetings-in-dates"],
 .statusBadge[data-status="not-registered"],
 .statusBadge[data-status="inactive"] {
   background: var(--ad-panel-alt, #edf3ff);

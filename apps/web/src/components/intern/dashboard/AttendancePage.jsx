@@ -15,13 +15,24 @@ import { AttendanceReports, AttendanceSessions, AutoDecisions } from "./Attendan
 
 const WEBHOOK_URL = "https://ws.olentratechnologies.com/integrations/zoom/webhook";
 const SCOPES = [
-  "meeting:read:meeting:admin", "meeting:update:meeting:admin", "meeting:write:registrant:admin", "meeting:read:list_registrants:admin",
+  "meeting:read:meeting:admin", "meeting:update:meeting:admin", "meeting:write:registrant:admin", "meeting:read:list_registrants:admin", "meeting:delete:registrant:admin",
   "meeting:read:list_past_instances:admin", "meeting:read:list_past_participants:admin", "report:read:list_meeting_participants:admin",
 ];
 const EVENTS = ["meeting.started", "meeting.ended", "meeting.participant_joined", "meeting.participant_left", "meeting.participant_joined_waiting_room", "meeting.participant_left_waiting_room"];
 const DAYS = [["mon", "Mon"], ["tue", "Tue"], ["wed", "Wed"], ["thu", "Thu"], ["fri", "Fri"], ["sat", "Sat"], ["sun", "Sun"]];
 const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", second: "2-digit" }) : "—");
 const errorText = (result, fallback) => (typeof result.error === "string" ? result.error : fallback);
+const shortDay = (date) => (date ? new Date(`${date}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", day: "numeric", month: "short" }) : "");
+const syncSummary = (data) => [
+  `Registered ${data.registered}`,
+  data.updated ? `re-registered ${data.updated}` : "",
+  `already registered ${data.alreadyRegistered}`,
+  data.needsUpdate ? `${data.needsUpdate} need re-registering (only when you choose them)` : "",
+  data.ended ? `${data.ended} finished their internship` : "",
+  data.noMeetings ? `${data.noMeetings} have no meeting inside their dates` : "",
+  data.failed ? `${data.failed} failed: ${data.errors?.[0]?.message || ""}` : "",
+  data.waiting ? `${data.waiting} waiting until tomorrow (Zoom's daily limit)` : "",
+].filter(Boolean).join(", ") + ".";
 const audience = (eligibility) => `${eligibility?.batches?.length ? eligibility.batches.join(", ") : "All batches"} · ${eligibility?.schedules?.length ? eligibility.schedules.map(scheduleLabel).join(" & ") : "Full-time & Part-time"}`;
 
 /**
@@ -120,12 +131,12 @@ function SeriesPanel({ series, connection, batches, onEdit, onChanged }) {
   }
   const checkMeeting = () => run("check", () => commands.checkAttendanceSeries(series.id), (data) => (data.ready ? "The Zoom meeting is ready for personal registration links." : `Zoom meeting needs changes: ${data.issues[0]}`));
   async function enableRegistration() {
-    if (!window.confirm("Turn on registration for this Zoom meeting? It sets automatic approval and “register once, attend every occurrence”. Anyone already invited by the plain meeting link will need their personal link from the portal.")) return;
+    if (!window.confirm("Turn on registration for this Zoom meeting? It sets automatic approval and “register once and choose dates”, so each intern is registered only for the meetings between their internship start and end dates. Anyone invited by the plain meeting link will need their personal link from the portal.")) return;
     await run("enable", () => commands.enableAttendanceRegistration(series.id), "Registration is on. Register the interns next.");
     await commands.checkAttendanceSeries(series.id);
     await onChanged();
   }
-  const register = () => run("sync", () => commands.syncAttendanceRegistrations({ id: series.id }), (data) => `Registered ${data.registered}, reused ${data.reused}, already registered ${data.alreadyRegistered}${data.failed ? `, ${data.failed} failed: ${data.errors?.[0]?.message || ""}` : ""}${data.waiting ? `, ${data.waiting} waiting until tomorrow (Zoom's daily limit)` : ""}.`);
+  const register = () => run("sync", () => commands.syncAttendanceRegistrations({ id: series.id }), syncSummary);
   return (
     <>
       <Panel className={styles.seriesHead}>
@@ -153,7 +164,7 @@ function SeriesPanel({ series, connection, batches, onEdit, onChanged }) {
           {check.fixable && <Button onClick={() => void enableRegistration()} disabled={Boolean(busy)}>Turn on registration</Button>}
         </div>
       )}
-      {series.lastRegistrationSync && <p className={styles.muted}>Last registration run {when(series.lastRegistrationSync.at)} by {series.lastRegistrationSync.by}: {series.lastRegistrationSync.registered} new, {series.lastRegistrationSync.reused} reused, {series.lastRegistrationSync.failed} failed. New interns are registered automatically every hour.</p>}
+      {series.lastRegistrationSync && <p className={styles.muted}>Last registration run {when(series.lastRegistrationSync.at)} by {series.lastRegistrationSync.by}: {series.lastRegistrationSync.registered} new{series.lastRegistrationSync.updated ? `, ${series.lastRegistrationSync.updated} re-registered` : ""}, {series.lastRegistrationSync.failed} failed{series.lastRegistrationSync.needsUpdate ? `, ${series.lastRegistrationSync.needsUpdate} need re-registering` : ""}. New interns are registered automatically every hour, each for their own internship dates.</p>}
       <AutoDecisions series={series} onChanged={onChanged} />
       <div className={styles.seriesTabs} role="tablist" aria-label="Meeting sections">
         <button type="button" role="tab" aria-selected={tab === "attendance"} onClick={() => setTab("attendance")}><CalendarDays size={14} /> Attendance</button>
@@ -167,10 +178,13 @@ function SeriesPanel({ series, connection, batches, onEdit, onChanged }) {
 }
 
 function Registrations({ series }) {
+  const { commands, notify } = useDashboard();
   const [schedule, setSchedule] = useState("all");
   const [changing, setChanging] = useState(null);
+  const [redoing, setRedoing] = useState(null);
   const query = useInternQuery("attendance.registrations", { id: series.id, ...(schedule === "all" ? {} : { schedule }) });
   const data = query.data;
+  const stale = (data?.items || []).filter((item) => item.status === "Needs re-registration");
   return (
     <Panel aria-busy={query.loading || query.refreshing}>
       <div className={common.toolbar}>
@@ -181,6 +195,7 @@ function Registrations({ series }) {
             <option value="full_time">Full-time</option>
             <option value="part_time">Part-time</option>
           </select>
+          {stale.length > 0 && <Button variant="secondary" onClick={() => setRedoing(stale)}><RefreshCw size={14} /> Re-register {stale.length} with their dates</Button>}
           <Button variant="ghost" onClick={() => void query.refresh()}><RefreshCw size={14} /> Refresh</Button>
         </div>
       </div>
@@ -188,15 +203,21 @@ function Registrations({ series }) {
       {data && !data.items.length ? <EmptyState title="No interns match this meeting" description="Check the meeting's batches and schedule." /> : (
         <div className={common.tableWrap}>
           <table className={common.table}>
-            <thead><tr><th>Intern</th><th>Batch</th><th>Zoom email</th><th>Registration</th><th><span className={common.srOnly}>Actions</span></th></tr></thead>
+            <thead><tr><th>Intern</th><th>Batch</th><th>Internship dates</th><th>Zoom email</th><th>Registration</th><th><span className={common.srOnly}>Actions</span></th></tr></thead>
             <tbody>
               {(data?.items || []).map((item) => (
                 <tr key={item.applicationId}>
                   <td><span className={styles.cellStack}><strong>{item.name} <ScheduleBadge schedule={item.scheduleId} /></strong><small>{item.email}</small></span></td>
                   <td>{item.batch || "—"}</td>
+                  <td><span className={styles.cellStack}>{item.startOn ? `${shortDay(item.startOn)} – ${shortDay(item.endOn)}` : "No dates on record"}{item.meetings != null && <small>{item.meetings ? `${item.meetings} meeting${item.meetings === 1 ? "" : "s"}: ${shortDay(item.firstMeeting)} – ${shortDay(item.lastMeeting)}` : "No upcoming meetings"}</small>}</span></td>
                   <td><span className={styles.cellStack}>{item.zoomEmail}{item.emailOverride && <small>Different from the application email</small>}</span></td>
-                  <td><span className={styles.cellStack}><StatusBadge status={item.status} />{item.registeredAt && <small>{when(item.registeredAt)}{item.registrantId ? ` · ID ${item.registrantId}` : ""}</small>}{item.lastError && <small className={styles.error}>{item.lastError}</small>}</span></td>
-                  <td><Button variant="ghost" onClick={() => setChanging(item)}><Mail size={14} /> Zoom email</Button></td>
+                  <td><span className={styles.cellStack}><StatusBadge status={item.status} />{item.registeredFor === "all" && <small>Registered for every date (before dates were used)</small>}{item.registeredFor && item.registeredFor !== "all" && <small>For {item.registeredFor.count} meetings, {shortDay(item.registeredFor.from)} – {shortDay(item.registeredFor.to)}</small>}{item.registeredAt && <small>{when(item.registeredAt)}{item.registrantId ? ` · ID ${item.registrantId}` : ""}</small>}{item.lastError && <small className={styles.error}>{item.lastError}</small>}</span></td>
+                  <td>
+                    <span className={styles.rowActions}>
+                      {item.status === "Needs re-registration" && <Button variant="ghost" onClick={() => setRedoing([item])}><RefreshCw size={14} /> Re-register</Button>}
+                      <Button variant="ghost" onClick={() => setChanging(item)}><Mail size={14} /> Zoom email</Button>
+                    </span>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -204,7 +225,32 @@ function Registrations({ series }) {
         </div>
       )}
       {changing && <ZoomEmailDialog series={series} intern={changing} onClose={() => setChanging(null)} onSaved={() => { setChanging(null); void query.refresh(); }} />}
+      {redoing && <ReRegisterDialog series={series} interns={redoing} onClose={() => setRedoing(null)} onDone={async (result) => { setRedoing(null); notify(syncSummary(result)); await query.refresh(); }} commands={commands} notify={notify} />}
     </Panel>
+  );
+}
+
+/** Re-registering replaces an intern's Zoom registration: Zoom emails them a new link for their dates and the old link stops working. */
+function ReRegisterDialog({ series, interns, onClose, onDone, commands, notify }) {
+  const [busy, setBusy] = useState(false);
+  async function confirm() {
+    setBusy(true);
+    try {
+      const result = await commands.syncAttendanceRegistrations({ id: series.id, applicationIds: interns.map((item) => item.applicationId), update: true });
+      if (!result.ok) { notify(errorText(result, "Couldn't re-register.")); return; }
+      await onDone(result.data);
+    } finally { setBusy(false); }
+  }
+  const one = interns.length === 1;
+  return (
+    <Modal open onOpenChange={(open) => { if (!open && !busy) onClose(); }} title={one ? `Re-register ${interns[0].name}?` : `Re-register ${interns.length} interns?`} description={`${one ? "Their" : "Each intern's"} current Zoom registration is removed and a new one is made for the meetings inside ${one ? "their" : "their own"} internship dates. Zoom emails ${one ? "them" : "each of them"} the new link and the old link stops working.`}>
+      {!one && <ul className={styles.redoList}>{interns.slice(0, 50).map((item) => <li key={item.applicationId}>{item.name}{item.startOn ? ` · ${shortDay(item.startOn)} – ${shortDay(item.endOn)}` : ""}</li>)}</ul>}
+      {one && <p className={styles.muted}>{interns[0].startOn ? `Internship dates: ${shortDay(interns[0].startOn)} – ${shortDay(interns[0].endOn)}${interns[0].meetings != null ? ` (${interns[0].meetings} meetings)` : ""}.` : "No internship dates on record: every upcoming meeting."}</p>}
+      <div className={offerStyles.reminderActions}>
+        <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
+        <Button onClick={() => void confirm()} disabled={busy}>{busy ? "Re-registering…" : one ? "Re-register and email new link" : `Re-register ${interns.length} and email new links`}</Button>
+      </div>
+    </Modal>
   );
 }
 
@@ -218,7 +264,7 @@ function ZoomEmailDialog({ series, intern, onClose, onSaved }) {
     try {
       const result = await commands.setAttendanceZoomEmail({ id: series.id, applicationId: intern.applicationId, email, reason });
       if (!result.ok) { notify(errorText(result, "Couldn't change the Zoom email.")); return; }
-      notify("Saved. Run “Register interns now” to register the new email (or it happens within the hour).");
+      notify("Saved. Use “Re-register” on their row to send the link to the new email.");
       onSaved();
     } finally { setBusy(false); }
   }

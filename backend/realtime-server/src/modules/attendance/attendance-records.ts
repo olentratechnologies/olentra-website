@@ -7,7 +7,7 @@ import { auditDecision } from "../audit/decision-audit";
 import { ZoomError, type ZoomClient } from "../zoom/zoom-client";
 import { maskEmail } from "../zoom/zoom-webhook";
 import {
-  ATTENDANCE_PERCENT_RULE, CORRECTABLE_STATUSES, addDays, attendanceWindow, calculateAttendance, effectiveStatus, isDate, localDate,
+  ATTENDANCE_PERCENT_RULE, CORRECTABLE_STATUSES, addDays, attendanceWindow, coversDate, calculateAttendance, effectiveStatus, isDate, localDate,
   summarizeAttendance, weekdayOf, zonedTime, type AttendanceMetrics, type AttendanceStatus,
 } from "./attendance-calculator";
 import {
@@ -120,17 +120,20 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
     return doc;
   }
 
-  /** Adds everyone currently eligible to the session's expected list. Once locked (meeting started), it never changes. */
+  /**
+   * Adds everyone eligible on that day (inside their internship dates) to the session's expected
+   * list. Once locked (meeting started), it never changes.
+   */
   async function snapshotExpected(session: Row, lock = false) {
     if (session.snapshotLockedAt) return;
     const row = await series.findOne({ _id: session.seriesId });
-    const people = row ? (await members()).filter(member => eligibleFor(row, member)) : [];
+    const people = row ? (await members()).filter(member => eligibleFor(row, member) && coversDate(member, session.date)) : [];
     const nowIso = now().toISOString();
     for (const member of people) {
       await records.updateOne({ _id: recordIdOf(session._id, member.applicationId) }, {
         $setOnInsert: {
           sessionId: session._id, seriesId: session.seriesId, date: session.date, applicationId: member.applicationId,
-          member: { name: member.name, email: member.email, batch: member.batch, scheduleId: member.scheduleId },
+          member: { name: member.name, email: member.email, batch: member.batch, scheduleId: member.scheduleId, startOn: member.startOn, endOn: member.endOn },
           expected: true, required: Boolean(session.policy?.required), metrics: null, calculatedStatus: null, effectiveStatus: session.status === "Cancelled" ? "Cancelled" : "Pending",
           override: null, corrections: [], flags: [], matchedBy: [], createdAt: nowIso, updatedAt: nowIso,
         },
@@ -645,11 +648,13 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
   // Interns
   // ---------------------------------------------------------------------------------------------
 
-  /** The intern's next (or current) occurrence of a series and whether they can join it now. */
-  async function nextOccurrence(row: Row, nowMs: number) {
+  /** The intern's next (or current) meeting of a series inside their internship dates; null once those are over. */
+  async function nextOccurrence(row: Row, nowMs: number, member: AttendanceMember) {
     const today = localDate(nowMs, row.timezone);
+    const first = member.startOn && member.startOn > today ? member.startOn : today;
     for (let ahead = 0; ahead <= 14; ahead++) {
-      const date = addDays(today, ahead);
+      const date = addDays(first, ahead);
+      if (!coversDate(member, date)) return null;
       const session = await sessions.findOne({ _id: sessionIdOf(row._id, date) });
       if (!session && !(row.days || []).includes(weekdayOf(date))) continue;
       const start = session ? parse(session.scheduledStartAt)! : zonedTime(date, row.startTime, row.timezone);
@@ -657,8 +662,8 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
       // "Starting": the start time has come but the host hasn't started the meeting yet.
       const status = session?.status === "Cancelled" ? "Cancelled" : session?.status === "In progress" ? "In progress" : session?.status === "Ended" || nowMs > end ? "Ended" : nowMs >= start ? "Starting" : "Upcoming";
       // Today's meeting stays on the card until it's over; then the next one shows.
-      if (ahead === 0 && status === "Ended") continue;
-      return { date, startAt: iso(start), endAt: iso(end), status, today: ahead === 0, sessionId: session?._id || null };
+      if (date === today && status === "Ended") continue;
+      return { date, startAt: iso(start), endAt: iso(end), status, today: date === today, sessionId: session?._id || null };
     }
     return null;
   }
@@ -669,15 +674,18 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
     const [me] = await members([applicationId]);
     const active = me ? (await series.find({ active: true }).sort({ createdAt: 1 }).toArray()).filter(row => eligibleFor(row, me)) : [];
     const regs = active.length ? await registrations.find({ applicationId, seriesId: { $in: active.map(row => row._id) } }, { projection: { joinUrl: 0, attemptLog: 0 } }).toArray() : [];
-    const meetings = await Promise.all(active.map(async row => {
+    const meetings = (await Promise.all(active.map(async row => {
       const reg = regs.find(item => item.seriesId === row._id);
-      const next = await nextOccurrence(row, nowMs);
+      const next = await nextOccurrence(row, nowMs, me!);
+      // Once the internship's last meeting is over, the card goes away.
+      if (!next) return null;
       const registration = reg?.status === "Registered" ? "Registered" : reg?.status === "Failed" ? "Failed" : "Pending";
       return {
         seriesId: row._id, title: row.title, description: row.description || "", startTime: row.startTime, durationMinutes: row.durationMinutes, days: row.days || [], timezone: row.timezone,
-        next, registration, canJoin: Boolean(zoom && box) && registration !== "Failed" && Boolean(next) && next!.status !== "Cancelled",
+        internship: { startOn: me!.startOn, endOn: me!.endOn },
+        next, registration, canJoin: Boolean(zoom && box) && registration !== "Failed" && next.status !== "Cancelled",
       };
-    }));
+    }))).filter(<T,>(item: T | null): item is T => item !== null);
     if (p.peek === true) return { meetings, hasAttendance: meetings.length > 0 || Boolean(await records.findOne({ applicationId }, { projection: { _id: 1 } })) };
     const all = await records.find({ applicationId }).sort({ date: -1 }).limit(5000).toArray();
     const from = isDate(p.from) ? p.from : null, to = isDate(p.to) ? p.to : null;
@@ -713,6 +721,7 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
     const row = await series.findOne({ _id: text(p.seriesId), active: true });
     const [me] = await members([applicationId]);
     if (!row || !me || !eligibleFor(row, me)) throw new DomainError("NOT_FOUND", "This meeting isn't available to you.");
+    if (me.endOn && me.endOn < localDate(now(), row.timezone)) throw new DomainError("NOT_FOUND", "Your internship's meetings have ended.");
     if (!zoom || !box) throw new DomainError("SERVICE_UNAVAILABLE", "Meeting links aren't available yet. Please try again later.");
     const regFilter = { seriesId: row._id, applicationId };
     let reg = await registrations.findOne(regFilter);

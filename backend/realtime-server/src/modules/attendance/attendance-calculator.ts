@@ -141,4 +141,6 @@ export function localDate(at: number | Date | string, timeZone: string) {
 const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 export const weekdayOf = (date: string) => { const [y, m, d] = date.split("-").map(Number); return WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]; };
 export const addDays = (date: string, days: number) => { const [y, m, d] = date.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10); };
+/** Whether a day falls inside an intern's internship dates (no dates known: every day). */
+export const coversDate = (person: { startOn?: string | null; endOn?: string | null }, date: string) => (!person.startOn || date >= person.startOn) && (!person.endOn || date <= person.endOn);
 export const isDate = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));

@@ -131,8 +131,14 @@ export function createZoomClient(config: ZoomConfig, { fetcher = fetch as ZoomFe
     checkCredentials: async () => { await accessToken(true); return true; },
     getMeeting: (meetingId: string) => request<ZoomMeeting>("GET", meetingPath(meetingId), "Reading the Zoom meeting", { query: { show_previous_occurrences: "false" } }),
     updateMeeting: (meetingId: string, patch: Record<string, unknown>) => request<void>("PATCH", meetingPath(meetingId), "Updating the Zoom meeting", { body: patch }),
-    addRegistrant: (meetingId: string, person: { email: string; first_name: string; last_name?: string }) =>
-      request<{ registrant_id: string; join_url: string; id?: number }>("POST", `${meetingPath(meetingId)}/registrants`, "Registering for the Zoom meeting", { body: person }),
+    /** With occurrence IDs (meetings set to "register once and choose occurrences"), only those dates. */
+    addRegistrant: (meetingId: string, person: { email: string; first_name: string; last_name?: string }, occurrenceIds?: string[]) =>
+      request<{ registrant_id: string; join_url: string; id?: number; occurrences?: { occurrence_id: string; start_time: string }[] }>("POST", `${meetingPath(meetingId)}/registrants`, "Registering for the Zoom meeting", { body: person, query: { occurrence_ids: occurrenceIds?.length ? occurrenceIds.join(",") : undefined } }),
+    /** Removes a registration (its join link stops working). Already gone counts as removed. */
+    deleteRegistrant: async (meetingId: string, registrantId: string) => {
+      try { await request<void>("DELETE", `${meetingPath(meetingId)}/registrants/${encodeURIComponent(registrantId)}`, "Removing a Zoom registration"); }
+      catch (error) { if (!(error instanceof ZoomError && error.status === 404)) throw error; }
+    },
     listRegistrants: (meetingId: string, status: "approved" | "pending" | "denied" = "approved") =>
       paged<ZoomRegistrant>(`${meetingPath(meetingId)}/registrants`, "registrants", "Listing Zoom registrants", { status }),
     listPastInstances: async (meetingId: string) => ((await request<{ meetings?: { uuid: string; start_time: string }[] }>("GET", `/past_meetings/${encodeURIComponent(meetingId)}/instances`, "Listing past Zoom meetings")).meetings || []),
