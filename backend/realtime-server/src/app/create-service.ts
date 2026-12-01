@@ -1,5 +1,6 @@
 import { APPLICATIONS_PATH, createApplicationRoutes } from "../interfaces/http/applications.routes";
 import { INVITE_CHECK_PATH, createInviteRoutes } from "../interfaces/http/invites.routes";
+import { ZOOM_WEBHOOK_PATH, createZoomWebhookRoutes } from "../interfaces/http/zoom-webhook.routes";
 import { inviteUrl } from "../modules/invites/applicant-invites";
 import { APPLICATION_INVITE_SUBJECT, renderApplicationInviteEmail } from "../modules/email-templates/application-invite-email.mjs";
 import type { Server, ServerWebSocket } from "bun";
@@ -49,6 +50,7 @@ type InternshipRuntime = {
   auth: ReturnType<typeof createInternshipContainer>["auth"];
   domain: Domain;
   authRoutes: ReturnType<typeof createAuthRoutes>;
+  zoomRoutes: ReturnType<typeof createZoomWebhookRoutes>;
   fileRoutes: ReturnType<typeof createFilesRoutes>;
   applicationRoutes: ReturnType<typeof createApplicationRoutes>;
   inviteRoutes: ReturnType<typeof createInviteRoutes>;
@@ -359,6 +361,9 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
     const stopGithubAccess = domain.githubAccessEnabled ? runLeasedJob(jobLeases, "github-access", 2 * 60_000, () => domain.runGithubAccess(), error => logger.error("GitHub access run failed", { error })) : () => {};
     // Quidlo: keeps invitation status current (invited → joined, removed inside Quidlo). Invites are only ever sent by an admin.
     if (!domain.quidloEnabled) logger.warn("Quidlo invites are off: QUIDLO_EMAIL and QUIDLO_PASSWORD are not set");
+    // Zoom attendance: registers newly eligible interns for each active meeting series, hourly.
+    if (!domain.zoomEnabled) logger.warn("Zoom attendance is off: ZOOM_ENABLED, ZOOM_ACCOUNT_ID, ZOOM_CLIENT_ID and ZOOM_CLIENT_SECRET are not all set");
+    const stopAttendance = domain.zoomEnabled ? runLeasedJob(jobLeases, "zoom-registrations", 60 * 60_000, () => domain.runAttendanceSync(), error => logger.error("Zoom registration sync failed", { error })) : () => {};
     const stopQuidloSync = domain.quidloEnabled ? runLeasedJob(jobLeases, "quidlo-sync", 10 * 60_000, () => domain.runQuidloSync(), error => logger.error("Quidlo sync failed", { error })) : () => {};
     // AI resume review: off until GROQ_API_KEY is set; one resume at a time keeps within Groq's rate limits.
     const groqKey = process.env.GROQ_API_KEY?.trim();
@@ -387,12 +392,14 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
     const resumeGrants = turnstileSecret ? createResumeGrants(secret, turnstileSecret) : undefined;
     const fileRoutes = createFilesRoutes({ auth, bucket, files, withCors, sendJson, limiter, resumeGrants, direct: directUploads, directEnabled, objectStore });
     const applicationRoutes = createApplicationRoutes({ execute: (method, params, actor, key) => domain.execute(method, params, actor, key), limiter, sendJson });
+    const zoomRoutes = createZoomWebhookRoutes({ secret: domain.zoomWebhookSecret, ingest: event => domain.ingestZoomEvent(event), sendJson, logger });
     const inviteRoutes = createInviteRoutes({ execute: (method, params, actor) => domain.execute(method, params, actor), limiter, sendJson });
     const siteFeatures = createSiteFeatureStore(domain.collection("site_features") as any);
     const nextRuntime: InternshipRuntime = {
       auth,
       domain,
       authRoutes,
+      zoomRoutes,
       fileRoutes,
       applicationRoutes,
       inviteRoutes,
@@ -407,7 +414,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
       broadcastViewers,
       async close() {
         localStopped = true;
-        stopDirectWorker(); stopDirectCleanup(); stopOutbox(); stopGithubAccess(); stopQuidloSync(); stopAiReview(); stopUploadCleanup(); stopRetention(); stopReminders();
+        stopDirectWorker(); stopDirectCleanup(); stopOutbox(); stopGithubAccess(); stopQuidloSync(); stopAttendance(); stopAiReview(); stopUploadCleanup(); stopRetention(); stopReminders();
         broadcastInsights.cancel(); broadcastViewers.cancel();
         await changes.close().catch(() => {});
         if (runtime === nextRuntime) runtime = null;
@@ -464,6 +471,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
           const body = await request.json() as { state?: unknown; expectedRevision?: unknown };
           return sendJson({ ok: true, data: await runtime.siteFeatures.write(body.state, Number(body.expectedRevision)) }, origin);
         }
+        if (url.pathname === ZOOM_WEBHOOK_PATH && request.method === "POST") return await runtime.zoomRoutes.receive(request);
         if (url.pathname === APPLICATIONS_PATH && request.method === "POST") return await runtime.applicationRoutes.submit(request, origin);
         if (url.pathname === INVITE_CHECK_PATH && request.method === "POST") return await runtime.inviteRoutes.check(request, origin, clientAddress(request, instance.requestIP(request)?.address, /^(true|1)$/i.test(process.env.REALTIME_TRUST_PROXY || "")));
         if (url.pathname === RESUME_GRANT_PATH && request.method === "POST") return await runtime.fileRoutes.authorizeResume(request, origin);

@@ -16,6 +16,7 @@ import {
   Bell,
   BookOpen,
   BriefcaseBusiness,
+  CalendarCheck,
   CalendarDays,
   ChartNoAxesCombined,
   Check,
@@ -73,6 +74,7 @@ const icons = {
   clock: Clock3,
   assignment: ClipboardList,
   handbook: BookOpen,
+  attendance: CalendarCheck,
 };
 
 function BackgroundWaves() {

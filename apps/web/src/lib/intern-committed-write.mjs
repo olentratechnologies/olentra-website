@@ -5,7 +5,9 @@
 // Quidlo actions change only Quidlo and their own list, never the workspace snapshot.
 const backgroundWrites = new Set(["program.configure", "settings.update", "application.bookmark", "quidlo.invite", "quidlo.resend", "quidlo.remove", "quidlo.sync",
   // Handbook actions change only handbook lists, which refresh themselves.
-  "handbook.save", "handbook.publish", "handbook.archive", "handbook.restore", "handbook.delete", "handbook.remind", "handbook.acknowledge", "handbook.duplicate"]);
+  "handbook.save", "handbook.publish", "handbook.archive", "handbook.restore", "handbook.delete", "handbook.remind", "handbook.acknowledge", "handbook.duplicate",
+  // Attendance setup changes only its own page.
+  "attendance.series.save", "attendance.series.check", "attendance.series.enableRegistration", "attendance.registrations.sync", "attendance.registration.setEmail"]);
 const locallyReconciled = new Set(["program.configure", "settings.update"]);
 export const canRefreshInternWriteInBackground = method => backgroundWrites.has(method);
 export const canReconcileInternWrite = method => locallyReconciled.has(method);

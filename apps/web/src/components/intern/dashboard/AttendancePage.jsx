@@ -1,0 +1,338 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { CalendarCheck, CheckCircle2, CircleAlert, Fingerprint, Mail, Plus, RefreshCw, Settings2, Stethoscope, UserPlus } from "lucide-react";
+import { useDashboard } from "./DashboardProvider";
+import { useInternQuery } from "../useInternQuery";
+import QueryStatus from "./QueryStatus";
+import { Button, EmptyState, Modal, PageHeader, Panel, StatCards, StatusBadge } from "./DashboardUI";
+import { ScheduleBadge } from "./ScheduleSplit";
+import { scheduleLabel } from "@/lib/intern/schedule-split.mjs";
+import common from "./pages.module.css";
+import offerStyles from "./offers.module.css";
+import styles from "./attendance.module.css";
+
+const WEBHOOK_URL = "https://ws.olentratechnologies.com/integrations/zoom/webhook";
+const SCOPES = [
+  "meeting:read:meeting:admin", "meeting:update:meeting:admin", "meeting:write:registrant:admin", "meeting:read:list_registrants:admin",
+  "meeting:read:list_past_instances:admin", "meeting:read:list_past_participants:admin", "report:read:list_meeting_participants:admin",
+];
+const EVENTS = ["meeting.started", "meeting.ended", "meeting.participant_joined", "meeting.participant_left", "meeting.participant_joined_waiting_room", "meeting.participant_left_waiting_room"];
+const DAYS = [["mon", "Mon"], ["tue", "Tue"], ["wed", "Wed"], ["thu", "Thu"], ["fri", "Fri"], ["sat", "Sat"], ["sun", "Sun"]];
+const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", second: "2-digit" }) : "—");
+const errorText = (result, fallback) => (typeof result.error === "string" ? result.error : fallback);
+const audience = (eligibility) => `${eligibility?.batches?.length ? eligibility.batches.join(", ") : "All batches"} · ${eligibility?.schedules?.length ? eligibility.schedules.map(scheduleLabel).join(" & ") : "Full-time & Part-time"}`;
+
+/**
+ * Attendance setup (step one of Zoom attendance): connect Zoom, describe the daily meeting, register
+ * interns for their personal join links, and check that Zoom's participant events identify them.
+ * Automatic Present/Late/Absent decisions are switched on only after this identity check passes.
+ */
+export default function AttendancePage() {
+  const { account } = useDashboard();
+  const isAdmin = account?.role === "company" && account?.staffRole === "admin";
+  const query = useInternQuery("attendance.setup", {}, { enabled: isAdmin });
+  const [editing, setEditing] = useState(null);
+  const [openId, setOpenId] = useState(null);
+  if (!isAdmin) return <div className={common.page}><PageHeader title="Attendance" description="Only admins can set up attendance." /></div>;
+  const data = query.data;
+  const series = data?.series || [];
+  const open = series.find((item) => item.id === openId) || series[0] || null;
+  return (
+    <div className={common.page}>
+      <PageHeader title="Attendance" description="Daily Zoom meeting attendance for interns. Step one: connect Zoom, register interns for their own join links, and confirm Zoom identifies them. Automatic Present / Late / Absent comes next, once this check passes.">
+        <Button onClick={() => setEditing("new")} disabled={!data}><Plus size={16} /> Add meeting</Button>
+      </PageHeader>
+      <QueryStatus query={query} label="attendance setup" compact />
+      {data && <Connection data={data} />}
+      {data && !series.length && (
+        <Panel className={styles.empty}>
+          <CalendarCheck size={32} />
+          <h2>No meeting yet</h2>
+          <p>Add your daily Zoom meeting: its meeting ID, start time, length, days and which interns it&apos;s for.</p>
+          <Button onClick={() => setEditing("new")}><Plus size={16} /> Add meeting</Button>
+        </Panel>
+      )}
+      {series.length > 1 && (
+        <div className={styles.seriesTabs} role="tablist" aria-label="Meetings">
+          {series.map((item) => <button key={item.id} type="button" role="tab" aria-selected={open?.id === item.id} onClick={() => setOpenId(item.id)}>{item.title}</button>)}
+        </div>
+      )}
+      {open && <SeriesPanel key={open.id} series={open} connection={data.connection} onEdit={() => setEditing(open)} onChanged={() => query.refresh()} />}
+      {editing && <SeriesDialog series={editing === "new" ? null : editing} batches={data?.batches || []} onClose={() => setEditing(null)} onSaved={async (saved) => { setEditing(null); setOpenId(saved.id); await query.refresh(); }} />}
+    </div>
+  );
+}
+
+function Check({ ok, label, detail }) {
+  return (
+    <li className={styles.check} data-ok={ok}>
+      {ok ? <CheckCircle2 size={18} /> : <CircleAlert size={18} />}
+      <span><strong>{label}</strong><small>{detail}</small></span>
+    </li>
+  );
+}
+
+function Connection({ data }) {
+  const { connection, events } = data;
+  const ready = connection.zoom && connection.webhook && connection.linkKey;
+  const [guide, setGuide] = useState(!ready);
+  return (
+    <Panel className={styles.connection}>
+      <div className={styles.connectionHead}>
+        <h2><Settings2 size={18} /> Zoom connection</h2>
+        <Button variant="ghost" onClick={() => setGuide((value) => !value)}>{guide ? "Hide setup guide" : "Show setup guide"}</Button>
+      </div>
+      <ul className={styles.checks}>
+        <Check ok={connection.zoom} label="Zoom API" detail={connection.zoom ? "Connected with the Server-to-Server OAuth app." : "Off: set ZOOM_ENABLED=on, ZOOM_ACCOUNT_ID, ZOOM_CLIENT_ID and ZOOM_CLIENT_SECRET on the server."} />
+        <Check ok={connection.webhook} label="Live events (webhook)" detail={connection.webhook ? `Signed events are accepted. ${events.total} received${events.lastAt ? `, last ${when(events.lastAt)} (${events.lastEvent})` : ""}.` : "Off: set ZOOM_WEBHOOK_SECRET_TOKEN from the app's Feature page."} />
+        <Check ok={connection.linkKey} label="Join link encryption" detail={connection.linkKey ? "Personal join links are stored encrypted." : "Off: set ATTENDANCE_LINK_KEY (32 random bytes, base64) so join links can be stored encrypted."} />
+      </ul>
+      {guide && (
+        <ol className={styles.guide}>
+          <li><strong>Create the app.</strong> In the Zoom App Marketplace (signed in as the account owner or an admin): Develop → Build App → <em>Server-to-Server OAuth</em>. Name it “Olentra Attendance”.</li>
+          <li><strong>Add these scopes</strong> (and nothing broader):<div className={styles.codeList}>{SCOPES.map((scope) => <code key={scope}>{scope}</code>)}</div></li>
+          <li><strong>Turn on Event Subscriptions</strong> (Feature tab). Endpoint URL: <code>{WEBHOOK_URL}</code>. Events:<div className={styles.codeList}>{EVENTS.map((event) => <code key={event}>{event}</code>)}</div>Click <em>Validate</em> only after the secret below is on the server.</li>
+          <li><strong>Put the credentials on the server</strong> (never in chat or Git): <code>ZOOM_ENABLED=on</code>, <code>ZOOM_ACCOUNT_ID</code>, <code>ZOOM_CLIENT_ID</code>, <code>ZOOM_CLIENT_SECRET</code>, <code>ZOOM_WEBHOOK_SECRET_TOKEN</code>, and <code>ATTENDANCE_LINK_KEY</code> (generate with <code>openssl rand -base64 32</code>). Then restart the realtime service and activate the app.</li>
+          <li><strong>The meeting:</strong> a recurring meeting with a <em>fixed time</em> (daily or weekly), hosted by a licensed (Pro) user. “Check Zoom meeting” below tells you what to change, and can turn registration on for you.</li>
+        </ol>
+      )}
+    </Panel>
+  );
+}
+
+function SeriesPanel({ series, connection, onEdit, onChanged }) {
+  const { commands, notify } = useDashboard();
+  const [busy, setBusy] = useState("");
+  const [tab, setTab] = useState("registrations");
+  const check = series.zoomCheck;
+  async function run(name, action, success) {
+    setBusy(name);
+    try {
+      const result = await action();
+      if (!result.ok) { notify(errorText(result, "That didn't work.")); return null; }
+      if (success) notify(typeof success === "function" ? success(result.data) : success);
+      await onChanged();
+      return result.data;
+    } finally { setBusy(""); }
+  }
+  const checkMeeting = () => run("check", () => commands.checkAttendanceSeries(series.id), (data) => (data.ready ? "The Zoom meeting is ready for personal registration links." : `Zoom meeting needs changes: ${data.issues[0]}`));
+  async function enableRegistration() {
+    if (!window.confirm("Turn on registration for this Zoom meeting? It sets automatic approval and “register once, attend every occurrence”. Anyone already invited by the plain meeting link will need their personal link from the portal.")) return;
+    await run("enable", () => commands.enableAttendanceRegistration(series.id), "Registration is on. Register the interns next.");
+    await commands.checkAttendanceSeries(series.id);
+    await onChanged();
+  }
+  const register = () => run("sync", () => commands.syncAttendanceRegistrations({ id: series.id }), (data) => `Registered ${data.registered}, reused ${data.reused}, already registered ${data.alreadyRegistered}${data.failed ? `, ${data.failed} failed: ${data.errors?.[0]?.message || ""}` : ""}${data.waiting ? `, ${data.waiting} waiting until tomorrow (Zoom's daily limit)` : ""}.`);
+  return (
+    <>
+      <Panel className={styles.seriesHead}>
+        <div>
+          <h2>{series.title} {!series.active && <StatusBadge status="Inactive" />}</h2>
+          <p className={styles.muted}>
+            Zoom meeting {series.zoomMeetingId} · {series.startTime} IST for {series.durationMinutes} min · {series.days.map((day) => DAYS.find(([id]) => id === day)?.[1]).join(", ")} · {audience(series.eligibility)}
+          </p>
+          <p className={styles.muted}>Policy: late after {series.policy.graceMinutes} min · present at {series.policy.minPercent}%{series.policy.minMinutes ? ` and ${series.policy.minMinutes} min` : ""} · {series.policy.required ? "required" : "optional"}</p>
+        </div>
+        <div className={styles.headActions}>
+          <Button variant="secondary" onClick={onEdit}><Settings2 size={15} /> Edit</Button>
+          <Button variant="secondary" onClick={() => void checkMeeting()} disabled={!connection.zoom || Boolean(busy)}><Stethoscope size={15} /> {busy === "check" ? "Checking…" : "Check Zoom meeting"}</Button>
+          <Button onClick={() => void register()} disabled={!connection.zoom || !connection.linkKey || Boolean(busy)} title={!connection.linkKey ? "Set ATTENDANCE_LINK_KEY first" : undefined}><UserPlus size={15} /> {busy === "sync" ? "Registering…" : "Register interns now"}</Button>
+        </div>
+      </Panel>
+      {check && (
+        <div className={styles.readiness} data-ready={check.ready}>
+          {check.ready ? <CheckCircle2 size={18} /> : <CircleAlert size={18} />}
+          <div>
+            <strong>{check.ready ? `Zoom meeting “${check.topic}” is ready` : `Zoom meeting “${check.topic}” needs changes`}</strong>
+            {!check.ready && <ul>{check.issues.map((issue) => <li key={issue}>{issue}</li>)}</ul>}
+            <small>Checked {when(check.at)}{check.nextOccurrence ? ` · next occurrence ${when(check.nextOccurrence)}` : ""}{check.authentication ? " · sign-in required to join" : ""}</small>
+          </div>
+          {check.fixable && <Button onClick={() => void enableRegistration()} disabled={Boolean(busy)}>Turn on registration</Button>}
+        </div>
+      )}
+      {series.lastRegistrationSync && <p className={styles.muted}>Last registration run {when(series.lastRegistrationSync.at)} by {series.lastRegistrationSync.by}: {series.lastRegistrationSync.registered} new, {series.lastRegistrationSync.reused} reused, {series.lastRegistrationSync.failed} failed. New interns are registered automatically every hour.</p>}
+      <div className={styles.seriesTabs} role="tablist" aria-label="Meeting sections">
+        <button type="button" role="tab" aria-selected={tab === "registrations"} onClick={() => setTab("registrations")}><UserPlus size={14} /> Registrations</button>
+        <button type="button" role="tab" aria-selected={tab === "identity"} onClick={() => setTab("identity")}><Fingerprint size={14} /> Identity check</button>
+      </div>
+      {tab === "registrations" ? <Registrations series={series} /> : <IdentityCheck series={series} />}
+    </>
+  );
+}
+
+function Registrations({ series }) {
+  const [schedule, setSchedule] = useState("all");
+  const [changing, setChanging] = useState(null);
+  const query = useInternQuery("attendance.registrations", { id: series.id, ...(schedule === "all" ? {} : { schedule }) });
+  const data = query.data;
+  return (
+    <Panel aria-busy={query.loading || query.refreshing}>
+      <div className={common.toolbar}>
+        <p className={styles.muted}>{data ? `${data.total} interns expected · ${Object.entries(data.counts).map(([status, count]) => `${count} ${status.toLowerCase()}`).join(" · ")}` : ""}</p>
+        <div className={common.filters}>
+          <select aria-label="Schedule" className={offerStyles.select} value={schedule} onChange={(event) => setSchedule(event.target.value)}>
+            <option value="all">Full-time &amp; Part-time</option>
+            <option value="full_time">Full-time</option>
+            <option value="part_time">Part-time</option>
+          </select>
+          <Button variant="ghost" onClick={() => void query.refresh()}><RefreshCw size={14} /> Refresh</Button>
+        </div>
+      </div>
+      <QueryStatus query={query} label="registrations" />
+      {data && !data.items.length ? <EmptyState title="No interns match this meeting" description="Check the meeting's batches and schedule." /> : (
+        <div className={common.tableWrap}>
+          <table className={common.table}>
+            <thead><tr><th>Intern</th><th>Batch</th><th>Zoom email</th><th>Registration</th><th><span className={common.srOnly}>Actions</span></th></tr></thead>
+            <tbody>
+              {(data?.items || []).map((item) => (
+                <tr key={item.applicationId}>
+                  <td><span className={styles.cellStack}><strong>{item.name} <ScheduleBadge schedule={item.scheduleId} /></strong><small>{item.email}</small></span></td>
+                  <td>{item.batch || "—"}</td>
+                  <td><span className={styles.cellStack}>{item.zoomEmail}{item.emailOverride && <small>Different from the application email</small>}</span></td>
+                  <td><span className={styles.cellStack}><StatusBadge status={item.status} />{item.registeredAt && <small>{when(item.registeredAt)}{item.registrantId ? ` · ID ${item.registrantId}` : ""}</small>}{item.lastError && <small className={styles.error}>{item.lastError}</small>}</span></td>
+                  <td><Button variant="ghost" onClick={() => setChanging(item)}><Mail size={14} /> Zoom email</Button></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {changing && <ZoomEmailDialog series={series} intern={changing} onClose={() => setChanging(null)} onSaved={() => { setChanging(null); void query.refresh(); }} />}
+    </Panel>
+  );
+}
+
+function ZoomEmailDialog({ series, intern, onClose, onSaved }) {
+  const { commands, notify } = useDashboard();
+  const [email, setEmail] = useState(intern.emailOverride || "");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function save() {
+    setBusy(true);
+    try {
+      const result = await commands.setAttendanceZoomEmail({ id: series.id, applicationId: intern.applicationId, email, reason });
+      if (!result.ok) { notify(errorText(result, "Couldn't change the Zoom email.")); return; }
+      notify("Saved. Run “Register interns now” to register the new email (or it happens within the hour).");
+      onSaved();
+    } finally { setBusy(false); }
+  }
+  return (
+    <Modal open onOpenChange={(open) => { if (!open && !busy) onClose(); }} title={`Zoom email for ${intern.name}`} description={`Interns register with their application email (${intern.email}). If they join Zoom with a different personal account, set that email here. The change is recorded with your reason.`}>
+      <div className={styles.form}>
+        <label>Zoom email <small>(leave empty to use the application email)</small><input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder={intern.email} /></label>
+        <label>Reason<input value={reason} maxLength={300} onChange={(event) => setReason(event.target.value)} placeholder="For example: signs in to Zoom with a personal Gmail account" /></label>
+      </div>
+      <div className={offerStyles.reminderActions}>
+        <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
+        <Button onClick={() => void save()} disabled={busy || !reason.trim()}>{busy ? "Saving…" : "Save"}</Button>
+      </div>
+    </Modal>
+  );
+}
+
+function IdentityCheck({ series }) {
+  const query = useInternQuery("attendance.identity", { id: series.id });
+  const data = query.data;
+  const summary = data?.summary;
+  return (
+    <>
+      <p className={styles.notice}>
+        <Fingerprint size={16} /> Run a test meeting with at least three interns joining through their <strong>personal links</strong> from different devices (desktop and phone), each leaving and rejoining once. Every join should match an intern <strong>by registrant ID</strong>. Unmatched joins are kept, never dropped.
+      </p>
+      <StatCards items={[
+        { id: "joins", label: "Joins received", value: summary ? summary.joins : "—", icon: "users", tone: "blue" },
+        { id: "registrant", label: "Matched by registrant ID", value: summary ? summary.byRegistrant : "—", icon: "check", tone: "green" },
+        { id: "email", label: "Matched by email only", value: summary ? summary.byEmail : "—", icon: "star", tone: "purple" },
+        { id: "unmatched", label: "Not matched", value: summary ? summary.unmatched : "—", icon: "clock", tone: "orange" },
+      ]} />
+      <Panel aria-busy={query.loading || query.refreshing}>
+        <div className={common.toolbar}>
+          <p className={styles.muted}>{summary ? `${summary.withRegistrantId} of ${summary.joins} joins carried a registrant ID; ${summary.withEmail} carried an email.` : ""}</p>
+          <Button variant="ghost" onClick={() => void query.refresh()}><RefreshCw size={14} /> Refresh</Button>
+        </div>
+        <QueryStatus query={query} label="participant events" />
+        {data && !data.items.length ? <EmptyState title="No participant events yet" description="Once the webhook is set up, joins and leaves for this meeting appear here within seconds." /> : (
+          <div className={common.tableWrap}>
+            <table className={common.table}>
+              <thead><tr><th>Received</th><th>Event</th><th>Zoom name · email</th><th>What Zoom sent</th><th>Matched to</th></tr></thead>
+              <tbody>
+                {(data?.items || []).map((item) => (
+                  <tr key={item.id}>
+                    <td><span className={styles.cellStack}>{when(item.receivedAt)}<small>meeting {item.meetingUuid}</small></span></td>
+                    <td>{item.event.replace("meeting.participant_", "").replaceAll("_", " ")}{item.leaveReason && <small className={styles.muted}>{item.leaveReason}</small>}</td>
+                    <td><span className={styles.cellStack}><strong>{item.userName || "—"}</strong><small>{item.email || "no email"}</small></span></td>
+                    <td><span className={styles.flags}>{Object.entries(item.has).map(([field, present]) => <span key={field} data-on={present}>{field}</span>)}</span></td>
+                    <td>{item.match ? <span className={styles.cellStack}><strong>{item.match.name}</strong><small>by {item.match.by}</small></span> : <StatusBadge status="Not matched" />}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Panel>
+    </>
+  );
+}
+
+function SeriesDialog({ series, batches, onClose, onSaved }) {
+  const { commands, notify } = useDashboard();
+  const initial = useMemo(() => ({
+    title: series?.title || "Daily stand-up", description: series?.description || "", zoomMeetingId: series?.zoomMeetingId || "", startTime: series?.startTime || "10:00",
+    durationMinutes: series?.durationMinutes ?? 30, days: series?.days || ["mon", "tue", "wed", "thu", "fri"], batches: series?.eligibility?.batches || [],
+    schedule: series?.eligibility?.schedules?.length === 1 ? series.eligibility.schedules[0] : "all",
+    graceMinutes: series?.policy?.graceMinutes ?? 5, minPercent: series?.policy?.minPercent ?? 80, minMinutes: series?.policy?.minMinutes ?? 0, required: series?.policy?.required ?? true, active: series?.active ?? true,
+  }), [series]);
+  const [form, setForm] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const set = (field) => (value) => setForm((current) => ({ ...current, [field]: value }));
+  const toggle = (field, value) => setForm((current) => ({ ...current, [field]: current[field].includes(value) ? current[field].filter((item) => item !== value) : [...current[field], value] }));
+  async function save() {
+    setBusy(true);
+    try {
+      const result = await commands.saveAttendanceSeries({
+        ...(series ? { id: series.id } : {}), title: form.title, description: form.description, zoomMeetingId: form.zoomMeetingId, startTime: form.startTime,
+        durationMinutes: Number(form.durationMinutes), days: form.days, eligibility: { batches: form.batches, schedules: form.schedule === "all" ? [] : [form.schedule] },
+        policy: { graceMinutes: Number(form.graceMinutes), minPercent: Number(form.minPercent), minMinutes: Number(form.minMinutes), required: form.required }, active: form.active,
+      });
+      if (!result.ok) { notify(errorText(result, "Couldn't save the meeting.")); return; }
+      notify(series ? "Meeting saved." : "Meeting added. Check it in Zoom next.");
+      await onSaved(result.data);
+    } finally { setBusy(false); }
+  }
+  return (
+    <Modal open onOpenChange={(open) => { if (!open && !busy) onClose(); }} title={series ? "Edit meeting" : "Add the daily meeting"} description="The recurring Zoom meeting interns attend, who it's for, and how attendance is judged. Times are India time (IST)." className={styles.dialog}>
+      <div className={styles.form}>
+        <div className={styles.row}>
+          <label>Title<input value={form.title} maxLength={120} onChange={(event) => set("title")(event.target.value)} /></label>
+          <label>Zoom meeting ID<input value={form.zoomMeetingId} inputMode="numeric" placeholder="812 3456 7890" onChange={(event) => set("zoomMeetingId")(event.target.value)} /></label>
+        </div>
+        <div className={styles.row}>
+          <label>Starts at (IST)<input type="time" value={form.startTime} onChange={(event) => set("startTime")(event.target.value)} /></label>
+          <label>Length (minutes)<input type="number" min={5} max={480} value={form.durationMinutes} onChange={(event) => set("durationMinutes")(event.target.value)} /></label>
+        </div>
+        <fieldset><legend>Days</legend><div className={styles.chips}>{DAYS.map(([id, label]) => <button key={id} type="button" aria-pressed={form.days.includes(id)} onClick={() => toggle("days", id)}>{label}</button>)}</div></fieldset>
+        <fieldset><legend>Batches</legend><div className={styles.chips}>
+          <button type="button" aria-pressed={!form.batches.length} onClick={() => set("batches")([])}>All batches</button>
+          {batches.map((batch) => <button key={batch} type="button" aria-pressed={form.batches.includes(batch)} onClick={() => toggle("batches", batch)}>{batch}</button>)}
+        </div></fieldset>
+        <fieldset><legend>Schedule</legend><div className={styles.chips} role="radiogroup">
+          {[["all", "Full-time & Part-time"], ["full_time", "Full-time only"], ["part_time", "Part-time only"]].map(([value, label]) => <button key={value} type="button" role="radio" aria-checked={form.schedule === value} aria-pressed={form.schedule === value} onClick={() => set("schedule")(value)}>{label}</button>)}
+        </div></fieldset>
+        <fieldset><legend>Attendance policy</legend>
+          <div className={styles.row3}>
+            <label>Late after (min)<input type="number" min={0} max={120} value={form.graceMinutes} onChange={(event) => set("graceMinutes")(event.target.value)} /></label>
+            <label>Present at least (%)<input type="number" min={0} max={100} value={form.minPercent} onChange={(event) => set("minPercent")(event.target.value)} /></label>
+            <label>And at least (min)<input type="number" min={0} value={form.minMinutes} onChange={(event) => set("minMinutes")(event.target.value)} /></label>
+          </div>
+          <label className={styles.checkRow}><input type="checkbox" checked={form.required} onChange={(event) => set("required")(event.target.checked)} /> Attendance is required</label>
+          <label className={styles.checkRow}><input type="checkbox" checked={form.active} onChange={(event) => set("active")(event.target.checked)} /> Active (register new interns automatically)</label>
+        </fieldset>
+      </div>
+      <div className={offerStyles.reminderActions}>
+        <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
+        <Button onClick={() => void save()} disabled={busy || !form.title.trim() || !form.zoomMeetingId.trim() || !form.days.length}>{busy ? "Saving…" : "Save meeting"}</Button>
+      </div>
+    </Modal>
+  );
+}

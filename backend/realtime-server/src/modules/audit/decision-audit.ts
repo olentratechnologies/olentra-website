@@ -11,6 +11,7 @@ import type { Principal } from "../../shared/principal";
 export const AUDIT_AREAS = {
   staff: /^(staff|role|admin)\./,
   applications: /^(application|offer|onboarding|certificate|applicant)\./,
+  attendance: /^attendance\./,
 } as const;
 export type AuditArea = keyof typeof AUDIT_AREAS;
 

@@ -42,6 +42,8 @@ import { emailProgress } from "../modules/outbox/email-progress";
 import { createRejections } from "../modules/applications/rejections";
 import { createAssessments } from "../modules/assessments/assessments";
 import { createHandbooks, HANDBOOK_GATED_METHODS } from "../modules/handbooks/handbooks";
+import { createAttendanceSetup } from "../modules/attendance/attendance-setup";
+import { createZoomClient, readZoomConfig, type ZoomClient } from "../modules/zoom/zoom-client";
 import { normalizeSkills } from "../modules/applications/skills";
 import { linkedinKey } from "../modules/applications/duplicates";
 import { auditDecision } from "../modules/audit/decision-audit";
@@ -66,12 +68,14 @@ const publicApplication = (row: Row, staff: boolean) => {
 /** Team bookmark on an application; staff-only and never shown to the applicant. */
 const BOOKMARK_FIELDS = ["bookmarked", "bookmarkedBy", "bookmarkedByName", "bookmarkedOn"] as const;
 
-export function createInternshipDomain({ db, client, prefix = "intern_", intakeOpen = async () => true, hooks, github, quidlo }: {
+export function createInternshipDomain({ db, client, prefix = "intern_", intakeOpen = async () => true, hooks, github, quidlo, zoom }: {
   db: Db; client: MongoClient; prefix?: string; intakeOpen?: () => Promise<boolean>; hooks?: InternshipHooks;
   /** GitHub App client; read from GITHUB_APP_* when omitted. `null` turns automatic repository access off. */
   github?: GithubApp | null;
   /** Quidlo Timesheets client; read from QUIDLO_* when omitted. `null` turns Quidlo invites off. */
   quidlo?: QuidloClient | null;
+  /** Zoom (attendance); read from ZOOM_* and ATTENDANCE_LINK_KEY when omitted. A null client turns it off. */
+  zoom?: { client: ZoomClient | null; webhookSecret: string | null; linkKey: Buffer | null };
 }) {
   let activeHooks = hooks;
   const setHooks = (h: InternshipHooks) => { activeHooks = h; };
@@ -103,6 +107,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       outbox.initialize(),
       assessments.initialize(),
       handbooks.initialize(),
+      attendance.initialize(),
       emailLog.initialize(),
       communications.initialize(),
       staffManagement.initialize(),
@@ -371,6 +376,9 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   });
   const assessments = createAssessments({ collection, transact, enqueue: (payload, session) => outbox.enqueue("applicantStatus", payload, session) });
   const handbooks = createHandbooks({ collection, transact, enqueue: (payload, session) => outbox.enqueue("applicantStatus", payload, session) });
+  const zoomConfig = zoom === undefined ? readZoomConfig() : null;
+  const zoomSetup = zoom ?? { client: zoomConfig ? createZoomClient(zoomConfig) : null, webhookSecret: zoomConfig?.webhookSecret ?? null, linkKey: zoomConfig?.linkKey ?? null };
+  const attendance = createAttendanceSetup({ collection, transact, zoom: zoomSetup.client, webhookConfigured: Boolean(zoomSetup.client && zoomSetup.webhookSecret), linkKey: zoomSetup.linkKey, logger });
   async function execute(method: string, params: Record<string, any> = {}, actor: Principal | null = null, key = ""): Promise<any> {
     if (actor?.role === "company") authorizeStaff(method, params, actor);
     if (staffManagement.supports(method)) return staffManagement.execute(method, params, actor, key);
@@ -380,6 +388,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     if (actor?.role === "intern" && actor.applicationId && HANDBOOK_GATED_METHODS.has(method)) await handbooks.assertClear(actor.applicationId);
     if (assessments.supports(method)) return assessments.execute(method, params, actor, key);
     if (handbooks.supports(method)) return handbooks.execute(method, params, actor, key);
+    if (attendance.supports(method)) return attendance.execute(method, params, actor, key);
     if (actor?.role === "company" && !isAdmin(actor) && (method === "message.list" || method === "message.send")) {
       const application = await applications.findOne({ _id: str(params.applicationId) }, { projection: { status: 1 } });
       if (!application || !can(actor, application.status === "Joined" ? "messages.interns" : "messages.applicants")) throw new DomainError("FORBIDDEN", "Your role cannot access this conversation.");
@@ -1070,5 +1079,5 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     const passwordHash = await Bun.password.hash(nextPassword, { algorithm: "argon2id" });
     return savePassword(user, passwordHash, user.sessionVersion ?? 1, "account.passwordChanged");
   }
-  return { recordEmail: (entry: Parameters<typeof emailLog.recordDirect>[0]) => emailLog.recordDirect(entry), readAutomatedEmailTemplate: templates.readAutomated, aiReviews, db, client, prefix, initialize, login, account, createTestStaff, bootstrapFirstAdmin: staffManagement.bootstrapFirstAdmin, execute, publicData, anonymousData, collection, invalidateAnalytics: communications.invalidateAnalytics, invalidatePublicData, resolveRole: staffManagement.resolveRole, resolveRoleSync: staffManagement.resolveRoleSync, setHooks, processOutbox, runGithubAccess: githubAccess.reconcile, githubAccessEnabled: githubAccess.enabled, runQuidloSync: quidloInvites.reconcile, quidloEnabled: quidloInvites.enabled, runRetention, runReminders: remind, autoProvisionAccount, findApplicationByEmail, findUserByEmail, selfResetPassword, changePassword };
+  return { recordEmail: (entry: Parameters<typeof emailLog.recordDirect>[0]) => emailLog.recordDirect(entry), readAutomatedEmailTemplate: templates.readAutomated, aiReviews, db, client, prefix, initialize, login, account, createTestStaff, bootstrapFirstAdmin: staffManagement.bootstrapFirstAdmin, execute, publicData, anonymousData, collection, invalidateAnalytics: communications.invalidateAnalytics, invalidatePublicData, resolveRole: staffManagement.resolveRole, resolveRoleSync: staffManagement.resolveRoleSync, setHooks, processOutbox, runGithubAccess: githubAccess.reconcile, githubAccessEnabled: githubAccess.enabled, runQuidloSync: quidloInvites.reconcile, quidloEnabled: quidloInvites.enabled, ingestZoomEvent: attendance.ingest, zoomWebhookSecret: zoomSetup.client ? zoomSetup.webhookSecret : null, runAttendanceSync: attendance.syncAll, zoomEnabled: attendance.enabled, runRetention, runReminders: remind, autoProvisionAccount, findApplicationByEmail, findUserByEmail, selfResetPassword, changePassword };
 }

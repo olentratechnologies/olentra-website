@@ -38,6 +38,11 @@ const LABELS = {
   "handbook.saved": (detail) => `Edited the handbook “${detail?.title || "?"}”`,
   "handbook.published": (detail) => `Published “${detail?.title || "handbook"}” v${detail?.version ?? "?"}${detail?.important ? " (everyone re-acknowledges)" : " (minor fix)"}`,
   "handbook.duplicated": (detail) => `Made a ${detail?.schedule === "part_time" ? "Part-time" : detail?.schedule === "full_time" ? "Full-time" : "separate"} version of “${detail?.title || "?"}”`,
+  "attendance.seriesCreated": (detail) => `Added the attendance meeting “${detail?.title || "?"}”`,
+  "attendance.seriesSaved": (detail) => `Edited the attendance meeting “${detail?.title || "?"}”`,
+  "attendance.registrationEnabled": () => "Turned on registration for the Zoom meeting",
+  "attendance.registrationsSynced": (detail) => `Registered interns for the Zoom meeting (${detail?.registered ?? 0} new, ${detail?.reused ?? 0} reused, ${detail?.failed ?? 0} failed)`,
+  "attendance.zoomEmailChanged": (detail) => `Changed an intern's Zoom email to ${detail?.email || "?"}`,
   "handbook.archived": (detail) => `Archived the handbook “${detail?.title || "?"}”`,
   "handbook.restored": (detail) => `Restored the handbook “${detail?.title || "?"}”`,
   "handbook.deleted": (detail) => `Deleted the handbook draft “${detail?.title || "?"}”`,
@@ -59,4 +64,5 @@ export const AUDIT_FILTERS = [
   { id: "all", label: "All activity" },
   { id: "applications", label: "Application decisions" },
   { id: "staff", label: "Staff & roles" },
+  { id: "attendance", label: "Attendance" },
 ];
