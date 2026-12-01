@@ -54,6 +54,7 @@ import { createEmailLog } from "../modules/email-log/email-log";
 import { mentorScope } from "../modules/access/mentor-scope";
 import { migrateLegacyPrograms, PROGRAM_ID, PROGRAM_NAME } from "../modules/programs/legacy-program-migration";
 import { createPrograms, roleStatus, type RoleStatus } from "../modules/programs/programs.service";
+import { createMedia } from "../modules/media/media.service";
 import { DEFAULT_ONBOARDING_LEAD_DAYS, normalizeLeadDays } from "../modules/programs/offer-policy.mjs";
 import { backfillBatches, INITIAL_BATCH } from "../modules/programs/batch-backfill";
 import { runReminders } from "../modules/reminders/reminders";
@@ -117,6 +118,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       communications.initialize(),
       staffManagement.initialize(),
       internshipRoles.initialize(),
+      media.initialize(),
       users.createIndex({ email: 1 }, { unique: true }),
       applications.createIndex({ email: 1 }, { unique: true }),
       applications.createIndex({ appliedOn: -1, _id: -1 }),
@@ -378,7 +380,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   const checkins = createCheckins({ collection, transact });
   const feedback = createFeedback({ collection, transact });
   const staffManagement = createStaffManagement({ collection, transact, client });
-  const internshipRoles = createPrograms({ collection, transact, publicSettings: async () => (await anonymousData()).settings, onChange: () => { cachedPublicData = null; } });
+  const media = createMedia({ collection, transact });
+  const internshipRoles = createPrograms({ collection, transact, media, publicSettings: async () => (await anonymousData()).settings, onChange: () => { cachedPublicData = null; } });
   const resumeAccess = createResumeAccess({ applications, files });
   const rejections = createRejections({
     collection,
@@ -413,6 +416,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     if (actor?.role === "company") authorizeStaff(method, params, actor);
     if (staffManagement.supports(method)) return staffManagement.execute(method, params, actor, key);
     if (internshipRoles.supports(method)) return internshipRoles.execute(method, params, actor, key);
+    if (media.supports(method)) return media.execute(method, params, actor, key);
     if (resumeAccess.supports(method)) return resumeAccess.execute(params, actor);
     if (rejections.supports(method)) return rejections.execute(method, params, actor, key);
     // Work waits until the intern has acknowledged every locking handbook aimed at them.
@@ -1137,5 +1141,5 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     const passwordHash = await Bun.password.hash(nextPassword, { algorithm: "argon2id" });
     return savePassword(user, passwordHash, user.sessionVersion ?? 1, "account.passwordChanged");
   }
-  return { recordEmail: (entry: Parameters<typeof emailLog.recordDirect>[0]) => emailLog.recordDirect(entry), readAutomatedEmailTemplate: templates.readAutomated, aiReviews, db, client, prefix, initialize, login, account, createTestStaff, bootstrapFirstAdmin: staffManagement.bootstrapFirstAdmin, execute, publicData, anonymousData, collection, invalidateAnalytics: communications.invalidateAnalytics, invalidatePublicData, roleCatalog: internshipRoles.catalog, rolePreview: internshipRoles.preview, resolveRole: staffManagement.resolveRole, resolveRoleSync: staffManagement.resolveRoleSync, setHooks, processOutbox, runGithubAccess: githubAccess.reconcile, githubAccessEnabled: githubAccess.enabled, runQuidloSync: quidloInvites.reconcile, quidloEnabled: quidloInvites.enabled, ingestZoomEvent: attendance.ingest, zoomWebhookSecret: zoomSetup.client ? zoomSetup.webhookSecret : null, runAttendanceSync: attendance.syncAll, runAttendanceTick: (at?: Date) => attendance.tick(at), zoomEnabled: attendance.enabled, runRetention, runReminders: remind, autoProvisionAccount, findApplicationByEmail, findUserByEmail, selfResetPassword, changePassword };
+  return { recordEmail: (entry: Parameters<typeof emailLog.recordDirect>[0]) => emailLog.recordDirect(entry), readAutomatedEmailTemplate: templates.readAutomated, aiReviews, db, client, prefix, initialize, login, account, createTestStaff, bootstrapFirstAdmin: staffManagement.bootstrapFirstAdmin, execute, publicData, anonymousData, collection, invalidateAnalytics: communications.invalidateAnalytics, invalidatePublicData, roleCatalog: internshipRoles.catalog, rolePreview: internshipRoles.preview, configureMedia: media.configure, mediaIngest: media.ingest, mediaRead: media.read, resolveRole: staffManagement.resolveRole, resolveRoleSync: staffManagement.resolveRoleSync, setHooks, processOutbox, runGithubAccess: githubAccess.reconcile, githubAccessEnabled: githubAccess.enabled, runQuidloSync: quidloInvites.reconcile, quidloEnabled: quidloInvites.enabled, ingestZoomEvent: attendance.ingest, zoomWebhookSecret: zoomSetup.client ? zoomSetup.webhookSecret : null, runAttendanceSync: attendance.syncAll, runAttendanceTick: (at?: Date) => attendance.tick(at), zoomEnabled: attendance.enabled, runRetention, runReminders: remind, autoProvisionAccount, findApplicationByEmail, findUserByEmail, selfResetPassword, changePassword };
 }

@@ -31,6 +31,8 @@ export function authorizeStaff(method: string, params: Record<string, any>, acto
     "program.publish": ["programs.view", "programs.edit", "programs.publish"], "program.archive": ["programs.view", "programs.edit", "programs.publish"], "program.unarchive": ["programs.view", "programs.edit", "programs.publish"],
     // Opening a role to applicants, and its fee and stipend, take effect immediately, like publishing.
     "program.configure": ["programs.view", "programs.edit", "programs.publish"],
+    // Careers images (uploads go through HTTP and check media.manage there).
+    "media.list": ["programs.view"], "media.update": ["programs.view", "media.manage"], "media.delete": ["programs.view", "media.manage"],
   };
   if (method === "project.list") {
     if (!can(actor, "projects.read") && !can(actor, "projects.summary")) throw new DomainError("FORBIDDEN", "Your internship staff role does not allow this action.");

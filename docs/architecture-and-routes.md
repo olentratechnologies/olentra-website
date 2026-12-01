@@ -32,7 +32,8 @@ backend/
     `metrics:presence`.
 - **Internship protocol**: WebSocket `/ws/intern` for authenticated JSON-RPC,
   HTTP `/intern/auth/*` and `/intern/files*`, the public role catalog
-  `/intern/public/catalog` (and `/catalog/preview` for staff previews), and
+  `/intern/public/catalog` (and `/catalog/preview` for staff previews), careers
+  images `/intern/media` (staff upload) and `/intern/media/<id>/<width>`, and
   readiness `/intern/health`.
 - **Storage**: Presence is in-memory; internship uses MongoDB Atlas replica-set
   transactions and GridFS. MongoDB initialization is asynchronous and does not

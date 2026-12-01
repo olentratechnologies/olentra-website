@@ -42,6 +42,8 @@ import { parseInternRpcFrame, readyMessage, rpcErrorResponse, rpcResponse, type 
 import { INTERN_TOPICS } from "../interfaces/websocket/topics";
 import { createPresenceTracker } from "../modules/presence/presence-tracker";
 import { affectsInsights, createPublicInsights, throttle } from "../modules/insights/insights.service";
+import { createMediaStore } from "../infrastructure/files/media-store";
+import { MEDIA_READ_PATTERN, MEDIA_UPLOAD_PATH, createMediaRoutes } from "../interfaces/http/media.routes";
 
 type Domain = ReturnType<typeof createInternshipDomain>;
 type RealtimeSocketData = PresenceSocketData | InternSocketData;
@@ -54,6 +56,7 @@ type InternshipRuntime = {
   fileRoutes: ReturnType<typeof createFilesRoutes>;
   applicationRoutes: ReturnType<typeof createApplicationRoutes>;
   inviteRoutes: ReturnType<typeof createInviteRoutes>;
+  mediaRoutes: ReturnType<typeof createMediaRoutes>;
   directUploads?: DirectUploads;
   limiter: RateLimiter;
   siteFeatures: ReturnType<typeof createSiteFeatureStore>;
@@ -241,6 +244,8 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
       },
     }) : undefined;
     await directUploads?.initialize();
+    // Careers images live beside the other files and are served through this service.
+    domain.configureMedia({ store: createMediaStore({ db: domain.db, bucketName: domain.prefix + "media_files", objectStore }), secret });
     const staffSockets = new StaffSocketRegistry();
     const openChanges = () => domain.collection("events").watch([{ $match: { operationType: "insert" } }], { maxAwaitTimeMS: 1000 });
     let changes = openChanges();
@@ -407,6 +412,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
     const fileRoutes = createFilesRoutes({ auth, bucket, files, withCors, sendJson, limiter, resumeGrants, direct: directUploads, directEnabled, objectStore });
     const applicationRoutes = createApplicationRoutes({ execute: (method, params, actor, key) => domain.execute(method, params, actor, key), limiter, sendJson });
     const zoomRoutes = createZoomWebhookRoutes({ secret: domain.zoomWebhookSecret, ingest: event => domain.ingestZoomEvent(event), sendJson, logger });
+    const mediaRoutes = createMediaRoutes({ verify: async token => (await auth.verify(token)).account, ingest: domain.mediaIngest, read: domain.mediaRead, sendJson, limiter });
     const inviteRoutes = createInviteRoutes({ execute: (method, params, actor) => domain.execute(method, params, actor), limiter, sendJson });
     const siteFeatures = createSiteFeatureStore(domain.collection("site_features") as any);
     const nextRuntime: InternshipRuntime = {
@@ -417,6 +423,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
       fileRoutes,
       applicationRoutes,
       inviteRoutes,
+      mediaRoutes,
       directUploads,
       limiter,
       siteFeatures,
@@ -497,6 +504,9 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
           const body = await request.json() as { state?: unknown; expectedRevision?: unknown };
           return sendJson({ ok: true, data: await runtime.siteFeatures.write(body.state, Number(body.expectedRevision)) }, origin);
         }
+        if (url.pathname === MEDIA_UPLOAD_PATH && request.method === "POST") return await runtime.mediaRoutes.upload(request, origin);
+        const mediaRead = request.method === "GET" ? MEDIA_READ_PATTERN.exec(url.pathname) : null;
+        if (mediaRead) return await runtime.mediaRoutes.read(request, mediaRead[1]!, Number(mediaRead[2]));
         if (url.pathname === ZOOM_WEBHOOK_PATH && request.method === "POST") return await runtime.zoomRoutes.receive(request);
         if (url.pathname === APPLICATIONS_PATH && request.method === "POST") return await runtime.applicationRoutes.submit(request, origin);
         if (url.pathname === INVITE_CHECK_PATH && request.method === "POST") return await runtime.inviteRoutes.check(request, origin, clientAddress(request, instance.requestIP(request)?.address, /^(true|1)$/i.test(process.env.REALTIME_TRUST_PROXY || "")));

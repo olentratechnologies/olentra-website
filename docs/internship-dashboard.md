@@ -131,6 +131,28 @@ The original Software Engineer Intern content is seeded once from
   window (cached, with an `ETag`). `GET /intern/public/catalog/preview?token=`
   returns one draft for a 15-minute preview token from `program.previewToken`.
 
+## Careers images
+
+The **Media library** tab under Internship roles holds role cover images and
+photos of interns.
+- **Upload.** The dashboard resizes each image in the browser to 480, 960 and
+  1600 px (never enlarging it) and re-encodes it as WebP, or as JPEG in browsers
+  that can't write WebP. This drops camera and GPS metadata before upload.
+  `POST /intern/media` (staff with `media.manage`) then checks every size again
+  (`modules/media/image-inspect.ts`): WebP or JPEG only, real dimensions read
+  from the file, animation refused, EXIF/XMP and comments stripped.
+- **Storage.** Bytes go to the clean OCI bucket when object storage is on,
+  otherwise the GridFS bucket `intern_media_files`. Records are kept in
+  `intern_media`, and every upload, edit and deletion is audited.
+- **Visibility.** An image stays private, served only through signed one-hour
+  links for staff previews, until a role that uses it is published. Publishing
+  makes it public at `GET /intern/media/<id>/<width>`, cached for a year.
+- **Photos of people.** Each one must record the person's name and how they
+  gave consent before a role using it can be published. While it is public it
+  can't be changed into an ordinary image.
+- **Deleting.** An image in use by any role, draft or published, can't be
+  deleted.
+
 ## Workflow
 
 1. The applicant submits their track, role, schedule and resume, opens the

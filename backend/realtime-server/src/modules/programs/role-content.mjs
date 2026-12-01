@@ -178,3 +178,10 @@ export function changedRoleFields(before, after) {
   const keys = new Set([...Object.keys(object(before)), ...Object.keys(object(after))]);
   return [...keys].filter(key => JSON.stringify(before?.[key] ?? null) !== JSON.stringify(after?.[key] ?? null)).sort();
 }
+
+/** Every media library image a role's content uses (cover, search image and gallery). */
+export function roleMediaRefs(content) {
+  if (!content || typeof content !== "object") return [];
+  const ids = [content.coverImageId, content.seo?.ogImageId, ...(Array.isArray(content.gallery) ? content.gallery.map(row => row?.mediaId) : [])];
+  return [...new Set(ids.filter(id => typeof id === "string" && id))];
+}

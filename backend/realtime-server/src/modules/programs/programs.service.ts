@@ -6,8 +6,15 @@ import { auditDecision } from "../audit/decision-audit";
 import { DEFAULT_ROLE_ID, softwareEngineerContent } from "./default-content.mjs";
 import { PROGRAM_ID, PROGRAM_NAME } from "./legacy-program-migration";
 import {
-  MAX_ROLES, RoleContentError, changedRoleFields, emptyRoleContent, normalizeRoleContent, roleSlugProblem, rolePublishProblem, slugifyRole,
+  MAX_ROLES, RoleContentError, changedRoleFields, emptyRoleContent, normalizeRoleContent, roleMediaRefs, roleSlugProblem, rolePublishProblem, slugifyRole,
 } from "./role-content.mjs";
+import type { MediaRef } from "../media/media.service";
+
+/** The media library, as roles need it: image details for pages, and making images public on publish. */
+type MediaAccess = {
+  refs: (ids: string[], options?: { publicOnly?: boolean }) => Promise<Record<string, MediaRef>>;
+  publishRefs: (ids: string[], session: ClientSession) => Promise<void>;
+};
 
 type Row = Document & { _id: string };
 type Tx = <T>(key: string, actor: Principal | null, input: unknown, fn: (session: ClientSession) => Promise<T>) => Promise<T>;
@@ -15,7 +22,7 @@ export type RoleStatus = "draft" | "published" | "archived";
 type PublicSettings = () => Promise<Record<string, unknown>>;
 /** One published role as the careers pages receive it. */
 export type CatalogRole = { id: string; slug: string; name: string; order: number; enabled: boolean; fee: number | null; stipend: number | null; revision: number; publishedAt: string | null; content: Record<string, any> };
-export type RoleCatalog = { roles: CatalogRole[]; settings: Record<string, unknown>; generatedAt: string };
+export type RoleCatalog = { roles: CatalogRole[]; media: Record<string, MediaRef>; settings: Record<string, unknown>; generatedAt: string };
 
 export const PROGRAM_METHODS = [
   "program.list", "program.get", "program.revisions", "program.previewToken",
@@ -47,9 +54,10 @@ const iso = (value: unknown) => value instanceof Date ? value.toISOString() : ty
  * immutable published revisions and an audit trail. Operational switches (open,
  * fee, stipend) stay on `program.configure` and apply immediately.
  */
-export function createPrograms({ collection, transact, publicSettings, onChange }: {
-  collection: (name: string) => Collection<Row>; transact: Tx; publicSettings: PublicSettings; onChange: () => void;
+export function createPrograms({ collection, transact, publicSettings, onChange, media }: {
+  collection: (name: string) => Collection<Row>; transact: Tx; publicSettings: PublicSettings; onChange: () => void; media?: MediaAccess;
 }) {
+  const mediaFor = async (contents: unknown[], publicOnly = false) => media ? media.refs(contents.flatMap(content => roleMediaRefs(content)), { publicOnly }) : {};
   const programs = collection("programs"), contents = collection("program_content"), revisions = collection("program_revisions"), previews = collection("program_previews");
   const applications = collection("applications"), interns = collection("interns"), audit = collection("staff_audit"), events = collection("events");
   const methods = new Set<string>(PROGRAM_METHODS);
@@ -121,7 +129,7 @@ export function createPrograms({ collection, transact, publicSettings, onChange 
     ]);
     return {
       ...summary(row, doc.draft, counts?.[programId]),
-      draft: doc.draft, published: doc.published ?? null,
+      draft: doc.draft, published: doc.published ?? null, media: await mediaFor([doc.draft, doc.published]),
       revisions: history.map(entry => ({ revision: Number(entry.revision), note: String(entry.note || ""), publishedAt: iso(entry.publishedAt), publishedBy: String(entry.publishedByName || "") })),
     };
   }
@@ -152,8 +160,9 @@ export function createPrograms({ collection, transact, publicSettings, onChange 
       if (!published) return [];
       return [{ id: row._id, slug: row._id, name: String(row.name || published.name), order: Number(row.order ?? 0), enabled: row.enabled === true, fee: row.fee ?? null, stipend: row.stipend ?? null, revision: Number(row.publishedRevision || 1), publishedAt: iso(row.publishedAt), content: published }];
     });
-    const data: RoleCatalog = { roles, settings, generatedAt: new Date().toISOString() };
-    catalogCache = { data, etag: `"${digest(JSON.stringify({ roles, settings })).slice(0, 32)}"` };
+    // Only images that are public; a published role's images became public when it was published.
+    const data: RoleCatalog = { roles, media: await mediaFor(roles.map(role => role.content), true), settings, generatedAt: new Date().toISOString() };
+    catalogCache = { data, etag: `"${digest(JSON.stringify({ roles, settings, media: data.media })).slice(0, 32)}"` };
     return catalogCache;
   }
 
@@ -163,7 +172,7 @@ export function createPrograms({ collection, transact, publicSettings, onChange 
     const expiresAt = grant?.expiresAt instanceof Date ? grant.expiresAt.getTime() : Date.parse(String(grant?.expiresAt || ""));
     if (!grant || !(expiresAt > Date.now())) throw new DomainError("NOT_FOUND", "This preview link has expired. Open a new preview from the dashboard.");
     const [row, doc, settings] = await Promise.all([find(String(grant.programId)), contentOf(String(grant.programId)), publicSettings()]);
-    return { role: { id: row._id, slug: row._id, name: String(doc.draft?.name || row.name), order: Number(row.order ?? 0), enabled: row.enabled === true, fee: row.fee ?? null, stipend: row.stipend ?? null, status: roleStatus(row), revision: Number(row.publishedRevision || 0), content: doc.draft, preview: true }, settings };
+    return { role: { id: row._id, slug: row._id, name: String(doc.draft?.name || row.name), order: Number(row.order ?? 0), enabled: row.enabled === true, fee: row.fee ?? null, stipend: row.stipend ?? null, status: roleStatus(row), revision: Number(row.publishedRevision || 0), content: doc.draft, preview: true }, media: await mediaFor([doc.draft]), settings };
   }
 
   async function execute(method: string, params: Record<string, any>, actor: Principal | null, key: string): Promise<any> {
@@ -231,7 +240,7 @@ export function createPrograms({ collection, transact, publicSettings, onChange 
         await changed(session);
         return { ...summary(row, draft), draft };
       });
-      return after(result);
+      return after({ ...result, media: await mediaFor([result.draft]) });
     }
 
     if (method === "program.discardDraft" || method === "program.restore") {
@@ -275,6 +284,8 @@ export function createPrograms({ collection, transact, publicSettings, onChange 
         const first = !Number(current.publishedRevision);
         const fields = changedRoleFields(doc.published, draft);
         if (!first && !fields.length) throw new DomainError("CONFLICT", `Nothing has changed since revision ${current.publishedRevision}.`);
+        // The role's images go public with it (and photos of people must have consent).
+        await media?.publishRefs(roleMediaRefs(draft), session);
         const revision = Number(current.publishedRevision || 0) + 1, now = new Date();
         await revisions.insertOne({ _id: `${programId}:${revision}`, programId, revision, content: draft, note: note || (first ? "First version." : ""), publishedAt: now, publishedBy: actor.id, publishedByName: actor.name }, { session });
         await contents.updateOne({ _id: programId }, { $set: { draft, published: draft, updatedAt: now } }, { session, upsert: true });

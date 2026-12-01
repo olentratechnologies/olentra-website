@@ -1271,3 +1271,17 @@
 .previewScope a {
   text-decoration: none;
 }
+
+/* An uploaded cover photo fills the right of a role card's header, fading into its text side. */
+.trackCover {
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: -1;
+  width: 46%;
+  height: 100%;
+  object-fit: cover;
+  mask-image: linear-gradient(to right, transparent 0%, black 38%);
+}
+@container internship-track (max-width: 560px) {
+  .trackCover { width: 100%; opacity: .22; mask-image: none; }
+}

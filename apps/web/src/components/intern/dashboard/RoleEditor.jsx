@@ -10,6 +10,8 @@ import QueryStatus from "./QueryStatus";
 import { Button, Modal, PageHeader, Panel, Tabs } from "./DashboardUI";
 import { hasStaffPermission } from "./staffAccess";
 import { RoleStatusChips } from "./RolesPage";
+import { MediaPicker } from "./MediaLibrary";
+import { mediaImage } from "@/lib/intern/media-upload.mjs";
 import ReferenceArt from "../ReferenceArt";
 import RoleCard from "../RoleCard";
 import { DEFAULT_ACCENT, ROLE_ART, ROLE_LIMITS, RoleContentError, normalizeRoleContent, rolePublishProblem } from "@/lib/intern/roles.mjs";
@@ -67,6 +69,10 @@ function RoleWorkspace({ role, refresh }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState(null);
   const [publishing, setPublishing] = useState(false);
+  // Image details (with preview links) for the images this draft uses, including ones just picked.
+  const [mediaMap, setMediaMap] = useState(() => role.media || {});
+  const addMedia = (items) => setMediaMap((current) => ({ ...current, ...items }));
+  useEffect(() => { if (role.media) setMediaMap((current) => ({ ...current, ...role.media })); }, [role.media]);
   const dirty = !same(form, base.draft);
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
@@ -86,7 +92,7 @@ function RoleWorkspace({ role, refresh }) {
 
   const set = (field) => (value) => { setForm((current) => ({ ...current, [field]: value })); setProblem(null); };
   const setLabel = (field) => (value) => { setForm((current) => ({ ...current, labels: { ...current.labels, [field]: value } })); setProblem(null); };
-  const adopt = (saved) => { setBase({ version: saved.version, draft: saved.draft }); setForm(saved.draft); };
+  const adopt = (saved) => { setBase({ version: saved.version, draft: saved.draft }); setForm(saved.draft); if (saved.media) addMedia(saved.media); };
   const fail = (result, fallback) => {
     const message = result.error || fallback;
     setProblem({ message, conflict: result.errorCode === "CONFLICT" && /Someone else/.test(message) });
@@ -198,11 +204,11 @@ function RoleWorkspace({ role, refresh }) {
             <Panel>
               <p className={styles.muted}>How this card looks on the careers page{role.status === "published" ? " once you publish these changes" : " after you publish it"}. Stipend and fee are the live values.</p>
               <div className={`${internStyles.previewScope} ${styles.previewFrame}`}>
-                <RoleCard content={form} program={program} duration={duration} showApply onApply={(event) => event.preventDefault()} />
+                <RoleCard content={form} program={program} duration={duration} media={mediaMap} showApply onApply={(event) => event.preventDefault()} />
               </div>
             </Panel>
           ) : tab === "card" ? (
-            <CardFields form={form} set={set} setLabel={setLabel} disabled={!canEdit} invalid={problem?.field} />
+            <CardFields form={form} set={set} setLabel={setLabel} disabled={!canEdit} invalid={problem?.field} media={mediaMap} onMedia={addMedia} />
           ) : (
             <ListFields form={form} set={set} disabled={!canEdit} invalid={problem?.field} />
           )}
@@ -246,7 +252,10 @@ function Field({ label, hint, value, max, invalid, multiline = false, ...props }
   );
 }
 
-function CardFields({ form, set, setLabel, disabled, invalid }) {
+function CardFields({ form, set, setLabel, disabled, invalid, media, onMedia }) {
+  const [picking, setPicking] = useState(false);
+  const cover = form.coverImageId ? media?.[form.coverImageId] : null;
+  const coverImage = cover ? mediaImage(cover) : null;
   return (
     <Panel className={styles.form}>
       <Field label="Role name" value={form.name} max={ROLE_LIMITS.name} invalid={invalid === "name"} disabled={disabled} onChange={(event) => set("name")(event.target.value)} hint="The card’s heading and the name on applications, offers and certificates. Applications already received keep the name they applied under." />
@@ -272,8 +281,25 @@ function CardFields({ form, set, setLabel, disabled, invalid }) {
             </button>
           ))}
         </div>
-        <small>Uploaded cover images and photos come with the media library.</small>
+        <small>Shown when the role has no cover image.</small>
       </div>
+      <div className={styles.field}>
+        Cover image <small>(optional, replaces the illustration)</small>
+        <div className={styles.coverRow}>
+          {/* eslint-disable-next-line @next/next/no-img-element -- served at fixed widths by the internship service */}
+          {coverImage && <img className={styles.thumb} src={coverImage.src} srcSet={coverImage.srcSet} sizes="180px" alt="" />}
+          {form.coverImageId && !coverImage && <span className={styles.muted}>Image selected</span>}
+          <Button variant="secondary" onClick={() => setPicking(true)} disabled={disabled}>{form.coverImageId ? "Change image" : "Choose an image"}</Button>
+          {form.coverImageId && <Button variant="ghost" onClick={() => { set("coverImageId")(""); set("coverAlt")(""); }} disabled={disabled}>Remove</Button>}
+        </div>
+      </div>
+      {form.coverImageId && (
+        <Field label="Cover image description" value={form.coverAlt} max={ROLE_LIMITS.coverAlt} invalid={invalid === "coverAlt"} disabled={disabled} onChange={(event) => set("coverAlt")(event.target.value)} hint="Read out by screen readers. Starts as the image’s library description." />
+      )}
+      {picking && (
+        <MediaPicker title="Choose a cover image" selectedId={form.coverImageId} onClose={() => setPicking(false)}
+          onPick={(item) => { onMedia({ [item.id]: item }); set("coverImageId")(item.id); if (!form.coverAlt || form.coverImageId !== item.id) set("coverAlt")(item.alt); setPicking(false); }} />
+      )}
       <div className={styles.field}>
         Accent colour
         <div className={styles.swatches} role="group" aria-label="Accent colour">

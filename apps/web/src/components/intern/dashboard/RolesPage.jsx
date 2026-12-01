@@ -7,7 +7,8 @@ import { ArrowDown, ArrowUp, Layers, Plus } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { useInternQuery } from "../useInternQuery";
 import QueryStatus from "./QueryStatus";
-import { Button, Modal, PageHeader, Panel } from "./DashboardUI";
+import { Button, Modal, PageHeader, Panel, Tabs } from "./DashboardUI";
+import MediaLibrary from "./MediaLibrary";
 import { hasStaffPermission } from "./staffAccess";
 import ReferenceArt from "../ReferenceArt";
 import { DEFAULT_ACCENT, roleSlugProblem, slugifyRole } from "@/lib/intern/roles.mjs";
@@ -37,6 +38,7 @@ export default function RolesPage() {
   const list = useInternQuery("program.list");
   const [creating, setCreating] = useState(false);
   const [moving, setMoving] = useState(false);
+  const [view, setView] = useState("roles");
   const items = useMemo(() => list.data?.items || [], [list.data]);
   const active = items.filter((role) => role.status !== "archived");
   const archived = items.filter((role) => role.status === "archived");
@@ -63,6 +65,8 @@ export default function RolesPage() {
           </Button>
         )}
       </PageHeader>
+      <Tabs items={[{ id: "roles", label: "Roles", count: list.data ? items.length : undefined }, { id: "media", label: "Media library" }]} value={view} onChange={setView} label="Internship roles sections" />
+      {view === "media" ? <MediaLibrary /> : <>
       <QueryStatus query={list} label="internship roles" compact />
       {list.data && !items.length && (
         <Panel className={styles.empty}>
@@ -86,6 +90,7 @@ export default function RolesPage() {
           <div className={styles.grid}>{archived.map((role) => <RoleTile key={role.id} role={role} />)}</div>
         </>
       )}
+      </>}
       {creating && <NewRoleDialog roles={items} onClose={() => setCreating(false)} onCreated={() => void list.refresh()} />}
     </div>
   );

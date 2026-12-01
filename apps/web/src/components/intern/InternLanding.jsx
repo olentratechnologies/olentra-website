@@ -613,6 +613,7 @@ export default function InternLanding({ inviteToken = "" }) {
                 key={role.id}
                 content={role.content}
                 program={role.program}
+                media={catalog?.media}
                 duration={internshipDuration}
                 showApply={canApply && availableTrackIds.includes(role.id)}
                 onApply={(event) => applyForTrack(event, role.id)}

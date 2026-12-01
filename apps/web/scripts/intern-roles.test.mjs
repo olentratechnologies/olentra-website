@@ -46,3 +46,14 @@ test("the roles section needs programs.view, and role writes refresh in the back
   assert.equal(workspacePageTitle("/intern/dashboard/roles"), "Internship roles");
   assert.equal(workspacePageTitle("/intern/dashboard/roles/sales"), "Role editor");
 });
+
+test("images are made at standard widths, never enlarged", async () => {
+  const { targetWidths, mediaImage } = await import("../src/lib/intern/media-upload.mjs");
+  assert.deepEqual(targetWidths(4000), [480, 960, 1600]);
+  assert.deepEqual(targetWidths(1200), [480, 960]);
+  assert.deepEqual(targetWidths(400), [400]);
+  const image = mediaImage({ width: 960, height: 540, variants: [{ width: 960, path: "/intern/media/MED-1/960" }, { width: 480, path: "/intern/media/MED-1/480?exp=1&sig=x" }] }, "https://ws.example.test/");
+  assert.equal(image.src, "https://ws.example.test/intern/media/MED-1/960");
+  assert.equal(image.srcSet, "https://ws.example.test/intern/media/MED-1/480?exp=1&sig=x 480w, https://ws.example.test/intern/media/MED-1/960 960w");
+  assert.equal(mediaImage(null), null);
+});

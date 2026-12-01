@@ -1,5 +1,6 @@
 import { ArrowRight, Check } from "lucide-react";
 import { DEFAULT_ACCENT } from "@/lib/intern/roles.mjs";
+import { mediaImage } from "@/lib/intern/media-upload.mjs";
 import ReferenceArt from "./ReferenceArt";
 import styles from "./intern.module.css";
 
@@ -21,13 +22,19 @@ function accentStyle(accent) {
  * One internship role as shown on the careers page. Shared with the dashboard's preview, so
  * staff see exactly what visitors will. `program` carries the live fee, stipend and switch.
  */
-export default function RoleCard({ content, program, duration, applyHref = "#internship-application", onApply, showApply = false }) {
+export default function RoleCard({ content, program, duration, media, mediaBase, applyHref = "#internship-application", onApply, showApply = false }) {
+  // An uploaded cover image replaces the illustration once it is available.
+  const coverRef = content.coverImageId ? media?.[content.coverImageId] : null;
+  const cover = coverRef ? mediaImage(coverRef, mediaBase) : null;
   const benefits = program?.stipend > 0 ? [...(content.benefits || []), ...(content.paidBenefits || [])] : content.benefits || [];
   const labels = content.labels || {};
   return (
     <article className={styles.trackCard} style={accentStyle(content.accent)}>
       <header className={styles.trackHeader}>
-        {content.art && <ReferenceArt name={content.art} className={styles.trackArt} />}
+        {cover ? (
+          // eslint-disable-next-line @next/next/no-img-element -- served at fixed widths by the internship service
+          <img className={styles.trackCover} src={cover.src} srcSet={cover.srcSet} sizes="(max-width: 640px) 90vw, 45vw" width={cover.width} height={cover.height} alt={content.coverAlt || coverRef.alt || ""} loading="lazy" decoding="async" />
+        ) : content.art && <ReferenceArt name={content.art} className={styles.trackArt} />}
         <div className={styles.trackIntro}>
           <h2>{content.name}</h2>
           {content.summary && <p>{content.summary}</p>}
