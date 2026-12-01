@@ -2,14 +2,14 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { Archive, ArrowDownToLine, ArrowLeft, BellRing, BookOpen, Eye, FileUp, Lock, PenLine, Plus, RotateCcw, Send, Trash2, Users } from "lucide-react";
+import { Archive, ArrowDownToLine, ArrowLeft, BellRing, BookOpen, Copy, Eye, FileUp, Lock, PenLine, Plus, RotateCcw, Send, Trash2, Users } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { useInternQuery, useInternSearch } from "../useInternQuery";
 import QueryStatus from "./QueryStatus";
 import { Avatar, Button, EmptyState, Modal, PageHeader, Panel, SearchBox, StatCards, StatusBadge, Tabs, exportCsv } from "./DashboardUI";
 import { DELIVERY_HELP, DELIVERY_LABELS, DELIVERY_ORDER, DeliveryBadge } from "./DeliveryStatus";
-import { ScheduleBadge } from "./ScheduleSplit";
-import { scheduleLabel } from "@/lib/intern/schedule-split.mjs";
+import { ScheduleBadge, ScheduleBanner, ScheduleEntry, useScheduleView } from "./ScheduleSplit";
+import { scheduleLabel, scheduleParams } from "@/lib/intern/schedule-split.mjs";
 import HandbookContent, { handbookOutline } from "../HandbookContent";
 import common from "./pages.module.css";
 import offerStyles from "./offers.module.css";
@@ -29,29 +29,56 @@ function audienceLabel(audience) {
 const statusText = (item) => (item.status === "Published" ? `Published v${item.version}` : item.status);
 const ruleText = (item) => (!item.requireAck ? "Information only" : item.lockWork ? "Must sign before work" : "Must acknowledge");
 
-/** Intern handbooks: write, aim at batches and schedules, publish versions, and track who has signed. */
+const otherSchedule = (schedule) => (schedule === "full_time" ? "part_time" : "full_time");
+
+/**
+ * Intern handbooks, worked on as Full-time or Part-time (or All), chosen first like Offers and
+ * Assignments. Each schedule can have its own version: write, aim at batches, publish, track.
+ */
 export default function HandbookPage() {
   const { account } = useDashboard();
+  const [view, chooseView] = useScheduleView();
   const isAdmin = account?.role === "company" && account?.staffRole === "admin";
-  const [openId, setOpenId] = useState(null);
-  const list = useInternQuery("handbook.list", {}, { enabled: isAdmin });
   if (!isAdmin) return <div className={common.page}><PageHeader title="Handbook" description="Only admins can manage the intern handbook." /></div>;
+  if (!view) {
+    return (
+      <div className={common.page}>
+        <ScheduleEntry
+          title="Intern handbook"
+          description="Choose whose handbook to work on. Full-time and Part-time interns can each have their own version, published, emailed and tracked on its own."
+          noun="handbooks"
+          method="handbook.list"
+          totalOf={(data) => data?.total}
+          details={(data) => [["published", data.published], ["signatures", data.acknowledged]]}
+          onChoose={chooseView}
+        />
+      </div>
+    );
+  }
+  return <HandbookWorkspace key={view} view={view} chooseView={chooseView} />;
+}
+
+function HandbookWorkspace({ view, chooseView }) {
+  const [openId, setOpenId] = useState(null);
+  const list = useInternQuery("handbook.list", scheduleParams(view));
   if (openId) {
-    return <HandbookDetail key={openId} id={openId === "new" ? null : openId} list={list} onBack={() => { setOpenId(null); void list.refresh(); }} onCreated={(id) => { setOpenId(id); void list.refresh(); }} />;
+    return <HandbookDetail key={openId} id={openId === "new" ? null : openId} view={view} list={list} onBack={() => { setOpenId(null); void list.refresh(); }} onCreated={(id) => { setOpenId(id); void list.refresh(); }} onOpen={(id) => { setOpenId(id); void list.refresh(); }} />;
   }
   const items = list.data?.items || [];
-  const full = list.data && items.length >= list.data.limit;
+  const full = list.data && list.data.count >= list.data.limit;
+  const group = view === "all" ? "" : `${scheduleLabel(view)} `;
   return (
     <div className={common.page}>
-      <PageHeader title="Intern handbook" description="What every intern reads and acknowledges before they start. Aim each handbook at batches and schedules, publish versions, and see who has signed.">
+      <ScheduleBanner view={view} noun="handbooks" onChoose={chooseView} />
+      <PageHeader title={`${group}Intern handbook`} description={`What every ${view === "all" ? "" : `${scheduleLabel(view).toLowerCase()} `}intern reads and acknowledges before they start. Aim each handbook at batches, publish versions, and see who has signed.`}>
         <Button onClick={() => setOpenId("new")} disabled={!list.data || full} title={full ? "You’ve reached the handbook limit. Archive or delete one first." : undefined}><Plus size={16} /> New handbook</Button>
       </PageHeader>
       <QueryStatus query={list} label="handbooks" compact />
       {list.data && !items.length ? (
         <Panel className={styles.empty}>
           <BookOpen size={34} />
-          <h2>No handbook yet</h2>
-          <p>Create the Olentra Intern Handbook: paste it in Markdown, choose who it’s for, preview it and publish. Interns see it highlighted across their portal and acknowledge it with their name before they start.</p>
+          <h2>No {group.toLowerCase()}handbook yet</h2>
+          <p>Create the {group}Intern Handbook: paste it in Markdown, choose who it’s for, preview it and publish. Interns see it highlighted across their portal and acknowledge it with their name before they start. To start from an existing handbook, open it and use “Make a separate version”.</p>
           <Button onClick={() => setOpenId("new")}><Plus size={16} /> Create the handbook</Button>
         </Panel>
       ) : (
@@ -90,7 +117,7 @@ function HandbookCard({ item, onOpen }) {
   );
 }
 
-function HandbookDetail({ id, list, onBack, onCreated }) {
+function HandbookDetail({ id, view, list, onBack, onCreated, onOpen }) {
   const { commands, notify } = useDashboard();
   const query = useInternQuery("handbook.get", { id }, { enabled: Boolean(id) });
   const [tab, setTab] = useState("editor");
@@ -99,8 +126,30 @@ function HandbookDetail({ id, list, onBack, onCreated }) {
   const handbook = query.data?.handbook;
   const summary = list.data?.items?.find((item) => item.id === id);
   const versions = query.data?.versions || [];
+  const related = query.data?.related || [];
+  const schedules = handbook?.audience?.schedules || [];
+  // Which schedule a separate version would be for: the other one, or (when shared) the one not being viewed.
+  const target = schedules.length === 1 ? otherSchedule(schedules[0]) : view === "part_time" ? "full_time" : "part_time";
+  const keep = otherSchedule(target);
+  const existingVersion = related.find((entry) => entry.schedules?.length === 1 && entry.schedules[0] === target);
 
   async function refreshAll() { await Promise.all([query.refresh(), list.refresh()]); }
+  async function makeVersion() {
+    if (existingVersion) { onOpen(existingVersion.id); return; }
+    const message = schedules.length
+      ? `Make a ${scheduleLabel(target)} version? A copy with the same text, batches and rules is created as a ${scheduleLabel(target)} draft for you to adjust. Nothing is published or emailed.`
+      : handbook.status === "Published"
+        ? `Make a separate ${scheduleLabel(target)} version? A copy is created as a ${scheduleLabel(target)} draft. ${scheduleLabel(target)} interns keep this handbook until you publish their version; then this one becomes ${scheduleLabel(keep)} only. Nothing is emailed now.`
+        : `Split into ${scheduleLabel(keep)} and ${scheduleLabel(target)} versions? This handbook becomes the ${scheduleLabel(keep)} version, and a copy with the same text, batches and rules is created as the ${scheduleLabel(target)} draft. Nothing is published or emailed.`;
+    if (!window.confirm(message)) return;
+    setBusy(true);
+    try {
+      const result = await commands.duplicateHandbook(id, target);
+      if (!result.ok) { notify(errorText(result, "Couldn’t make the separate version.")); return; }
+      notify(result.data.existed ? `Opening the ${scheduleLabel(target)} version.` : `${scheduleLabel(target)} version created as a draft. Adjust its text, then publish it.${result.data.originalNarrowed ? ` This handbook is now ${scheduleLabel(keep)} only.` : ""}`);
+      onOpen(result.data.id);
+    } finally { setBusy(false); }
+  }
   async function lifecycle(action) {
     const prompts = {
       archive: "Archive this handbook? Interns stop seeing it and it no longer locks their work. Every acknowledgement is kept, and you can restore it later.",
@@ -130,6 +179,11 @@ function HandbookDetail({ id, list, onBack, onCreated }) {
     <div className={common.page}>
       <button type="button" className={styles.back} onClick={onBack}><ArrowLeft size={15} /> All handbooks</button>
       <PageHeader title={id ? handbook?.title || "Handbook" : "New handbook"} description={description}>
+        {handbook && handbook.status !== "Archived" && (
+          <Button variant="secondary" onClick={() => void makeVersion()} disabled={busy} title={existingVersion ? `Open the ${scheduleLabel(target)} version of this handbook` : `Copy this handbook into a separate ${scheduleLabel(target)} version you can change on its own`}>
+            <Copy size={16} /> {existingVersion ? `Open ${scheduleLabel(target)} version` : `Make a separate ${scheduleLabel(target)} version`}
+          </Button>
+        )}
         {handbook && (handbook.status === "Archived"
           ? <Button variant="secondary" onClick={() => void lifecycle("restore")} disabled={busy}><RotateCcw size={16} /> Restore</Button>
           : <Button variant="secondary" onClick={() => void lifecycle("archive")} disabled={busy}><Archive size={16} /> Archive</Button>)}
@@ -142,6 +196,7 @@ function HandbookDetail({ id, list, onBack, onCreated }) {
         <HandbookEditor
           key={handbook?.id || "new"}
           handbook={handbook}
+          defaultSchedule={view === "full_time" || view === "part_time" ? view : "all"}
           batches={list.data?.batches || []}
           audienceCount={summary?.audienceCount}
           onSaved={async (saved) => { if (!id) onCreated(saved.id); else await refreshAll(); }}
@@ -149,7 +204,7 @@ function HandbookDetail({ id, list, onBack, onCreated }) {
         />
       )}
       {publishing && handbook && <PublishDialog handbook={handbook} audienceCount={summary?.audienceCount} onClose={() => setPublishing(false)} onPublished={refreshAll} />}
-      {handbook && tab === "tracking" && <HandbookTracking handbook={handbook} />}
+      {handbook && tab === "tracking" && <HandbookTracking handbook={handbook} view={view} />}
       {handbook && tab === "versions" && <HandbookVersions id={handbook.id} versions={versions} />}
     </div>
   );
@@ -159,17 +214,17 @@ function HandbookDetail({ id, list, onBack, onCreated }) {
 /** What the server stores, so "unsaved changes" ignores spacing and batch order. */
 const normalized = (form) => JSON.stringify({ ...form, title: form.title.trim(), summary: form.summary.trim(), batches: [...form.batches].sort() });
 
-function HandbookEditor({ handbook, batches, audienceCount, onSaved, onPublish }) {
+function HandbookEditor({ handbook, defaultSchedule = "all", batches, audienceCount, onSaved, onPublish }) {
   const { commands, notify } = useDashboard();
   const initial = useMemo(() => ({
     title: handbook?.title || "Olentra Intern Handbook",
     summary: handbook?.summary || "",
     body: handbook?.body || "",
     batches: handbook?.audience?.batches || [],
-    schedule: handbook?.audience?.schedules?.length === 1 ? handbook.audience.schedules[0] : "all",
+    schedule: handbook ? (handbook.audience?.schedules?.length === 1 ? handbook.audience.schedules[0] : "all") : defaultSchedule,
     requireAck: handbook ? handbook.requireAck : true,
     lockWork: handbook ? handbook.lockWork : true,
-  }), [handbook]);
+  }), [handbook, defaultSchedule]);
   const [form, setForm] = useState(initial);
   const [mode, setMode] = useState(handbook?.body ? "preview" : "write");
   const [busy, setBusy] = useState(false);
@@ -333,8 +388,9 @@ function PublishDialog({ handbook, audienceCount, onClose, onPublished }) {
     try {
       const result = await commands.publishHandbook({ id: handbook.id, important, changeNote });
       if (!result.ok) { notify(errorText(result, "Couldn’t publish the handbook.")); return; }
-      const { version, invited = 0 } = result.data || {};
-      notify(`Version ${version} is live.${invited ? ` Emailing ${plural(invited, "intern")} now; watch the bar at the top.` : asks ? "" : " No emails sent."}`);
+      const { version, invited = 0, narrowedOriginal } = result.data || {};
+      const mine = handbook.audience?.schedules?.length === 1 ? handbook.audience.schedules[0] : null;
+      notify(`Version ${version} is live.${invited ? ` Emailing ${plural(invited, "intern")} now; watch the bar at the top.` : asks ? "" : " No emails sent."}${narrowedOriginal && mine ? ` The shared handbook is now ${scheduleLabel(otherSchedule(mine))} only.` : ""}`);
       await onPublished();
       onClose();
     } finally { setBusy(false); }
@@ -372,8 +428,8 @@ function PublishDialog({ handbook, audienceCount, onClose, onPublished }) {
 const SCHEDULE_FILTERS = [["all", "Full-time & Part-time"], ["full_time", "Full-time"], ["part_time", "Part-time"]];
 
 /** Everyone the handbook is aimed at, where they stand, and reminders. */
-function HandbookTracking({ handbook }) {
-  const [schedule, setSchedule] = useState("all");
+function HandbookTracking({ handbook, view = "all" }) {
+  const [schedule, setSchedule] = useState(view === "full_time" || view === "part_time" ? view : "all");
   const [status, setStatus] = useState("all");
   const [search, setSearch] = useState("");
   const term = useInternSearch(search).trim().toLowerCase();

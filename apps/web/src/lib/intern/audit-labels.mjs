@@ -37,6 +37,7 @@ const LABELS = {
   "handbook.created": (detail) => `Created the handbook “${detail?.title || "?"}”`,
   "handbook.saved": (detail) => `Edited the handbook “${detail?.title || "?"}”`,
   "handbook.published": (detail) => `Published “${detail?.title || "handbook"}” v${detail?.version ?? "?"}${detail?.important ? " (everyone re-acknowledges)" : " (minor fix)"}`,
+  "handbook.duplicated": (detail) => `Made a ${detail?.schedule === "part_time" ? "Part-time" : detail?.schedule === "full_time" ? "Full-time" : "separate"} version of “${detail?.title || "?"}”`,
   "handbook.archived": (detail) => `Archived the handbook “${detail?.title || "?"}”`,
   "handbook.restored": (detail) => `Restored the handbook “${detail?.title || "?"}”`,
   "handbook.deleted": (detail) => `Deleted the handbook draft “${detail?.title || "?"}”`,

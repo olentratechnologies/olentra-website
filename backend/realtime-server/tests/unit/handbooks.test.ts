@@ -196,3 +196,57 @@ test("only admins manage handbooks; only never-published drafts can be deleted",
   await publish(live.id);
   await expect(domain.execute("handbook.delete", { id: live.id }, admin, key())).rejects.toThrow("Archive it instead");
 });
+
+test("the list per schedule shows only handbooks that reach it, counted over that schedule's interns", async () => {
+  const { domain, create, publish } = setup();
+  const shared = await create({ title: "Shared" });
+  await publish(shared.id);
+  await create({ title: "Full-time only", audience: { schedules: ["full_time"] } });
+  const part = await domain.execute("handbook.list", { schedule: "part_time" }, admin, "");
+  expect(part.items.map((item: any) => [item.title, item.audienceCount])).toEqual([["Shared", 1]]);
+  expect(part).toMatchObject({ total: 1, published: 1 });
+  const full = await domain.execute("handbook.list", { schedule: "full_time" }, admin, "");
+  expect(full.items.map((item: any) => [item.title, item.audienceCount])).toEqual([["Shared", 1], ["Full-time only", 1]]);
+  expect((await domain.execute("handbook.list", {}, admin, "")).items.map((item: any) => item.audienceCount)).toEqual([2, 1]);
+});
+
+test("a shared draft splits into a Full-time and a Part-time version", async () => {
+  const { domain, store, create } = setup();
+  const original = await create();
+  const copy = await domain.execute("handbook.duplicate", { id: original.id, schedule: "part_time" }, admin, key());
+  expect(copy).toMatchObject({ status: "Draft", audience: { schedules: ["part_time"] }, splitFrom: original.id, existed: false, originalNarrowed: true });
+  const rows = store.collection("test_handbooks").rows;
+  expect(rows.find(row => row._id === original.id)!.audience.schedules).toEqual(["full_time"]);
+  expect(rows.find(row => row._id === copy.id)!.draftBody).toBe(BODY);
+  // Asking again opens the existing copy; the original is already the Full-time version.
+  expect(await domain.execute("handbook.duplicate", { id: original.id, schedule: "part_time" }, admin, key())).toMatchObject({ id: copy.id, existed: true });
+  await expect(domain.execute("handbook.duplicate", { id: original.id, schedule: "full_time" }, admin, key())).rejects.toThrow("already the Full-time version");
+  await expect(domain.execute("handbook.duplicate", { id: original.id, schedule: "weekends" }, admin, key())).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  expect((await domain.execute("handbook.get", { id: original.id }, admin, "")).related).toEqual([{ id: copy.id, title: "Olentra Intern Handbook", schedules: ["part_time"], status: "Draft", version: 0 }]);
+  expect((await domain.execute("handbook.get", { id: copy.id }, admin, "")).related.map((entry: any) => entry.id)).toEqual([original.id]);
+  await expect(domain.execute("handbook.duplicate", { id: original.id, schedule: "part_time" }, intern("formal"), key())).rejects.toMatchObject({ code: "FORBIDDEN" });
+});
+
+test("a published shared handbook keeps part-time interns until their own version goes live", async () => {
+  const { domain, sent, flush, create, publish, read, sign } = setup();
+  const original = await create();
+  await publish(original.id);
+  await flush();
+  await read("joined", original.id, 1);
+  await sign("joined", original.id, 1);
+  const copy = await domain.execute("handbook.duplicate", { id: original.id, schedule: "part_time" }, admin, key());
+  expect(copy.originalNarrowed).toBe(false);
+  const titles = async (who: string) => (await domain.execute("handbook.mine", { peek: true }, intern(who), "")).handbooks.map((item: any) => [item.id, item.acknowledged]);
+  expect(await titles("joined")).toEqual([[original.id, true]]);
+
+  await domain.execute("handbook.save", { id: copy.id, title: "Olentra Intern Handbook", body: `${BODY}\n\nPart-time hours: 4 a day.`, audience: { schedules: ["part_time"] } }, admin, key());
+  const live = await publish(copy.id);
+  expect(live).toMatchObject({ narrowedOriginal: original.id, invited: 1 });
+  expect(await titles("joined")).toEqual([[copy.id, false]]);
+  expect(await titles("formal")).toEqual([[original.id, false]]);
+  await flush();
+  expect(sent.filter(notice => notice.status === "handbook-published" && notice.to === "joined@x.test")).toHaveLength(2);
+  // The earlier signature on the shared version stays on record.
+  const tracking = await domain.execute("handbook.tracking", { id: original.id }, admin, "");
+  expect(tracking.items.map((item: any) => item.applicationId)).toEqual(["done", "formal"]);
+});

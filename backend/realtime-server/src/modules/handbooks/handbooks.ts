@@ -67,6 +67,14 @@ export function inAudience(handbook: Document, member: Pick<HandbookMember, "bat
   return (!batches.length || batches.includes(member.batch)) && (!schedules.length || schedules.includes(member.scheduleId));
 }
 
+/** Whether a handbook reaches interns on this schedule (no schedule chosen, or aimed at both, means yes). */
+export function reachesSchedule(handbook: Document, schedule: string | null) {
+  const schedules: string[] = handbook.audience?.schedules || [];
+  return !schedule || !schedules.length || schedules.includes(schedule);
+}
+const otherSchedule = (schedule: string) => (schedule === "full_time" ? "part_time" : "full_time");
+const scheduleName = (schedule: string) => (schedule === "full_time" ? "Full-time" : "Part-time");
+
 /** Where an intern stands on one handbook, given the highest version they acknowledged (0 = never). */
 export function handbookStatus(handbook: Document, progress: Document | null | undefined, ackVersion: number): HandbookStatus {
   if (handbook.requireAck && ackVersion > 0) return ackVersion >= Number(handbook.requiredVersion || 0) ? "Acknowledged" : "Needs re-acknowledging";
@@ -175,7 +183,7 @@ export function createHandbooks({ collection, transact, enqueue }: {
     return {
       id: row._id, title: row.title, summary: row.summary || "", audience: row.audience || { batches: [], schedules: [] }, requireAck: Boolean(row.requireAck), lockWork: Boolean(row.lockWork),
       status: row.status, version: Number(row.version || 0), requiredVersion: Number(row.requiredVersion || 0), publishedAt: iso(row.publishedAt) || null,
-      createdAt: iso(row.createdAt), updatedAt: iso(row.updatedAt), updatedBy: row.updatedBy || "", hasDraftChanges: Boolean(row.draftDirty),
+      createdAt: iso(row.createdAt), updatedAt: iso(row.updatedAt), updatedBy: row.updatedBy || "", hasDraftChanges: Boolean(row.draftDirty), splitFrom: row.splitFrom || null,
       ...(stats ? { audienceCount: stats.audience, acknowledgedCount: stats.acknowledged } : {}),
     };
   }
@@ -344,14 +352,22 @@ export function createHandbooks({ collection, transact, enqueue }: {
     };
 
     if (method === "handbook.list") {
-      const [rows, everyone] = await Promise.all([handbooks.find({}).sort({ createdAt: 1 }).toArray(), members()]);
+      // With a schedule: only handbooks that reach it, counted over that schedule's interns.
+      const schedule = p.schedule === "full_time" || p.schedule === "part_time" ? p.schedule : null;
+      const [all, everyone] = await Promise.all([handbooks.find({}).sort({ createdAt: 1 }).toArray(), members()]);
+      const rows = all.filter(row => reachesSchedule(row, schedule));
+      const people = schedule ? everyone.filter(member => member.scheduleId === schedule) : everyone;
       const best = rows.length ? await bestAcks({ handbookId: { $in: rows.map(row => row._id) } }) : new Map<string, Row>();
       const items = rows.map(row => {
-        const audience = everyone.filter(member => !member.readOnly && inAudience(row, member));
+        const audience = people.filter(member => !member.readOnly && inAudience(row, member));
         const acknowledged = row.requireAck ? audience.filter(member => { const version = Number(best.get(`${row._id}:${member.applicationId}`)?.version || 0); return version > 0 && version >= Number(row.requiredVersion || 0); }).length : 0;
         return adminSummary(row, { audience: audience.length, acknowledged });
       });
-      return { items, batches: await knownBatches(everyone), schedules: HANDBOOK_SCHEDULES, limit: MAX_HANDBOOKS };
+      const live = items.filter(item => item.status === "Published");
+      return {
+        items, total: items.length, published: live.length, acknowledged: live.reduce((sum, item) => sum + (item.acknowledgedCount || 0), 0),
+        batches: await knownBatches(everyone), schedules: HANDBOOK_SCHEDULES, limit: MAX_HANDBOOKS, count: all.length,
+      };
     }
     if (method === "handbook.get") {
       const row = await find();
@@ -363,8 +379,11 @@ export function createHandbooks({ collection, transact, enqueue }: {
       for (const ack of ackRows) ackCount.set(Number(ack.version), (ackCount.get(Number(ack.version)) || 0) + 1);
       const wanted = Number(p.version);
       const shown = Number.isInteger(wanted) && wanted > 0 ? await versions.findOne({ _id: versionId(row._id, wanted) }) : null;
+      // The other schedule's version(s): copies of this handbook, or the handbook this one was copied from.
+      const family = await handbooks.find({ $or: [{ splitFrom: row._id }, ...(row.splitFrom ? [{ _id: row.splitFrom }, { splitFrom: row.splitFrom }] : [])] }, { projection: { title: 1, audience: 1, status: 1, version: 1 } }).toArray();
       return {
         handbook: { ...adminSummary(row), body: String(row.draftBody || "") },
+        related: family.filter(entry => entry._id !== row._id).map(entry => ({ id: entry._id, title: String(entry.title || ""), schedules: entry.audience?.schedules || [], status: entry.status, version: Number(entry.version || 0) })),
         versions: versionRows.map(entry => ({ version: Number(entry.version), title: String(entry.title || ""), changeNote: String(entry.changeNote || ""), important: Boolean(entry.important), publishedAt: iso(entry.publishedAt), publishedBy: String(entry.publishedByName || ""), acknowledgements: ackCount.get(Number(entry.version)) || 0 })),
         ...(shown ? { shownVersion: { version: Number(shown.version), title: String(shown.title || ""), body: String(shown.body || ""), changeNote: String(shown.changeNote || ""), publishedAt: iso(shown.publishedAt) } } : {}),
       };
@@ -404,14 +423,49 @@ export function createHandbooks({ collection, transact, enqueue }: {
         if (!first && !row.draftDirty && !important) throw new DomainError("CONFLICT", `Nothing has changed since version ${row.version}.`);
         const version = Number(row.version || 0) + 1;
         const requiredVersion = important ? version : Number(row.requiredVersion || version);
+        // A schedule's own version going live for the first time takes that schedule off the shared original.
+        let narrowedOriginal: string | null = null;
+        const mine: string[] = row.audience?.schedules || [];
+        if (first && row.splitFrom && mine.length === 1) {
+          const original = await handbooks.findOne({ _id: row.splitFrom }, { session });
+          if (original && !(original.audience?.schedules || []).length) {
+            await handbooks.updateOne({ _id: original._id }, { $set: { "audience.schedules": [otherSchedule(mine[0])], updatedAt: nowIso, updatedBy: actor.name } }, { session });
+            narrowedOriginal = String(original._id);
+          }
+        }
         await versions.insertOne({ _id: versionId(row._id, version), handbookId: row._id, version, title: row.title, body, changeNote: changeNote || (first ? "First version." : ""), important, publishedAt: nowIso, publishedBy: actor.id, publishedByName: actor.name }, { session });
         const next = { status: "Published", version, requiredVersion, publishedAt: nowIso, draftDirty: false, updatedAt: nowIso, updatedBy: actor.name };
         await handbooks.updateOne({ _id: row._id }, { $set: next }, { session });
-        await auditDecision(audit, session, actor, "handbook.published", row._id, { title: row.title, version, important });
-        return { ...adminSummary({ ...row, ...next }), important };
+        await auditDecision(audit, session, actor, "handbook.published", row._id, { title: row.title, version, important, ...(narrowedOriginal ? { narrowedOriginal } : {}) });
+        return { ...adminSummary({ ...row, ...next }), important, narrowedOriginal };
       });
       const invited = published.important ? await sweepInvites({ handbookId: published.id, now }) : 0;
       return { ...published, invited };
+    }
+    if (method === "handbook.duplicate") {
+      // A separate version for one schedule: a draft copy with the same text, batches and rules.
+      const schedule = String(p.schedule || "");
+      if (!(HANDBOOK_SCHEDULES as readonly string[]).includes(schedule)) throw new DomainError("INVALID_REQUEST", "Choose Full-time or Part-time.");
+      return transact(key, actor, { method, params: p }, async session => {
+        const row = await find(session);
+        const schedules: string[] = row.audience?.schedules || [];
+        if (schedules.length === 1 && schedules[0] === schedule) throw new DomainError("CONFLICT", `This handbook is already the ${scheduleName(schedule)} version.`);
+        const existing = await handbooks.findOne({ splitFrom: row._id, "audience.schedules": schedule }, { session });
+        if (existing) return { ...adminSummary(existing), existed: true, originalNarrowed: false };
+        if (await handbooks.countDocuments({}, { session }) >= MAX_HANDBOOKS) throw new DomainError("INVALID_REQUEST", `Keep at most ${MAX_HANDBOOKS} handbooks. Delete or reuse an old one.`);
+        const copy: Row = {
+          _id: `HBK-${randomUUID()}`, title: row.title, summary: row.summary || "", audience: { batches: row.audience?.batches || [], schedules: [schedule] },
+          requireAck: Boolean(row.requireAck), lockWork: Boolean(row.lockWork), draftBody: String(row.draftBody || ""), draftDirty: true,
+          status: "Draft", version: 0, requiredVersion: 0, splitFrom: row._id, createdAt: nowIso, createdBy: actor.name, updatedAt: nowIso, updatedBy: actor.name,
+        };
+        await handbooks.insertOne(copy, { session });
+        // A shared draft becomes the other schedule's version now. A published one keeps both
+        // schedules until this copy is published, so nobody is left without a handbook meanwhile.
+        const originalNarrowed = !schedules.length && row.status !== "Published";
+        if (originalNarrowed) await handbooks.updateOne({ _id: row._id }, { $set: { "audience.schedules": [otherSchedule(schedule)], updatedAt: nowIso, updatedBy: actor.name } }, { session });
+        await auditDecision(audit, session, actor, "handbook.duplicated", copy._id, { title: row.title, from: row._id, schedule, originalNarrowed });
+        return { ...adminSummary(copy), existed: false, originalNarrowed };
+      });
     }
     if (method === "handbook.archive" || method === "handbook.restore" || method === "handbook.delete") {
       const result = await transact(key, actor, { method, params: p }, async session => {
