@@ -74,6 +74,7 @@ Turn it on (a reason is required, and the change is audited) only after a test m
      - `meeting.started`
      - `meeting.ended`
      - `meeting.participant_joined`
+     - `meeting.participant_jbh_joined` (joined before the host; Zoom sends this instead of "joined" while nobody is hosting)
      - `meeting.participant_left`
      - `meeting.participant_joined_waiting_room`
      - `meeting.participant_left_waiting_room`

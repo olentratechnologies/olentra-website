@@ -7,7 +7,13 @@ import { createHash, createHmac, timingSafeEqual } from "node:crypto";
  * - endpoint.url_validation asks us to return plainToken with encryptedToken = hex HMAC-SHA256 of it.
  */
 export const ZOOM_WEBHOOK_MAX_SKEW_MS = 5 * 60_000;
-export const ZOOM_EVENTS = ["meeting.started", "meeting.ended", "meeting.participant_joined", "meeting.participant_left", "meeting.participant_joined_waiting_room", "meeting.participant_left_waiting_room"] as const;
+export const ZOOM_EVENTS = ["meeting.started", "meeting.ended", "meeting.participant_joined", "meeting.participant_jbh_joined", "meeting.participant_left", "meeting.participant_joined_waiting_room", "meeting.participant_left_waiting_room"] as const;
+/**
+ * Joining the meeting: normally participant_joined, but when nobody is hosting yet (join before
+ * host) Zoom sends participant_jbh_joined instead.
+ */
+export const JOIN_EVENTS = ["meeting.participant_joined", "meeting.participant_jbh_joined"];
+export const LEAVE_EVENT = "meeting.participant_left";
 
 const hmac = (secret: string, value: string) => createHmac("sha256", secret).update(value).digest("hex");
 

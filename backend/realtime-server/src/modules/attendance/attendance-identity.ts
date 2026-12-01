@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { ZoomParticipant } from "../zoom/zoom-client";
-import { participantFields } from "../zoom/zoom-webhook";
+import { JOIN_EVENTS, LEAVE_EVENT, participantFields } from "../zoom/zoom-webhook";
 
 /**
  * Turns what Zoom reports into connections (join → leave), and decides who each connection is.
@@ -20,7 +20,7 @@ export type IdentityIndex = { byRegistrant: Map<string, string>; byParticipant: 
 export type Resolution = { applicationId: string | null; guest: boolean };
 export type Identity = { applicationId: string | null; by: "registrant ID" | "Zoom account" | "registered email" | "admin" | null; guest: boolean; groupKey: string };
 
-const JOINED = "meeting.participant_joined", LEFT = "meeting.participant_left";
+const JOINED = new Set(JOIN_EVENTS), LEFT = LEAVE_EVENT;
 const time = (value: string) => { const at = Date.parse(value); return Number.isFinite(at) ? at : NaN; };
 const lower = (value: unknown) => (typeof value === "string" ? value.trim().toLowerCase() : "");
 export const normalizeName = (value: string) => value.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
@@ -35,15 +35,16 @@ export function webhookRows(events: { event: string; eventTs?: number | null; pa
   type Point = { kind: "join" | "leave"; at: number; fields: ReturnType<typeof participantFields> };
   const groups = new Map<string, Point[]>();
   for (const item of events) {
-    if (item.event !== JOINED && item.event !== LEFT) continue;
+    const joining = JOINED.has(item.event);
+    if (!joining && item.event !== LEFT) continue;
     const fields = participantFields(item.payload);
     const key = fields.participantUuid || fields.userId || `${fields.registrantId}|${fields.userName}`;
-    let at = time(item.event === JOINED ? fields.joinTime : fields.leaveTime);
+    let at = time(joining ? fields.joinTime : fields.leaveTime);
     if (!Number.isFinite(at) && typeof item.eventTs === "number") at = item.eventTs;
     if (!fields.meetingUuid || !Number.isFinite(at)) continue;
     const group = `${fields.meetingUuid}\n${key}`;
     if (!groups.has(group)) groups.set(group, []);
-    groups.get(group)!.push({ kind: item.event === JOINED ? "join" : "leave", at, fields });
+    groups.get(group)!.push({ kind: joining ? "join" : "leave", at, fields });
   }
   const rows: ParticipantRow[] = [];
   for (const [group, points] of groups) {

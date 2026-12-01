@@ -141,7 +141,7 @@ function SessionDay({ sessionId, onChanged }) {
           <h2>{day(session.date)} <StatusBadge status={session.status} /> {session.status !== "Scheduled" && session.status !== "Cancelled" && <StatusBadge status={data.final ? "Final" : session.syncStatus === "Requires review" ? "Requires review" : "Provisional"} />}</h2>
           <p className={styles.muted}>
             Scheduled {clock(session.scheduledStartAt)}–{clock(session.scheduledEndAt)} IST{session.actualStartAt ? ` · started ${clock(session.actualStartAt)}` : ""}{session.actualEndAt ? ` · ended ${clock(session.actualEndAt)}` : ""}
-            {!session.scheduled && " · not a scheduled day (doesn't count)"}
+            {!session.scheduled && (session.unscheduledReason === "time" ? " · started outside the scheduled time (doesn't count)" : " · not a scheduled day (doesn't count)")}
           </p>
           <p className={styles.muted}>
             Policy for this day: late after {session.policy.graceMinutes} min · present at {session.policy.minPercent}%{session.policy.minMinutes ? ` and ${session.policy.minMinutes} min` : ""} · {session.policy.required ? "required" : "optional"}

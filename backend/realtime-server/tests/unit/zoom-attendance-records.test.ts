@@ -388,3 +388,30 @@ test("switching the meeting to per-intern dates records that Zoom removed every 
   // The next run registers everyone again, each for their own dates.
   expect(await w.domain.execute("attendance.registrations.sync", { id: series.id }, admin, key())).toMatchObject({ registered: 3 });
 });
+
+test("a join before the host counts as a join", () => {
+  const ana = { participant_uuid: "p-ana", user_name: "Ana", registrant_id: "R-ana" };
+  const rows = webhookRows([
+    { event: "meeting.participant_jbh_joined", eventTs: 1, payload: { object: { id: "1", uuid: "U1", participant: { ...ana, join_time: "2026-12-07T04:25:00Z" } } } },
+    { event: "meeting.participant_left", eventTs: 2, payload: { object: { id: "1", uuid: "U1", participant: { ...ana, leave_time: "2026-12-07T05:00:00Z" } } } },
+  ]);
+  expect(rows.map(row => [row.joinedAt, row.leftAt, row.registrantId])).toEqual([[at("04:25"), at("05:00"), "R-ana"]]);
+});
+
+test("a meeting started hours away from its time doesn't count; one near its time does", async () => {
+  const w = world();
+  await w.createSeries();
+  // Someone tries their link at 12:53 on a meeting day with no session yet: kept, but not counted.
+  await w.send("meeting.started", { uuid: "LATE==", start_time: "2026-12-07T07:23:35Z" });
+  await w.send("meeting.participant_jbh_joined", { uuid: "LATE==", ...person("Ana", { participant_uuid: "p1", registrant_id: "R-ana", join_time: "2026-12-07T07:23:35Z" }) });
+  await w.tick("2026-12-07T07:24:00Z");
+  expect(w.session()).toMatchObject({ date: "2026-12-07", scheduled: false, unscheduledReason: "time", policy: { required: false } });
+  expect(w.records().every(row => row.required === false)).toBe(true);
+  const live = await w.domain.execute("attendance.session", { sessionId: w.session()._id }, admin, "");
+  expect(live.items.find((item: any) => item.applicationId === "ana")).toMatchObject({ connectedNow: true });
+  // The next day's meeting at 10:00 counts.
+  await w.send("meeting.started", { uuid: "ONTIME==", start_time: "2026-12-08T04:31:00Z" });
+  await w.tick("2026-12-08T04:32:00Z");
+  const next = w.store.collection("test_attendance_sessions").rows.find(row => row.date === "2026-12-08")!;
+  expect(next).toMatchObject({ scheduled: true, policy: { required: true } });
+});

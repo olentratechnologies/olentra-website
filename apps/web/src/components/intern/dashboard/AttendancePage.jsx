@@ -18,7 +18,7 @@ const SCOPES = [
   "meeting:read:meeting:admin", "meeting:update:meeting:admin", "meeting:write:registrant:admin", "meeting:read:list_registrants:admin", "meeting:delete:registrant:admin",
   "meeting:read:list_past_instances:admin", "meeting:read:list_past_participants:admin", "report:read:list_meeting_participants:admin",
 ];
-const EVENTS = ["meeting.started", "meeting.ended", "meeting.participant_joined", "meeting.participant_left", "meeting.participant_joined_waiting_room", "meeting.participant_left_waiting_room"];
+const EVENTS = ["meeting.started", "meeting.ended", "meeting.participant_joined", "meeting.participant_jbh_joined", "meeting.participant_left", "meeting.participant_joined_waiting_room", "meeting.participant_left_waiting_room"];
 const DAYS = [["mon", "Mon"], ["tue", "Tue"], ["wed", "Wed"], ["thu", "Thu"], ["fri", "Fri"], ["sat", "Sat"], ["sun", "Sun"]];
 const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", second: "2-digit" }) : "—");
 const errorText = (result, fallback) => (typeof result.error === "string" ? result.error : fallback);

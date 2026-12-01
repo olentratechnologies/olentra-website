@@ -6,7 +6,7 @@ import { createSecretBox, type SecretBox } from "../../shared/secret-box";
 import { isAdmin } from "../access/policy";
 import { auditDecision } from "../audit/decision-audit";
 import { ZoomError, type ZoomClient, type ZoomMeeting } from "../zoom/zoom-client";
-import { maskEmail, participantFields, webhookDedupeKey } from "../zoom/zoom-webhook";
+import { JOIN_EVENTS, maskEmail, participantFields, webhookDedupeKey } from "../zoom/zoom-webhook";
 import { createAttendanceRecords } from "./attendance-records";
 import { coversDate, localDate } from "./attendance-calculator";
 export { coversDate };
@@ -30,7 +30,7 @@ const CLOSED_APPLICATION = ["Withdrawn", "Declined", "Rejected"];
 const MAX_REGISTER_ATTEMPTS_PER_DAY = 2;
 /** An admin re-registering named interns may use Zoom's full daily allowance. */
 const ZOOM_REGISTER_LIMIT_PER_DAY = 3;
-const PARTICIPANT_EVENTS = ["meeting.participant_joined", "meeting.participant_left", "meeting.participant_joined_waiting_room", "meeting.participant_left_waiting_room"];
+const PARTICIPANT_EVENTS = [...JOIN_EVENTS, "meeting.participant_left", "meeting.participant_joined_waiting_room", "meeting.participant_left_waiting_room"];
 
 type Row = Document & { _id: string };
 type Tx = <T>(key: string, actor: Principal | null, input: unknown, fn: (session: ClientSession) => Promise<T>) => Promise<T>;
@@ -461,7 +461,7 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
           match: match ? { applicationId: String(match.applicationId), name: String(match.name || ""), by: viaRegistrant ? "registrant ID" : "registered email" } : null,
         };
       });
-      const joined = items.filter(item => item.event === "meeting.participant_joined");
+      const joined = items.filter(item => JOIN_EVENTS.includes(item.event));
       return {
         series: shapeSeries(row), total: items.length,
         summary: {

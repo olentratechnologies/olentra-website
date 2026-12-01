@@ -5,7 +5,7 @@ import type { SecretBox } from "../../shared/secret-box";
 import { isAdmin } from "../access/policy";
 import { auditDecision } from "../audit/decision-audit";
 import { ZoomError, type ZoomClient } from "../zoom/zoom-client";
-import { maskEmail } from "../zoom/zoom-webhook";
+import { JOIN_EVENTS, LEAVE_EVENT, maskEmail } from "../zoom/zoom-webhook";
 import {
   ATTENDANCE_PERCENT_RULE, CORRECTABLE_STATUSES, addDays, attendanceWindow, coversDate, calculateAttendance, effectiveStatus, isDate, localDate,
   summarizeAttendance, weekdayOf, zonedTime, type AttendanceMetrics, type AttendanceStatus,
@@ -40,8 +40,10 @@ const RECOVERY_EVERY_MS = 30 * MINUTE;
 const GIVE_UP_AFTER_MS = 3 * 60 * MINUTE;
 const SYNC_LEASE_MS = 5 * MINUTE;
 const EVENT_ATTEMPTS = 5;
-const JOINED = "meeting.participant_joined", LEFT = "meeting.participant_left";
-const MEETING_EVENTS = new Set(["meeting.started", "meeting.ended", JOINED, LEFT, "meeting.participant_joined_waiting_room", "meeting.participant_left_waiting_room"]);
+const PARTICIPANT_EVENTS = [...JOIN_EVENTS, LEAVE_EVENT];
+const MEETING_EVENTS = new Set(["meeting.started", "meeting.ended", ...PARTICIPANT_EVENTS, "meeting.participant_joined_waiting_room", "meeting.participant_left_waiting_room"]);
+/** A meeting started this far outside its scheduled time is not that day's stand-up (a test, an extra call). */
+const OUTSIDE_HOURS_MS = 60 * MINUTE;
 const SCHEDULES = ["full_time", "part_time"];
 /** Series are kept in India time; reports default to the last 30 days there. */
 const DEFAULT_TIMEZONE = "Asia/Kolkata";
@@ -96,18 +98,27 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
   // Sessions and expected attendees
   // ---------------------------------------------------------------------------------------------
 
-  /** The session for a series on a local date, created (with its expected-attendee snapshot) if missing. */
-  async function ensureSession(row: Row, date: string) {
+  /**
+   * The session for a series on a local date, created (with its expected-attendee snapshot) if
+   * missing. A session first seen through Zoom (`startedAt`) counts only if that meeting began
+   * near the scheduled time on a scheduled day; one started hours away from it (someone trying
+   * their link in the afternoon) is kept but doesn't count for anyone.
+   */
+  async function ensureSession(row: Row, date: string, startedAt?: number | null) {
     const _id = sessionIdOf(row._id, date);
     const existing = await sessions.findOne({ _id });
     if (existing) return existing;
     const start = zonedTime(date, row.startTime, row.timezone), nowIso = now().toISOString();
-    const scheduled = (row.days || []).includes(weekdayOf(date));
+    const end = start + row.durationMinutes * MINUTE;
+    const scheduledDay = (row.days || []).includes(weekdayOf(date));
+    const outsideHours = startedAt != null && (startedAt < start - OUTSIDE_HOURS_MS || startedAt > end + OUTSIDE_HOURS_MS);
+    const scheduled = scheduledDay && !outsideHours;
     const doc: Row = {
       _id, seriesId: row._id, date, title: row.title, zoomMeetingId: row.zoomMeetingId, timezone: row.timezone, startTime: row.startTime, durationMinutes: row.durationMinutes,
       scheduledStartAt: iso(start), scheduledEndAt: iso(start + row.durationMinutes * MINUTE),
       // The policy is copied so later edits never change this day's result.
       policy: { ...row.policy, required: Boolean(row.policy?.required) && scheduled }, scheduled,
+      unscheduledReason: scheduled ? null : !scheduledDay ? "day" : "time",
       status: "Scheduled", cancel: null, actualStartAt: null, actualEndAt: null,
       syncStatus: "Pending", syncAttempts: 0, syncBaseAt: null, nextSyncAt: null, syncLeaseUntil: null, lastSyncAt: null, syncMessage: null, syncLog: [],
       counts: null, unresolvedCount: 0, createdAt: nowIso, updatedAt: nowIso,
@@ -149,8 +160,9 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
       const session = await sessions.findOne({ _id: known.sessionId });
       if (session) return session;
     }
-    const date = localDate(parse(at) ?? now().getTime(), row.timezone);
-    const session = await ensureSession(row, date);
+    const startedMs = parse(at) ?? now().getTime();
+    const date = localDate(startedMs, row.timezone);
+    const session = await ensureSession(row, date, startedMs);
     await instances.updateOne({ _id: uuid }, { $setOnInsert: { sessionId: session._id, seriesId: row._id, startedAt: null, endedAt: null, createdAt: now().toISOString() } }, { upsert: true });
     return session;
   }
@@ -325,7 +337,7 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
   async function liveRows(session: Row) {
     const uuids = (await instances.find({ sessionId: session._id }).toArray()).map(item => item._id);
     if (!uuids.length) return [];
-    return webhookRows(await events.find({ meetingUuid: { $in: uuids }, event: { $in: [JOINED, LEFT] } }).toArray() as any);
+    return webhookRows(await events.find({ meetingUuid: { $in: uuids }, event: { $in: PARTICIPANT_EVENTS } }).toArray() as any);
   }
 
   /** Zoom's participant list for one instance, from the past-meetings API (or the report API if that's not allowed). */
@@ -539,7 +551,7 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
 
   const shapeSession = (session: Row) => ({
     id: session._id, seriesId: session.seriesId, date: session.date, title: session.title, scheduledStartAt: session.scheduledStartAt, scheduledEndAt: session.scheduledEndAt,
-    durationMinutes: session.durationMinutes, actualStartAt: session.actualStartAt || null, actualEndAt: session.actualEndAt || null, scheduled: session.scheduled !== false,
+    durationMinutes: session.durationMinutes, actualStartAt: session.actualStartAt || null, actualEndAt: session.actualEndAt || null, scheduled: session.scheduled !== false, unscheduledReason: session.unscheduledReason || null,
     status: session.status, cancel: session.cancel || null, policy: session.policy, syncStatus: session.syncStatus, syncAttempts: session.syncAttempts || 0,
     nextSyncAt: session.nextSyncAt || null, lastSyncAt: session.lastSyncAt || null, syncMessage: session.syncMessage || null, finalizedAt: session.finalizedAt || null,
     counts: session.counts || null, calculatedCounts: session.calculatedCounts || null, unresolvedCount: session.unresolvedCount || 0,
