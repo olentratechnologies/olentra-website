@@ -1,0 +1,435 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Archive, ArrowDown, ArrowLeft, ArrowUp, Eye, History, PenLine, Plus, RotateCcw, Save, Send, Trash2, Undo2, X } from "lucide-react";
+import { useDashboard } from "./DashboardProvider";
+import { useInternQuery } from "../useInternQuery";
+import QueryStatus from "./QueryStatus";
+import { Button, Modal, PageHeader, Panel, Tabs } from "./DashboardUI";
+import { hasStaffPermission } from "./staffAccess";
+import { RoleStatusChips } from "./RolesPage";
+import ReferenceArt from "../ReferenceArt";
+import RoleCard from "../RoleCard";
+import { DEFAULT_ACCENT, ROLE_ART, ROLE_LIMITS, RoleContentError, normalizeRoleContent, rolePublishProblem } from "@/lib/intern/roles.mjs";
+import internStyles from "../intern.module.css";
+import common from "./pages.module.css";
+import styles from "./roles.module.css";
+
+const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) : "—");
+const ACCENTS = [
+  { value: DEFAULT_ACCENT, label: "Olentra blue (standard)" },
+  { value: "#7c3aed", label: "Violet" },
+  { value: "#0f9d8a", label: "Teal" },
+  { value: "#e0662f", label: "Orange" },
+  { value: "#d6336c", label: "Rose" },
+  { value: "#15803d", label: "Green" },
+  { value: "#334155", label: "Slate" },
+];
+const ART_LABELS = { book: "Book", trophy: "Trophy", bulb: "Idea", rocket: "Rocket", star: "Star", chip: "Chip", growth: "Growth", plane: "Plane", diamond: "Diamond" };
+const TABS = [
+  { id: "card", label: "Card" },
+  { id: "lists", label: "Benefits & skills" },
+  { id: "history", label: "History" },
+];
+/** Which tab holds the field a validation message is about. */
+const tabFor = (field = "") => (/^(benefits|paidBenefits|workAreas|skills)/.test(field) ? "lists" : "card");
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/** One role: edit the draft, preview it as visitors see it, publish, and manage its live settings. */
+export default function RoleEditor({ roleId }) {
+  const query = useInternQuery("program.get", { id: roleId });
+  const role = query.data;
+  return (
+    <div className={common.page}>
+      <Link href="/intern/dashboard/roles" className={styles.back}><ArrowLeft size={15} /> All internship roles</Link>
+      {!role && <QueryStatus query={query} label="role" />}
+      {role && <RoleWorkspace key={role.id} role={role} refresh={query.refresh} />}
+    </div>
+  );
+}
+
+function RoleWorkspace({ role, refresh }) {
+  const { account, commands, notify, data } = useDashboard();
+  const router = useRouter();
+  const can = (permission) => hasStaffPermission(account, permission);
+  const archived = role.status === "archived";
+  const canEdit = can("programs.edit") && !archived;
+  const canPublish = can("programs.publish");
+  const isAdmin = account?.staffRole === "admin";
+
+  // `base` is the draft as last saved by anyone; `form` is this person's edits on top of it.
+  const [base, setBase] = useState({ version: role.version, draft: role.draft });
+  const [form, setForm] = useState(role.draft);
+  const [tab, setTab] = useState("card");
+  const [mode, setMode] = useState("edit");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState(null);
+  const [publishing, setPublishing] = useState(false);
+  const dirty = !same(form, base.draft);
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  // Someone else saved meanwhile: adopt it if nothing is being edited here, otherwise say so.
+  const changedElsewhere = role.version !== base.version && dirty;
+  useEffect(() => {
+    if (role.version === base.version || dirtyRef.current) return;
+    setBase({ version: role.version, draft: role.draft });
+    setForm(role.draft);
+  }, [role.version, role.draft, base.version]);
+  useEffect(() => {
+    if (!dirty) return undefined;
+    const warn = (event) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  const set = (field) => (value) => { setForm((current) => ({ ...current, [field]: value })); setProblem(null); };
+  const setLabel = (field) => (value) => { setForm((current) => ({ ...current, labels: { ...current.labels, [field]: value } })); setProblem(null); };
+  const adopt = (saved) => { setBase({ version: saved.version, draft: saved.draft }); setForm(saved.draft); };
+  const fail = (result, fallback) => {
+    const message = result.error || fallback;
+    setProblem({ message, conflict: result.errorCode === "CONFLICT" && /Someone else/.test(message) });
+    notify(message);
+  };
+
+  function validated() {
+    try { return normalizeRoleContent(form); }
+    catch (error) {
+      if (!(error instanceof RoleContentError)) throw error;
+      setProblem({ message: error.message, field: error.field });
+      setTab(tabFor(error.field)); setMode("edit");
+      return null;
+    }
+  }
+  async function save({ quiet = false } = {}) {
+    const draft = validated();
+    if (!draft) return null;
+    setBusy(true);
+    try {
+      const result = await commands.programCommand("program.saveDraft", { id: role.id, expectedVersion: base.version, draft });
+      if (!result.ok) { fail(result, "Couldn’t save the draft."); return null; }
+      adopt(result.data);
+      if (!quiet) notify(role.status === "published" ? "Draft saved. Publish it to update the careers page." : "Draft saved. Nobody can see it until you publish it.");
+      void refresh();
+      return result.data;
+    } finally { setBusy(false); }
+  }
+  async function openPublish() {
+    const draft = validated();
+    if (!draft) return;
+    const blocker = rolePublishProblem(draft);
+    if (blocker) { setProblem({ message: blocker.message, field: blocker.field }); setTab(tabFor(blocker.field)); setMode("edit"); return; }
+    if (dirty && !(await save({ quiet: true }))) return;
+    setPublishing(true);
+  }
+  async function lifecycle(action) {
+    const prompts = {
+      discard: "Throw away the unpublished changes? The draft goes back to what’s published now.",
+      archive: "Archive this role? It disappears from the careers page and stops accepting applications. Its applications, interns and history are kept, and you can restore it later.",
+      unarchive: "Restore this role? It comes back as it was, but stays closed to applications until you switch them on.",
+      delete: "Delete this draft role? It has never been published and has no applications. This can’t be undone.",
+    };
+    if (!window.confirm(prompts[action])) return;
+    setBusy(true);
+    try {
+      const method = { discard: "program.discardDraft", archive: "program.archive", unarchive: "program.unarchive", delete: "program.delete" }[action];
+      const result = await commands.programCommand(method, action === "delete" ? { id: role.id } : { id: role.id, expectedVersion: base.version });
+      if (!result.ok) { fail(result, "Couldn’t update the role."); return; }
+      notify({ discard: "Unpublished changes discarded.", archive: "Role archived.", unarchive: "Role restored. Switch on applications when you’re ready.", delete: "Draft role deleted." }[action]);
+      if (action === "delete") { router.push("/intern/dashboard/roles"); return; }
+      if (result.data.draft) adopt(result.data);
+      else setBase((current) => ({ ...current, version: result.data.version }));
+      void refresh();
+    } finally { setBusy(false); }
+  }
+  async function restore(revision) {
+    if (!window.confirm(`Copy revision ${revision} into the draft?${dirty ? " Your unsaved changes here will be replaced." : ""} Nothing changes on the careers page until you publish.`)) return;
+    setBusy(true);
+    try {
+      const result = await commands.programCommand("program.restore", { id: role.id, expectedVersion: base.version, revision });
+      if (!result.ok) { fail(result, "Couldn’t restore that revision."); return; }
+      adopt(result.data);
+      setTab("card");
+      notify(`Revision ${revision} copied into the draft. Check it, then publish.`);
+      void refresh();
+    } finally { setBusy(false); }
+  }
+
+  const program = { fee: role.fee, stipend: role.stipend, enabled: role.enabled };
+  const duration = (data.settings.duration || "2 months").replace(/\bcalendar\s+/gi, "").trim();
+  const description = role.status === "draft" ? "Draft: only staff can see this role. Publish it to add it to the careers page."
+    : archived ? "Archived: not on the careers page and not accepting applications."
+      : `On the careers page since ${when(role.publishedAt)}${role.publishedBy ? ` (published by ${role.publishedBy})` : ""}.`;
+
+  return (
+    <>
+      <PageHeader title={form.name || role.name} description={description}>
+        {canEdit && <Button variant="secondary" onClick={() => void save()} disabled={busy || !dirty}><Save size={16} /> {busy ? "Saving…" : "Save draft"}</Button>}
+        {canPublish && !archived && <Button onClick={() => void openPublish()} disabled={busy || (!dirty && role.status === "published" && !role.hasUnpublishedChanges)}><Send size={16} /> Publish…</Button>}
+      </PageHeader>
+      {changedElsewhere && (
+        <p className={styles.notice} data-tone="warning" role="alert">
+          Someone else saved this role while you were editing. Saving now would be refused.
+          <Button variant="secondary" onClick={() => { adopt(role); setProblem(null); }}>Load their version (drops your edits)</Button>
+        </p>
+      )}
+      {problem && !changedElsewhere && (
+        <p className={styles.notice} data-tone={problem.conflict ? "warning" : "danger"} role="alert">
+          {problem.message}
+          {problem.conflict && <Button variant="secondary" onClick={() => void refresh().then(() => setProblem(null))}>Reload</Button>}
+          <button type="button" className={styles.linkButton} onClick={() => setProblem(null)} aria-label="Dismiss"><X size={14} /></button>
+        </p>
+      )}
+      <div className={styles.layout}>
+        <div className={styles.main}>
+          <div className={styles.toolbar}>
+            <Tabs items={TABS.map((item) => item.id === "history" ? { ...item, count: role.revisions.length } : item)} value={tab} onChange={(value) => { setTab(value); if (value === "history") setMode("edit"); }} label="Role sections" />
+            {tab !== "history" && (
+              <div className={styles.modeTabs} role="tablist" aria-label="Editor mode">
+                <button type="button" role="tab" aria-selected={mode === "edit"} onClick={() => setMode("edit")}><PenLine size={14} /> Edit</button>
+                <button type="button" role="tab" aria-selected={mode === "preview"} onClick={() => setMode("preview")}><Eye size={14} /> Preview</button>
+              </div>
+            )}
+          </div>
+          {tab === "history" ? (
+            <RoleHistory role={role} canRestore={canEdit} busy={busy} onRestore={(revision) => void restore(revision)} />
+          ) : mode === "preview" ? (
+            <Panel>
+              <p className={styles.muted}>How this card looks on the careers page{role.status === "published" ? " once you publish these changes" : " after you publish it"}. Stipend and fee are the live values.</p>
+              <div className={`${internStyles.previewScope} ${styles.previewFrame}`}>
+                <RoleCard content={form} program={program} duration={duration} showApply onApply={(event) => event.preventDefault()} />
+              </div>
+            </Panel>
+          ) : tab === "card" ? (
+            <CardFields form={form} set={set} setLabel={setLabel} disabled={!canEdit} invalid={problem?.field} />
+          ) : (
+            <ListFields form={form} set={set} disabled={!canEdit} invalid={problem?.field} />
+          )}
+        </div>
+        <aside className={styles.side}>
+          <Panel>
+            <h2 className={styles.sideTitle}>Status</h2>
+            <RoleStatusChips role={{ ...role, hasUnpublishedChanges: role.hasUnpublishedChanges || dirty }} />
+            <dl className={`${styles.facts} ${styles.spaced}`}>
+              <div><dt>Web address</dt><dd>/careers/intern/{role.id}</dd></div>
+              <div><dt>Published revision</dt><dd>{role.publishedRevision || "Not yet"}</dd></div>
+              <div><dt>Last saved</dt><dd>{when(role.updatedAt)}</dd></div>
+              <div><dt>Applications</dt><dd>{role.applications.toLocaleString("en-IN")}</dd></div>
+              <div><dt>Active interns</dt><dd>{role.interns.toLocaleString("en-IN")}</dd></div>
+            </dl>
+            {dirty && <p className={`${styles.muted} ${styles.spaced}`}>You have unsaved changes.</p>}
+            <div className={styles.sideActions}>
+              {canEdit && role.status === "published" && (role.hasUnpublishedChanges || dirty) && <Button variant="ghost" onClick={() => dirty && !role.hasUnpublishedChanges ? adopt({ version: base.version, draft: base.draft }) : void lifecycle("discard")} disabled={busy}><Undo2 size={16} /> Discard unpublished changes</Button>}
+              {canPublish && (archived
+                ? <Button variant="secondary" onClick={() => void lifecycle("unarchive")} disabled={busy}><RotateCcw size={16} /> Restore role</Button>
+                : <Button variant="ghost" onClick={() => void lifecycle("archive")} disabled={busy}><Archive size={16} /> Archive role</Button>)}
+              {isAdmin && !role.publishedRevision && <Button variant="ghost" onClick={() => void lifecycle("delete")} disabled={busy || role.applications > 0}><Trash2 size={16} /> Delete draft role</Button>}
+            </div>
+          </Panel>
+          <LiveSettings role={role} canChange={canPublish && !archived} onSaved={refresh} />
+        </aside>
+      </div>
+      {publishing && <PublishDialog role={role} version={base.version} onClose={() => setPublishing(false)} onPublished={(saved) => { adopt(saved); void refresh(); }} />}
+    </>
+  );
+}
+
+function Field({ label, hint, value, max, invalid, multiline = false, ...props }) {
+  const Input = multiline ? "textarea" : "input";
+  return (
+    <label className={styles.field} data-invalid={invalid || undefined}>
+      <span className={styles.fieldTop}>{label}{max && <span className={styles.counter} data-over={value.length > max}>{value.length}/{max}</span>}</span>
+      <Input value={value} {...props} />
+      {hint && <small>{hint}</small>}
+    </label>
+  );
+}
+
+function CardFields({ form, set, setLabel, disabled, invalid }) {
+  return (
+    <Panel className={styles.form}>
+      <Field label="Role name" value={form.name} max={ROLE_LIMITS.name} invalid={invalid === "name"} disabled={disabled} onChange={(event) => set("name")(event.target.value)} hint="The card’s heading and the name on applications, offers and certificates. Applications already received keep the name they applied under." />
+      <Field label="Summary" multiline rows={3} value={form.summary} max={ROLE_LIMITS.summary} invalid={invalid === "summary"} disabled={disabled} onChange={(event) => set("summary")(event.target.value)} hint="One or two sentences under the name." />
+      <div className={styles.twoCol}>
+        <Field label="Button label" value={form.ctaLabel} max={ROLE_LIMITS.ctaLabel} invalid={invalid === "ctaLabel"} disabled={disabled} onChange={(event) => set("ctaLabel")(event.target.value)} hint="Shown while the role accepts applications." />
+      </div>
+      <h3 className={styles.groupTitle}>Program details</h3>
+      <p className={styles.groupHint}>Duration, stipend and fee fill in automatically. Leave a line empty to hide it.</p>
+      <div className={styles.threeCol}>
+        <Field label="Work mode" value={form.labels?.workMode || ""} max={ROLE_LIMITS.label} invalid={invalid === "labels.workMode"} disabled={disabled} placeholder="100% remote" onChange={(event) => setLabel("workMode")(event.target.value)} />
+        <Field label="Schedule" value={form.labels?.schedule || ""} max={ROLE_LIMITS.label} invalid={invalid === "labels.schedule"} disabled={disabled} placeholder="Part-time/full-time" onChange={(event) => setLabel("schedule")(event.target.value)} />
+        <Field label="Certificate" value={form.labels?.certificate || ""} max={ROLE_LIMITS.label} invalid={invalid === "labels.certificate"} disabled={disabled} placeholder="Free" onChange={(event) => setLabel("certificate")(event.target.value)} />
+      </div>
+      <h3 className={styles.groupTitle}>Look</h3>
+      <div className={styles.field}>
+        Illustration
+        <div className={styles.artChoices} role="group" aria-label="Illustration">
+          {ROLE_ART.map((name) => (
+            <button key={name} type="button" aria-pressed={form.art === name} disabled={disabled} onClick={() => set("art")(name)}>
+              <ReferenceArt name={name} />
+              {ART_LABELS[name] || name}
+            </button>
+          ))}
+        </div>
+        <small>Uploaded cover images and photos come with the media library.</small>
+      </div>
+      <div className={styles.field}>
+        Accent colour
+        <div className={styles.swatches} role="group" aria-label="Accent colour">
+          {ACCENTS.map((accent) => (
+            <button key={accent.value} type="button" title={accent.label} aria-label={accent.label} aria-pressed={form.accent === accent.value} disabled={disabled} style={{ background: accent.value }} onClick={() => set("accent")(accent.value)} />
+          ))}
+          <label>Custom <input type="color" value={form.accent || DEFAULT_ACCENT} disabled={disabled} onChange={(event) => set("accent")(event.target.value)} /></label>
+        </div>
+        <small>Tints the card and colours its button. Olentra blue keeps the standard look.</small>
+      </div>
+    </Panel>
+  );
+}
+
+function ListFields({ form, set, disabled, invalid }) {
+  return (
+    <Panel className={styles.form}>
+      <TextList label="What you’ll gain" hint="Shown for every intern in this role." items={form.benefits} onChange={set("benefits")} disabled={disabled} invalid={invalid} field="benefits" placeholder="e.g. Receive mentorship and project feedback" />
+      <TextList label="Extra benefits when the role pays a stipend" hint="Added to the list above only while the stipend is more than ₹0." items={form.paidBenefits} onChange={set("paidBenefits")} disabled={disabled} invalid={invalid} field="paidBenefits" placeholder="e.g. Earn a monthly stipend" />
+      <TextList label="What you’ll work on" items={form.workAreas} onChange={set("workAreas")} disabled={disabled} invalid={invalid} field="workAreas" placeholder="e.g. Prospecting and qualifying new leads" />
+      <TextList label="Helpful skills" hint="Shown as optional skills." items={form.skills} onChange={set("skills")} disabled={disabled} invalid={invalid} field="skills" placeholder="e.g. Confident spoken English" />
+    </Panel>
+  );
+}
+
+/** A short list of one-line items: add, edit, reorder and remove. */
+function TextList({ label, hint, items = [], onChange, disabled, invalid, field, placeholder }) {
+  const max = ROLE_LIMITS.listItems;
+  const update = (index, value) => onChange(items.map((item, at) => (at === index ? value : item)));
+  const move = (index, delta) => { const next = [...items]; const [item] = next.splice(index, 1); next.splice(index + delta, 0, item); onChange(next); };
+  return (
+    <fieldset className={`${styles.list} ${styles.bare}`}>
+      <legend className={styles.groupTitle}>{label}</legend>
+      {hint && <p className={`${styles.groupHint} ${styles.flush}`}>{hint}</p>}
+      {items.map((item, index) => (
+        <div key={index} className={styles.listRow}>
+          <label className={styles.field} data-invalid={invalid === `${field}.${index}` || undefined}>
+            <span className={styles.srOnly}>{label}, item {index + 1}</span>
+            <input value={item} maxLength={ROLE_LIMITS.listItem} placeholder={placeholder} disabled={disabled} onChange={(event) => update(index, event.target.value)} />
+          </label>
+          <span className={styles.rowTools}>
+            <button type="button" onClick={() => move(index, -1)} disabled={disabled || index === 0} aria-label={`Move item ${index + 1} up`}><ArrowUp size={15} /></button>
+            <button type="button" onClick={() => move(index, 1)} disabled={disabled || index === items.length - 1} aria-label={`Move item ${index + 1} down`}><ArrowDown size={15} /></button>
+            <button type="button" onClick={() => onChange(items.filter((_, at) => at !== index))} disabled={disabled} aria-label={`Remove item ${index + 1}`}><X size={15} /></button>
+          </span>
+        </div>
+      ))}
+      <div className={styles.listFoot}>
+        <Button variant="secondary" onClick={() => onChange([...items, ""])} disabled={disabled || items.length >= max}><Plus size={15} /> Add</Button>
+        <span className={styles.counter}>{items.length}/{max}</span>
+      </div>
+    </fieldset>
+  );
+}
+
+function RoleHistory({ role, canRestore, busy, onRestore }) {
+  if (!role.revisions.length) {
+    return <Panel><p className={styles.muted}>Nothing published yet. Each time you publish, the version that went live is kept here, and you can copy any of them back into the draft.</p></Panel>;
+  }
+  return (
+    <Panel>
+      <ol className={styles.history}>
+        {role.revisions.map((entry) => (
+          <li key={entry.revision}>
+            <div>
+              <strong><History size={14} className={styles.inlineIcon} /> Revision {entry.revision}{entry.revision === role.publishedRevision ? " · live" : ""}</strong>
+              <p>{when(entry.publishedAt)}{entry.publishedBy ? ` · ${entry.publishedBy}` : ""}{entry.note ? ` · “${entry.note}”` : ""}</p>
+            </div>
+            {canRestore && <Button variant="secondary" onClick={() => onRestore(entry.revision)} disabled={busy}><RotateCcw size={15} /> Copy into draft</Button>}
+          </li>
+        ))}
+      </ol>
+    </Panel>
+  );
+}
+
+/** Fee, stipend and the applications switch: these apply immediately, not through the draft. */
+function LiveSettings({ role, canChange, onSaved }) {
+  const { commands, notify } = useDashboard();
+  const [fee, setFee] = useState(role.fee ?? "");
+  const [stipend, setStipend] = useState(role.stipend ?? "");
+  const [enabled, setEnabled] = useState(Boolean(role.enabled));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => { setFee(role.fee ?? ""); setStipend(role.stipend ?? ""); setEnabled(Boolean(role.enabled)); }, [role.fee, role.stipend, role.enabled]);
+  const changed = String(fee) !== String(role.fee ?? "") || String(stipend) !== String(role.stipend ?? "") || enabled !== Boolean(role.enabled);
+  const draft = role.status === "draft";
+  async function save(event) {
+    event.preventDefault();
+    if (fee === "" || stipend === "" || !Number.isSafeInteger(Number(fee)) || Number(fee) < 0 || !Number.isSafeInteger(Number(stipend)) || Number(stipend) < 0) { setError("Enter a whole amount of ₹0 or more for both."); return; }
+    if (enabled && !role.enabled && !window.confirm(`Start accepting applications for ${role.name}? It shows an Apply button on the careers page straight away (while internship applications are open).`)) return;
+    setBusy(true); setError("");
+    try {
+      const result = await commands.configureProgram({ programId: role.id, fee: Number(fee), stipend: Number(stipend), enabled });
+      if (!result.ok) { setError(result.error || "Couldn’t save."); return; }
+      notify(`${role.name}: applications ${enabled ? "open" : "closed"}, stipend and fee saved.`);
+      await onSaved();
+    } finally { setBusy(false); }
+  }
+  return (
+    <Panel>
+      <form className={styles.form} onSubmit={(event) => void save(event)}>
+        <div>
+          <h2 className={styles.sideTitle}>Applications and pay</h2>
+          <p className={styles.muted}>These change the careers page as soon as you save; they don’t wait for publishing.</p>
+        </div>
+        <label className={styles.field}>Monthly stipend (₹)
+          <input type="number" min="0" step="1" inputMode="numeric" value={stipend} disabled={!canChange} onChange={(event) => setStipend(event.target.value)} />
+        </label>
+        <label className={styles.field}>Program fee charged to the applicant (₹)
+          <input type="number" min="0" step="1" inputMode="numeric" value={fee} disabled={!canChange} onChange={(event) => setFee(event.target.value)} />
+        </label>
+        <label className={styles.checkRow}>
+          <input type="checkbox" checked={enabled} disabled={!canChange || (draft && !enabled)} onChange={(event) => setEnabled(event.target.checked)} />
+          Accept applications for this role
+        </label>
+        {draft && <small className={styles.muted}>Publish the role before opening it to applicants.</small>}
+        {error && <p className={styles.error} role="alert">{error}</p>}
+        {canChange && <Button type="submit" disabled={busy || !changed}>{busy ? "Saving…" : "Save"}</Button>}
+      </form>
+    </Panel>
+  );
+}
+
+function PublishDialog({ role, version, onClose, onPublished }) {
+  const { commands, notify } = useDashboard();
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const first = !role.publishedRevision;
+  const summary = useMemo(() => first
+    ? `${role.draftName || role.name} will appear on the careers page${role.enabled ? " and accept applications" : ". It won’t accept applications until you switch them on"}.`
+    : `The careers page will show these changes as revision ${role.publishedRevision + 1}. You can copy an older revision back at any time.`, [first, role]);
+  async function publish(event) {
+    event.preventDefault();
+    setBusy(true); setError("");
+    try {
+      const result = await commands.programCommand("program.publish", { id: role.id, expectedVersion: version, note: note.trim() });
+      if (!result.ok) { setError(result.error || "Couldn’t publish."); return; }
+      notify(first ? `${result.data.name} is now on the careers page.` : `Revision ${result.data.publishedRevision} is live.`);
+      onPublished(result.data);
+      onClose();
+    } finally { setBusy(false); }
+  }
+  return (
+    <Modal open onOpenChange={(open) => { if (!open) onClose(); }} title={first ? "Publish this role" : "Publish changes"} description={summary}>
+      <form className={styles.form} onSubmit={(event) => void publish(event)}>
+        <label className={styles.field}>What changed <small>(optional, kept in the history)</small>
+          <input value={note} maxLength={500} placeholder={first ? "First version" : "e.g. Updated the stipend benefits"} onChange={(event) => setNote(event.target.value)} />
+        </label>
+        {error && <p className={styles.error} role="alert">{error}</p>}
+        <div className={common.actions}>
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button type="submit" disabled={busy}><Send size={15} /> {busy ? "Publishing…" : "Publish"}</Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

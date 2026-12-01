@@ -1,7 +1,7 @@
 const dashboardTitles = Object.freeze({
   applications: "Applications", analytics: "Analytics", interns: "Interns",
   projects: "Projects", teams: "Teams", certificates: "Certificates", settings: "Settings",
-  staff: "Staff & Roles", attendance: "Attendance", "test-accounts": "Test Accounts", handbook: "Handbook", assignments: "Assignments",
+  staff: "Staff & Roles", attendance: "Attendance", "test-accounts": "Test Accounts", handbook: "Handbook", assignments: "Assignments", roles: "Internship roles",
 });
 const portalTitles = Object.freeze({
   application: "My Application", onboarding: "Onboarding", projects: "My Projects",
@@ -18,6 +18,7 @@ export function workspacePageTitle(pathname) {
   if (workspace === "dashboard") {
     if (page === "applications" && detail) return "Application details";
     if (page === "teams" && detail) return "Team details";
+    if (page === "roles" && detail) return "Role editor";
     return page ? dashboardTitles[page] || "Workspace" : "Dashboard";
   }
   if (workspace === "portal") {

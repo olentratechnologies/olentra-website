@@ -17,6 +17,10 @@ import {
   X,
 } from "lucide-react";
 import ApplicationLaunch from "./ApplicationLaunch";
+import ReferenceArt from "./ReferenceArt";
+import RoleCard from "./RoleCard";
+import useRoleCatalog from "./useRoleCatalog";
+import { rolesForPrograms } from "@/lib/intern/roles.mjs";
 import LaunchAnimation from "./LaunchAnimation";
 import LoadingIndicator from "@olentra/ui/LoadingIndicator";
 import { useInternship } from "./InternshipProvider";
@@ -36,53 +40,8 @@ import { Feature, useSiteFeatures } from "@olentra/site-features/react";
 import { DRAFT_FIELDS, clearApplyDraft, readApplyDraft, writeApplyDraft } from "@/lib/intern/apply-draft.mjs";
 import { INTERNSHIP_OPPORTUNITIES } from "@/lib/intern/opportunities.mjs";
 
-const ART_SOURCE = "/images/intern/reference-art.png";
 const MAX_RESUME_BYTES = 5 * 1024 * 1024;
 
-// Source coordinates retain the supplied artwork without baking UI into an image.
-const artwork = {
-  hero: [595, 60, 570, 310],
-  book: [391, 488, 197, 176],
-  trophy: [946, 488, 182, 176],
-  users: [108, 830, 39, 38],
-  rocket: [238, 830, 39, 38],
-  star: [367, 830, 39, 38],
-  benefitRocket: [99, 1054, 38, 39],
-  benefitUsers: [215, 1054, 38, 39],
-  chip: [329, 1054, 38, 39],
-  growth: [448, 1054, 39, 39],
-  bulb: [885, 817, 56, 60],
-  plane: [579, 1003, 39, 37],
-  diamond: [65, 986, 27, 27],
-  bars: [65, 755, 27, 29],
-};
-
-const commonTrackBenefits = [
-  "Gain practical project experience",
-  "Receive mentorship and project feedback",
-  "Learn from experienced professionals",
-  "Build practical software engineering skills",
-  "Access to AI tools, including Claude, Codex, and Gemini",
-];
-
-const paidTrackBenefits = [
-  "Earn a monthly stipend",
-  "Contribute to live company projects",
-  "Collaborate with the development team",
-  "Access premium AI and development tools",
-];
-
-const tracks = [
-  {
-    id: "software-engineer",
-    name: "Software Engineer Intern",
-    subtitle: "Internship program",
-    description:
-      "Build production-minded software and AI-powered products through hands-on engineering, mentorship, and real-world projects.",
-    art: "book",
-    cta: "Apply now",
-  },
-];
 const WORK_MODE = "100% remote";
 const SCHEDULE = "Part-time/full-time";
 
@@ -92,26 +51,6 @@ const benefits = [
   { art: "chip", lines: ["AI-powered", "tools"] },
   { art: "growth", lines: ["Career", "development"] },
 ];
-
-function ReferenceArt({ name, className = "" }) {
-  return (
-    <svg
-      viewBox={artwork[name].join(" ")}
-      className={`${styles.referenceArt} ${className}`}
-      preserveAspectRatio="xMidYMid meet"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <image href={ART_SOURCE} width="1199" height="1312" />
-      {name === "hero" && (
-        <g transform="rotate(-10 817 185)">
-          {/* Cover the reference mark to keep the laptop unbranded. */}
-          <rect x="807" y="174" width="21" height="23" rx="6" fill="#30369d" />
-        </g>
-      )}
-    </svg>
-  );
-}
 
 function BackgroundWaves() {
   return (
@@ -187,10 +126,11 @@ export default function InternLanding({ inviteToken = "" }) {
   const inviteMode = Boolean(inviteToken);
   const inviteValid = invite?.status === "valid";
   const opportunities = data.opportunities || INTERNSHIP_OPPORTUNITIES;
-  const workAreas = opportunities.workAreas || INTERNSHIP_OPPORTUNITIES.workAreas;
-  const helpfulSkills = opportunities.helpfulSkills || INTERNSHIP_OPPORTUNITIES.helpfulSkills;
   const internshipDuration = (data.settings.duration || opportunities.duration || INTERNSHIP_OPPORTUNITIES.duration).replace(/\bcalendar\s+/gi, "").trim();
-  const visibleTracks = tracks.filter((track) => matchesCompensationMode(data.programs.find((program) => program.id === track.id), data.settings.compensationMode));
+  // Published roles, with their text from the role catalog and live fee, stipend and switch from the snapshot.
+  const catalog = useRoleCatalog();
+  const roles = useMemo(() => rolesForPrograms(data.programs, catalog?.roles), [data.programs, catalog]);
+  const visibleRoles = roles.filter((role) => matchesCompensationMode(role.program, data.settings.compensationMode));
   const availablePrograms = useMemo(() => data.programs.filter((program) => inviteMode ? isProgramOpenToInvite(program, data.settings) : isProgramAvailable(program, data.settings)), [data.programs, data.settings, inviteMode]);
   const availableTrackIds = useMemo(() => availablePrograms.map((program) => program.id), [availablePrograms]);
   const soleAvailableProgram = availablePrograms.length === 1 ? availablePrograms[0] : null;
@@ -667,85 +607,17 @@ export default function InternLanding({ inviteToken = "" }) {
           data-theme="light"
           aria-label="Internship opportunities"
         >
-          {visibleTracks.length ? <div className={styles.trackGrid}>
-            {visibleTracks.map((track) => {
-              const program = data.programs.find((item) => item.id === track.id);
-              const trackBenefits = program?.stipend > 0 ? [...commonTrackBenefits, ...paidTrackBenefits] : commonTrackBenefits;
-              return (
-              <article
-                key={track.id}
-                className={styles.trackCard}
-              >
-                <header className={styles.trackHeader}>
-                  <ReferenceArt name={track.art} className={styles.trackArt} />
-                  <div className={styles.trackIntro}>
-                    <h2>{track.name}</h2>
-                    <p>{track.description}</p>
-                    {canApply && availableTrackIds.includes(track.id) && (
-                      <a href="#internship-application" className={styles.trackButton}
-                        onClick={(event) => applyForTrack(event, track.id)}>
-                        {track.cta} <ArrowRight size={16} aria-hidden="true" />
-                      </a>
-                    )}
-                  </div>
-                </header>
-                <div className={styles.trackContent}>
-                  <div className={styles.trackPanel}>
-                    <h3>Program details</h3>
-                    <dl className={styles.trackDetails}>
-                      <div>
-                        <dt>Duration</dt>
-                        <dd>{internshipDuration}</dd>
-                      </div>
-                      <div>
-                        <dt>Work mode</dt>
-                        <dd>{WORK_MODE}</dd>
-                      </div>
-                      <div>
-                        <dt>Schedule</dt>
-                        <dd>{SCHEDULE}</dd>
-                      </div>
-                      <div>
-                        <dt>Stipend</dt>
-                        <dd>{program?.stipend == null ? "To be announced" : program.stipend === 0 ? "Unpaid" : <><span>₹{program.stipend.toLocaleString("en-IN")}</span><span className={styles.trackPeriod}>/ month</span></>}</dd>
-                      </div>
-                      <div>
-                        <dt>Program fee</dt>
-                        <dd>{program?.fee == null ? "To be announced" : program.fee === 0 ? "No fee" : `₹${program.fee.toLocaleString("en-IN")}`}</dd>
-                      </div>
-                      <div>
-                        <dt>Certificate</dt>
-                        <dd>Free</dd>
-                      </div>
-                    </dl>
-                  </div>
-                  <div className={styles.trackPanel}>
-                    <h3>What you'll gain</h3>
-                    <ul className={styles.trackBenefits} role="list">
-                      {trackBenefits.map((benefit) => (
-                        <li key={benefit}>
-                          <Check size={14} strokeWidth={2.5} aria-hidden="true" />
-                          {benefit}
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                  <div className={`${styles.trackPanel} ${styles.trackPanelWide}`}>
-                    <h3>What you'll work on</h3>
-                    <ul className={styles.trackWorkAreas} role="list">
-                      {workAreas.map((area) => (
-                        <li key={area}><Check size={14} strokeWidth={2.5} aria-hidden="true" />{area}</li>
-                      ))}
-                    </ul>
-                    <h4 className={styles.trackSkillsHeading}>Helpful skills <span>Optional</span></h4>
-                    <ul className={styles.trackSkills} role="list">
-                      {helpfulSkills.map((skill) => <li key={skill}>{skill}</li>)}
-                    </ul>
-                  </div>
-                </div>
-              </article>
-              );
-            })}
+          {visibleRoles.length ? <div className={styles.trackGrid}>
+            {visibleRoles.map((role) => (
+              <RoleCard
+                key={role.id}
+                content={role.content}
+                program={role.program}
+                duration={internshipDuration}
+                showApply={canApply && availableTrackIds.includes(role.id)}
+                onApply={(event) => applyForTrack(event, role.id)}
+              />
+            ))}
           </div> : ready ? <p className={styles.tracksEmpty} role="status">Internship opportunities will be announced soon.</p> : <LoadingIndicator label="Loading internship opportunities…" />}
         </section></Feature>
 
@@ -810,10 +682,7 @@ export default function InternLanding({ inviteToken = "" }) {
               duration={internshipDuration}
               deadline={data.settings.applicationDeadline}
               hideDeadline={inviteMode}
-              tracks={visibleTracks.map((track) => {
-                const program = data.programs.find((item) => item.id === track.id);
-                return { name: track.name, stipend: program?.stipend, fee: program?.fee };
-              })}
+              tracks={visibleRoles.map((role) => ({ name: role.content.name, stipend: role.program.stipend, fee: role.program.fee }))}
             />
           </Feature>
 
@@ -897,11 +766,11 @@ export default function InternLanding({ inviteToken = "" }) {
                           <option value="" disabled>
                             Choose a program
                           </option>
-                          {tracks
-                            .filter((track) => availableTrackIds.includes(track.id))
-                            .map((track) => (
-                              <option key={track.id} value={track.id}>
-                                {track.name}
+                          {roles
+                            .filter((role) => availableTrackIds.includes(role.id))
+                            .map((role) => (
+                              <option key={role.id} value={role.id}>
+                                {role.content.name}
                               </option>
                             ))}
                         </select>

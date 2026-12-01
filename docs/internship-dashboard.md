@@ -121,6 +121,12 @@ The original Software Engineer Intern content is seeded once from
   `media.manage`, granted in **Staff & Roles**. Admins have all of them.
 - Drafts and archived roles never reach visitors, insights or public intake. An
   admin's test application may target a draft role.
+- Staff manage roles at `/intern/dashboard/roles`: a draft is edited and
+  previewed with the same card component the careers page uses
+  (`components/intern/RoleCard.jsx`), then published. Fee, stipend and the
+  applications switch save immediately. The careers page reads each published
+  role's card from the catalog and falls back to the built-in Software Engineer
+  content while it loads.
 - `GET /intern/public/catalog` returns the published roles and the intake
   window (cached, with an `ETag`). `GET /intern/public/catalog/preview?token=`
   returns one draft for a 15-minute preview token from `program.previewToken`.

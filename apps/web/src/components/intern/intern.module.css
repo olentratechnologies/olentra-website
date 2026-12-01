@@ -1247,3 +1247,27 @@
   .inviteStatus h1 { font-size: 22px; }
   .inviteStatusActions { flex-direction: column; width: 100%; }
 }
+
+/* The careers page's look outside the page itself, e.g. the dashboard's role preview. */
+.previewScope {
+  --ink: #080e48;
+  --muted: #46567c;
+  --blue: #0045f8;
+  padding: clamp(14px, 3vw, 28px);
+  color: var(--ink);
+  color-scheme: light;
+  font-family: var(--font-inter), Arial, sans-serif;
+  font-size: 14px;
+  background: radial-gradient(ellipse 60% 50% at 100% 0%, #b6d4ff 0%, transparent 100%), linear-gradient(160deg, #f4f8ff, #e2eeff);
+}
+.previewScope *,
+.previewScope *::before,
+.previewScope *::after {
+  box-sizing: border-box;
+}
+.previewScope :where(h1, h2, h3, h4, p) {
+  margin: 0;
+}
+.previewScope a {
+  text-decoration: none;
+}

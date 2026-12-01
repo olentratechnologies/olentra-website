@@ -25,6 +25,7 @@ import {
   ClipboardList,
   FileSignature,
   FlaskConical,
+  Layers,
   Mail,
   Download,
   House,
@@ -77,6 +78,7 @@ const icons = {
   handbook: BookOpen,
   attendance: CalendarCheck,
   test: FlaskConical,
+  roles: Layers,
 };
 
 function BackgroundWaves() {

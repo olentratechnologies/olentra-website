@@ -99,6 +99,8 @@ backend/
 /intern/dashboard/teams/[teamId] Team page: overview, members, projects
 /intern/dashboard/quidlo         Quidlo Timesheets invites for interns who accepted an offer (admin)
 /intern/dashboard/certificates   Certificate issuance
+/intern/dashboard/roles          Internship roles: create, edit drafts, preview, publish, archive
+/intern/dashboard/roles/[roleId] Role editor: card text, lists, history, applications and pay
 /intern/dashboard/settings       Program configuration, track settings
 /intern/dashboard/staff          Staff accounts & RBAC roles
 
