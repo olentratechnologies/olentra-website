@@ -69,6 +69,15 @@ export function validateSeries(input: Record<string, any>) {
   return { title, description, zoomMeetingId, startTime, durationMinutes, timezone: "Asia/Kolkata", days: ATTENDANCE_DAYS.filter(day => days.includes(day)), eligibility: { batches: batches.sort(), schedules }, policy, active: input.active !== false };
 }
 
+/**
+ * First and last name for Zoom registration. Zoom accounts can require a last name, so someone
+ * with a single name (for example "Sebastian") registers as "Sebastian Intern". Exported for tests.
+ */
+export function registrantName(name: string) {
+  const [first, ...rest] = name.split(/\s+/).filter(Boolean);
+  return { first_name: (first || "Intern").slice(0, 64), last_name: (rest.join(" ") || "Intern").slice(0, 64) };
+}
+
 /** What a Zoom meeting needs for per-intern registration links, and what's missing. Exported for tests. */
 export function meetingReadiness(meeting: ZoomMeeting) {
   const issues: string[] = [];
@@ -183,8 +192,7 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
         if (!registrant?.join_url) {
           // Count the attempt before calling Zoom, so failures count towards Zoom's daily limit too.
           await registrations.updateOne({ _id }, { $set: { ...base, attemptLog: [...(reg?.attemptLog || []).filter((at: string) => Date.parse(at) > dayAgo), nowIso] }, $setOnInsert: { status: "Not registered" } }, { upsert: true });
-          const [first, ...rest] = member.name.split(/\s+/).filter(Boolean);
-          const created = await client.addRegistrant(row.zoomMeetingId, { email, first_name: (first || "Intern").slice(0, 64), last_name: rest.join(" ").slice(0, 64) });
+          const created = await client.addRegistrant(row.zoomMeetingId, { email, ...registrantName(member.name) });
           registrant = { id: created.registrant_id, join_url: created.join_url };
           reused = false;
         }

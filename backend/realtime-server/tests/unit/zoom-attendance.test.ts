@@ -3,7 +3,7 @@ import { createSecretBox, readSecretKey } from "../../src/shared/secret-box";
 import { createZoomClient, encodeMeetingUuid, readZoomConfig, type ZoomConfig } from "../../src/modules/zoom/zoom-client";
 import { urlValidationReply, verifyZoomRequest, webhookDedupeKey, zoomSignature } from "../../src/modules/zoom/zoom-webhook";
 import { createZoomWebhookRoutes } from "../../src/interfaces/http/zoom-webhook.routes";
-import { meetingReadiness, validateSeries } from "../../src/modules/attendance/attendance-setup";
+import { meetingReadiness, registrantName, validateSeries } from "../../src/modules/attendance/attendance-setup";
 import { createInternshipDomain, type Principal } from "./domain";
 import { createMemoryDb } from "./memory-mongo";
 
@@ -224,4 +224,10 @@ test("without Zoom configured, registration explains what to set", async () => {
   const series = await domain.execute("attendance.series.save", { title: "Stand-up", zoomMeetingId: "812345678", startTime: "10:00", durationMinutes: 30, days: ["mon"] }, admin, key());
   await expect(domain.execute("attendance.registrations.sync", { id: series.id }, admin, key())).rejects.toThrow("ZOOM_ENABLED");
   expect((await domain.execute("attendance.setup", {}, admin, "")).connection).toEqual({ zoom: false, webhook: false, linkKey: false });
+});
+
+test("registrant names always have a last name (Zoom can require one)", () => {
+  expect(registrantName("Ana Maria  Rao")).toEqual({ first_name: "Ana", last_name: "Maria Rao" });
+  expect(registrantName("Sebastian")).toEqual({ first_name: "Sebastian", last_name: "Intern" });
+  expect(registrantName("  ")).toEqual({ first_name: "Intern", last_name: "Intern" });
 });
