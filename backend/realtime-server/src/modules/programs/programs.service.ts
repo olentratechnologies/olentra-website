@@ -13,6 +13,9 @@ type Row = Document & { _id: string };
 type Tx = <T>(key: string, actor: Principal | null, input: unknown, fn: (session: ClientSession) => Promise<T>) => Promise<T>;
 export type RoleStatus = "draft" | "published" | "archived";
 type PublicSettings = () => Promise<Record<string, unknown>>;
+/** One published role as the careers pages receive it. */
+export type CatalogRole = { id: string; slug: string; name: string; order: number; enabled: boolean; fee: number | null; stipend: number | null; revision: number; publishedAt: string | null; content: Record<string, any> };
+export type RoleCatalog = { roles: CatalogRole[]; settings: Record<string, unknown>; generatedAt: string };
 
 export const PROGRAM_METHODS = [
   "program.list", "program.get", "program.revisions", "program.previewToken",
@@ -50,7 +53,7 @@ export function createPrograms({ collection, transact, publicSettings, onChange 
   const programs = collection("programs"), contents = collection("program_content"), revisions = collection("program_revisions"), previews = collection("program_previews");
   const applications = collection("applications"), interns = collection("interns"), audit = collection("staff_audit"), events = collection("events");
   const methods = new Set<string>(PROGRAM_METHODS);
-  let catalogCache: { data: Record<string, unknown>; etag: string } | null = null;
+  let catalogCache: { data: RoleCatalog; etag: string } | null = null;
 
   async function initialize() {
     await Promise.all([
@@ -144,12 +147,12 @@ export function createPrograms({ collection, transact, publicSettings, onChange 
     ]);
     const docs = rows.length ? await contents.find({ _id: { $in: rows.map(row => row._id) } }, { projection: { published: 1 } }).toArray() : [];
     const byId = new Map(docs.map(doc => [doc._id, doc.published]));
-    const roles = rows.flatMap(row => {
+    const roles = rows.flatMap((row): CatalogRole[] => {
       const published = byId.get(row._id) ?? (row._id === DEFAULT_ROLE_ID ? softwareEngineerContent() : null);
       if (!published) return [];
       return [{ id: row._id, slug: row._id, name: String(row.name || published.name), order: Number(row.order ?? 0), enabled: row.enabled === true, fee: row.fee ?? null, stipend: row.stipend ?? null, revision: Number(row.publishedRevision || 1), publishedAt: iso(row.publishedAt), content: published }];
     });
-    const data = { roles, settings, generatedAt: new Date().toISOString() };
+    const data: RoleCatalog = { roles, settings, generatedAt: new Date().toISOString() };
     catalogCache = { data, etag: `"${digest(JSON.stringify({ roles, settings })).slice(0, 32)}"` };
     return catalogCache;
   }
