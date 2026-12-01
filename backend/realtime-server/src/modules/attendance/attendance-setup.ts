@@ -7,6 +7,7 @@ import { isAdmin } from "../access/policy";
 import { auditDecision } from "../audit/decision-audit";
 import { ZoomError, type ZoomClient, type ZoomMeeting } from "../zoom/zoom-client";
 import { maskEmail, participantFields, webhookDedupeKey } from "../zoom/zoom-webhook";
+import { createAttendanceRecords } from "./attendance-records";
 
 /**
  * Zoom attendance, part one (foundation and identity check):
@@ -78,13 +79,15 @@ export function meetingReadiness(meeting: ZoomMeeting) {
   return { ready: issues.length === 0, fixable: meeting.type === 8 && issues.length > 0, issues };
 }
 
-export function createAttendanceSetup({ collection, transact, zoom, webhookConfigured, linkKey, logger }: {
+export function createAttendanceSetup({ collection, transact, zoom, webhookConfigured, linkKey, logger, now }: {
   collection: (name: string) => Collection<Row>;
   transact: Tx;
   zoom: ZoomClient | null;
   webhookConfigured: boolean;
   linkKey: Buffer | null;
   logger?: Logger;
+  /** Clock for tests. */
+  now?: () => Date;
 }) {
   const series = collection("attendance_series"), registrations = collection("attendance_registrations"), events = collection("zoom_webhook_events");
   const applications = collection("applications"), offers = collection("offers"), interns = collection("interns"), audit = collection("staff_audit");
@@ -92,6 +95,7 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
 
   async function initialize() {
     await Promise.all([
+      records.initialize(),
       series.createIndex({ zoomMeetingId: 1 }),
       registrations.createIndex({ seriesId: 1, applicationId: 1 }, { unique: true }),
       registrations.createIndex({ seriesId: 1, registrantId: 1 }),
@@ -130,6 +134,7 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
     id: row._id, title: row.title, description: row.description || "", zoomMeetingId: row.zoomMeetingId, startTime: row.startTime, durationMinutes: row.durationMinutes,
     timezone: row.timezone, days: row.days || [], eligibility: row.eligibility || { batches: [], schedules: [] }, policy: row.policy, active: Boolean(row.active),
     zoomCheck: row.zoomCheck || null, lastRegistrationSync: row.lastRegistrationSync || null, updatedAt: iso(row.updatedAt), updatedBy: row.updatedBy || "",
+    autoDecisions: Boolean(row.autoDecisions), autoDecisionsChangedAt: row.autoDecisionsChangedAt || null, autoDecisionsChangedBy: row.autoDecisionsChangedBy || null,
   });
   function requireZoom() {
     if (!zoom) throw new DomainError("SERVICE_UNAVAILABLE", "Zoom isn't connected. Set ZOOM_ENABLED=on with ZOOM_ACCOUNT_ID, ZOOM_CLIENT_ID and ZOOM_CLIENT_SECRET on the server.");
@@ -232,7 +237,14 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
   }
   const summary = (result: Awaited<ReturnType<typeof syncRegistrations>>) => ({ registered: result.registered, reused: result.reused, alreadyRegistered: result.alreadyRegistered, failed: result.failed, waiting: result.waiting });
 
+  // Sessions, records, the sync and the intern's view (part two).
+  const records = createAttendanceRecords({
+    collection, transact, zoom, box, members, eligibleFor, logger, now,
+    ensureRegistered: (row, applicationId) => syncRegistrations(row, { applicationIds: [applicationId] }),
+  });
+
   async function execute(method: string, p: Record<string, any>, actor: Principal | null, key: string) {
+    if (records.supports(method)) return records.execute(method, p, actor, key);
     if (!actor || !isAdmin(actor)) throw new DomainError("FORBIDDEN", "Admin access is required for attendance.");
     const nowIso = new Date().toISOString();
     const find = async (session?: ClientSession) => {
@@ -384,6 +396,9 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
     execute,
     ingest,
     syncAll,
+    /** Background pass (every minute): webhook events, sessions, recovery and due syncs. */
+    tick: records.tick,
+    records,
     enabled: Boolean(zoom),
   };
 }

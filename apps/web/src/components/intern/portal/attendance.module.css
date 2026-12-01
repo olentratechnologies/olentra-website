@@ -1,0 +1,198 @@
+/* Intern portal: today's meeting card, attendance summary and history. */
+.meeting {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 0 0 18px;
+  padding: 16px 18px;
+  border: 1px solid var(--ad-blue-border, #c9dcff);
+  border-radius: 16px;
+  background: linear-gradient(110deg, var(--ad-panel-soft, #e7f0ff), color-mix(in srgb, var(--ad-panel-soft, #e7f0ff) 45%, var(--ad-panel, #fff)));
+  color: var(--ad-text, #10203f);
+  box-shadow: 0 4px 14px color-mix(in srgb, var(--ad-blue, #2563eb) 10%, transparent);
+}
+.meetingIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 13px;
+  background: var(--ad-blue, #2563eb);
+  color: #fff;
+}
+.meetingBody {
+  display: grid;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+}
+.meetingBody small {
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  color: var(--ad-blue, #2563eb);
+}
+.meetingBody strong {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+}
+.meetingBody p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ad-muted, #385781);
+}
+.meetingActions {
+  display: grid;
+  flex: none;
+  justify-items: end;
+  gap: 8px;
+}
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ad-link, #2563eb);
+  text-decoration: none;
+}
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 7px;
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+  color: var(--ad-blue, #3278d6);
+  background: var(--ad-panel-alt, #eaf1ff);
+}
+.badge[data-status="present"],
+.badge[data-status="in-progress"] {
+  color: var(--ad-success, #139d76);
+  background: var(--ad-success-bg, #d0f3e6);
+}
+.badge[data-status="late"],
+.badge[data-status="partial"],
+.badge[data-status="requires-review"],
+.badge[data-status="starting-now"] {
+  color: var(--ad-warning, #bd8b34);
+  background: var(--ad-warning-bg, #fff0d8);
+}
+.badge[data-status="absent"] {
+  color: var(--ad-danger, #ce5275);
+  background: var(--ad-danger-bg, #ffe2ed);
+}
+.badge[data-status="cancelled"],
+.badge[data-status="ended"] {
+  color: var(--ad-subtle, #6485b0);
+  background: var(--ad-panel-alt, #eaf1ff);
+}
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--ad-muted, #385781);
+}
+.notice svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--ad-blue, #2563eb);
+}
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 10px;
+  margin: 0 0 8px;
+}
+.tiles article {
+  display: grid;
+  gap: 2px;
+  padding: 14px;
+  border: 1px solid var(--ad-border, #dce6fb);
+  border-radius: 14px;
+  background: var(--ad-panel, #fff);
+}
+.tiles article[data-tone="main"] {
+  border-color: var(--ad-blue-border, #c9dcff);
+  background: var(--ad-panel-soft, #e7f0ff);
+}
+.tiles strong {
+  font-size: 22px;
+  color: var(--ad-text, #10203f);
+}
+.tiles span {
+  font-size: 12px;
+  color: var(--ad-subtle, #6485b0);
+}
+.rule {
+  margin: 0 0 16px;
+  font-size: 12px;
+  color: var(--ad-subtle, #6485b0);
+}
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.filters h2 {
+  flex: 1;
+  margin: 0;
+  font-size: 16px;
+  color: var(--ad-text, #10203f);
+}
+.filters label {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ad-subtle, #6485b0);
+}
+.filters input,
+.filters select {
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--ad-border, #dce6fb);
+  border-radius: 10px;
+  background: var(--ad-panel, #fff);
+  color: var(--ad-text, #10203f);
+  font: inherit;
+  font-size: 13px;
+}
+.muted {
+  color: var(--ad-subtle, #6485b0);
+}
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+  font-size: 12.5px;
+  color: var(--ad-subtle, #6485b0);
+}
+@media (max-width: 680px) {
+  .meeting {
+    flex-wrap: wrap;
+  }
+  .meetingActions {
+    width: 100%;
+    justify-items: stretch;
+  }
+  .filters h2 {
+    flex-basis: 100%;
+  }
+  .filters label {
+    flex: 1;
+  }
+}

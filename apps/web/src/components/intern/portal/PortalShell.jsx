@@ -14,6 +14,7 @@ import {
   Bell,
   BookOpen,
   BriefcaseBusiness,
+  CalendarCheck,
   Check,
   ChevronDown,
   ClipboardCheck,
@@ -84,6 +85,7 @@ const navigation = [
     icon: BriefcaseBusiness,
   },
   { href: "/intern/portal/assignment", label: "Day-1 Assignment", icon: ClipboardList, assessment: true },
+  { href: "/intern/portal/attendance", label: "Attendance", icon: CalendarCheck, attendance: true },
   { href: "/intern/portal/submissions", label: "Submissions", icon: FileClock },
   { href: "/intern/portal/certificates", label: "Certificates & Documents", icon: Award },
   { href: "/intern/portal/profile", label: "My Profile", icon: UserRound },
@@ -116,6 +118,9 @@ export default function PortalShell({ children }) {
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
   }, [refreshAssessment]);
+  // The Attendance link shows once the intern is expected at a meeting (or has attendance history).
+  const attendancePeek = useInternQuery("attendance.mine", { peek: true }, { enabled: account?.role === "intern" });
+  const hasAttendance = Boolean(attendancePeek.data?.hasAttendance);
   // The Handbook link shows once one is aimed at this intern, flagged until they acknowledge it.
   const handbook = useHandbookStatus();
   const hasHandbook = handbook.handbooks.length > 0;
@@ -269,7 +274,7 @@ export default function PortalShell({ children }) {
         </button>
         <p className={styles.workspaceLabel}>YOUR INTERNSHIP</p>
         <nav>
-          {navigation.filter((item) => (!item.assessment || hasAssessment) && (!item.handbook || hasHandbook)).map(({ href, label, icon: Icon, handbook: isHandbook }) => (
+          {navigation.filter((item) => (!item.assessment || hasAssessment) && (!item.handbook || hasHandbook) && (!item.attendance || hasAttendance)).map(({ href, label, icon: Icon, handbook: isHandbook }) => (
             <Link
               key={href}
               href={href}

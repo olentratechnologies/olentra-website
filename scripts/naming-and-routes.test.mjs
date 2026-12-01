@@ -307,6 +307,7 @@ test("public route invariants and normalized route segments are preserved", () =
     "/intern/portal",
     "/intern/portal/application",
     "/intern/portal/assignment",
+    "/intern/portal/attendance",
     "/intern/portal/certificates",
     "/intern/portal/github/callback",
     "/intern/portal/handbook",

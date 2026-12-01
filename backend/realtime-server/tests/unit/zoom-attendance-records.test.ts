@@ -1,0 +1,309 @@
+import { expect, test } from "bun:test";
+import {
+  attendanceWindow, calculateAttendance, effectiveStatus, localDate, mergeIntervals, summarizeAttendance, weekdayOf, zonedTime,
+} from "../../src/modules/attendance/attendance-calculator";
+import { buildIdentityIndex, groupKey, nameSuggestions, reportRows, resolveIdentity, sharedLinkSuspected, webhookRows } from "../../src/modules/attendance/attendance-identity";
+import { ZoomError } from "../../src/modules/zoom/zoom-client";
+import { createInternshipDomain, type Principal } from "./domain";
+import { createMemoryDb } from "./memory-mongo";
+
+const at = (time: string) => Date.parse(`2026-12-07T${time}:00Z`);
+const policy = { graceMinutes: 5, minPercent: 80, minMinutes: 0, required: true };
+const window = { start: at("04:30"), end: at("05:00") }; // 10:00–10:30 IST
+
+test("reconnects add up and two devices at once are not counted twice", () => {
+  // 10:00–10:10 and 10:12–10:30 IST: 28 minutes.
+  const reconnect = calculateAttendance([{ start: at("04:30"), end: at("04:40") }, { start: at("04:42"), end: at("05:00") }], window, policy);
+  expect(reconnect).toMatchObject({ creditedSeconds: 28 * 60, connectedSeconds: 28 * 60, connections: 2, percent: 93.3, lateSeconds: 0, status: "Present" });
+  // Laptop 10:00–10:20 and phone 10:10–10:30: 30 minutes, not 40.
+  const devices = calculateAttendance([{ start: at("04:30"), end: at("04:50") }, { start: at("04:40"), end: at("05:00") }], window, policy);
+  expect(devices).toMatchObject({ creditedSeconds: 30 * 60, percent: 100, connections: 2, status: "Present" });
+  expect(mergeIntervals([{ start: 5, end: 9 }, { start: 1, end: 3 }, { start: 3, end: 4 }, { start: 8, end: 12 }, { start: 7, end: 7 }])).toEqual([{ start: 1, end: 4 }, { start: 5, end: 12 }]);
+});
+
+test("late, partial, absent, early joiners and overruns", () => {
+  // Joined before the start: only the meeting window counts; not late.
+  expect(calculateAttendance([{ start: at("04:20"), end: at("05:00") }], window, policy)).toMatchObject({ connectedSeconds: 40 * 60, creditedSeconds: 30 * 60, lateSeconds: 0, status: "Present" });
+  // Exactly at the end of the grace period is still on time; a second later is late.
+  expect(calculateAttendance([{ start: at("04:35"), end: at("05:00") }], window, { ...policy, minPercent: 50 }).status).toBe("Present");
+  expect(calculateAttendance([{ start: at("04:35") + 1000, end: at("05:00") }], window, { ...policy, minPercent: 50 }).status).toBe("Late");
+  // Late by 6 minutes but stayed 80%: Late. Stayed 15 of 30 minutes: Partial. Left early: Partial.
+  expect(calculateAttendance([{ start: at("04:36"), end: at("05:00") }], window, policy)).toMatchObject({ lateSeconds: 360, percent: 80, status: "Late" });
+  expect(calculateAttendance([{ start: at("04:30"), end: at("04:45") }], window, policy)).toMatchObject({ percent: 50, earlyLeaveSeconds: 900, status: "Partial" });
+  // Minimum minutes apply on top of the percentage.
+  expect(calculateAttendance([{ start: at("04:30"), end: at("05:00") }], window, { ...policy, minMinutes: 31 }).status).toBe("Partial");
+  // Connected only after the window (the meeting overran): attended, but none of it counts.
+  expect(calculateAttendance([{ start: at("05:05"), end: at("05:10") }], window, policy)).toMatchObject({ creditedSeconds: 0, connectedSeconds: 300, status: "Partial" });
+  expect(calculateAttendance([], window, policy)).toMatchObject({ status: "Absent", connections: 0, firstJoinAt: null });
+});
+
+test("the attendance window follows a late host and an early end, never a guess", () => {
+  const scheduledStart = at("04:30");
+  expect(attendanceWindow({ scheduledStart, durationMinutes: 30 })).toEqual({ start: at("04:30"), end: at("05:00") });
+  expect(attendanceWindow({ scheduledStart, durationMinutes: 30, actualStart: at("04:25") })).toEqual({ start: at("04:30"), end: at("05:00") });
+  expect(attendanceWindow({ scheduledStart, durationMinutes: 30, actualStart: at("04:40"), actualEnd: at("05:20") })).toEqual({ start: at("04:40"), end: at("05:10") });
+  expect(attendanceWindow({ scheduledStart, durationMinutes: 30, actualStart: at("04:30"), actualEnd: at("04:50") })).toEqual({ start: at("04:30"), end: at("04:50") });
+  // Held entirely before its scheduled time: its actual times are used.
+  expect(attendanceWindow({ scheduledStart, durationMinutes: 30, actualStart: at("03:00"), actualEnd: at("03:20") })).toEqual({ start: at("03:00"), end: at("03:20") });
+});
+
+test("India time: dates, weekdays and the instant of a local start time", () => {
+  expect(new Date(zonedTime("2026-12-07", "10:00", "Asia/Kolkata")).toISOString()).toBe("2026-12-07T04:30:00.000Z");
+  expect(localDate("2026-12-06T18:29:00Z", "Asia/Kolkata")).toBe("2026-12-06");
+  expect(localDate("2026-12-06T18:30:00Z", "Asia/Kolkata")).toBe("2026-12-07");
+  expect(weekdayOf("2026-12-07")).toBe("mon");
+  expect(new Date(zonedTime("2026-07-01", "09:00", "America/New_York")).toISOString()).toBe("2026-07-01T13:00:00.000Z");
+});
+
+test("effective status: corrections win, nothing is final before a sync, and the decision switch gates results", () => {
+  expect(effectiveStatus({ override: { status: "Excused" }, cancelled: false, finalized: false, autoDecisions: false, calculated: null })).toBe("Excused");
+  expect(effectiveStatus({ cancelled: true, finalized: true, autoDecisions: true, calculated: "Absent" })).toBe("Cancelled");
+  expect(effectiveStatus({ cancelled: false, finalized: false, autoDecisions: true, calculated: "Absent" })).toBe("Pending");
+  expect(effectiveStatus({ cancelled: false, finalized: true, autoDecisions: false, calculated: "Late" })).toBe("Pending");
+  expect(effectiveStatus({ cancelled: false, finalized: true, autoDecisions: false, calculated: "Requires review" })).toBe("Requires review");
+  expect(effectiveStatus({ cancelled: false, finalized: true, autoDecisions: true, calculated: "Late" })).toBe("Late");
+  const summary = summarizeAttendance([{ status: "Present" }, { status: "Late" }, { status: "Partial" }, { status: "Absent" }, { status: "Excused" }, { status: "Pending" }, { status: "Cancelled" }, { status: "Absent", required: false }]);
+  expect(summary).toMatchObject({ required: 7, counted: 4, attended: 2, percent: 50 });
+  expect(summarizeAttendance([{ status: "Excused" }]).percent).toBeNull();
+});
+
+const joined = (uuid: string, participant: Record<string, unknown>, ts: number) => ({ event: "meeting.participant_joined", eventTs: ts, payload: { object: { id: "1", uuid, participant } } });
+const left = (uuid: string, participant: Record<string, unknown>, ts: number) => ({ event: "meeting.participant_left", eventTs: ts, payload: { object: { id: "1", uuid, participant } } });
+
+test("live events become connections whatever order they arrive in; missing leaves stay open", () => {
+  const ana = { participant_uuid: "p-ana", user_name: "Ana", registrant_id: "R-ana" };
+  const rows = webhookRows([
+    left("U1", { ...ana, leave_time: "2026-12-07T04:40:00Z" }, 3),
+    joined("U1", { ...ana, join_time: "2026-12-07T04:30:00Z" }, 1),
+    joined("U1", { ...ana, join_time: "2026-12-07T04:30:00Z" }, 2), // the same join twice
+    joined("U1", { ...ana, join_time: "2026-12-07T04:42:00Z" }, 4),
+    left("U1", { participant_uuid: "p-ghost", leave_time: "2026-12-07T04:35:00Z" }, 5), // leave without a join
+  ]);
+  expect(rows.map(row => [row.joinedAt, row.leftAt, row.registrantId])).toEqual([[at("04:30"), at("04:40"), "R-ana"], [at("04:42"), null, "R-ana"]]);
+  const report = reportRows("U1", [
+    { user_id: "1", name: "Ana", registrant_id: "R-ana", join_time: "2026-12-07T04:30:00Z", leave_time: "2026-12-07T04:40:00Z" },
+    { user_id: "1", name: "Ana", registrant_id: "R-ana", join_time: "2026-12-07T04:30:00Z", leave_time: "2026-12-07T04:40:00Z" },
+    { user_id: "2", name: "Lobby", join_time: "2026-12-07T04:31:00Z", leave_time: "2026-12-07T04:32:00Z", status: "in_waiting_room" },
+  ]);
+  expect(report).toHaveLength(2);
+  expect(report[1].waitingRoom).toBe(true);
+});
+
+test("identity: registrant ID, then a known Zoom account, then registered email, then an admin; names only suggest", () => {
+  const index = buildIdentityIndex([
+    { applicationId: "ana", registrantId: "R-ana", email: "ana@x.test", knownParticipantIds: ["Z-ana"] },
+    { applicationId: "ben", registrantId: "R-ben", email: "ben@x.test" },
+  ]);
+  const base = { id: "1", source: "report" as const, instanceUuid: "U", connectionKey: "c", name: "", email: "", registrantId: "", participantUserId: "", joinedAt: 0, leftAt: 1, waitingRoom: false };
+  const none = new Map();
+  expect(resolveIdentity({ ...base, registrantId: "R-ben", email: "ana@x.test" }, index, none)).toMatchObject({ applicationId: "ben", by: "registrant ID" });
+  expect(resolveIdentity({ ...base, participantUserId: "Z-ana" }, index, none)).toMatchObject({ applicationId: "ana", by: "Zoom account" });
+  expect(resolveIdentity({ ...base, email: "ben@x.test" }, index, none)).toMatchObject({ applicationId: "ben", by: "registered email" });
+  // A display name alone never identifies anyone, even an exact match.
+  expect(resolveIdentity({ ...base, name: "Ana" }, index, none)).toMatchObject({ applicationId: null, by: null, groupKey: "name:ana" });
+  expect(resolveIdentity({ ...base, name: "Ana" }, index, new Map([["name:ana", { applicationId: "ana", guest: false }]]))).toMatchObject({ applicationId: "ana", by: "admin" });
+  expect(resolveIdentity({ ...base, name: "Visitor" }, index, new Map([["name:visitor", { applicationId: null, guest: true }]]))).toMatchObject({ applicationId: null, guest: true });
+  expect(groupKey({ participantUserId: "", email: "", name: "  Ana   Rao ", connectionKey: "k" })).toBe("name:ana rao");
+  expect(nameSuggestions("ana r.", [{ applicationId: "a", name: "Ana Rao" }, { applicationId: "b", name: "Ben" }])).toEqual([{ applicationId: "a", name: "Ana Rao" }]);
+  const shared = [{ ...base, registrantId: "R-ana", name: "Ana", joinedAt: 0, leftAt: 10 }, { ...base, registrantId: "R-ana", name: "Someone Else", joinedAt: 5, leftAt: 20 }];
+  expect(sharedLinkSuspected(shared)).toBe(true);
+  expect(sharedLinkSuspected([shared[0], { ...shared[1], joinedAt: 10 }])).toBe(false);
+});
+
+// ---- The whole flow, with an in-memory database and a fake Zoom ----
+
+const KEY = Buffer.alloc(32, 7);
+const admin: Principal = { id: "admin", role: "company", staffRole: "admin", name: "Admin", email: "admin@example.test", applicationId: null, sessionVersion: 1 };
+const internOf = (id: string) => ({ id: `U-${id}`, role: "intern", name: id, email: `${id}@x.test`, applicationId: id, sessionVersion: 1 }) as unknown as Principal;
+let seq = 0;
+const key = () => `records-key-${String(++seq).padStart(8, "0")}`;
+const MEETING = "81234567890";
+
+function world() {
+  const store = createMemoryDb();
+  const app = (id: string, status: string) => ({ _id: id, name: `${id} Person`, email: `${id}@x.test`, status, schedule: "full_time", batch: "Batch 1", version: 1 });
+  store.seed("test_applications", [app("ana", "Joined"), app("ben", "Joined"), app("cy", "Joined")]);
+  store.seed("test_interns", ["ana", "ben", "cy"].map(id => ({ _id: `I-${id}`, applicationId: id, status: "Active", batch: "Batch 1" })));
+  store.seed("test_accounts", [{ _id: "admin", role: "company", staffRole: "admin", sessionVersion: 1, email: "admin@example.test", name: "Admin" }]);
+  let clock = new Date("2026-12-07T03:00:00Z");
+  const zoom = {
+    pastInstances: [] as { uuid: string; start_time: string }[],
+    participants: new Map<string, any[] | (() => never)>(),
+    occurrences: [] as { occurrence_id: string; start_time: string; duration: number; status: string }[],
+    calls: [] as string[],
+  };
+  const fake: any = {
+    getMeeting: async () => ({ id: Number(MEETING), type: 8, topic: "Stand-up", settings: { approval_type: 0, registration_type: 1 }, occurrences: zoom.occurrences }),
+    listRegistrants: async () => [],
+    addRegistrant: async (_id: string, person: any) => ({ registrant_id: `R-${person.email.split("@")[0]}`, join_url: `https://zoom.us/w/1?tk=${person.email}` }),
+    listPastInstances: async () => { zoom.calls.push("instances"); return zoom.pastInstances; },
+    listPastParticipants: async (uuid: string) => {
+      zoom.calls.push(`participants ${uuid}`);
+      const value = zoom.participants.get(uuid);
+      if (typeof value === "function") return value();
+      if (!value) throw new ZoomError("Listing Zoom meeting participants failed (404: Meeting not found).", 404, 3001);
+      return value;
+    },
+    reportParticipants: async () => { throw new ZoomError("no", 403); },
+  };
+  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null, zoom: { client: fake, webhookSecret: "secret", linkKey: KEY, now: () => clock } });
+  let ts = 1;
+  const send = (event: string, object: Record<string, unknown>) => domain.ingestZoomEvent({ event, eventTs: ts++, payload: { object: { id: MEETING, ...object } } });
+  return {
+    store, domain, zoom, send,
+    setClock: (iso: string) => { clock = new Date(iso); },
+    tick: (iso: string) => { clock = new Date(iso); return domain.runAttendanceTick(clock); },
+    async createSeries(extra: Record<string, unknown> = {}) {
+      const series = await domain.execute("attendance.series.save", { title: "Daily stand-up", zoomMeetingId: MEETING, startTime: "10:00", durationMinutes: 30, days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], ...extra }, admin, key());
+      // Created on the test day, so the planner looks back no further.
+      store.collection("test_attendance_series").rows.find(row => row._id === series.id)!.createdAt = "2026-12-07T00:00:00.000Z";
+      await domain.execute("attendance.registrations.sync", { id: series.id }, admin, key());
+      return series;
+    },
+    records: () => store.collection("test_attendance_records").rows,
+    session: () => store.collection("test_attendance_sessions").rows[0],
+  };
+}
+const person = (name: string, extra: Record<string, unknown>) => ({ participant: { user_name: name, ...extra } });
+const reportRow = (name: string, join: string, leave: string, extra: Record<string, unknown> = {}) => ({ name, join_time: `2026-12-07T${join}:00Z`, leave_time: `2026-12-07T${leave}:00Z`, ...extra });
+
+test("a meeting from start to final, reviewed, switched on, corrected and resynced", async () => {
+  const w = world();
+  const series = await w.createSeries();
+
+  // 08:30 IST: the day's session exists with its expected attendees.
+  await w.tick("2026-12-07T03:00:00Z");
+  expect(w.session()).toMatchObject({ _id: `ATSN-${series.id}-2026-12-07`, status: "Scheduled", scheduledStartAt: "2026-12-07T04:30:00.000Z" });
+  expect(w.records().map(row => row.applicationId).sort()).toEqual(["ana", "ben", "cy"]);
+
+  // The meeting: Ana on time, Ben 6 minutes late, a stranger, and someone who never left the waiting room.
+  const uuid = "UUID-1==";
+  await w.send("meeting.started", { uuid, start_time: "2026-12-07T04:29:00Z" });
+  await w.send("meeting.participant_joined", { uuid, ...person("Ana", { participant_uuid: "p1", registrant_id: "R-ana", join_time: "2026-12-07T04:28:00Z" }) });
+  await w.send("meeting.participant_joined", { uuid, ...person("Ben", { participant_uuid: "p2", registrant_id: "R-ben", join_time: "2026-12-07T04:36:00Z" }) });
+  await w.send("meeting.participant_joined", { uuid, ...person("Mystery Person", { participant_uuid: "p3", join_time: "2026-12-07T04:31:00Z" }) });
+  await w.tick("2026-12-07T04:45:00Z");
+  expect(w.session().status).toBe("In progress");
+  const live = await w.domain.execute("attendance.session", { sessionId: w.session()._id }, admin, "");
+  expect(live).toMatchObject({ final: false, connectedNow: 2 });
+  expect(live.items.find((item: any) => item.applicationId === "ana")).toMatchObject({ effectiveStatus: "Pending", provisional: true, connectedNow: true });
+  expect(live.unresolved.map((group: any) => group.names[0])).toEqual(["Mystery Person"]);
+
+  await w.send("meeting.participant_left", { uuid, ...person("Ana", { participant_uuid: "p1", registrant_id: "R-ana", leave_time: "2026-12-07T05:00:00Z" }) });
+  await w.send("meeting.ended", { uuid, start_time: "2026-12-07T04:29:00Z", end_time: "2026-12-07T05:00:00Z" });
+  await w.tick("2026-12-07T05:00:30Z");
+  expect(w.session()).toMatchObject({ status: "Ended", syncStatus: "Pending", nextSyncAt: "2026-12-07T05:02:00.000Z" });
+
+  // Zoom's list isn't ready at +2 minutes: nobody is marked, and it tries again at +5.
+  await w.tick("2026-12-07T05:02:10Z");
+  expect(w.session()).toMatchObject({ syncStatus: "Pending", syncAttempts: 1, nextSyncAt: "2026-12-07T05:05:00.000Z" });
+  expect(w.records().every(row => row.effectiveStatus === "Pending" && !row.calculatedStatus)).toBe(true);
+
+  w.zoom.participants.set(uuid, [
+    reportRow("Ana", "04:28", "05:00", { registrant_id: "R-ana", user_id: "1" }),
+    reportRow("Ben", "04:36", "05:00", { registrant_id: "R-ben", user_id: "2" }),
+    reportRow("Mystery Person", "04:31", "04:50", { user_id: "3" }),
+    reportRow("Lobby", "04:30", "04:40", { user_id: "4", status: "in_waiting_room" }),
+  ]);
+  await w.tick("2026-12-07T05:05:10Z");
+  expect(w.session()).toMatchObject({ syncStatus: "Completed", unresolvedCount: 1 });
+  const byId = () => Object.fromEntries(w.records().map(row => [row.applicationId, row]));
+  // Cy never joined, but an unidentified person did: review, not absent. Results stay Pending until automatic decisions are on.
+  expect(byId().ana).toMatchObject({ calculatedStatus: "Present", effectiveStatus: "Pending", matchedBy: ["registrant ID"] });
+  expect(byId().ben).toMatchObject({ calculatedStatus: "Late", effectiveStatus: "Pending" });
+  expect(byId().ben.metrics).toMatchObject({ lateSeconds: 360, percent: 80, creditedSeconds: 1440 });
+  expect(byId().cy).toMatchObject({ calculatedStatus: "Requires review", effectiveStatus: "Requires review" });
+
+  // The admin says the stranger isn't an intern: Cy becomes absent.
+  const sessionId = w.session()._id;
+  const detail = await w.domain.execute("attendance.session", { sessionId }, admin, "");
+  await w.domain.execute("attendance.resolve", { sessionId, groupKey: detail.unresolved[0].groupKey, guest: true, reason: "External speaker" }, admin, key());
+  expect(byId().cy.calculatedStatus).toBe("Absent");
+
+  // Switching automatic decisions on (after the identity check) applies the results.
+  await expect(w.domain.execute("attendance.series.autoDecisions", { id: series.id, on: true }, admin, key())).rejects.toThrow("reason");
+  await w.domain.execute("attendance.series.autoDecisions", { id: series.id, on: true, reason: "Identity check passed with 3 accounts" }, admin, key());
+  expect([byId().ana.effectiveStatus, byId().ben.effectiveStatus, byId().cy.effectiveStatus]).toEqual(["Present", "Late", "Absent"]);
+
+  // A correction needs a reason, is audited, and survives a later sync.
+  await expect(w.domain.execute("attendance.record.correct", { recordId: byId().cy._id, status: "Excused" }, admin, key())).rejects.toThrow("reason");
+  await w.domain.execute("attendance.record.correct", { recordId: byId().cy._id, status: "Excused", reason: "Medical leave approved" }, admin, key());
+  await w.domain.execute("attendance.session.sync", { sessionId }, admin, key());
+  expect(byId().cy).toMatchObject({ effectiveStatus: "Excused", calculatedStatus: "Absent", override: { status: "Excused", reason: "Medical leave approved" } });
+  expect(w.session().counts).toMatchObject({ percent: 100, counts: { Present: 1, Late: 1, Excused: 1 } });
+  const actions = w.store.collection("test_staff_audit").rows.map(row => row.action);
+  expect(actions).toEqual(expect.arrayContaining(["attendance.identityResolved", "attendance.autoDecisionsOn", "attendance.recordCorrected", "attendance.syncRequested"]));
+
+  // Interns see only their own records and link.
+  const mine = await w.domain.execute("attendance.mine", {}, internOf("ben"), "");
+  expect(mine.summary).toMatchObject({ percent: 100, counts: { Late: 1 } });
+  expect(mine.history.items).toHaveLength(1);
+  expect(mine.history.items[0]).toMatchObject({ date: "2026-12-07", status: "Late", title: "Daily stand-up", percent: 80 });
+  expect(JSON.stringify(mine)).not.toContain("ana");
+  expect(await w.domain.execute("attendance.join", { seriesId: series.id }, internOf("ben"), "")).toEqual({ joinUrl: "https://zoom.us/w/1?tk=ben@x.test" });
+  await expect(w.domain.execute("attendance.session", { sessionId }, internOf("ben"), "")).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(w.domain.execute("attendance.mine", {}, admin, "")).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+  // Reports and CSV rows.
+  const report = await w.domain.execute("attendance.report", { from: "2026-12-01", to: "2026-12-31", groupBy: "intern", rows: true }, admin, "");
+  expect(report.groups.map((group: any) => [group.label, group.percent])).toEqual([["ana Person", 100], ["ben Person", 100], ["cy Person", null]]);
+  expect(report.rows.find((row: any) => row.applicationId === "cy")).toMatchObject({ status: "Excused", correctionReason: "Medical leave approved" });
+});
+
+test("a Zoom failure never marks anyone absent; after the retries an admin decides", async () => {
+  const w = world();
+  await w.createSeries();
+  await w.tick("2026-12-07T03:00:00Z");
+  const uuid = "UUID-F==";
+  await w.send("meeting.started", { uuid, start_time: "2026-12-07T04:30:00Z" });
+  await w.send("meeting.ended", { uuid, start_time: "2026-12-07T04:30:00Z", end_time: "2026-12-07T05:00:00Z" });
+  w.zoom.participants.set(uuid, () => { throw new ZoomError("Listing Zoom meeting participants failed (500).", 500); });
+  await w.tick("2026-12-07T05:00:10Z");
+  for (let i = 0; i < 12 && w.session().syncStatus !== "Requires review"; i++) await w.tick(new Date(Date.parse(w.session().nextSyncAt) + 1000).toISOString());
+  expect(w.session()).toMatchObject({ syncStatus: "Requires review", syncAttempts: 8 });
+  expect(String(w.session().syncMessage)).toContain("retry");
+  expect(w.records().every(row => row.effectiveStatus === "Pending")).toBe(true);
+});
+
+test("a meeting whose events never arrived is found in Zoom's past meetings and synced", async () => {
+  const w = world();
+  await w.createSeries();
+  await w.tick("2026-12-07T03:00:00Z");
+  w.zoom.pastInstances = [{ uuid: "UUID-R==", start_time: "2026-12-07T04:30:00Z" }];
+  w.zoom.participants.set("UUID-R==", [reportRow("Ana", "04:30", "05:00", { registrant_id: "R-ana", user_id: "1" })]);
+  await w.tick("2026-12-07T05:31:00Z");
+  expect(w.session()).toMatchObject({ status: "Ended", syncStatus: "Completed" });
+  expect(w.records().find(row => row.applicationId === "ana")).toMatchObject({ calculatedStatus: "Present" });
+  // Nobody else connected and nobody is unidentified: absent is calculated (still gated until switched on).
+  expect(w.records().find(row => row.applicationId === "cy")).toMatchObject({ calculatedStatus: "Absent", effectiveStatus: "Pending" });
+});
+
+test("a host restarting the meeting gives one result for the day", async () => {
+  const w = world();
+  await w.createSeries();
+  await w.tick("2026-12-07T03:00:00Z");
+  await w.send("meeting.started", { uuid: "A==", start_time: "2026-12-07T04:30:00Z" });
+  await w.send("meeting.ended", { uuid: "A==", start_time: "2026-12-07T04:30:00Z", end_time: "2026-12-07T04:40:00Z" });
+  await w.send("meeting.started", { uuid: "B==", start_time: "2026-12-07T04:41:00Z" });
+  await w.send("meeting.ended", { uuid: "B==", start_time: "2026-12-07T04:41:00Z", end_time: "2026-12-07T05:00:00Z" });
+  w.zoom.participants.set("A==", [reportRow("Ana", "04:30", "04:40", { registrant_id: "R-ana", user_id: "1" })]);
+  w.zoom.participants.set("B==", [reportRow("Ana", "04:41", "05:00", { registrant_id: "R-ana", user_id: "9" })]);
+  await w.tick("2026-12-07T05:03:00Z");
+  expect(w.store.collection("test_attendance_sessions").rows).toHaveLength(1);
+  expect(w.session()).toMatchObject({ syncStatus: "Completed", actualStartAt: "2026-12-07T04:30:00Z" });
+  expect(w.records().find(row => row.applicationId === "ana")).toMatchObject({ calculatedStatus: "Present", metrics: { connections: 2, creditedSeconds: 29 * 60 } });
+});
+
+test("a cancelled occurrence in Zoom cancels the day, and cancelled days don't count", async () => {
+  const w = world();
+  const series = await w.createSeries();
+  w.zoom.occurrences = [{ occurrence_id: "1", start_time: "2026-12-07T04:30:00Z", duration: 30, status: "deleted" }];
+  await w.tick("2026-12-07T03:00:00Z");
+  expect(w.session()).toMatchObject({ status: "Cancelled", cancel: { source: "zoom" } });
+  expect(w.records().every(row => row.effectiveStatus === "Cancelled")).toBe(true);
+  const mine = await w.domain.execute("attendance.mine", {}, internOf("ana"), "");
+  expect(mine.summary.percent).toBeNull();
+  expect(mine.meetings[0]).toMatchObject({ seriesId: series.id, registration: "Registered" });
+  const restored = await w.domain.execute("attendance.session.cancel", { sessionId: w.session()._id, restore: true, reason: "It did happen" }, admin, key());
+  expect(restored.session.status).toBe("Scheduled");
+});

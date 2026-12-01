@@ -312,3 +312,101 @@
     grid-template-columns: 1fr;
   }
 }
+.inlineLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ad-muted, #385781);
+}
+.liveDot {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ad-success, #159c75);
+}
+.unresolved {
+  display: grid;
+  gap: 10px;
+  border-color: var(--ad-warning-border, #f5d2a8);
+}
+.unresolved h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 16px;
+  color: var(--ad-text, #10203f);
+}
+.groupList {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.groupList li {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(180px, 240px) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--ad-border, #dce7fb);
+  border-radius: 12px;
+  background: var(--ad-panel-alt, #f6f9ff);
+}
+.log {
+  padding: 12px 16px;
+  border: 1px solid var(--ad-border, #dce7fb);
+  border-radius: 14px;
+  background: var(--ad-panel, #fff);
+  font-size: 13px;
+  color: var(--ad-muted, #385781);
+}
+.log summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--ad-text, #10203f);
+}
+.log ul {
+  display: grid;
+  gap: 6px;
+  margin: 10px 0 0;
+  padding-left: 18px;
+}
+.reportFilters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.reportFilters label {
+  display: grid;
+  gap: 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ad-muted, #385781);
+}
+.reportFilters input {
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--ad-border, #dce7fb);
+  border-radius: 10px;
+  background: var(--ad-panel, #fff);
+  color: var(--ad-text, #10203f);
+  font: inherit;
+}
+@media (max-width: 760px) {
+  .groupList li {
+    grid-template-columns: 1fr;
+  }
+  .reportFilters label,
+  .reportFilters input,
+  .reportFilters select {
+    width: 100%;
+  }
+}

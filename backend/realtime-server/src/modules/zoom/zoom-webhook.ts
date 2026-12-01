@@ -56,7 +56,9 @@ export function participantFields(payload: any): ZoomParticipantFields {
   const object = payload?.object || {}, participant = object.participant || {};
   return {
     meetingId: str(object.id), meetingUuid: str(object.uuid), userName: str(participant.user_name), email: str(participant.email),
-    registrantId: str(participant.registrant_id), participantUserId: str(participant.participant_user_id), userId: str(participant.user_id),
+    // participant.id is the Zoom account's user ID for signed-in users (empty for most external
+    // accounts); newer payloads repeat it as participant_user_id.
+    registrantId: str(participant.registrant_id), participantUserId: str(participant.participant_user_id) || str(participant.id), userId: str(participant.user_id),
     participantUuid: str(participant.participant_uuid), joinTime: str(participant.join_time), leaveTime: str(participant.leave_time), leaveReason: str(participant.leave_reason),
   };
 }

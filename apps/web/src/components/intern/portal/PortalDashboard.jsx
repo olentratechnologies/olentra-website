@@ -37,6 +37,7 @@ import WeeklyCheckin from "./WeeklyCheckin";
 import badgeStyles from "./badges.module.css";
 import handbookStyles from "./handbook.module.css";
 import { HANDBOOK_HREF, useHandbookStatus } from "./HandbookStatus";
+import { TodayMeetingCard } from "./PortalAttendance";
 
 function BadgesRow({ my }) {
   const earned = new Map(earnedBadges(my).map((badge) => [badge.id, badge]));
@@ -98,6 +99,7 @@ export default function PortalDashboard() {
         description={my.intern?.mentorName ? `Your mentor is ${my.intern.mentorName}. Your next chapter at Olentra, all in one place.` : "Your next chapter at Olentra, all in one place."}
       />
       <HandbookStartCard />
+      <TodayMeetingCard />
       <section className={styles.welcomeBanner}>
         <div>
           <span className={styles.eyebrow}>

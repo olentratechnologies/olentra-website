@@ -363,7 +363,12 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
     if (!domain.quidloEnabled) logger.warn("Quidlo invites are off: QUIDLO_EMAIL and QUIDLO_PASSWORD are not set");
     // Zoom attendance: registers newly eligible interns for each active meeting series, hourly.
     if (!domain.zoomEnabled) logger.warn("Zoom attendance is off: ZOOM_ENABLED, ZOOM_ACCOUNT_ID, ZOOM_CLIENT_ID and ZOOM_CLIENT_SECRET are not all set");
-    const stopAttendance = domain.zoomEnabled ? runLeasedJob(jobLeases, "zoom-registrations", 60 * 60_000, () => domain.runAttendanceSync(), error => logger.error("Zoom registration sync failed", { error })) : () => {};
+    const stopRegistrations = domain.zoomEnabled ? runLeasedJob(jobLeases, "zoom-registrations", 60 * 60_000, () => domain.runAttendanceSync(), error => logger.error("Zoom registration sync failed", { error })) : () => {};
+    // Zoom attendance, every minute: applies webhook events, creates the day's session (with its
+    // expected attendees), recovers meetings whose end never arrived and runs the post-meeting syncs.
+    // State lives in MongoDB (sessions carry nextSyncAt), so a restart loses nothing.
+    const stopAttendanceTick = domain.zoomEnabled ? runLeasedJob(jobLeases, "zoom-attendance", 60_000, () => domain.runAttendanceTick(), error => logger.error("Zoom attendance run failed", { error })) : () => {};
+    const stopAttendance = () => { stopRegistrations(); stopAttendanceTick(); };
     const stopQuidloSync = domain.quidloEnabled ? runLeasedJob(jobLeases, "quidlo-sync", 10 * 60_000, () => domain.runQuidloSync(), error => logger.error("Quidlo sync failed", { error })) : () => {};
     // AI resume review: off until GROQ_API_KEY is set; one resume at a time keeps within Groq's rate limits.
     const groqKey = process.env.GROQ_API_KEY?.trim();

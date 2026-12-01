@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CalendarCheck, CheckCircle2, CircleAlert, Fingerprint, Mail, Plus, RefreshCw, Settings2, Stethoscope, UserPlus } from "lucide-react";
+import { BarChart3, CalendarCheck, CalendarDays, CheckCircle2, CircleAlert, Fingerprint, Mail, Plus, RefreshCw, Settings2, Stethoscope, UserPlus } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { useInternQuery } from "../useInternQuery";
 import QueryStatus from "./QueryStatus";
@@ -11,6 +11,7 @@ import { scheduleLabel } from "@/lib/intern/schedule-split.mjs";
 import common from "./pages.module.css";
 import offerStyles from "./offers.module.css";
 import styles from "./attendance.module.css";
+import { AttendanceReports, AttendanceSessions, AutoDecisions } from "./AttendanceRecords";
 
 const WEBHOOK_URL = "https://ws.olentratechnologies.com/integrations/zoom/webhook";
 const SCOPES = [
@@ -24,9 +25,10 @@ const errorText = (result, fallback) => (typeof result.error === "string" ? resu
 const audience = (eligibility) => `${eligibility?.batches?.length ? eligibility.batches.join(", ") : "All batches"} · ${eligibility?.schedules?.length ? eligibility.schedules.map(scheduleLabel).join(" & ") : "Full-time & Part-time"}`;
 
 /**
- * Attendance setup (step one of Zoom attendance): connect Zoom, describe the daily meeting, register
- * interns for their personal join links, and check that Zoom's participant events identify them.
- * Automatic Present/Late/Absent decisions are switched on only after this identity check passes.
+ * Zoom attendance for interns: connect Zoom, describe the daily meeting, register interns for their
+ * personal join links, then follow each day's attendance (live during the meeting, final after
+ * Zoom's participant list is synced), resolve unidentified participants, correct records and run
+ * reports. Automatic Present/Late/Absent is switched on per meeting only after the identity check.
  */
 export default function AttendancePage() {
   const { account } = useDashboard();
@@ -40,7 +42,7 @@ export default function AttendancePage() {
   const open = series.find((item) => item.id === openId) || series[0] || null;
   return (
     <div className={common.page}>
-      <PageHeader title="Attendance" description="Daily Zoom meeting attendance for interns. Step one: connect Zoom, register interns for their own join links, and confirm Zoom identifies them. Automatic Present / Late / Absent comes next, once this check passes.">
+      <PageHeader title="Attendance" description="Daily Zoom meeting attendance for interns: who joined, when, for how long, and who was late or absent. Interns join through their own link from the portal; only their Zoom connection is recorded.">
         <Button onClick={() => setEditing("new")} disabled={!data}><Plus size={16} /> Add meeting</Button>
       </PageHeader>
       <QueryStatus query={query} label="attendance setup" compact />
@@ -58,7 +60,7 @@ export default function AttendancePage() {
           {series.map((item) => <button key={item.id} type="button" role="tab" aria-selected={open?.id === item.id} onClick={() => setOpenId(item.id)}>{item.title}</button>)}
         </div>
       )}
-      {open && <SeriesPanel key={open.id} series={open} connection={data.connection} onEdit={() => setEditing(open)} onChanged={() => query.refresh()} />}
+      {open && <SeriesPanel key={open.id} series={open} connection={data.connection} batches={data.batches || []} onEdit={() => setEditing(open)} onChanged={() => query.refresh()} />}
       {editing && <SeriesDialog series={editing === "new" ? null : editing} batches={data?.batches || []} onClose={() => setEditing(null)} onSaved={async (saved) => { setEditing(null); setOpenId(saved.id); await query.refresh(); }} />}
     </div>
   );
@@ -101,10 +103,10 @@ function Connection({ data }) {
   );
 }
 
-function SeriesPanel({ series, connection, onEdit, onChanged }) {
+function SeriesPanel({ series, connection, batches, onEdit, onChanged }) {
   const { commands, notify } = useDashboard();
   const [busy, setBusy] = useState("");
-  const [tab, setTab] = useState("registrations");
+  const [tab, setTab] = useState("attendance");
   const check = series.zoomCheck;
   async function run(name, action, success) {
     setBusy(name);
@@ -152,11 +154,14 @@ function SeriesPanel({ series, connection, onEdit, onChanged }) {
         </div>
       )}
       {series.lastRegistrationSync && <p className={styles.muted}>Last registration run {when(series.lastRegistrationSync.at)} by {series.lastRegistrationSync.by}: {series.lastRegistrationSync.registered} new, {series.lastRegistrationSync.reused} reused, {series.lastRegistrationSync.failed} failed. New interns are registered automatically every hour.</p>}
+      <AutoDecisions series={series} onChanged={onChanged} />
       <div className={styles.seriesTabs} role="tablist" aria-label="Meeting sections">
+        <button type="button" role="tab" aria-selected={tab === "attendance"} onClick={() => setTab("attendance")}><CalendarDays size={14} /> Attendance</button>
+        <button type="button" role="tab" aria-selected={tab === "reports"} onClick={() => setTab("reports")}><BarChart3 size={14} /> Reports</button>
         <button type="button" role="tab" aria-selected={tab === "registrations"} onClick={() => setTab("registrations")}><UserPlus size={14} /> Registrations</button>
         <button type="button" role="tab" aria-selected={tab === "identity"} onClick={() => setTab("identity")}><Fingerprint size={14} /> Identity check</button>
       </div>
-      {tab === "registrations" ? <Registrations series={series} /> : <IdentityCheck series={series} />}
+      {tab === "attendance" ? <AttendanceSessions series={series} /> : tab === "reports" ? <AttendanceReports series={series} batches={batches} /> : tab === "registrations" ? <Registrations series={series} /> : <IdentityCheck series={series} />}
     </>
   );
 }

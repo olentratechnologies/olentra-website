@@ -429,6 +429,40 @@
   background: var(--ad-danger-bg, #ffe0ea);
   color: var(--ad-danger, #d94b78);
 }
+/* Attendance */
+.statusBadge[data-status="present"],
+.statusBadge[data-status="registered"],
+.statusBadge[data-status="final"] {
+  background: var(--ad-success-bg, #cef2e3);
+  color: var(--ad-success, #159c75);
+}
+.statusBadge[data-status="late"],
+.statusBadge[data-status="partial"],
+.statusBadge[data-status="requires-review"],
+.statusBadge[data-status="needs-re-registration"],
+.statusBadge[data-status="provisional"] {
+  background: var(--ad-warning-bg, #ffead7);
+  color: var(--ad-warning, #db7b28);
+}
+.statusBadge[data-status="absent"],
+.statusBadge[data-status="failed"],
+.statusBadge[data-status="not-matched"] {
+  background: var(--ad-danger-bg, #ffe0ea);
+  color: var(--ad-danger, #d94b78);
+}
+.statusBadge[data-status="excused"],
+.statusBadge[data-status="scheduled"],
+.statusBadge[data-status="pending"] {
+  background: var(--ad-panel-soft, #e1ebff);
+  color: var(--ad-blue, #3574dd);
+}
+.statusBadge[data-status="cancelled"],
+.statusBadge[data-status="ended"],
+.statusBadge[data-status="not-registered"],
+.statusBadge[data-status="inactive"] {
+  background: var(--ad-panel-alt, #edf3ff);
+  color: var(--ad-subtle, #4f6ba0);
+}
 .statusBadge[data-status="archived"],
 .statusBadge[data-status="not-opened"],
 .statusBadge[data-status="removed"] {
