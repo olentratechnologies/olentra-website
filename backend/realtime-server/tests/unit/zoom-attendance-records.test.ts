@@ -307,3 +307,15 @@ test("a cancelled occurrence in Zoom cancels the day, and cancelled days don't c
   const restored = await w.domain.execute("attendance.session.cancel", { sessionId: w.session()._id, restore: true, reason: "It did happen" }, admin, key());
   expect(restored.session.status).toBe("Scheduled");
 });
+
+test("a meeting set up after today's start time begins tomorrow, never with a session for a meeting already over", async () => {
+  const w = world();
+  const series = await w.createSeries();
+  // Set up at 12:30 IST, after today's 10:00 meeting.
+  w.store.collection("test_attendance_series").rows.find(row => row._id === series.id)!.createdAt = "2026-12-07T07:00:00.000Z";
+  await w.tick("2026-12-07T07:01:00Z");
+  await w.tick("2026-12-07T10:00:00Z");
+  expect(w.store.collection("test_attendance_sessions").rows).toHaveLength(0);
+  await w.tick("2026-12-08T03:00:00Z");
+  expect(w.store.collection("test_attendance_sessions").rows.map(row => row.date)).toEqual(["2026-12-08"]);
+});

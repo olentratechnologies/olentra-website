@@ -234,11 +234,13 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
     const nowMs = at.getTime();
     let created = 0;
     for (const row of await series.find({ active: true }).toArray()) {
-      const today = localDate(nowMs, row.timezone), firstDay = row.createdAt ? localDate(row.createdAt, row.timezone) : today;
+      const today = localDate(nowMs, row.timezone), createdAt = parse(row.createdAt);
       for (let back = LOOKBACK_DAYS; back >= 0; back--) {
-        const date = addDays(today, -back);
-        if (date < firstDay || !(row.days || []).includes(weekdayOf(date))) continue;
-        if (nowMs < zonedTime(date, row.startTime, row.timezone) - PLAN_AHEAD_MS) continue;
+        const date = addDays(today, -back), start = zonedTime(date, row.startTime, row.timezone);
+        if (!(row.days || []).includes(weekdayOf(date))) continue;
+        // Only meetings that start after the series was set up (not one already over when it was added).
+        if (createdAt !== null && start < createdAt) continue;
+        if (nowMs < start - PLAN_AHEAD_MS) continue;
         if (await sessions.findOne({ _id: sessionIdOf(row._id, date) }, { projection: { _id: 1 } })) continue;
         const session = await ensureSession(row, date);
         created++;
