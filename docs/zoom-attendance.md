@@ -106,7 +106,7 @@ On the production box, `~/olentra-zoom-setup.sh` asks for the four Zoom values w
    - Policy.
 2. **Check Zoom meeting.**
    - It must be a recurring meeting with a fixed time (type 8), hosted by a licensed user.
-   - **Turn on registration** sets auto-approval and "register once and choose dates".
+   - **Turn on registration** sets auto-approval and "register once and choose dates". **Changing the registration mode makes Zoom delete every existing registration of the meeting** (all join links stop working); the system records this and registers everyone again, each with a new email. Set the mode before registering anyone.
 3. **Register interns now** (afterwards it runs hourly).
 4. Optional, after the test: in Zoom, turn on "Only authenticated users can join". Don't restrict it to a domain, because interns use personal accounts.
 

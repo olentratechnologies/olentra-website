@@ -249,16 +249,19 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
       const _id = regId(row._id, member.applicationId);
       const base = { seriesId: row._id, applicationId: member.applicationId, name: member.name, updatedAt: nowIso };
       try {
-        // Count the attempt before calling Zoom, so failures count towards Zoom's daily limit too.
-        await registrations.updateOne({ _id }, { $set: { ...base, attemptLog: [...(reg?.attemptLog || []).filter((at: string) => Date.parse(at) > dayAgo), nowIso] }, $setOnInsert: { status: "Not registered", email } }, { upsert: true });
-        for (const old of new Set([reg?.registrantId, known.get(email)?.id].filter(Boolean) as string[])) await client.deleteRegistrant(row.zoomMeetingId, old);
+        await registrations.updateOne({ _id }, { $set: base, $setOnInsert: { status: "Not registered", email } }, { upsert: true });
+        // Remove the old registration first: date by date for the dates it covered (all upcoming dates when unknown).
+        const oldDates: string[] = Array.isArray(reg?.occurrenceIds) && reg!.occurrenceIds.length ? reg!.occurrenceIds : loaded.dates.map(item => item.id);
+        for (const old of new Set([reg?.registrantId, known.get(email)?.id].filter(Boolean) as string[])) await client.deleteRegistrant(row.zoomMeetingId, old, oldDates);
         if (reg?.registrantId) await registrations.updateOne({ _id }, { $set: { status: "Not registered", registrantId: null, joinUrl: null, email } });
+        // Count the attempt right before Zoom's add call, so failures count towards Zoom's daily limit too.
+        await registrations.updateOne({ _id }, { $set: { attemptLog: [...(reg?.attemptLog || []).filter((at: string) => Date.parse(at) > dayAgo), nowIso] } });
         const created = await client.addRegistrant(row.zoomMeetingId, { email, ...registrantName(member.name) }, occurrences.map(item => item.id));
         if (!created?.registrant_id || !created.join_url) throw new ZoomError("Zoom didn't return a registrant ID and join link.", 200);
         await registrations.updateOne({ _id }, { $set: {
           ...base, email, registrantId: created.registrant_id, joinUrl: box.seal(created.join_url), status: "Registered", lastError: null, registeredAt: nowIso,
           windowKey: windowKey(member), startOn: member.startOn, endOn: member.endOn,
-          coveredFrom: occurrences[0]?.date || null, coveredTo: occurrences.at(-1)?.date || null, occurrenceCount: occurrences.length,
+          coveredFrom: occurrences[0]?.date || null, coveredTo: occurrences.at(-1)?.date || null, occurrenceCount: occurrences.length, occurrenceIds: occurrences.map(item => item.id),
         } }, { upsert: true });
         if (redo) result.updated++; else result.registered++;
       } catch (error) {
@@ -376,11 +379,15 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
       const client = requireZoom();
       const meeting = await client.getMeeting(row.zoomMeetingId).catch(error => { throw new DomainError("SERVICE_UNAVAILABLE", zoomMessage(error)); });
       if (meeting.type !== 8) throw new DomainError("CONFLICT", meetingReadiness(meeting).issues[0] || "The meeting must be recurring with a fixed time.");
+      const modeChanges = meeting.settings?.registration_type !== 3;
       try {
         await client.updateMeeting(row.zoomMeetingId, { settings: { approval_type: 0, registration_type: 3 } });
       } catch (error) { throw new DomainError("SERVICE_UNAVAILABLE", zoomMessage(error)); }
-      await transact(key, actor, { method, params: p }, async session => auditDecision(audit, session, actor, "attendance.registrationEnabled", row._id, { zoomMeetingId: row.zoomMeetingId }));
-      return { enabled: true };
+      // Changing how registrants choose dates makes Zoom delete every registration of the meeting:
+      // record that, so everyone is registered again (each gets a new email and link).
+      const removed = modeChanges ? (await registrations.updateMany({ seriesId: row._id, status: "Registered" }, { $set: { status: "Not registered", registrantId: null, joinUrl: null, lastError: "Zoom removed this registration when the meeting switched to per-intern dates.", updatedAt: nowIso } })).modifiedCount : 0;
+      await transact(key, actor, { method, params: p }, async session => auditDecision(audit, session, actor, "attendance.registrationEnabled", row._id, { zoomMeetingId: row.zoomMeetingId, registrationsRemoved: removed }));
+      return { enabled: true, registrationsRemoved: removed };
     }
     if (method === "attendance.registrations") {
       const row = await find();

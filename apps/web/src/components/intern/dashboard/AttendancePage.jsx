@@ -131,8 +131,8 @@ function SeriesPanel({ series, connection, batches, onEdit, onChanged }) {
   }
   const checkMeeting = () => run("check", () => commands.checkAttendanceSeries(series.id), (data) => (data.ready ? "The Zoom meeting is ready for personal registration links." : `Zoom meeting needs changes: ${data.issues[0]}`));
   async function enableRegistration() {
-    if (!window.confirm("Turn on registration for this Zoom meeting? It sets automatic approval and “register once and choose dates”, so each intern is registered only for the meetings between their internship start and end dates. Anyone invited by the plain meeting link will need their personal link from the portal.")) return;
-    await run("enable", () => commands.enableAttendanceRegistration(series.id), "Registration is on. Register the interns next.");
+    if (!window.confirm("Change this Zoom meeting to “register once and choose dates” with automatic approval? Each intern is then registered only for the meetings between their internship start and end dates.\n\nImportant: Zoom deletes every existing registration of this meeting when this changes. Every intern's current link stops working, and each gets a new Zoom email with their link when they're registered again (within the hour, or with “Register interns now”).")) return;
+    await run("enable", () => commands.enableAttendanceRegistration(series.id), (data) => (data.registrationsRemoved ? `Changed. Zoom removed ${data.registrationsRemoved} registrations; they're registered again with their own dates within the hour.` : "Registration is on. Register the interns next."));
     await commands.checkAttendanceSeries(series.id);
     await onChanged();
   }

@@ -134,12 +134,14 @@ function world() {
     occurrences: weekdays.map(date => ({ occurrence_id: String(Date.parse(`${date}T04:30:00Z`)), start_time: `${date}T04:30:00Z`, duration: 30, status: "available" })),
     registrants: new Map<string, { id: string; email: string; occurrences: string[] }>(),
     calls: [] as string[],
+    mode: 3,
   };
   const fake: any = {
-    getMeeting: async () => ({ id: Number(MEETING), type: 8, topic: "Stand-up", settings: { approval_type: 0, registration_type: 3 }, occurrences: zoom.occurrences }),
+    getMeeting: async () => ({ id: Number(MEETING), type: 8, topic: "Stand-up", settings: { approval_type: 0, registration_type: zoom.mode }, occurrences: zoom.occurrences }),
+    updateMeeting: async (_id: string, patch: any) => { zoom.calls.push(`update ${JSON.stringify(patch)}`); if (patch?.settings?.registration_type) zoom.mode = patch.settings.registration_type; },
     listRegistrants: async () => [...zoom.registrants.values()],
-    deleteRegistrant: async (_id: string, registrantId: string) => {
-      zoom.calls.push(`delete ${registrantId}`);
+    deleteRegistrant: async (_id: string, registrantId: string, occurrenceIds: string[] = []) => {
+      zoom.calls.push(`delete ${registrantId} ${occurrenceIds.map(item => new Date(Number(item)).toISOString().slice(5, 10)).join(",")}`);
       for (const [email, row] of zoom.registrants) if (row.id === registrantId) zoom.registrants.delete(email);
     },
     addRegistrant: async (_id: string, person: any, occurrenceIds: string[] = []) => {
@@ -163,6 +165,7 @@ function world() {
   const send = (event: string, object: Record<string, unknown>) => domain.ingestZoomEvent({ event, eventTs: ts++, payload: { object: { id: MEETING, ...object } } });
   return {
     store, domain, zoom, send,
+    setMode: (mode: number) => { zoom.mode = mode; },
     setClock: (iso: string) => { clock = new Date(iso); },
     tick: (iso: string) => { clock = new Date(iso); return domain.runAttendanceTick(clock); },
     async createSeries(extra: Record<string, unknown> = {}) {
@@ -366,9 +369,22 @@ test("each intern is registered and expected only inside their internship dates;
   expect(await w.domain.execute("attendance.registrations.sync", { id: series.id }, admin, key())).toMatchObject({ needsUpdate: 1, registered: 0, updated: 0 });
   expect(w.zoom.calls.length).toBe(calls);
   expect(await w.domain.execute("attendance.registrations.sync", { id: series.id, applicationIds: ["ana"], update: true }, admin, key())).toMatchObject({ updated: 1 });
-  expect(w.zoom.calls.slice(calls)).toEqual(["delete R-ana", "add ana@x.test 12-08,12-09"]);
+  // Removed date by date (the dates it was registered for), then registered again.
+  expect(w.zoom.calls.slice(calls)).toEqual(["delete R-ana 12-08,12-09", "add ana@x.test 12-08,12-09"]);
 
   // An accepted change of dates shows up as needing re-registration.
   w.store.collection("test_offers").rows.find(row => row._id === "O-ana")!.endOn = "2026-12-10";
   expect((await w.domain.execute("attendance.registrations", { id: series.id }, admin, "")).items.find((item: any) => item.applicationId === "ana")).toMatchObject({ status: "Needs re-registration", meetings: 3 });
+});
+
+test("switching the meeting to per-intern dates records that Zoom removed every registration", async () => {
+  const w = world();
+  const series = await w.createSeries();
+  expect(w.store.collection("test_attendance_registrations").rows.every(row => row.status === "Registered")).toBe(true);
+  // The meeting is back on "register once, attend all" (for example changed by hand in Zoom).
+  w.setMode(1);
+  expect(await w.domain.execute("attendance.series.enableRegistration", { id: series.id }, admin, key())).toEqual({ enabled: true, registrationsRemoved: 3 });
+  expect(w.store.collection("test_attendance_registrations").rows.map(row => [row.status, row.joinUrl])).toEqual([["Not registered", null], ["Not registered", null], ["Not registered", null]]);
+  // The next run registers everyone again, each for their own dates.
+  expect(await w.domain.execute("attendance.registrations.sync", { id: series.id }, admin, key())).toMatchObject({ registered: 3 });
 });

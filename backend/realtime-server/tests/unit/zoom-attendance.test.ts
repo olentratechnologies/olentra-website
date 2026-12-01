@@ -207,7 +207,7 @@ test("checking the Zoom meeting and turning registration on", async () => {
   expect(await domain.execute("attendance.series.check", { id: series.id }, admin, "")).toMatchObject({ topic: "Stand-up", ready: false, fixable: true });
   // Registering is refused until the meeting lets each intern have their own dates.
   await expect(domain.execute("attendance.registrations.sync", { id: series.id }, admin, key())).rejects.toThrow("isn't ready");
-  expect(await domain.execute("attendance.series.enableRegistration", { id: series.id }, admin, key())).toEqual({ enabled: true });
+  expect(await domain.execute("attendance.series.enableRegistration", { id: series.id }, admin, key())).toEqual({ enabled: true, registrationsRemoved: 0 });
   expect(zoomCalls).toContain(`update ${JSON.stringify({ settings: { approval_type: 0, registration_type: 3 } })}`);
 });
 

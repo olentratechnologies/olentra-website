@@ -134,10 +134,17 @@ export function createZoomClient(config: ZoomConfig, { fetcher = fetch as ZoomFe
     /** With occurrence IDs (meetings set to "register once and choose occurrences"), only those dates. */
     addRegistrant: (meetingId: string, person: { email: string; first_name: string; last_name?: string }, occurrenceIds?: string[]) =>
       request<{ registrant_id: string; join_url: string; id?: number; occurrences?: { occurrence_id: string; start_time: string }[] }>("POST", `${meetingPath(meetingId)}/registrants`, "Registering for the Zoom meeting", { body: person, query: { occurrence_ids: occurrenceIds?.length ? occurrenceIds.join(",") : undefined } }),
-    /** Removes a registration (its join link stops working). Already gone counts as removed. */
-    deleteRegistrant: async (meetingId: string, registrantId: string) => {
-      try { await request<void>("DELETE", `${meetingPath(meetingId)}/registrants/${encodeURIComponent(registrantId)}`, "Removing a Zoom registration"); }
-      catch (error) { if (!(error instanceof ZoomError && error.status === 404)) throw error; }
+    /**
+     * Removes a registration (its join link stops working). On a meeting where registrants choose
+     * dates, Zoom removes it date by date, so pass the occurrence IDs it was registered for.
+     * Already gone (404, or Zoom's "registrant not found", code 3000) counts as removed.
+     */
+    deleteRegistrant: async (meetingId: string, registrantId: string, occurrenceIds: string[] = []) => {
+      const gone = (error: unknown) => error instanceof ZoomError && (error.status === 404 || (error.status === 400 && error.code === 3000));
+      for (const occurrence of occurrenceIds.length ? occurrenceIds : [undefined]) {
+        try { await request<void>("DELETE", `${meetingPath(meetingId)}/registrants/${encodeURIComponent(registrantId)}`, "Removing a Zoom registration", { query: { occurrence_id: occurrence } }); }
+        catch (error) { if (!gone(error)) throw error; }
+      }
     },
     listRegistrants: (meetingId: string, status: "approved" | "pending" | "denied" = "approved") =>
       paged<ZoomRegistrant>(`${meetingPath(meetingId)}/registrants`, "registrants", "Listing Zoom registrants", { status }),
