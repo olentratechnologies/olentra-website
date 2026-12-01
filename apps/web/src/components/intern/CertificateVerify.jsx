@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Award, BadgeCheck, CalendarDays, SearchX, ShieldCheck } from "lucide-react";
+import { Award, BadgeCheck, CalendarDays, FlaskConical, SearchX, ShieldCheck } from "lucide-react";
 import LoadingIndicator from "@olentra/ui/LoadingIndicator";
 import { useInternQuery } from "./useInternQuery";
 import styles from "./certificate-verify.module.css";
@@ -31,6 +31,17 @@ export default function CertificateVerify({ number }) {
               <div><dt><CalendarDays size={14} /> Issued</dt><dd>{formatDate(result.issuedOn)}</dd></div>
               <div><dt>Certificate ID</dt><dd className={styles.mono}>{result.certificateNumber}</dd></div>
               <div><dt>Status</dt><dd><span className={styles.valid}>{result.status}</span></dd></div>
+            </dl>
+          </>
+        ) : result?.test ? (
+          // Issued to a test account while trying the internship flow: never a real certificate.
+          <>
+            <div className={`${styles.seal} ${styles.sealMissing}`} aria-hidden="true"><FlaskConical size={34} /></div>
+            <h1 className={styles.missingTitle}>This is a test certificate</h1>
+            <p className={styles.lead}>It was issued to a test account while Olentra Technologies was testing its internship system. It is not a valid certificate and wasn’t earned by anyone.</p>
+            <dl className={styles.details}>
+              <div><dt>Certificate ID</dt><dd className={styles.mono}>{result.certificateNumber}</dd></div>
+              <div><dt>Status</dt><dd>Not valid (test)</dd></div>
             </dl>
           </>
         ) : (

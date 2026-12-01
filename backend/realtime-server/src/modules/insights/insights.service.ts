@@ -63,8 +63,9 @@ export function createPublicInsights({ collection }: { collection: (name: string
       .map(row => ({ id: String(row._id), name: typeof row.name === "string" && row.name ? row.name : String(row._id) }));
     const ids = enabled.map(track => track.id), names = enabled.map(track => track.name);
     const [[facets], recentRows, projectCount, certificateCount] = ids.length ? await Promise.all([
+      // The public careers page never counts or names test accounts.
       applications.aggregate([
-        { $match: { programId: { $in: ids } } },
+        { $match: { programId: { $in: ids }, test: { $ne: true } } },
         {
           $facet: {
             statuses: [{ $group: { _id: "$status", count: { $sum: 1 } } }],
@@ -89,13 +90,13 @@ export function createPublicInsights({ collection }: { collection: (name: string
         { $match: { type: "application.created" } },
         { $sort: { createdAt: -1, _id: -1 } },
         { $limit: 50 },
-        { $lookup: { from: applications.collectionName, localField: "applicationIds", foreignField: "_id", as: "app", pipeline: [{ $project: { _id: 0, programId: 1, name: 1 } }] } },
-        { $project: { _id: 0, createdAt: 1, programId: { $first: "$app.programId" }, name: { $first: "$app.name" } } },
-        { $match: { programId: { $in: ids } } },
+        { $lookup: { from: applications.collectionName, localField: "applicationIds", foreignField: "_id", as: "app", pipeline: [{ $project: { _id: 0, programId: 1, name: 1, test: 1 } }] } },
+        { $project: { _id: 0, createdAt: 1, programId: { $first: "$app.programId" }, name: { $first: "$app.name" }, test: { $first: "$app.test" } } },
+        { $match: { programId: { $in: ids }, test: { $ne: true } } },
         { $limit: 8 },
       ]).toArray(),
-      projects.countDocuments({ program: { $in: names } }),
-      certificates.countDocuments({ programId: { $in: ids } }),
+      projects.countDocuments({ program: { $in: names }, test: { $ne: true } }),
+      certificates.countDocuments({ programId: { $in: ids }, test: { $ne: true } }),
     ]) : [[undefined], [], 0, 0] as const;
     const statuses = Object.fromEntries(((facets?.statuses || []) as { _id: string; count: number }[]).map(row => [row._id, row.count]));
     const sum = (names: string[]) => names.reduce((total, name) => total + (statuses[name] || 0), 0);

@@ -9,8 +9,14 @@ type Row = Record<string, any> & { _id: any };
  * but no longer list them. Database rows go in one transaction; stored file
  * bytes are deleted after it commits. Returns how many rows each area lost.
  */
-export async function eraseApplicant({ db, client, prefix, applicationId, beforeCommit }: {
+export async function eraseApplicant({ db, client, prefix, applicationId, beforeCommit, testAccount = false }: {
   db: Db; client: MongoClient; prefix: string; applicationId: string;
+  /**
+   * A test account: may be erased while Active, and its Day-1 assignment, handbook progress, team
+   * places, Quidlo record, attendance and AI review go too. (GitHub access rows stay, so the GitHub
+   * sync removes repository access as usual.)
+   */
+  testAccount?: boolean;
   /** Runs inside the transaction (used to write the audit row). */
   beforeCommit?: (session: ClientSession, application: Row) => Promise<void>;
 }) {
@@ -24,7 +30,8 @@ export async function eraseApplicant({ db, client, prefix, applicationId, before
       const opts = { session };
       const application = await c("applications").findOne({ _id: applicationId }, opts);
       if (!application) throw new DomainError("NOT_FOUND", "Application not found.");
-      if (await c("interns").findOne({ applicationId, status: "Active" }, opts)) throw new DomainError("CONFLICT", "End this internship before erasing the applicant's data.");
+      if (testAccount && application.test !== true) throw new DomainError("FORBIDDEN", "Only test accounts can be deleted this way.");
+      if (!testAccount && await c("interns").findOne({ applicationId, status: "Active" }, opts)) throw new DomainError("CONFLICT", "End this internship before erasing the applicant's data.");
       const email = String(application.email || "").toLowerCase();
       const accountIds = (await c("accounts").find({ applicationId, role: "intern" }, { ...opts, projection: { _id: 1 } }).toArray()).map(row => row._id);
       const internIds = (await c("interns").find({ applicationId }, { ...opts, projection: { _id: 1 } }).toArray()).map(row => row._id);
@@ -46,6 +53,12 @@ export async function eraseApplicant({ db, client, prefix, applicationId, before
       // Saved request results (kept a week for safe retries) can echo the application.
       await wipe("commands", { $or: [{ "result.id": applicationId }, { "result.applicationId": applicationId }] });
       removed.projects = (await c("projects").updateMany({ team: applicationId }, { $pull: { team: applicationId } } as any, opts)).modifiedCount;
+      if (testAccount) {
+        for (const name of ["assessments", "handbook_progress", "handbook_acknowledgements", "attendance_registrations", "attendance_records"]) await wipe(name, { applicationId });
+        for (const name of ["quidlo_invites", "team_memberships"]) await wipe(name, { _id: applicationId });
+        await wipe("ai_reviews", { $or: [{ _id: applicationId }, { applicationId }] });
+        removed.teams = (await c("teams").updateMany({ members: applicationId }, { $pull: { members: applicationId } } as any, opts)).modifiedCount;
+      }
       await beforeCommit?.(session, application);
     });
   } finally {

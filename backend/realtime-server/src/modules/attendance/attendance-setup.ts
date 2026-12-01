@@ -9,6 +9,7 @@ import { ZoomError, type ZoomClient, type ZoomMeeting } from "../zoom/zoom-clien
 import { JOIN_EVENTS, maskEmail, participantFields, webhookDedupeKey } from "../zoom/zoom-webhook";
 import { createAttendanceRecords } from "./attendance-records";
 import { coversDate, localDate } from "./attendance-calculator";
+import { dataScope } from "../../shared/test-scope";
 export { coversDate };
 
 /**
@@ -36,7 +37,7 @@ type Row = Document & { _id: string };
 type Tx = <T>(key: string, actor: Principal | null, input: unknown, fn: (session: ClientSession) => Promise<T>) => Promise<T>;
 type Logger = { info?: (message: string, data?: Record<string, unknown>) => void; warn: (message: string, data?: Record<string, unknown>) => void; error?: (message: string, data?: Record<string, unknown>) => void };
 /** startOn/endOn: the internship dates from the accepted offer (YYYY-MM-DD), when known. */
-export type AttendanceMember = { applicationId: string; name: string; email: string; batch: string; scheduleId: string; startOn: string | null; endOn: string | null };
+export type AttendanceMember = { applicationId: string; name: string; email: string; batch: string; scheduleId: string; startOn: string | null; endOn: string | null; test?: boolean };
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const civil = (value: unknown) => (typeof value === "string" && DAY.test(value) ? value : null);
@@ -164,7 +165,7 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
     const all = [...new Set([...accepted.map(row => String(row.applicationId)), ...joined.map(row => String(row._id))])];
     if (!all.length) return [];
     const [apps, internRows] = await Promise.all([
-      applications.find({ _id: { $in: all } }, { projection: { name: 1, email: 1, schedule: 1, status: 1, batch: 1 } }).toArray(),
+      applications.find({ _id: { $in: all } }, { projection: { name: 1, email: 1, schedule: 1, status: 1, batch: 1, test: 1 } }).toArray(),
       interns.find({ applicationId: { $in: all } }, { projection: { applicationId: 1, status: 1, batch: 1 } }).toArray(),
     ]);
     const internBy = new Map(internRows.map(row => [String(row.applicationId), row]));
@@ -172,12 +173,13 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
     return apps.flatMap(app => {
       const applicationId = String(app._id), intern = internBy.get(applicationId), offer = offerBy.get(applicationId);
       if (!app.email || CLOSED_APPLICATION.includes(String(app.status)) || ["Dropped", "Completed"].includes(String(intern?.status))) return [];
-      return [{ applicationId, name: String(app.name || ""), email: emailOf(app.email), batch: text(intern?.batch) || text(app.batch), scheduleId: String(app.schedule || ""), startOn: civil(offer?.startOn), endOn: civil(offer?.endOn) }];
+      return [{ applicationId, name: String(app.name || ""), email: emailOf(app.email), batch: text(intern?.batch) || text(app.batch), scheduleId: String(app.schedule || ""), startOn: civil(offer?.startOn), endOn: civil(offer?.endOn), test: app.test === true }];
     }).sort((a, b) => a.name.localeCompare(b.name));
   }
+  // A test meeting is for test accounts only; every other meeting for real interns only.
   const eligibleFor = (row: Row, member: AttendanceMember) => {
     const batches: string[] = row.eligibility?.batches || [], schedules: string[] = row.eligibility?.schedules || [];
-    return (!batches.length || batches.includes(member.batch)) && (!schedules.length || schedules.includes(member.scheduleId));
+    return (row.audience === "test") === Boolean(member.test) && (!batches.length || batches.includes(member.batch)) && (!schedules.length || schedules.includes(member.scheduleId));
   };
 
   const regId = (seriesId: string, applicationId: string) => `ATR-${seriesId}-${applicationId}`;
@@ -186,6 +188,7 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
     timezone: row.timezone, days: row.days || [], eligibility: row.eligibility || { batches: [], schedules: [] }, policy: row.policy, active: Boolean(row.active),
     zoomCheck: row.zoomCheck || null, lastRegistrationSync: row.lastRegistrationSync || null, updatedAt: iso(row.updatedAt), updatedBy: row.updatedBy || "",
     autoDecisions: Boolean(row.autoDecisions), autoDecisionsChangedAt: row.autoDecisionsChangedAt || null, autoDecisionsChangedBy: row.autoDecisionsChangedBy || null,
+    audience: row.audience === "test" ? "test" : "real",
   });
   function requireZoom() {
     if (!zoom) throw new DomainError("SERVICE_UNAVAILABLE", "Zoom isn't connected. Set ZOOM_ENABLED=on with ZOOM_ACCOUNT_ID, ZOOM_CLIENT_ID and ZOOM_CLIENT_SECRET on the server.");
@@ -275,6 +278,23 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
     return result;
   }
 
+  /**
+   * Before a test account is deleted: removes its Zoom registrations (date by date) so the link
+   * stops working. Returns a note for each one Zoom couldn't remove.
+   */
+  async function removeIntern(applicationId: string) {
+    const notes: string[] = [];
+    for (const reg of await registrations.find({ applicationId }).toArray()) {
+      if (!reg.registrantId) continue;
+      const row = await series.findOne({ _id: reg.seriesId });
+      if (!row || !zoom) continue;
+      const dates: string[] = Array.isArray(reg.occurrenceIds) && reg.occurrenceIds.length ? reg.occurrenceIds : (row.meetingDates || []).map((item: MeetingDate) => item.id);
+      try { await zoom.deleteRegistrant(row.zoomMeetingId, String(reg.registrantId), dates); }
+      catch (error) { notes.push(`Zoom registration for “${row.title}” couldn't be removed: ${zoomMessage(error)}`); }
+    }
+    return notes;
+  }
+
   /** Stores a verified Zoom event once (Zoom retries send the same event again). */
   async function ingest({ event, eventTs, payload }: { event: string; eventTs: unknown; payload: unknown }) {
     const _id = webhookDedupeKey(event, eventTs, payload);
@@ -327,10 +347,14 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
     };
 
     if (method === "attendance.setup") {
-      const [rows, everyone, eventCount, lastEvent] = await Promise.all([
+      // Real meetings normally; test meetings only in Test mode.
+      const testView = dataScope(p, actor) === "test";
+      const [allRows, people, eventCount, lastEvent] = await Promise.all([
         series.find({}).sort({ createdAt: 1 }).toArray(), members(), events.countDocuments({}),
         events.findOne({}, { sort: { receivedAt: -1 }, projection: { receivedAt: 1, event: 1 } }),
       ]);
+      const rows = allRows.filter(row => (row.audience === "test") === testView);
+      const everyone = people.filter(member => Boolean(member.test) === testView);
       const regs = rows.length ? await registrations.find({ seriesId: { $in: rows.map(row => row._id) } }, { projection: { seriesId: 1, status: 1, applicationId: 1 } }).toArray() : [];
       return {
         connection: { zoom: Boolean(zoom), webhook: webhookConfigured, linkKey: Boolean(box) },
@@ -346,6 +370,9 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
     }
     if (method === "attendance.series.save") {
       const values = validateSeries(p);
+      // One Zoom meeting belongs to one attendance meeting, so real and test joins never mix.
+      const sameMeeting = await series.findOne({ zoomMeetingId: values.zoomMeetingId, ...(text(p.id) ? { _id: { $ne: text(p.id) } } : {}) }, { projection: { title: 1 } });
+      if (sameMeeting) throw new DomainError("CONFLICT", `This Zoom meeting is already used by “${sameMeeting.title}”. Use a separate Zoom meeting.`);
       return transact(key, actor, { method, params: p }, async session => {
         if (text(p.id)) {
           const row = await find(session);
@@ -354,7 +381,8 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
           await auditDecision(audit, session, actor, "attendance.seriesSaved", row._id, { title: values.title, zoomMeetingId: values.zoomMeetingId });
           return shapeSeries({ ...row, ...values, updatedAt: nowIso, updatedBy: actor.name });
         }
-        const row: Row = { _id: `ATS-${randomUUID()}`, ...values, createdAt: nowIso, createdBy: actor.name, updatedAt: nowIso, updatedBy: actor.name };
+        // A meeting added in Test mode is a test meeting: test accounts only.
+        const row: Row = { _id: `ATS-${randomUUID()}`, ...values, ...(dataScope(p, actor) === "test" ? { audience: "test" } : {}), createdAt: nowIso, createdBy: actor.name, updatedAt: nowIso, updatedBy: actor.name };
         await series.insertOne(row, { session });
         await auditDecision(audit, session, actor, "attendance.seriesCreated", row._id, { title: values.title, zoomMeetingId: values.zoomMeetingId });
         return shapeSeries(row);
@@ -484,6 +512,7 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
     execute,
     ingest,
     syncAll,
+    removeIntern,
     /** Background pass (every minute): webhook events, sessions, recovery and due syncs. */
     tick: records.tick,
     records,

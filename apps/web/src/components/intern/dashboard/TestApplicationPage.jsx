@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { ArrowLeft, FlaskConical, Send } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { Button, PageHeader, Panel } from "./DashboardUI";
@@ -24,7 +25,9 @@ export default function TestApplicationPage() {
   const isAdmin = account?.role === "company" && account?.staffRole === "admin";
   const programs = data?.programs || [];
   const [programId, setProgramId] = useState(() => programs[0]?.id || "");
-  const [schedule, setSchedule] = useState(INTERN_SCHEDULES[0].id);
+  // Opened from a Test Accounts tab: that tab's Full-time or Part-time is preselected.
+  const requested = useSearchParams().get("schedule");
+  const [schedule, setSchedule] = useState(() => INTERN_SCHEDULES.some((item) => item.id === requested) ? requested : INTERN_SCHEDULES[0].id);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(null);
@@ -84,9 +87,9 @@ export default function TestApplicationPage() {
     <div>
       <PageHeader
         title="Test application"
-        description="Apply as a test candidate, even while applications are closed. It follows the real flow: confirmation email, AI resume review, timeline and notifications. It is marked Test everywhere."
+        description="Apply as a test candidate, even while applications are closed. It follows the real flow: confirmation email, AI resume review, timeline and notifications. It becomes a test account: hidden from real lists and counts, and worked on in Test mode."
       >
-        <Link href="/intern/dashboard/applications" className={own.back}><ArrowLeft size={15} /> Back to Applications</Link>
+        <Link href="/intern/dashboard/test-accounts" className={own.back}><ArrowLeft size={15} /> Back to Test Accounts</Link>
       </PageHeader>
 
       {saved && (
@@ -96,6 +99,7 @@ export default function TestApplicationPage() {
             <strong>Test application submitted for {saved.name}</strong>
             <p>The confirmation email is on its way to {saved.email}, and the AI resume review has been queued.</p>
             {saved.applicationId && <Link href={`/intern/dashboard/applications/${saved.applicationId}`}>Open the application ({saved.applicationId})</Link>}
+            {" · "}<Link href="/intern/dashboard/test-accounts">See all test accounts</Link>
           </div>
         </Panel>
       )}
@@ -103,7 +107,7 @@ export default function TestApplicationPage() {
       <Panel>
         <form ref={formRef} className={`${styles.modalForm} ${own.form}`} onSubmit={submit} noValidate>
           <p className={own.note}>
-            Emails go to the address you enter, so use one you can read (for example yourname+test1@gmail.com). Each email can apply once; delete the test application from its page to reuse it.
+            Emails go to the address you enter, so use one you can read (for example yourname+test1@gmail.com). Each email can apply once; delete the test account from Test Accounts to reuse it.
           </p>
           <div className={own.grid}>
             <label>Full name<input name="fullName" autoComplete="off" required maxLength={120} disabled={busy} /></label>

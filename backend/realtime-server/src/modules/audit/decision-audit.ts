@@ -12,6 +12,7 @@ export const AUDIT_AREAS = {
   staff: /^(staff|role|admin)\./,
   applications: /^(application|offer|onboarding|certificate|applicant)\./,
   attendance: /^attendance\./,
+  testAccounts: /^testAccount\./,
 } as const;
 export type AuditArea = keyof typeof AUDIT_AREAS;
 

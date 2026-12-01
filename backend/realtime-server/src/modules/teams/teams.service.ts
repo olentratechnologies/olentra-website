@@ -1,3 +1,4 @@
+import { applicationScope, createTestDirectory, dataScope, type DataScope, type TestDirectory } from "../../shared/test-scope";
 import type { ClientSession, Collection } from "mongodb";
 import { DomainError } from "../../shared/errors";
 import { id } from "../../shared/ids";
@@ -41,7 +42,7 @@ function memberList(value: unknown, max = TEAM_SIZE_MAX) {
   return members;
 }
 
-export function createTeams({ collection, transact }: { collection: (name: string) => Collection<Row>; transact: Transact }) {
+export function createTeams({ collection, transact, tests = createTestDirectory(collection("applications")) }: { collection: (name: string) => Collection<Row>; transact: Transact; tests?: TestDirectory }) {
   const teams = collection("teams"), memberships = collection("team_memberships"), interns = collection("interns");
   const applications = collection("applications"), projects = collection("projects"), tasks = collection("tasks");
   const settings = collection("settings"), events = collection("events"), audit = collection("staff_audit");
@@ -75,6 +76,20 @@ export function createTeams({ collection, transact }: { collection: (name: strin
     }]));
   }
 
+  /** A test team (made in Test mode, or with test accounts in it) only ever holds test accounts; a real team only real interns. */
+  async function teamIsTest(team: Row) {
+    if (team.test === true) return true;
+    const testIds = await tests.ids();
+    return (team.members || []).some((member: string) => testIds.has(String(member)));
+  }
+  async function requireKind(ids: string[], test: boolean) {
+    if ((await tests.keep(ids, test ? "test" : "real")).length !== ids.length) throw new DomainError("CONFLICT", test ? "A test team can only have test accounts." : "Test accounts can't join real teams. Use Test mode.");
+  }
+  /** Teams filter for the current mode. */
+  async function teamScope(view: DataScope) {
+    const testIds = [...await tests.ids()];
+    return view === "test" ? { $or: [{ test: true }, { members: { $in: testIds } }] } : { test: { $ne: true }, members: { $nin: testIds } };
+  }
   async function requireActive(ids: string[], session: ClientSession) {
     if (!ids.length) return;
     const rows = await interns.find({ applicationId: { $in: ids }, status: "Active" }, { session, projection: { applicationId: 1 } }).toArray();
@@ -191,13 +206,13 @@ export function createTeams({ collection, transact }: { collection: (name: strin
   }
 
   /** Active interns who aren't in any active team. */
-  async function unassigned(filters: { batch?: string; program?: string; search?: string }) {
+  async function unassigned(filters: { batch?: string; program?: string; search?: string; scope?: DataScope }) {
     const rows = await interns.find({ status: "Active", ...(filters.batch ? { batch: filters.batch } : {}) }, { projection: { applicationId: 1, batch: 1 } }).limit(5000).toArray();
     const ids = rows.map(row => String(row.applicationId));
     const taken = new Set((await memberships.find({ _id: { $in: ids } }, { projection: { _id: 1 } }).toArray()).map(row => row._id));
     const free = ids.filter(applicationId => !taken.has(applicationId));
     const batchOf = new Map(rows.map(row => [String(row.applicationId), row.batch || ""]));
-    const query: Record<string, unknown> = { _id: { $in: free } };
+    const query: Record<string, unknown> = { _id: { $in: free }, ...applicationScope(filters.scope || "real") };
     if (filters.program) query.$or = [{ program: filters.program }, { programId: filters.program }];
     if (filters.search) query.name = { $regex: escaped(filters.search), $options: "i" };
     const found = await applications.find(query, { projection: { name: 1, email: 1, college: 1, program: 1, initials: 1, avatarColor: 1, githubAccount: 1 } }).toArray();
@@ -235,6 +250,7 @@ export function createTeams({ collection, transact }: { collection: (name: strin
       if (p.noProject === true) filter["projectIds.0"] = { $exists: false };
       if (text(p.projectId)) filter.projectIds = text(p.projectId);
       if (scope) filter.members = { $in: scope };
+      Object.assign(filter, { $and: [await teamScope(dataScope(p, actor))] });
       const search = text(p.search);
       if (search) {
         const matches = await applications.find({ name: { $regex: escaped(search), $options: "i" } }, { projection: { _id: 1 } }).limit(500).toArray();
@@ -291,6 +307,7 @@ export function createTeams({ collection, transact }: { collection: (name: strin
       if (p.status === "Active" || p.status === "Archived") filter.status = p.status;
       if (text(p.batch) && p.batch !== "all") filter.batch = text(p.batch);
       if (scope) filter.members = { $in: scope };
+      filter.$and = [await teamScope(dataScope(p, actor))];
       const rows = await teams.find(filter).sort({ batch: 1, nameKey: 1 }).limit(2000).toArray();
       const [names, projectRows] = await Promise.all([
         people([...new Set(rows.flatMap(row => row.members || []))]),
@@ -310,7 +327,7 @@ export function createTeams({ collection, transact }: { collection: (name: strin
       return { rows: lines };
     }
     if (method === "team.unassigned") {
-      const all = await unassigned({ batch: text(p.batch) && p.batch !== "all" ? text(p.batch) : undefined, program: text(p.program) && p.program !== "all" ? text(p.program) : undefined, search: text(p.search) || undefined });
+      const all = await unassigned({ scope: dataScope(p, actor), batch: text(p.batch) && p.batch !== "all" ? text(p.batch) : undefined, program: text(p.program) && p.program !== "all" ? text(p.program) : undefined, search: text(p.search) || undefined });
       const visible = scope ? all.filter(person => scope.includes(person.id)) : all;
       const page = Math.max(1, Number(p.page) || 1), pageSize = Math.max(1, Math.min(100, Number(p.pageSize) || 20));
       return { items: visible.slice((page - 1) * pageSize, page * pageSize), total: visible.length, page, pageSize };
@@ -327,7 +344,7 @@ export function createTeams({ collection, transact }: { collection: (name: strin
       const leftover = (p.leftover ?? defaults.leftover) as Leftover, mix = (p.mix ?? "random") as Mix;
       if (!LEFTOVERS.includes(leftover) || !MIXES.includes(mix)) throw new DomainError("INVALID_REQUEST", "Choose how to group the interns.");
       const batch = text(p.batch) && p.batch !== "all" ? text(p.batch) : undefined;
-      const candidates = await unassigned({ batch, program: text(p.program) && p.program !== "all" ? text(p.program) : undefined });
+      const candidates = await unassigned({ scope: dataScope(p, actor), batch, program: text(p.program) && p.program !== "all" ? text(p.program) : undefined });
       const existing = await teams.countDocuments({ status: "Active", ...(batch ? { batch } : {}) });
       const prefix = text(p.prefix).slice(0, 40) || "Team";
       const seed = Number.isInteger(Number(p.seed)) ? Number(p.seed) : 1;
@@ -362,8 +379,11 @@ export function createTeams({ collection, transact }: { collection: (name: strin
           for (const member of team.members) { if (everyone.has(member)) throw new DomainError("INVALID_REQUEST", "Each intern can be in only one team."); everyone.add(member); }
           await uniqueName(team.name, batch, null, session);
         }
+        // Teams made in Test mode are test teams: test accounts only.
+        const testTeams = dataScope(p, actor) === "test";
+        await requireKind([...everyone], testTeams);
         await requireActive([...everyone], session);
-        const created = planned.map(team => ({ _id: id("TEAM"), name: team.name, nameKey: nameKey(team.name), batch, program, members: team.members, projectIds: [], leadId: null, status: "Active", createdOn: now, createdBy: actor.id, revision: 1 }));
+        const created = planned.map(team => ({ ...(testTeams ? { test: true } : {}), _id: id("TEAM"), name: team.name, nameKey: nameKey(team.name), batch, program, members: team.members, projectIds: [], leadId: null, status: "Active", createdOn: now, createdBy: actor.id, revision: 1 }));
         for (const team of created) await claim(team.members, team._id, session);
         await teams.insertMany(created, opts);
         await auditDecision(audit, session, actor, created.length === 1 ? "team.created" : "team.createdMany", created.length === 1 ? created[0]!._id : batch || "teams", { count: created.length, names: created.slice(0, 20).map(team => team.name), members: everyone.size });
@@ -389,6 +409,7 @@ export function createTeams({ collection, transact }: { collection: (name: strin
         const added = memberList(p.members).filter(member => !members.includes(member));
         if (!added.length) throw new DomainError("INVALID_REQUEST", "Choose interns who aren't in this team yet.");
         if (members.length + added.length > TEAM_SIZE_MAX) throw new DomainError("CONFLICT", `A team can have at most ${TEAM_SIZE_MAX} members.`);
+        await requireKind(added, await teamIsTest(team));
         await requireActive(added, session);
         await claim(added, team._id, session);
         await teams.updateOne({ _id: team._id }, { $addToSet: { members: { $each: added } }, $set: { updatedOn: now }, $inc: { revision: 1 } } as any, opts);
@@ -404,6 +425,7 @@ export function createTeams({ collection, transact }: { collection: (name: strin
         if (!members.includes(member)) throw new DomainError("NOT_FOUND", "This intern isn't in the team.");
         const target = method === "team.moveMember" ? await activeTeam(p.toId, session) : null;
         if (target && target._id === team._id) throw new DomainError("INVALID_REQUEST", "Choose a different team.");
+        if (target && await teamIsTest(target) !== await tests.isTest(member)) throw new DomainError("CONFLICT", "Test accounts and real interns can't share a team.");
         if (target && (target.members || []).length >= TEAM_SIZE_MAX) throw new DomainError("CONFLICT", `${target.name} already has ${TEAM_SIZE_MAX} members.`);
         await removeFromProjects(team._id, projectIds, [member], session);
         await release([member], team._id, session);
@@ -423,9 +445,12 @@ export function createTeams({ collection, transact }: { collection: (name: strin
       }
       if (method === "team.assignProject" || method === "team.unassignProject") {
         const projectId = text(p.projectId);
-        const project = await projects.findOne({ _id: projectId }, { session, projection: { name: 1 } });
+        const project = await projects.findOne({ _id: projectId }, { session, projection: { name: 1, test: 1, team: 1 } });
         if (!project) throw new DomainError("NOT_FOUND", "This project no longer exists.");
         if (method === "team.assignProject") {
+          const testIds = await tests.ids();
+          const projectTest = project.test === true || (project.team || []).some((member: string) => testIds.has(String(member)));
+          if (projectTest !== await teamIsTest(team)) throw new DomainError("CONFLICT", "Test and real teams and projects can't be mixed.");
           if (projectIds.includes(projectId)) throw new DomainError("CONFLICT", `${team.name} is already on ${project.name}.`);
           const activeRows = await interns.find({ applicationId: { $in: members }, status: "Active" }, { session, projection: { applicationId: 1 } }).toArray();
           await addToProjects(team._id, [projectId], activeRows.map(row => String(row.applicationId)), session);

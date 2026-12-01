@@ -3,6 +3,7 @@ import { mentorScope } from "../access/mentor-scope";
 import { DomainError } from "../../shared/errors";
 import type { Principal } from "../../shared/principal";
 import { can } from "../access/policy";
+import { createTestDirectory, dataScope, type TestDirectory } from "../../shared/test-scope";
 
 type Row = Document & { _id: string };
 type CollectionOf = (name: string) => Collection<Row>;
@@ -18,7 +19,7 @@ const plain = (record: any): any => {
 };
 
 /** Bounded staff queries. All filtering, grouping and pagination happens in MongoDB. */
-export function createInternshipQueries(collection: CollectionOf) {
+export function createInternshipQueries(collection: CollectionOf, tests: TestDirectory = createTestDirectory(collection("applications") as any)) {
   const names = new Set(["application.workflow", "intern.list", "project.list", "task.list", "submission.list", "certificate.list"]);
   const name = (collectionName: string) => collection(collectionName).collectionName;
   const joinApplication = (localField = "applicationId", as = "application") => [
@@ -64,9 +65,15 @@ export function createInternshipQueries(collection: CollectionOf) {
     // Mentors only see their assigned interns and those interns' work.
     const scope = ["intern.list", "task.list", "submission.list"].includes(method) ? await mentorScope(actor, collection("interns") as any) : null;
     if (scope) initialFilters.push({ applicationId: { $in: scope } });
+    // Real interns normally; test accounts only for an admin in Test mode.
+    const view = dataScope(params, actor), testIds = [...await tests.ids()];
+    const people = { applicationId: view === "test" ? { $in: testIds } : { $nin: testIds } };
+    // One intern's or one project's records (a detail page) open in either mode; groups are scoped.
+    const single = Boolean(str(params.applicationId) || str(params.id) || str(params.taskId));
     let table = "", searchFields: string[] = [], sortFields: Record<string, string> = {}, programField = "programId";
     if (method === "intern.list") {
       table = "interns";
+      initialFilters.push(people);
       if (str(params.batch) && params.batch !== "all") initialFilters.push({ batch: str(params.batch) });
       if (params.eligible === true) initialFilters.push({ status: "Completed" });
       if (initialFilters.length) pipeline.push({ $match: { $and: initialFilters } });
@@ -83,6 +90,8 @@ export function createInternshipQueries(collection: CollectionOf) {
       }
     } else if (method === "project.list") {
       table = "projects";
+      // A test project was made in Test mode or has test accounts on it.
+      if (!single) initialFilters.push(view === "test" ? { $or: [{ test: true }, { team: { $in: testIds } }] } : { test: { $ne: true }, team: { $nin: testIds } });
       if (str(params.availableFor)) initialFilters.push({ team: { $ne: str(params.availableFor) }, "team.99": { $exists: false } });
       if (str(params.applicationId)) initialFilters.push({ team: str(params.applicationId) });
       // One project by id, for the project page.
@@ -94,6 +103,7 @@ export function createInternshipQueries(collection: CollectionOf) {
       programField = "program";
     } else if (method === "task.list") {
       table = "tasks";
+      if (!single) initialFilters.push(people);
       if (str(params.projectId)) initialFilters.push({ projectId: str(params.projectId) });
       if (str(params.applicationId)) initialFilters.push({ applicationId: str(params.applicationId) });
       if (initialFilters.length) pipeline.push({ $match: { $and: initialFilters } });
@@ -103,6 +113,7 @@ export function createInternshipQueries(collection: CollectionOf) {
       programField = "application.programId";
     } else if (method === "submission.list") {
       table = "submissions";
+      if (!single) initialFilters.push(people);
       if (str(params.taskId)) initialFilters.push({ taskId: str(params.taskId) });
       if (str(params.applicationId)) initialFilters.push({ applicationId: str(params.applicationId) });
       if (initialFilters.length) pipeline.push({ $match: { $and: initialFilters } });
@@ -113,6 +124,7 @@ export function createInternshipQueries(collection: CollectionOf) {
       if (str(params.projectId)) filters.push({ "task.projectId": str(params.projectId) });
     } else if (method === "certificate.list") {
       table = "certificates";
+      pipeline.push({ $match: people });
       pipeline.push(...joinApplication(), { $lookup: { from: name("interns"), localField: "internId", foreignField: "_id", pipeline: [{ $project: { _id: 1, applicationId: 1, status: 1, batch: 1, joinedOn: 1, completedOn: 1 } }], as: "intern" } }, { $unwind: { path: "$intern", preserveNullAndEmptyArrays: true } });
       searchFields = ["recipient", "certificateNumber", "program", "application.email"];
       sortFields = { recipient: "recipient", program: "program", issuedOn: "issuedOn", status: "status", certificateNumber: "certificateNumber" };

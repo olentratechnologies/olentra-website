@@ -6,6 +6,7 @@ import { isAdmin } from "../access/policy";
 import { auditDecision } from "../audit/decision-audit";
 import { ZoomError, type ZoomClient } from "../zoom/zoom-client";
 import { JOIN_EVENTS, LEAVE_EVENT, maskEmail } from "../zoom/zoom-webhook";
+import { dataScope } from "../../shared/test-scope";
 import {
   ATTENDANCE_PERCENT_RULE, CORRECTABLE_STATUSES, addDays, attendanceWindow, coversDate, calculateAttendance, effectiveStatus, isDate, localDate,
   summarizeAttendance, weekdayOf, zonedTime, type AttendanceMetrics, type AttendanceStatus,
@@ -632,7 +633,9 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
     const schedule = SCHEDULES.includes(p.schedule) ? p.schedule as string : null;
     const batch = text(p.batch) || null;
     const seriesId = text(p.seriesId) || null;
-    const rows = (await records.find({ date: { $gte: from, $lte: to }, ...(seriesId ? { seriesId } : {}) }).sort({ date: -1 }).limit(50_000).toArray())
+    // Without a chosen meeting: the meetings of the current mode (real, or test in Test mode).
+    const scopeSeries = seriesId ? null : (await series.find({}, { projection: { audience: 1 } }).toArray()).filter(row => (row.audience === "test") === (p.scope === "test")).map(row => row._id);
+    const rows = (await records.find({ date: { $gte: from, $lte: to }, ...(seriesId ? { seriesId } : { seriesId: { $in: scopeSeries } }) }).sort({ date: -1 }).limit(50_000).toArray())
       .filter(rec => (!schedule || rec.member?.scheduleId === schedule) && (!batch || rec.member?.batch === batch));
     const keyOf = (rec: Row) => groupBy === "week" ? weekStart(rec.date) : groupBy === "month" ? String(rec.date).slice(0, 7) : groupBy === "intern" ? String(rec.applicationId) : groupBy === "batch" ? String(rec.member?.batch || "No batch") : String(rec.date);
     const groups = new Map<string, Row[]>();
@@ -782,7 +785,7 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
       return { items: (await sessions.find(filter).sort({ date: -1 }).limit(limit).toArray()).map(shapeSession), autoDecisions: Boolean(row.autoDecisions) };
     }
     if (method === "attendance.session") return sessionDetail(text(p.sessionId), SCHEDULES.includes(p.schedule) ? p.schedule : null);
-    if (method === "attendance.report") return report(p);
+    if (method === "attendance.report") return report({ ...p, scope: dataScope(p, actor) });
 
     if (method === "attendance.session.sync") {
       const session = await findSession();

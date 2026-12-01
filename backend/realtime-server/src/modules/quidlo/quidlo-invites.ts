@@ -1,3 +1,4 @@
+import { dataScope, rowInScope, type DataScope } from "../../shared/test-scope";
 import type { Collection, Document } from "mongodb";
 import { DomainError } from "../../shared/errors";
 import type { Principal } from "../../shared/principal";
@@ -128,7 +129,8 @@ export function createQuidloInvites({ collection, quidlo, now = Date.now, logger
   }
 
   /** Every intern who accepted an offer, plus anyone this dashboard has a Quidlo record for. */
-  async function items(onlyIds?: string[]): Promise<{ items: QuidloItem[]; users: Map<string, QuidloUser>; snapshot: Awaited<ReturnType<typeof readSnapshot>> }> {
+  /** scope: the current mode for lists and bulk invites; "any" for one person picked by ID. */
+  async function items(onlyIds?: string[], scope: DataScope | "any" = "any"): Promise<{ items: QuidloItem[]; users: Map<string, QuidloUser>; snapshot: Awaited<ReturnType<typeof readSnapshot>> }> {
     const snapshot = await freshSnapshot();
     const idFilter = onlyIds ? { $in: onlyIds } : null;
     const [offerRows, inviteRows] = await Promise.all([
@@ -137,7 +139,7 @@ export function createQuidloInvites({ collection, quidlo, now = Date.now, logger
     ]);
     const ids = [...new Set([...offerRows.map(row => text(row.applicationId)), ...inviteRows.map(row => row._id)].filter(Boolean))];
     const [appRows, internRows] = await Promise.all([
-      applications.find({ _id: { $in: ids } }, { projection: { name: 1, email: 1, schedule: 1, status: 1, program: 1 } }).toArray(),
+      applications.find({ _id: { $in: ids } }, { projection: { name: 1, email: 1, schedule: 1, status: 1, program: 1, test: 1 } }).toArray(),
       interns.find({ applicationId: { $in: ids } }, { projection: { applicationId: 1, status: 1, startOn: 1 } }).toArray(),
     ]);
     const offerBy = new Map(offerRows.map(row => [text(row.applicationId), row]));
@@ -150,6 +152,7 @@ export function createQuidloInvites({ collection, quidlo, now = Date.now, logger
       const app = appBy.get(applicationId), offer = offerBy.get(applicationId), intern = internBy.get(applicationId), row = inviteBy.get(applicationId);
       const email = text(app?.email).toLowerCase();
       if (!app || !email) continue;
+      if (!rowInScope(app, scope)) continue;
       const user = users.get(email);
       const active = offer?.status === "Accepted" && !CLOSED_APPLICATION.has(text(app.status)) && (!intern || intern.status === "Active");
       const invitedHere = row?.invitedAt instanceof Date && !row.removedAt;
@@ -216,7 +219,7 @@ export function createQuidloInvites({ collection, quidlo, now = Date.now, logger
     if (ids.length > MAX_INVITES_PER_REQUEST) throw new DomainError("INVALID_REQUEST", `Invite at most ${MAX_INVITES_PER_REQUEST} people at a time.`);
     // A fresh read of Quidlo first, so nobody who is already there gets a second invitation.
     try { await reconcile(); } catch (error) { throw quidloFailure(error); }
-    const found = (await items(ids)).items;
+    const found = (await items(ids, dataScope(params, actor))).items;
     const eligible = found.filter(item => item.eligible && (item.status === "not_invited" || item.status === "error" || item.status === "removed"));
     if (!eligible.length) throw new DomainError("CONFLICT", ids.length === 1 ? "This intern is already in Quidlo or has a pending invitation." : "Everyone you chose is already in Quidlo or has a pending invitation.");
     let results: Awaited<ReturnType<QuidloClient["invite"]>>;
@@ -279,7 +282,7 @@ export function createQuidloInvites({ collection, quidlo, now = Date.now, logger
   async function execute(method: string, params: Record<string, any>, actor: Principal | null): Promise<any> {
     if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Only an admin can manage Quidlo access.");
     if (method === "quidlo.list") {
-      const { items: all, snapshot } = await items();
+      const { items: all, snapshot } = await items(undefined, dataScope(params, actor));
       return { ...page(all, params), enabled: Boolean(quidlo), syncedAt: snapshot.syncedAt?.toISOString() ?? null, syncError: snapshot.error, quidloUrl: QUIDLO_USERS_URL };
     }
     if (method === "quidlo.sync") {

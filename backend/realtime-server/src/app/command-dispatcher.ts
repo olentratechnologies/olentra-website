@@ -43,6 +43,8 @@ import { createRejections } from "../modules/applications/rejections";
 import { createAssessments } from "../modules/assessments/assessments";
 import { createHandbooks, HANDBOOK_GATED_METHODS } from "../modules/handbooks/handbooks";
 import { createAttendanceSetup } from "../modules/attendance/attendance-setup";
+import { applicationScope, createTestDirectory, dataScope } from "../shared/test-scope";
+import { createTestAccounts } from "../modules/test-accounts/test-accounts";
 import { createZoomClient, readZoomConfig, type ZoomClient } from "../modules/zoom/zoom-client";
 import { normalizeSkills } from "../modules/applications/skills";
 import { linkedinKey } from "../modules/applications/duplicates";
@@ -82,6 +84,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   const collection = (name: string) => db.collection<Row>(prefix + name);
   const users = collection("accounts"), credentials = collection("test_credentials"), applications = collection("applications"), programs = collection("programs"), files = collection("files"), commands = collection("commands");
   const settings = collection("settings"), events = collection("events");
+  // Test accounts (applications with test: true) are kept apart from real ones in every list and bulk action.
+  const tests = createTestDirectory(applications);
   const outbox = createOutbox(db.collection<OutboxRow>(prefix + "outbox"));
   const emailLog = createEmailLog({ collection });
   const githubConfig = github === undefined ? readGithubConfig() : null;
@@ -149,7 +153,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     const writes = rows.map(row => ({ updateOne: { filter: { _id: row._id }, update: { $set: { linkedinKey: linkedinKey(row.linkedin) } } } }));
     if (writes.length) await applications.bulkWrite(writes as any, { ordered: false });
     if (!writes.length) return;
-    const groups = await applications.aggregate([{ $match: { linkedinKey: { $type: "string", $ne: "" } } }, { $group: { _id: "$linkedinKey", ids: { $push: "$_id" }, count: { $sum: 1 } } }, { $match: { count: { $gt: 1, $lte: 6 } } }]).toArray();
+    // Test and real applications are never flagged as duplicates of each other.
+    const groups = await applications.aggregate([{ $match: { linkedinKey: { $type: "string", $ne: "" } } }, { $group: { _id: { key: "$linkedinKey", test: { $eq: ["$test", true] } }, ids: { $push: "$_id" }, count: { $sum: 1 } } }, { $match: { count: { $gt: 1, $lte: 6 } } }]).toArray();
     for (const group of groups) for (const id of group.ids) await applications.updateOne({ _id: id }, { $set: { possibleDuplicates: group.ids.filter((other: string) => other !== id) } });
   }
   async function login(email: string, password: string): Promise<Principal | null> {
@@ -353,10 +358,10 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     }
   }
   const aiReviews = createAiReviews({ collection, transact });
-  const teams = createTeams({ collection, transact });
-  const lifecycle = createLifecycle({ collection, transact, outbox, onResumeChanged: (applicationId, fileId, session) => aiReviews.enqueue(applicationId, fileId, session) });
-  const communications = createCommunications({ collection, transact });
-  const queries = createInternshipQueries(collection);
+  const teams = createTeams({ collection, transact, tests });
+  const lifecycle = createLifecycle({ collection, transact, outbox, tests, onResumeChanged: (applicationId, fileId, session) => aiReviews.enqueue(applicationId, fileId, session) });
+  const communications = createCommunications({ collection, transact, tests });
+  const queries = createInternshipQueries(collection, tests);
   const stories = createStories({ collection, transact });
   const reviews = createReviews({ collection, transact });
   const templates = createTemplates({ collection, transact });
@@ -379,6 +384,24 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   const zoomConfig = zoom === undefined ? readZoomConfig() : null;
   const zoomSetup = zoom ?? { client: zoomConfig ? createZoomClient(zoomConfig) : null, webhookSecret: zoomConfig?.webhookSecret ?? null, linkKey: zoomConfig?.linkKey ?? null };
   const attendance = createAttendanceSetup({ collection, transact, zoom: zoomSetup.client, webhookConfigured: Boolean(zoomSetup.client && zoomSetup.webhookSecret), linkKey: zoomSetup.linkKey, logger, now: zoom?.now });
+  const testAccounts = createTestAccounts({
+    collection, transact, tests,
+    portalLink: async (email, applicationId) => (activeHooks?.portalSignInLink ? activeHooks.portalSignInLink(email, applicationId) : null),
+    removeAttendance: applicationId => attendance.removeIntern(applicationId),
+    removeQuidlo: async (applicationId, actor) => {
+      try { await quidloInvites.execute("quidlo.remove", { applicationId }, actor); return null; }
+      catch (error) {
+        // Not in Quidlo (never invited, or Quidlo isn't connected): nothing to remove.
+        if (error instanceof DomainError && (error.code === "NOT_FOUND" || error.code === "CONFLICT" || /isn't connected/.test(error.message))) return null;
+        return `Quidlo: ${(error as Error).message} Remove them in Quidlo by hand.`;
+      }
+    },
+    erase: (applicationId, beforeCommit) => eraseApplicant({ db, client, prefix, applicationId, testAccount: true, beforeCommit }),
+    onChanged: () => {
+      invalidatePublicData(); communications.invalidateAnalytics();
+      void events.insertOne({ _id: id("EVT"), type: "application.updated", applicationIds: [], createdAt: new Date() });
+    },
+  });
   async function execute(method: string, params: Record<string, any> = {}, actor: Principal | null = null, key = ""): Promise<any> {
     if (actor?.role === "company") authorizeStaff(method, params, actor);
     if (staffManagement.supports(method)) return staffManagement.execute(method, params, actor, key);
@@ -389,6 +412,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     if (assessments.supports(method)) return assessments.execute(method, params, actor, key);
     if (handbooks.supports(method)) return handbooks.execute(method, params, actor, key);
     if (attendance.supports(method)) return attendance.execute(method, params, actor, key);
+    if (testAccounts.supports(method)) return testAccounts.execute(method, params, actor, key);
     if (actor?.role === "company" && !isAdmin(actor) && (method === "message.list" || method === "message.send")) {
       const application = await applications.findOne({ _id: str(params.applicationId) }, { projection: { status: 1 } });
       if (!application || !can(actor, application.status === "Joined" ? "messages.interns" : "messages.applicants")) throw new DomainError("FORBIDDEN", "Your role cannot access this conversation.");
@@ -403,7 +427,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     if (method === "application.list") {
       company(actor);
       const page = Math.max(1, Math.min(100000, Number(params.page) || 1)), limit = Math.max(1, Math.min(100, Number(params.pageSize) || 20));
-      const filter: Document = {};
+      // Real applications normally; test accounts only, for an admin in Test mode.
+      const filter: Document = { ...applicationScope(dataScope(params, actor)) };
       if (params.status && params.status !== "all") filter.status = str(params.status);
       if (params.programId && params.programId !== "all") filter.programId = str(params.programId);
       // Full-time and part-time applications are worked on separately in the dashboard.
@@ -503,10 +528,10 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       const hasPasswordPromise = actor ? credentials.countDocuments({ userId: actor.id }, { limit: 1 }).then(count => count > 0) : Promise.resolve(false);
       const [info, lifecycleData, communicationData, applicationItems, ownApplication, basicInternApplications] = await Promise.all([
         actor?.role === "company" ? publicData() : anonymousData(),
-        lifecycle.snapshot(actor),
-        ownApplicationPromise.then(app => communications.snapshot(actor, app)),
+        lifecycle.snapshot(actor, dataScope(params, actor)),
+        ownApplicationPromise.then(app => communications.snapshot(actor, app, dataScope(params, actor))),
         actor?.role === "company" && can(actor, "applications.read")
-          ? applications.find({}).sort({ appliedOn: -1, _id: -1 }).limit(SNAPSHOT_APPLICATIONS + 1).toArray().then(rows => rows.map(row => publicApplication(row, true)))
+          ? applications.find(applicationScope(dataScope(params, actor))).sort({ appliedOn: -1, _id: -1 }).limit(SNAPSHOT_APPLICATIONS + 1).toArray().then(rows => rows.map(row => publicApplication(row, true)))
           : Promise.resolve(null),
         ownApplicationPromise,
         actor?.role === "company" && !isAdmin(actor) && !can(actor, "applications.read") && can(actor, "interns.read")
@@ -596,7 +621,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         if (profileKey) {
           row.linkedinKey = profileKey;
           // `$type` matches the partial index filter, so this lookup uses the index instead of scanning.
-          const matches = (await applications.find({ linkedinKey: { $eq: profileKey, $type: "string" } }, { session, projection: { _id: 1 }, limit: 5 }).toArray()).map(match => String(match._id));
+          // Test and real applications are never linked as duplicates of each other.
+          const matches = (await applications.find({ linkedinKey: { $eq: profileKey, $type: "string" }, ...applicationScope(test ? "test" : "real") }, { session, projection: { _id: 1 }, limit: 5 }).toArray()).map(match => String(match._id));
           if (matches.length) {
             row.possibleDuplicates = matches;
             await applications.updateMany({ _id: { $in: matches } }, { $addToSet: { possibleDuplicates: applicationId } } as any, { session });
@@ -610,11 +636,12 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         await files.updateOne({ _id: fileId, applicationId: { $exists: false } }, { $set: { applicationId } }, { session });
         // Queued inside the transaction, so the AI review exists only if the application does.
         await aiReviews.enqueue(applicationId, fileId, session, { markApplication: false });
-        if (config?.applicationAlerts !== false) await collection("notifications").insertOne({ _id: id("NTF"), recipientRole: "company", applicationId, title: "New internship application", body: `${name} applied to ${program.name}.`, href: `/intern/dashboard/applications/${applicationId}`, createdOn: now.toISOString() }, { session });
+        if (config?.applicationAlerts !== false) await collection("notifications").insertOne({ _id: id("NTF"), recipientRole: "company", applicationId, title: test ? "New test application" : "New internship application", body: `${name} applied to ${program.name}.`, href: `/intern/dashboard/applications/${applicationId}`, createdOn: now.toISOString() }, { session });
         await collection("activity").insertOne({ _id: id("ACT"), title: "Application received", detail: `${name} applied to ${program.name}.`, applicationId, icon: "application", tone: "blue", occurredOn: now.toISOString() }, { session });
         await events.insertOne({ _id: id("EVT"), type: "application.created", applicationIds: [applicationId], createdAt: now }, { session });
         // Queued inside the transaction: it is sent only if the application commits.
         await outbox.enqueue("applicationConfirmation", { to: email, name, programName: program.name, applicationId }, session);
+        if (test) tests.invalidate();
         return received(applicationId);
       });
     }
@@ -698,10 +725,17 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       const status = str(params.status), items = Array.isArray(params.items) ? params.items : [], path = params.path === undefined ? undefined : statusPath(params.path, status);
       if (!status || !items.length || items.length > 100 || key.length > 120) throw new DomainError("INVALID_REQUEST", "Choose up to 100 applications and a status.");
       const results: { id: string; ok: boolean; version?: number; error?: string }[] = new Array(items.length);
+      // A bulk change never crosses between real applications and test accounts.
+      const scope = dataScope(params, actor);
+      const inScope = new Set(await tests.keep(items.map((item: any) => str(item?.id)), scope));
       let next = 0;
       const worker = async () => {
         while (next < items.length) {
           const index = next++, item = items[index], applicationId = str(item?.id);
+          if (!inScope.has(applicationId)) {
+            results[index] = { id: applicationId, ok: false, error: scope === "test" ? "Only test accounts can be changed in Test mode." : "Test accounts are changed in Test mode." };
+            continue;
+          }
           try {
             const updated = await execute("application.update", { id: applicationId, status, ...(path ? { path } : {}), expectedVersion: item?.expectedVersion }, actor, `${key}-${index}`) as { version?: number };
             results[index] = { id: applicationId, ok: true, version: updated?.version };
@@ -820,8 +854,11 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       // Public check for a shared certificate link. Numbers are random UUIDs, so they can't be enumerated.
       const number = str(params.number).slice(0, 80);
       if (!/^OLENTRA-[0-9a-f-]{36}$/i.test(number)) return { valid: false };
-      const row = await collection("certificates").findOne({ certificateNumber: { $eq: number, $type: "string" } }, { projection: { recipient: 1, program: 1, issuedOn: 1, status: 1 } });
-      return row ? { valid: true, certificateNumber: number, recipient: row.recipient, program: row.program, issuedOn: row.issuedOn, status: row.status || "Issued" } : { valid: false };
+      const row = await collection("certificates").findOne({ certificateNumber: { $eq: number, $type: "string" } }, { projection: { recipient: 1, program: 1, issuedOn: 1, status: 1, applicationId: 1, test: 1 } });
+      if (!row) return { valid: false };
+      // A certificate issued to a test account is never valid: it only shows that it's a test.
+      if (row.test === true || (row.applicationId && await tests.isTest(String(row.applicationId)))) return { valid: false, test: true, certificateNumber: number, recipient: row.recipient, program: row.program, issuedOn: row.issuedOn };
+      return { valid: true, certificateNumber: number, recipient: row.recipient, program: row.program, issuedOn: row.issuedOn, status: row.status || "Issued" };
     }
     if (communications.supports(method)) {
       const res = await communications.execute(method, params, actor, key);

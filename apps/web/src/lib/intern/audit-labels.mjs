@@ -50,6 +50,8 @@ const LABELS = {
   "attendance.sessionFinalized": (detail) => `Finalized the ${detail?.date || ""} meeting with the data available: ${detail?.reason || ""}`.replace("  ", " ").trim(),
   "attendance.sessionCancelled": (detail) => `Cancelled the ${detail?.date || ""} meeting: ${detail?.reason || ""}`.replace("  ", " ").trim(),
   "attendance.sessionRestored": (detail) => `Restored the ${detail?.date || ""} meeting: ${detail?.reason || ""}`.replace("  ", " ").trim(),
+  "testAccount.portalOpened": (detail) => `Opened the intern portal as test account ${detail?.name || ""}`.trim(),
+  "testAccount.deleted": (detail) => `Deleted test account ${detail?.name || ""}`.trim(),
   "attendance.autoDecisionsOn": (detail) => `Turned on automatic attendance decisions for “${detail?.title || "?"}”: ${detail?.reason || ""}`.trim(),
   "attendance.autoDecisionsOff": (detail) => `Turned off automatic attendance decisions for “${detail?.title || "?"}”: ${detail?.reason || ""}`.trim(),
   "handbook.archived": (detail) => `Archived the handbook “${detail?.title || "?"}”`,
@@ -74,4 +76,5 @@ export const AUDIT_FILTERS = [
   { id: "applications", label: "Application decisions" },
   { id: "staff", label: "Staff & roles" },
   { id: "attendance", label: "Attendance" },
+  { id: "testAccounts", label: "Test accounts" },
 ];

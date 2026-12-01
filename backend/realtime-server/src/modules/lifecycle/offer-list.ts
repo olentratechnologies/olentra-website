@@ -153,11 +153,13 @@ export function pageOfferRows(rows: OfferRow[], params: Record<string, any>) {
 }
 
 /** `offer.list`: admin only. */
-export async function listOffers(collection: (name: string) => any, params: Record<string, any>, isAdminActor: boolean) {
+export async function listOffers(collection: (name: string) => any, params: Record<string, any>, isAdminActor: boolean, applicationIdFilter: Record<string, unknown> = {}) {
   if (!isAdminActor) throw new DomainError("FORBIDDEN", "Only an admin can view all offers.");
+  // applicationIdFilter keeps real offers and test accounts' offers apart (Test mode).
+  const scoped = Object.keys(applicationIdFilter).length ? { applicationId: applicationIdFilter } : {};
   const [offers, versions] = await Promise.all([
-    collection("offers").find({}).limit(20_000).toArray(),
-    collection("offer_versions").find({}).limit(50_000).toArray(),
+    collection("offers").find(scoped).limit(20_000).toArray(),
+    collection("offer_versions").find(scoped).limit(50_000).toArray(),
   ]);
   const ids = [...new Set([...offers, ...versions].map((row: any) => String(row.applicationId || "")).filter(Boolean))];
   const apps = await collection("applications").find({ _id: { $in: ids } }, { projection: { name: 1, email: 1, college: 1, program: 1, schedule: 1 } }).toArray();

@@ -24,6 +24,7 @@ import {
   ClipboardCheck,
   ClipboardList,
   FileSignature,
+  FlaskConical,
   Mail,
   Download,
   House,
@@ -75,6 +76,7 @@ const icons = {
   assignment: ClipboardList,
   handbook: BookOpen,
   attendance: CalendarCheck,
+  test: FlaskConical,
 };
 
 function BackgroundWaves() {
@@ -158,7 +160,7 @@ export default function DashboardShell({ children }) {
   const section = pathname.split("/")[3] || "dashboard";
   const selectedSection = (pendingPathname || pathname).split("/")[3] || "dashboard";
   // Live "new application" alerts for staff who can read applications.
-  const { connected, staffEvents } = useInternship();
+  const { connected, staffEvents, testMode, setTestMode } = useInternship();
   const [newApplications, setNewApplications] = useState(0);
   const [liveAlert, setLiveAlert] = useState(null);
   const sectionRef = useRef(selectedSection);
@@ -368,6 +370,11 @@ export default function DashboardShell({ children }) {
             )}
           </div>}
           <div className={styles.topbarActions}>
+            {account?.staffRole === "admin" && (
+              <button type="button" role="switch" aria-checked={testMode} className={styles.testModeSwitch} data-on={testMode} onClick={() => setTestMode(!testMode)} title={testMode ? "Back to real interns" : "Work on test accounts only"}>
+                <FlaskConical size={16} aria-hidden="true" /><span>Test mode</span><i aria-hidden="true" />
+              </button>
+            )}
             <InternThemeToggle />
             {can("notifications.read") && <Popover.Root>
               <Popover.Trigger asChild>
@@ -458,8 +465,15 @@ export default function DashboardShell({ children }) {
           </div>
         </header>
         {account?.role === "company" && workspaceReady && <EmailProgressBar />}
+        {testMode && (
+          <div className={styles.testModeBanner} role="status">
+            <FlaskConical size={18} aria-hidden="true" />
+            <p><strong>Test mode.</strong> You&apos;re seeing and changing test accounts only. Real interns are hidden, and nothing you do here reaches them.</p>
+            <button type="button" onClick={() => setTestMode(false)}>Back to real data</button>
+          </div>
+        )}
 
-        <div key={`${account?.id || "none"}:${account?.staffRole || ""}:${(account?.permissions || []).join(",")}`}>
+        <div key={`${account?.id || "none"}:${account?.staffRole || ""}:${(account?.permissions || []).join(",")}:${testMode ? "test" : "real"}`}>
           {!allowed ? <section role="alert" className={styles.popover}><h2>Access unavailable</h2><p>Your internship role does not have permission to open this page. Contact an internship admin if access is needed.</p></section> : pendingPathname || contentState ? <WorkspaceLoading pathname={pendingPathname || pathname} state={pendingPathname ? "loading" : contentState} onRetry={retryWorkspace} /> : section === "projects" && !can("projects.read") ? <ProjectSummary /> : children}
         </div>
       </main>

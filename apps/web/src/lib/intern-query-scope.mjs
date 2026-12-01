@@ -1,5 +1,6 @@
 // Read results belong to the verified account and its current authorization.
-export function internQueryScope(account) {
+// Test mode (an admin working on test accounts) gets its own cached results.
+export function internQueryScope(account, testMode = false) {
   if (!account) return "anonymous";
   return JSON.stringify([
     account.id,
@@ -7,5 +8,6 @@ export function internQueryScope(account) {
     account.sessionVersion,
     account.staffRole,
     [...(account.permissions || [])].sort(),
+    ...(testMode ? ["test"] : []),
   ]);
 }

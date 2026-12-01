@@ -25,8 +25,9 @@ function fixture() {
 test("summary-only staff do not query private workflow records", async () => {
   const { calls, lifecycle } = fixture();
   const result = await lifecycle.snapshot(account("viewer", ["overview.read", "projects.summary"]));
-  expect(calls.map(call => call.name)).toEqual(["projects"]);
-  expect(calls[0]?.projection).toEqual({ _id: 1, name: 1, status: 1, progress: 1, dueOn: 1, program: 1 });
+  // "applications" is only the list of test-account IDs, so test accounts stay out of real views.
+  expect(calls.map(call => call.name)).toEqual(["applications", "projects"]);
+  expect(calls.find(call => call.name === "projects")?.projection).toEqual({ _id: 1, name: 1, status: 1, progress: 1, dueOn: 1, program: 1 });
   expect(result.projects[0]).toEqual({ id: "project", name: "Example", status: "In progress", progress: 50 });
   expect(result.offers).toEqual([]); expect(result.onboarding).toEqual([]); expect(result.submissions).toEqual([]);
 });
@@ -34,5 +35,5 @@ test("summary-only staff do not query private workflow records", async () => {
 test("manager snapshot queries only authorized workflow collections", async () => {
   const { calls, lifecycle } = fixture();
   await lifecycle.snapshot(account("manager", ["interns.read", "projects.read", "tasks.read"]));
-  expect(calls.map(call => call.name).sort()).toEqual(["interns", "projects", "tasks"]);
+  expect(calls.map(call => call.name).sort()).toEqual(["applications", "interns", "projects", "tasks"]);
 });

@@ -1,3 +1,4 @@
+import { applicationScope, dataScope, type DataScope } from "../../shared/test-scope";
 import type { ClientSession, Collection, Document } from "mongodb";
 import { DomainError } from "../../shared/errors";
 import type { Principal } from "../../shared/principal";
@@ -50,11 +51,12 @@ export function createRejections({ collection, transact, enqueue, update }: {
     return { latest, everSent };
   }
 
-  async function list(params: { schedule?: unknown; ids?: string[] }, session?: ClientSession) {
+  async function list(params: { schedule?: unknown; ids?: string[]; scope?: DataScope }, session?: ClientSession) {
     const opts = session ? { session } : {};
     const schedule = params.schedule === "full_time" || params.schedule === "part_time" ? params.schedule : null;
     const rows = await applications.find(
-      { status: { $in: [...UNPROCESSED_STATUSES, "Rejected"] }, ...(schedule ? { schedule } : {}), ...(params.ids ? { _id: { $in: params.ids } } : {}) },
+      // Real applications normally; test accounts only in Test mode.
+      { status: { $in: [...UNPROCESSED_STATUSES, "Rejected"] }, ...applicationScope(params.scope || "real"), ...(schedule ? { schedule } : {}), ...(params.ids ? { _id: { $in: params.ids } } : {}) },
       { ...opts, projection: { name: 1, email: 1, schedule: 1, status: 1, appliedOn: 1, version: 1, program: 1 } },
     ).sort({ appliedOn: 1 }).limit(MAX_LISTED).toArray();
     const allIds = rows.map(row => String(row._id));
@@ -75,14 +77,14 @@ export function createRejections({ collection, transact, enqueue, update }: {
   async function execute(method: string, params: Record<string, any>, actor: Principal | null, key: string) {
     if (!actor || !isAdmin(actor)) throw new DomainError("FORBIDDEN", "Admin access is required to reject applications in bulk.");
     if (method === "application.unprocessed") {
-      const items = await list({ schedule: params.schedule });
+      const items = await list({ schedule: params.schedule, scope: dataScope(params, actor) });
       return { count: items.length, unprocessed: items.filter(item => item.group === "unprocessed").length, noEmail: items.filter(item => item.group === "no-email").length, items };
     }
     // application.rejectMany
     const ids = Array.isArray(params.applicationIds) ? [...new Set(params.applicationIds.filter((id: unknown) => typeof id === "string" && id).map(String))] as string[] : [];
     if (!ids.length || ids.length > MAX_REJECTIONS_PER_REQUEST || key.length > 100) throw new DomainError("INVALID_REQUEST", `Choose up to ${MAX_REJECTIONS_PER_REQUEST} applications.`);
     const sendEmail = params.sendEmail !== false;
-    const items = new Map<string, RejectionItem>((await list({ ids })).map(item => [item.applicationId, item]));
+    const items = new Map<string, RejectionItem>((await list({ ids, scope: dataScope(params, actor) })).map(item => [item.applicationId, item]));
     const versions = new Map((await applications.find({ _id: { $in: ids } }, { projection: { version: 1 } }).toArray()).map(row => [String(row._id), Number(row.version)]));
     const rejected: string[] = [], emailed: string[] = [], skipped: { applicationId: string; reason: string }[] = [];
     let next = 0;

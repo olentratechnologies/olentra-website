@@ -141,7 +141,7 @@ function SeriesPanel({ series, connection, batches, onEdit, onChanged }) {
     <>
       <Panel className={styles.seriesHead}>
         <div>
-          <h2>{series.title} {!series.active && <StatusBadge status="Inactive" />}</h2>
+          <h2>{series.title} {series.audience === "test" && <StatusBadge status="Test meeting" />} {!series.active && <StatusBadge status="Inactive" />}</h2>
           <p className={styles.muted}>
             Zoom meeting {series.zoomMeetingId} · {series.startTime} IST for {series.durationMinutes} min · {series.days.map((day) => DAYS.find(([id]) => id === day)?.[1]).join(", ")} · {audience(series.eligibility)}
           </p>

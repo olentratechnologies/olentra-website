@@ -10,16 +10,17 @@ import { DomainError } from "../../shared/errors";
 import type { Principal } from "../../shared/principal";
 import { can, isAdmin } from "../access/policy";
 import { isCompensationMode } from "../programs/compensation";
+import { applicationScope, createTestDirectory, dataScope, type DataScope, type TestDirectory } from "../../shared/test-scope";
 
 type Row = Document & { _id: string };
 type Transact = <T>(key: string, actor: Principal | null, input: unknown, action: (session: ClientSession) => Promise<T>) => Promise<T>;
-type Options = { collection: (name: string) => Collection<Row>; transact: Transact };
+type Options = { collection: (name: string) => Collection<Row>; transact: Transact; tests?: TestDirectory };
 const str = (value: unknown) => typeof value === "string" ? value.trim() : "";
 const makeId = (prefix: string) => `${prefix}-${randomUUID()}`;
 const publicRow = ({ _id, ...rest }: Row) => ({ id: _id, ...rest });
 
 /** Communication records, settings and analytics for the dedicated internship service. */
-export function createCommunications({ collection, transact }: Options) {
+export function createCommunications({ collection, transact, tests = createTestDirectory(collection("applications")) }: Options) {
   const applications = collection("applications"), messages = collection("messages"), notifications = collection("notifications"), reads = collection("notification_reads"), activity = collection("activity"), programs = collection("programs"), settings = collection("settings"), users = collection("accounts"), events = collection("events");
   // Multi-namespace bulk writes require MongoDB 8.0 (wire version 25).
   // Choose the path before a transaction begins; never retry an ambiguous
@@ -87,7 +88,8 @@ export function createCommunications({ collection, transact }: Options) {
       : (actor.applicationId ? await applications.findOne({ _id: actor.applicationId }) : null);
     const alternatives: Document[] = [];
     if (actor.applicationId) alternatives.push({ applicationId: actor.applicationId });
-    if (application?.status === "Joined") alternatives.push({ applicationId: null, audience: { $in: ["all-interns", application.programId] } });
+    // Announcements made in Test mode ("test-interns") reach test accounts only.
+    if (application?.status === "Joined") alternatives.push({ applicationId: null, audience: { $in: ["all-interns", application.programId, ...(application.test === true ? ["test-interns"] : [])] } });
     return { recipientRole: "intern", $or: alternatives.length ? alternatives : [{ _id: "no-eligible-notifications" }] };
   }
   // Company notifications and conversations must follow the same applicant
@@ -123,9 +125,11 @@ export function createCommunications({ collection, transact }: Options) {
     const readIds = new Set(readRows.map(row => row.notificationId));
     return rows.map(row => ({ ...publicRow(row), unread: !readIds.has(row._id) }));
   }
-  async function calculateAnalytics() {
+  async function calculateAnalytics(scope: DataScope) {
     const now = new Date(), earliestMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 11, 1)).toISOString().slice(0, 10);
     const [result] = await applications.aggregate([
+      // Real applications normally; test accounts only in Test mode.
+      { $match: applicationScope(scope) },
       {
         $facet: {
           statuses: [{ $group: { _id: "$status", count: { $sum: 1 } } }],
@@ -158,37 +162,41 @@ export function createCommunications({ collection, transact }: Options) {
   // Dashboard snapshots often arrive in bursts after a change. Share one
   // aggregation across concurrent requests, and bound cached staleness.
   type Analytics = Awaited<ReturnType<typeof calculateAnalytics>>;
-  let cachedAnalytics: { value: Analytics; expires: number } | null = null;
-  let pendingAnalytics: Promise<Analytics> | null = null;
+  // Cached separately for real data and for Test mode.
+  const cachedAnalytics: Partial<Record<DataScope, { value: Analytics; expires: number }>> = {};
+  const pendingAnalytics: Partial<Record<DataScope, Promise<Analytics>>> = {};
   let analyticsGeneration = 0;
-  function invalidateAnalytics() { analyticsGeneration++; cachedAnalytics = null; pendingAnalytics = null; }
-  async function analytics(): Promise<Analytics> {
-    if (cachedAnalytics && cachedAnalytics.expires > performance.now()) return cachedAnalytics.value;
-    if (pendingAnalytics) return pendingAnalytics;
+  function invalidateAnalytics() { analyticsGeneration++; delete cachedAnalytics.real; delete cachedAnalytics.test; delete pendingAnalytics.real; delete pendingAnalytics.test; }
+  async function analytics(scope: DataScope = "real"): Promise<Analytics> {
+    const cached = cachedAnalytics[scope];
+    if (cached && cached.expires > performance.now()) return cached.value;
+    const inFlight = pendingAnalytics[scope];
+    if (inFlight) return inFlight;
     const generation = analyticsGeneration;
-    const pending = calculateAnalytics().then(value => {
-      if (generation === analyticsGeneration) cachedAnalytics = { value, expires: performance.now() + 10000 };
+    const pending = calculateAnalytics(scope).then(value => {
+      if (generation === analyticsGeneration) cachedAnalytics[scope] = { value, expires: performance.now() + 10000 };
       return value;
     });
-    pendingAnalytics = pending;
+    pendingAnalytics[scope] = pending;
     try { return await pending; }
-    finally { if (pendingAnalytics === pending) pendingAnalytics = null; }
+    finally { if (pendingAnalytics[scope] === pending) delete pendingAnalytics[scope]; }
   }
-  async function snapshot(actor: Principal | null, knownApplication?: Document | null) {
+  async function snapshot(actor: Principal | null, knownApplication?: Document | null, scope: DataScope = "real") {
     if (!actor) return { messages: [], notifications: [], activity: [], analytics: null };
+    const activityFilter = { applicationId: await tests.idFilter(scope) };
     const filter = actor.role === "company" ? {} : { applicationId: actor.applicationId || "no-application" };
     const messageQuery = actor.role === "company" && !isAdmin(actor)
       ? staffApplicationScope(actor) ? messages.aggregate([...staffScopedPipeline(actor, {}), { $sort: { createdOn: -1, _id: -1 } }, { $limit: 100 }]).toArray() : Promise.resolve([])
       : messages.find(filter).sort({ createdOn: -1, _id: -1 }).limit(100).toArray();
     const [messageRows, noticeRows, activityRows, stats] = await Promise.all([
       messageQuery, notificationList(actor, 0, 100, knownApplication),
-      isAdmin(actor) ? activity.find({}).sort({ occurredOn: -1, _id: -1 }).limit(100).toArray() : Promise.resolve([]),
-      actor.role === "company" && can(actor, "overview.read") ? analytics() : Promise.resolve(null),
+      isAdmin(actor) ? activity.find(activityFilter).sort({ occurredOn: -1, _id: -1 }).limit(100).toArray() : Promise.resolve([]),
+      actor.role === "company" && can(actor, "overview.read") ? analytics(scope) : Promise.resolve(null),
     ]);
     return { messages: (messageRows as Row[]).map(publicRow), notifications: noticeRows, activity: activityRows.map(publicRow), analytics: stats };
   }
   async function execute(method: string, params: Record<string, any>, actor: Principal | null, key: string): Promise<any> {
-    if (method === "analytics.get") { staff(actor); return analytics(); }
+    if (method === "analytics.get") { staff(actor); return analytics(dataScope(params, actor)); }
     if (method === "message.list" || method === "notification.list") {
       const account = signedIn(actor);
       const page = Math.max(1, Math.min(100000, Math.floor(Number(params.page) || 1)));
@@ -230,12 +238,14 @@ export function createCommunications({ collection, transact }: Options) {
       });
     }
     if (method === "announcement.send") {
-      const sender = staff(actor), subject = str(params.subject), body = str(params.message), audience = str(params.audience) || "all-interns";
-      if (!subject || subject.length > 140 || !body || body.length > 3000 || !["all-interns", "software-engineer"].includes(audience)) throw new DomainError("INVALID_REQUEST", "Enter a valid subject, message and audience.");
+      const sender = staff(actor), subject = str(params.subject), body = str(params.message), chosen = str(params.audience) || "all-interns";
+      if (!subject || subject.length > 140 || !body || body.length > 3000 || !["all-interns", "software-engineer"].includes(chosen)) throw new DomainError("INVALID_REQUEST", "Enter a valid subject, message and audience.");
+      // In Test mode an announcement goes to test interns only.
+      const scope = dataScope(params, actor), audience = scope === "test" ? "test-interns" : chosen;
       return transact(key, sender, { method, params }, async session => {
         await addNotice(session, { recipientRole: "intern", applicationId: null, audience, title: subject, body, href: "/intern/portal/application" });
-        await addActivity(session, "Program announcement", subject, null, "send");
-        const query: Document = { status: "Joined" }; if (audience !== "all-interns") query.programId = audience;
+        await addActivity(session, scope === "test" ? "Program announcement (test)" : "Program announcement", subject, null, "send");
+        const query: Document = { status: "Joined", ...applicationScope(scope) }; if (chosen !== "all-interns") query.programId = chosen;
         let batch: string[] = [];
         for await (const application of applications.find(query, { session }).project({ _id: 1 })) {
           batch.push(application._id);

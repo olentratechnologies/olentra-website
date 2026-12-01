@@ -156,6 +156,10 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
         const result = await mailer.sendApplicationConfirmation({ to, name, programName, applicationId, schedule:{durationLabel:duration} });
         if (!result.ok) throw new Error(result.error || "Application confirmation was not delivered.");
       },
+      async portalSignInLink(email, applicationId) {
+        const token = await auth.generateMagicLinkToken(email, applicationId, 15 * 60);
+        return `${siteOrigin}/intern/verify?token=${token}`;
+      },
       async sendMagicLink(to, name, applicationId) {
         const token = await auth.generateMagicLinkToken(to, applicationId);
         const { variantId: templateVariant } = await signinEmailTemplates.read();

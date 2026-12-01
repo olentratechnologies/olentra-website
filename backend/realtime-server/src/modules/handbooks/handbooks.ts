@@ -1,3 +1,4 @@
+import { dataScope, rowInScope, type DataScope } from "../../shared/test-scope";
 import { createHash, randomUUID } from "node:crypto";
 import type { ClientSession, Collection, Document } from "mongodb";
 import { DomainError } from "../../shared/errors";
@@ -95,7 +96,8 @@ export function createHandbooks({ collection, transact, enqueue }: {
    * Everyone a handbook can be aimed at: an accepted offer or a joined application, still open, not
    * dropped. The batch is the intern's own (admins can move interns) and falls back to the application's.
    */
-  async function members(ids?: string[], session?: ClientSession): Promise<HandbookMember[]> {
+  /** scope "any" (sweeps, one intern's own view) includes everyone; admin lists pass the current mode. */
+  async function members(ids?: string[], session?: ClientSession, scope: DataScope | "any" = "any"): Promise<HandbookMember[]> {
     const opts = session ? { session } : {};
     const [accepted, joined] = await Promise.all([
       offers.find({ status: "Accepted", ...(ids ? { applicationId: { $in: ids } } : {}) }, { ...opts, projection: { applicationId: 1 } }).limit(50_000).toArray(),
@@ -104,7 +106,7 @@ export function createHandbooks({ collection, transact, enqueue }: {
     const all = [...new Set([...accepted.map(row => String(row.applicationId)), ...joined.map(row => String(row._id))])];
     if (!all.length) return [];
     const [apps, internRows, forms] = await Promise.all([
-      applications.find({ _id: { $in: all } }, { ...opts, projection: { name: 1, email: 1, schedule: 1, status: 1, batch: 1, program: 1 } }).toArray(),
+      applications.find({ _id: { $in: all } }, { ...opts, projection: { name: 1, email: 1, schedule: 1, status: 1, batch: 1, program: 1, test: 1 } }).toArray(),
       interns.find({ applicationId: { $in: all } }, { ...opts, projection: { applicationId: 1, status: 1, batch: 1 } }).toArray(),
       onboarding.find({ applicationId: { $in: all } }, { ...opts, projection: { applicationId: 1, status: 1 } }).toArray(),
     ]);
@@ -112,6 +114,7 @@ export function createHandbooks({ collection, transact, enqueue }: {
     return apps.flatMap(app => {
       const applicationId = String(app._id), intern = internBy.get(applicationId), form = formBy.get(applicationId);
       if (!app.email || CLOSED_APPLICATION.includes(String(app.status)) || intern?.status === "Dropped") return [];
+      if (!rowInScope(app, scope)) return [];
       const stage: HandbookStage = intern?.status === "Completed" ? "Completed" : intern?.status === "Active" ? "Active intern" : form?.status === "Submitted" ? "Onboarding submitted" : "Offer accepted";
       return [{ applicationId, name: String(app.name || ""), email: String(app.email), batch: text(intern?.batch) || text(app.batch), scheduleId: String(app.schedule || ""), program: String(app.program || ""), stage, readOnly: stage === "Completed" }];
     }).sort(byName);
@@ -215,9 +218,9 @@ export function createHandbooks({ collection, transact, enqueue }: {
   }
 
   /** One row per intern in a handbook's audience, for tracking and reminders. */
-  async function tracking(handbook: Row, ids: string[] | null, now: number, session?: ClientSession) {
+  async function tracking(handbook: Row, ids: string[] | null, now: number, session?: ClientSession, scope: DataScope = "real") {
     const opts = session ? { session } : {};
-    const audience = (await members(ids || undefined, session)).filter(member => inAudience(handbook, member));
+    const audience = (await members(ids || undefined, session, scope)).filter(member => inAudience(handbook, member));
     const applicationIds = audience.map(member => member.applicationId);
     const [progressRows, best] = await Promise.all([
       progress.find({ _id: { $in: applicationIds.map(id => progressId(handbook._id, id)) } }, opts).toArray(),
@@ -354,7 +357,7 @@ export function createHandbooks({ collection, transact, enqueue }: {
     if (method === "handbook.list") {
       // With a schedule: only handbooks that reach it, counted over that schedule's interns.
       const schedule = p.schedule === "full_time" || p.schedule === "part_time" ? p.schedule : null;
-      const [all, everyone] = await Promise.all([handbooks.find({}).sort({ createdAt: 1 }).toArray(), members()]);
+      const [all, everyone] = await Promise.all([handbooks.find({}).sort({ createdAt: 1 }).toArray(), members(undefined, undefined, dataScope(p, actor))]);
       const rows = all.filter(row => reachesSchedule(row, schedule));
       const people = schedule ? everyone.filter(member => member.scheduleId === schedule) : everyone;
       const best = rows.length ? await bestAcks({ handbookId: { $in: rows.map(row => row._id) } }) : new Map<string, Row>();
@@ -489,7 +492,7 @@ export function createHandbooks({ collection, transact, enqueue }: {
     if (method === "handbook.tracking") {
       const row = await find();
       const schedule = p.schedule === "full_time" || p.schedule === "part_time" ? p.schedule : null;
-      const all = await tracking(row, null, now.getTime());
+      const all = await tracking(row, null, now.getTime(), undefined, dataScope(p, actor));
       const items = schedule ? all.filter(item => item.scheduleId === schedule) : all;
       const ids = items.map(item => item.applicationId);
       const [invites, reminders] = await Promise.all([deliveries(row._id, ids, "handbook-published"), deliveries(row._id, ids, "handbook-reminder")]);
@@ -505,7 +508,7 @@ export function createHandbooks({ collection, transact, enqueue }: {
       if (!chosen.length || chosen.length > MAX_HANDBOOK_REMINDERS) throw new DomainError("INVALID_REQUEST", `Choose who to remind (up to ${MAX_HANDBOOK_REMINDERS} at a time).`);
       return transact(key, actor, { method, params: p }, async session => {
         const row = await find(session);
-        const items = await tracking(row, chosen, now.getTime(), session);
+        const items = await tracking(row, chosen, now.getTime(), session, dataScope(p, actor));
         const found = new Set(items.map(item => item.applicationId));
         const skipped: { applicationId: string; reason: string }[] = chosen.filter(id => !found.has(id)).map(applicationId => ({ applicationId, reason: "Not in this handbook’s audience." }));
         const reminded: string[] = [];

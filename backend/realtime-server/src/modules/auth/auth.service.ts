@@ -72,7 +72,8 @@ export function createInternshipAuth(domain: ReturnType<typeof createInternshipD
     await throttle.recordSuccess(attempt);
     return createSessionForAccount(account);
   }
-  async function generateMagicLinkToken(email: string, applicationId: string): Promise<string> {
+  /** `seconds`: how long the link works (24 hours by default; shorter for an admin opening a test account). */
+  async function generateMagicLinkToken(email: string, applicationId: string, seconds = MAGIC_LINK_SECONDS): Promise<string> {
     const now = Math.floor(Date.now() / 1000);
     return new SignJWT({ aid: applicationId })
       .setProtectedHeader({ alg: "HS256", typ: "JWT" })
@@ -80,7 +81,7 @@ export function createInternshipAuth(domain: ReturnType<typeof createInternshipD
       .setAudience("olentra-intern-portal")
       .setSubject(email.trim().toLowerCase())
       .setIssuedAt(now)
-      .setExpirationTime(now + MAGIC_LINK_SECONDS)
+      .setExpirationTime(now + Math.max(60, Math.min(MAGIC_LINK_SECONDS, seconds)))
       .setJti(randomUUID())
       .sign(key);
   }

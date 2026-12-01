@@ -47,6 +47,8 @@ export type InternshipHooks = {
   sendNotice?: (notice: { to: string; subject: string; intro: string; items: string[]; ctaLabel: string; ctaPath: string }) => Promise<unknown>;
   /** A selected custom email template addressed to exactly one recipient. */
   sendCustomEmail?: (notice: { to: string; subject: string; body: string; format: "html" | "text" }) => Promise<unknown>;
+  /** A one-time portal sign-in link (15 minutes) for an admin opening a test account. */
+  portalSignInLink?: (email: string, applicationId: string) => Promise<string>;
   /** A personal application invite; the hook turns `token` into the careers-page link. */
   sendApplicationInvite?: (notice: { to: string; name: string; token: string; expiresAt: string }) => Promise<unknown>;
 };

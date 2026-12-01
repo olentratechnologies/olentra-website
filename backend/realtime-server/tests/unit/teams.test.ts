@@ -13,6 +13,7 @@ const get = (doc: any, path: string): any[] => {
 const test1 = (values: any[], condition: any): boolean => {
   if (condition && typeof condition === "object" && !Array.isArray(condition)) {
     if ("$in" in condition) return values.some(v => condition.$in.includes(v));
+    if ("$nin" in condition) return values.every(v => !condition.$nin.includes(v));
     if ("$ne" in condition) return values.every(v => v !== condition.$ne);
     if ("$exists" in condition) return values.some(v => v !== undefined) === condition.$exists;
     if ("$regex" in condition) { const re = new RegExp(condition.$regex, condition.$options); return values.some(v => typeof v === "string" && re.test(v)); }
@@ -20,7 +21,7 @@ const test1 = (values: any[], condition: any): boolean => {
   return values.some(v => v === condition);
 };
 const matches = (doc: any, filter: any = {}): boolean => Object.entries(filter).every(([key, condition]: [string, any]) =>
-  key === "$or" ? condition.some((part: any) => matches(doc, part)) : test1(get(doc, key), condition));
+  key === "$or" ? condition.some((part: any) => matches(doc, part)) : key === "$and" ? condition.every((part: any) => matches(doc, part)) : test1(get(doc, key), condition));
 const setPath = (doc: any, path: string, value: any) => {
   const parts = path.split("."); let target = doc;
   for (const part of parts.slice(0, -1)) target = target[part] ??= {};

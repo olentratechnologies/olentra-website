@@ -119,7 +119,8 @@ export async function runReminders({ collection, outbox, transact, now = new Dat
   // Review reminders: one email per reviewer listing what's waiting on them.
   if (config?.reviewReminder === true) {
     const cutoff = new Date(now.getTime() - REVIEW_AFTER_DAYS * DAY).toISOString().slice(0, 10);
-    const waiting = await applications.find({ status: { $in: ["Applied", "Under Review"] }, appliedOn: { $lte: cutoff }, reviewReminderSentOn: { $exists: false } }, { projection: { name: 1, program: 1, assignedTo: 1 } }).limit(200).toArray();
+    // Staff reminders and the digest count real applications only (test accounts aren't waiting on anyone).
+    const waiting = await applications.find({ status: { $in: ["Applied", "Under Review"] }, appliedOn: { $lte: cutoff }, reviewReminderSentOn: { $exists: false }, test: { $ne: true } }, { projection: { name: 1, program: 1, assignedTo: 1 } }).limit(200).toArray();
     if (waiting.length) {
       const byReviewer = new Map<string, Row[]>();
       for (const application of waiting) { const key = String(application.assignedTo || ""); byReviewer.set(key, [...(byReviewer.get(key) || []), application]); }
@@ -147,10 +148,10 @@ export async function runReminders({ collection, outbox, transact, now = new Dat
     if (claimed.modifiedCount) {
       const since = new Date(now.getTime() - 7 * DAY).toISOString().slice(0, 10), today = now.toISOString().slice(0, 10);
       const [newApplications, pending, shortlisted, overdue] = await Promise.all([
-        applications.countDocuments({ appliedOn: { $gte: since } }),
-        applications.countDocuments({ status: { $in: ["Applied", "Under Review"] } }),
-        applications.countDocuments({ status: "Shortlisted" }),
-        tasks.countDocuments({ dueOn: { $lt: today }, status: { $nin: ["Approved"] } }),
+        applications.countDocuments({ appliedOn: { $gte: since }, test: { $ne: true } }),
+        applications.countDocuments({ status: { $in: ["Applied", "Under Review"] }, test: { $ne: true } }),
+        applications.countDocuments({ status: "Shortlisted", test: { $ne: true } }),
+        tasks.countDocuments({ dueOn: { $lt: today }, status: { $nin: ["Approved"] }, applicationId: { $nin: (await applications.find({ test: true }, { projection: { _id: 1 } }).limit(100_000).toArray()).map(row => row._id) } }),
       ]);
       for (const admin of await admins()) {
         await outbox.enqueue("notice", {

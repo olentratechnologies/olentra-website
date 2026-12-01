@@ -436,6 +436,7 @@
   background: var(--ad-success-bg, #cef2e3);
   color: var(--ad-success, #159c75);
 }
+.statusBadge[data-status="test-meeting"],
 .statusBadge[data-status="late"],
 .statusBadge[data-status="partial"],
 .statusBadge[data-status="requires-review"],

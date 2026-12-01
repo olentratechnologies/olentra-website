@@ -40,7 +40,8 @@ function fixture() {
     } }),
     findOneAndUpdate: async (_filter: any, update: any, options: any) => { expect(options.session).toBe(session); project = { ...project, ...update.$set }; return project; },
     findOneAndDelete: async (_filter: any, options: any) => { expect(options.session).toBe(session); const value = project; project = null; return value; },
-    find: () => ({ project: () => ({ toArray: async () => name === "tasks" ? [{ _id: "t1", applicationId: "intern1" }] : [] }) }),
+    // toArray: the test-account lookup (no test accounts here).
+    find: () => ({ project: () => ({ toArray: async () => name === "tasks" ? [{ _id: "t1", applicationId: "intern1" }] : [] }), toArray: async () => [] }),
     deleteMany: async (filter: any, options: any) => { expect(options.session).toBe(session); writes.push({ name, filter }); },
     insertOne: async (row: any, options: any) => { expect(options.session).toBe(session); writes.push({ name, row }); },
     insertMany: async () => {},

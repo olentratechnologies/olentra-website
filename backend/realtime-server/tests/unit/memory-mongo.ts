@@ -57,6 +57,10 @@ function applyUpdate(doc: Doc, update: Doc, { inserting = false, arrayFilters = 
   if (inserting) for (const [path, value] of Object.entries(update.$setOnInsert || {})) setPath(doc, path, clone(value));
   for (const path of Object.keys(update.$unset || {})) unsetPath(doc, path);
   for (const [path, value] of Object.entries(update.$inc || {})) setPath(doc, path, (Number(read(doc, path)) || 0) + Number(value));
+  for (const [path, value] of Object.entries(update.$pull || {})) {
+    const list = read(doc, path);
+    if (Array.isArray(list)) setPath(doc, path, list.filter(item => !equal(item, value)));
+  }
   for (const [path, value] of Object.entries(update.$addToSet || {})) {
     const list = read(doc, path);
     if (!Array.isArray(list)) setPath(doc, path, [value]);
@@ -93,12 +97,13 @@ export function createMemoryCollection(uniqueFields: string[] = []) {
     rows.push(row);
   };
   const cursor = (found: Doc[], options: Doc = {}) => {
-    let sorted = sortRows(found, options.sort), limit = options.limit ?? Infinity;
+    let sorted = sortRows(found, options.sort), limit = options.limit ?? Infinity, offset = 0;
     return {
       sort(spec: Doc) { sorted = sortRows(sorted, spec); return this; },
+      skip(count: number) { offset = count; return this; },
       limit(count: number) { limit = count; return this; },
       project() { return this; },
-      async toArray() { return sorted.slice(0, limit).map(clone); },
+      async toArray() { return sorted.slice(offset, offset + limit).map(clone); },
     };
   };
   return {
@@ -139,6 +144,9 @@ export function createMemoryCollection(uniqueFields: string[] = []) {
     },
     async deleteOne(filter: Doc) { const index = rows.findIndex(item => matches(item, filter)); if (index >= 0) rows.splice(index, 1); return { deletedCount: index >= 0 ? 1 : 0 }; },
     async deleteMany(filter: Doc) { let count = 0; for (let index = rows.length - 1; index >= 0; index--) if (matches(rows[index], filter)) { rows.splice(index, 1); count++; } return { deletedCount: count }; },
+    // Aggregations (analytics) aren't modelled here: they return nothing.
+    aggregate() { return { async toArray() { return []; } }; },
+    async distinct(field: string, filter: Doc = {}) { return [...new Set(rows.filter(row => matches(row, filter)).map(row => read(row, field)))]; },
     async createIndex() { return "index"; },
     async dropIndex() { return undefined; },
   };
