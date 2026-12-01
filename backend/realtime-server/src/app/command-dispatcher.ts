@@ -41,6 +41,7 @@ import { createOutbox, OUTBOX_MAX_ATTEMPTS, PermanentOutboxError, type OutboxRow
 import { emailProgress } from "../modules/outbox/email-progress";
 import { createRejections } from "../modules/applications/rejections";
 import { createAssessments } from "../modules/assessments/assessments";
+import { createHandbooks, HANDBOOK_GATED_METHODS } from "../modules/handbooks/handbooks";
 import { normalizeSkills } from "../modules/applications/skills";
 import { linkedinKey } from "../modules/applications/duplicates";
 import { auditDecision } from "../modules/audit/decision-audit";
@@ -101,6 +102,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       feedback.initialize(),
       outbox.initialize(),
       assessments.initialize(),
+      handbooks.initialize(),
       emailLog.initialize(),
       communications.initialize(),
       staffManagement.initialize(),
@@ -243,7 +245,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     } finally { await session.endSession(); }
   }
   /** Builds and sends one status email; throws when it can't be delivered (the outbox retries). */
-  async function deliverApplicantStatus(applicationId: string, status: ApplicantStatusNotice["status"], certificateNumber?: string, offerSnapshot?: string, force = false) {
+  async function deliverApplicantStatus(applicationId: string, status: ApplicantStatusNotice["status"], certificateNumber?: string, offerSnapshot?: string, force = false, payload: Record<string, any> = {}) {
     if (!activeHooks?.sendApplicantStatus) throw new Error("No email sender is configured.");
     {
       const application = await applications.findOne({ _id: applicationId }, { projection: { email: 1, name: 1, program: 1, college: 1, duration: 1, status: 1 } });
@@ -296,6 +298,13 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         if (status === "assessment-reminder" && Date.parse(row.dueAt) <= Date.now()) return { suppressed: true };
         assessment = { title: str(row.title), dueAt: str(row.dueAt), ...(row.submission ? { videoUrl: str(row.submission.videoUrl), liveUrl: str(row.submission.liveUrl), repoUrl: str(row.submission.repoUrl), late: Boolean(row.submission.late) } : {}) };
       }
+      // Handbook emails name the handbook and are dropped once it's acknowledged, archived or no longer aimed at them.
+      let handbook: ApplicantStatusNotice["handbook"];
+      if (status.startsWith("handbook-")) {
+        const check = await handbooks.deliveryCheck(applicationId, str(payload.handbookId));
+        if (!check) return { suppressed: true };
+        handbook = check;
+      }
       let pdfAttachment: { filename: string; content: Buffer; contentType: string } | undefined;
       if (["offer-accepted","offer-revision-accepted","direct-enrolled"].includes(status)) {
         const offer = schedule;
@@ -328,6 +337,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         ...(certificateNumber ? { certificateNumber } : {}),
         ...(pdfAttachment ? { pdfAttachment } : {}),
         ...(assessment ? { assessment } : {}),
+        ...(handbook ? { handbook } : {}),
       });
       // The sender skips some emails on purpose (e.g. a selection that was undone); say so, so it isn't logged as sent.
       if ((delivered as { suppressed?: boolean } | undefined)?.suppressed) return { suppressed: true };
@@ -356,12 +366,16 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     update: (params, actor, key) => execute("application.update", params, actor, key),
   });
   const assessments = createAssessments({ collection, transact, enqueue: (payload, session) => outbox.enqueue("applicantStatus", payload, session) });
+  const handbooks = createHandbooks({ collection, transact, enqueue: (payload, session) => outbox.enqueue("applicantStatus", payload, session) });
   async function execute(method: string, params: Record<string, any> = {}, actor: Principal | null = null, key = ""): Promise<any> {
     if (actor?.role === "company") authorizeStaff(method, params, actor);
     if (staffManagement.supports(method)) return staffManagement.execute(method, params, actor, key);
     if (resumeAccess.supports(method)) return resumeAccess.execute(params, actor);
     if (rejections.supports(method)) return rejections.execute(method, params, actor, key);
+    // Work waits until the intern has acknowledged every locking handbook aimed at them.
+    if (actor?.role === "intern" && actor.applicationId && HANDBOOK_GATED_METHODS.has(method)) await handbooks.assertClear(actor.applicationId);
     if (assessments.supports(method)) return assessments.execute(method, params, actor, key);
+    if (handbooks.supports(method)) return handbooks.execute(method, params, actor, key);
     if (actor?.role === "company" && !isAdmin(actor) && (method === "message.list" || method === "message.send")) {
       const application = await applications.findOne({ _id: str(params.applicationId) }, { projection: { status: 1 } });
       if (!application || !can(actor, application.status === "Joined" ? "messages.interns" : "messages.applicants")) throw new DomainError("FORBIDDEN", "Your role cannot access this conversation.");
@@ -877,8 +891,11 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     if (erased) { invalidatePublicData(); communications.invalidateAnalytics(); }
     return erased;
   }
-  /** Hourly interview reminders, review reminders and the Monday digest (all via the outbox). */
-  async function remind(now = new Date()) { return runReminders({ collection, outbox, transact, now }); }
+  /** Hourly interview reminders, review reminders, the Monday digest and handbook invitations (all via the outbox). */
+  async function remind(now = new Date()) {
+    const sent = await runReminders({ collection, outbox, transact, now });
+    return { ...sent, handbooks: await handbooks.sweepInvites({ now }) };
+  }
   /** Sends queued emails through the hooks; a hook that throws is retried later. */
   async function processOutbox(limit = 20) {
     return outbox.process(async row => {
@@ -984,7 +1001,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
           throw error;
         }
       } else if (row.type === "applicantStatus") {
-        return deliverApplicantStatus(String(row.payload.applicationId), row.payload.status as ApplicantStatusNotice["status"], row.payload.certificateNumber || undefined, row.payload.offerSnapshot, row.payload.force === "1");
+        return deliverApplicantStatus(String(row.payload.applicationId), row.payload.status as ApplicantStatusNotice["status"], row.payload.certificateNumber || undefined, row.payload.offerSnapshot, row.payload.force === "1", row.payload);
       } else throw new Error(`Unknown outbox type ${String(row.type)}`);
     }, limit, (row, outcome, error) => emailLog.recordOutbox(row, outcome, error));
   }

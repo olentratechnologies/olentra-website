@@ -22,11 +22,11 @@ const options = { schedule: {durationLabel:"1 calendar month",startOn:"2030-01-2
 
 test("all default templates render required links and details, with no portal links before selection", () => {
   const mailer = createInternshipMailer("");
-  expect(AUTOMATED_EMAILS).toHaveLength(26);
+  expect(AUTOMATED_EMAILS).toHaveLength(28);
   for (const definition of AUTOMATED_EMAILS) {
     const template = validateEmailTemplate(definition.id, definition);
     const rendered = mailer.renderAutomated(definition.id, options, template);
-    expect(rendered.html).toContain(["offer-manual-reminder", "offer-extended", "offer-expired", "onboarding-reminder", "assessment-assigned", "assessment-reminder", "assessment-received"].includes(definition.id) ? "Hi Alex," : "Alex &lt;Kumar&gt;");
+    expect(rendered.html).toContain(["offer-manual-reminder", "offer-extended", "offer-expired", "onboarding-reminder", "assessment-assigned", "assessment-reminder", "assessment-received", "handbook-published", "handbook-reminder"].includes(definition.id) ? "Hi Alex," : "Alex &lt;Kumar&gt;");
     expect(rendered.html).toContain('bgcolor="#101827"');
     expect(rendered.html).toContain('bgcolor="#eaf0f6"');
     expect(rendered.html).not.toMatch(/<h1\b/i);

@@ -6,7 +6,7 @@ import type { SigninEmailTemplateVariant } from "../../modules/email-templates/s
 import { emailAction, emailMessage, emailOfferHelp, emailPanel, emailParagraph, emailSignOff, escapeEmailHtml as escapeHtml, offerHelpText, renderInternshipEmail, renderInternshipTextEmail } from "../../modules/email-templates/internship-email-layout.mjs";
 
 type SendResult = { ok: boolean; delivered: boolean; id?: string; error?: string };
-type ApplicantStatus = "instant-offer" | "direct-enrolled" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "assessment-assigned" | "assessment-reminder" | "assessment-received" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate";
+type ApplicantStatus = "instant-offer" | "direct-enrolled" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "assessment-assigned" | "assessment-reminder" | "assessment-received" | "handbook-published" | "handbook-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate";
 
 interface ApplicantStatusEmailOptions {
   to: string;
@@ -18,6 +18,7 @@ interface ApplicantStatusEmailOptions {
   linkedinShareUrl?: string;
   schedule?: Record<string, any>;
   assessment?: { title: string; dueAt: string; videoUrl?: string; liveUrl?: string; repoUrl?: string; late?: boolean };
+  handbook?: { title: string; version: string; updated?: boolean; changeNote?: string };
   pdfAttachment?: { filename: string; content: string | Buffer; contentType: string };
 }
 
@@ -149,6 +150,8 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
       previousDeadline: formatDeadline(options.schedule?.previousExpiresOn) || "your earlier deadline",
       assignmentTitle: String(options.assessment?.title || "Day-1 assignment"),
       assignmentDeadline: formatDeadline(options.assessment?.dueAt) || "the deadline shown in your candidate portal",
+      handbookTitle: String(options.handbook?.title || "Olentra Intern Handbook"),
+      handbookVersion: String(options.handbook?.version || "1"),
       ...scheduleDisplay(options.schedule),
     });
     if (resolved.greeting === "Hello,") {
@@ -163,7 +166,11 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
       if(id==="assessment-received")details.push(`Video: ${options.assessment.videoUrl}`,`Live website: ${options.assessment.liveUrl}`,`GitHub repository: ${options.assessment.repoUrl}`,...(options.assessment.late?["Submitted after the deadline."]:[]));
       else details.push(`Due: ${formatDeadline(options.assessment.dueAt)}`);
     }
-    if(id !== "application-received" && id !== "rejected" && !id.startsWith("interview-") && !id.startsWith("assessment-") && id!=="signin") {
+    if(id.startsWith("handbook-")&&options.handbook) {
+      details.push(`Handbook: ${options.handbook.title} (version ${options.handbook.version})`);
+      if(options.handbook.updated&&options.handbook.changeNote)details.push(`What changed: ${options.handbook.changeNote}`);
+    }
+    if(id !== "application-received" && id !== "rejected" && !id.startsWith("interview-") && !id.startsWith("assessment-") && !id.startsWith("handbook-") && id!=="signin") {
       const schedule=options.schedule;
       if(schedule?.startOn && schedule?.endOn) {
         if(schedule.historical)details.push("This message records an earlier offer version. Your current accepted terms are available in Certificates & Documents.");
@@ -253,6 +260,7 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
     if (id === "offer-extended") buttons.push({ label: "Review & accept my offer", url: options.portalUrl });
     if (id === "assessment-assigned" || id === "assessment-reminder") buttons.push({ label: "Open my assignment", url: options.portalUrl });
     if (id === "onboarding-reminder") buttons.push({ label: "Complete my onboarding", url: options.portalUrl });
+    if (id === "handbook-published" || id === "handbook-reminder") buttons.push({ label: "Read the handbook", url: options.portalUrl });
     if (id === "offer-accepted" && options.linkedinShareUrl) {
       buttons.push({ label: "Share on LinkedIn (optional)", url: options.linkedinShareUrl });
     }

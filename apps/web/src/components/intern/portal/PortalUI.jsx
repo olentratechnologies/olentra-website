@@ -13,6 +13,7 @@ import { useInternship } from "@/components/intern/InternshipProvider";
 import LoadingIndicator from "@olentra/ui/LoadingIndicator";
 import { Modal, formatDate } from "../dashboard/DashboardUI";
 import styles from "./portal.module.css";
+import { HandbookLockNotice, useHandbookStatus } from "./HandbookStatus";
 
 export { Modal, formatDate };
 export function Button({
@@ -104,6 +105,7 @@ export function Loading() {
 }
 export function WorkGate({ children }) {
   const { ready, my } = useInternship();
+  const handbook = useHandbookStatus();
   if (!ready) return <Loading />;
   if (
     my.application?.status === "Joined" &&
@@ -111,6 +113,7 @@ export function WorkGate({ children }) {
   )
     return (
       <>
+        <HandbookLockNotice status={handbook} action="start tasks or submit work" />
         {my.intern.status === "Completed" && (
           <Notice tone="green">
             Your internship is complete. Your projects and submissions remain

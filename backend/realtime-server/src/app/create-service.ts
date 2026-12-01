@@ -171,6 +171,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
         if (notice.status === "offer-manual-reminder" || notice.status === "offer-extended") portalUrl = `${siteOrigin}/intern/portal/application`;
         if (notice.status === "onboarding-reminder") portalUrl = `${siteOrigin}/intern/portal/onboarding`;
         if (notice.status.startsWith("assessment-")) portalUrl = `${siteOrigin}/intern/portal/assignment`;
+        if (notice.status.startsWith("handbook-")) portalUrl = `${siteOrigin}/intern/portal/handbook`;
         if (["selected", "direct-enrolled", "instant-offer"].includes(notice.status)) {
           const app = await domain.findApplicationByEmail(notice.to);
           const appId = app ? String(app._id) : "";

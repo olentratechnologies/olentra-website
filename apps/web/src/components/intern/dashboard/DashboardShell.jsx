@@ -14,6 +14,7 @@ import {
   ArrowRight,
   ArrowUp,
   Bell,
+  BookOpen,
   BriefcaseBusiness,
   CalendarDays,
   ChartNoAxesCombined,
@@ -71,6 +72,7 @@ const icons = {
   offer: FileSignature,
   clock: Clock3,
   assignment: ClipboardList,
+  handbook: BookOpen,
 };
 
 function BackgroundWaves() {

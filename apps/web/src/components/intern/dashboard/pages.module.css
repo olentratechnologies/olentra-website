@@ -411,6 +411,26 @@
   background: var(--ad-danger-bg, #ffe0ea);
   color: var(--ad-danger, #d94b78);
 }
+.statusBadge[data-status^="published"],
+.statusBadge[data-status="acknowledged"] {
+  background: var(--ad-success-bg, #cef2e3);
+  color: var(--ad-success, #159c75);
+}
+.statusBadge[data-status="draft"],
+.statusBadge[data-status="opened"] {
+  background: var(--ad-warning-bg, #ffead7);
+  color: var(--ad-warning, #db7b28);
+}
+.statusBadge[data-status="read"] {
+  background: var(--ad-panel-soft, #e1ebff);
+  color: var(--ad-blue, #3574dd);
+}
+.statusBadge[data-status="needs-re-acknowledging"] {
+  background: var(--ad-danger-bg, #ffe0ea);
+  color: var(--ad-danger, #d94b78);
+}
+.statusBadge[data-status="archived"],
+.statusBadge[data-status="not-opened"],
 .statusBadge[data-status="removed"] {
   background: var(--ad-panel-alt, #edf3ff);
   color: var(--ad-subtle, #4f6ba0);

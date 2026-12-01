@@ -8,6 +8,7 @@ import { useInternQuery } from "@/components/intern/useInternQuery";
 import { Button, EmptyState, ErrorMessage, Heading, Loading, Notice, Panel, useAction } from "./PortalUI";
 import styles from "./portal.module.css";
 import own from "./assignment.module.css";
+import { HandbookLockNotice, useHandbookStatus } from "./HandbookStatus";
 
 const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) + " IST" : "");
 
@@ -49,7 +50,10 @@ const CHECKLIST = [
 /** The intern's Day-1 assignment: brief, countdown and the three-link hand-in. */
 export default function PortalAssignment() {
   const { ready, commands } = useInternship();
-  const query = useInternQuery("assessment.mine", {});
+  const handbook = useHandbookStatus();
+  // Until a locking handbook is acknowledged, only the deadline shows (and opening isn't recorded).
+  const gated = handbook.locked;
+  const query = useInternQuery("assessment.mine", gated ? { peek: true } : {}, { enabled: handbook.settled });
   const action = useAction();
   const assessment = query.data?.assessment;
   const [form, setForm] = useState(null);
@@ -58,7 +62,7 @@ export default function PortalAssignment() {
   const submission = assessment?.submission;
   const values = form || { videoUrl: submission?.videoUrl || "", liveUrl: submission?.liveUrl || "", repoUrl: submission?.repoUrl || "", notes: submission?.notes || "" };
 
-  if (!ready || (query.loading && !query.data)) return <Loading />;
+  if (!ready || !handbook.settled || (query.loading && !query.data)) return <Loading />;
   if (query.error && !query.data) return <Panel><ErrorMessage>{typeof query.error === "string" ? query.error : "We couldn’t load your assignment. Refresh to try again."}</ErrorMessage></Panel>;
   if (!assessment) {
     return (
@@ -69,6 +73,15 @@ export default function PortalAssignment() {
     );
   }
 
+  if (gated) {
+    return (
+      <>
+        <Heading title={assessment.title} description="Your Day-1 assignment is waiting for you." />
+        {!assessment.submitted && !assessment.reviewed && <Countdown dueAt={assessment.dueAt} />}
+        <HandbookLockNotice status={handbook} action="open your assignment brief and hand in your work" />
+      </>
+    );
+  }
   const set = (field) => (event) => { setSaved(false); setForm({ ...values, [field]: event.target.value }); };
   async function submit(event) {
     event.preventDefault();

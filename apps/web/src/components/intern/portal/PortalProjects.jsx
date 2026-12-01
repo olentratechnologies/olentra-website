@@ -40,6 +40,7 @@ import {
 } from "./PortalUI";
 import styles from "./portal.module.css";
 import { burstFrom } from "@/lib/confetti.mjs";
+import { useHandbookStatus } from "./HandbookStatus";
 
 export function SubmitWorkModal({ task, onClose }) {
   const { commands, notify } = useInternship();
@@ -270,13 +271,15 @@ export default function PortalProjects() {
 
 export function PortalProjectDetail({ projectId }) {
   const { ready, my, data, commands, notify } = useInternship();
+  const handbook = useHandbookStatus();
   const [submitting, setSubmitting] = useState(null);
   const action = useAction();
   if (!ready) return <Loading />;
   const project = (my.projects || []).find((item) => item.id === projectId);
   const tasks = (my.tasks || []).filter((task) => task.projectId === projectId);
+  // Tasks can't be started or handed in until a locking handbook is acknowledged.
   const canEdit =
-    my.application?.status === "Joined" && my.intern?.status === "Active";
+    my.application?.status === "Joined" && my.intern?.status === "Active" && !handbook.locked;
   const approved = tasks.filter((task) => task.status === "Approved").length;
   async function start(task, trigger) {
     await action.run(

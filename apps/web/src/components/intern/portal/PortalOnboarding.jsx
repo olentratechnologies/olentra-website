@@ -28,6 +28,7 @@ import styles from "./portal.module.css";
 import { burstFrom } from "@/lib/confetti.mjs";
 import progress from "./onboarding-progress.module.css";
 import OnboardingDocuments from "./OnboardingDocuments";
+import { HandbookLockNotice, useHandbookStatus } from "./HandbookStatus";
 
 const READY_FLAG = "olentra_onboarding_ready_v1:";
 
@@ -56,6 +57,8 @@ function OnboardingForm({ application, onboarding }) {
   );
   const [uploading, setUploading] = useState(false);
   const action = useAction();
+  // Drafts and uploads always work; submitting waits for a locking handbook to be acknowledged.
+  const handbook = useHandbookStatus();
   // Instant and direct offers join the intern before onboarding is done,
   // so only the onboarding's own status decides whether it's still editable.
   const locked = ["Submitted", "Approved"].includes(onboarding?.status);
@@ -310,6 +313,7 @@ function OnboardingForm({ application, onboarding }) {
               </span>
             </label>
           </div>
+          {!locked && <HandbookLockNotice status={handbook} action="submit your onboarding" />}
           {!locked && (
             <div className={styles.formActions}>
               <Button
@@ -324,7 +328,8 @@ function OnboardingForm({ application, onboarding }) {
               <Button
                 type="submit"
                 busy={action.busy}
-                disabled={action.busy || uploading}
+                disabled={action.busy || uploading || handbook.locked}
+                title={handbook.locked ? "Read and acknowledge the handbook first" : undefined}
                 className={readyToSubmit && celebrateReady ? progress.submitPulse : ""}
               >
                 Submit onboarding <ArrowRight size={14} />

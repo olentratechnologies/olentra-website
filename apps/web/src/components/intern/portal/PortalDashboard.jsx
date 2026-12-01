@@ -4,6 +4,7 @@ import Link from "next/link";
 import {
   ArrowRight,
   Award,
+  BookOpenCheck,
   BriefcaseBusiness,
   CalendarDays,
   Check,
@@ -34,6 +35,8 @@ import LearningResources from "./LearningResources";
 import { MyTeamCard } from "./MyTeam";
 import WeeklyCheckin from "./WeeklyCheckin";
 import badgeStyles from "./badges.module.css";
+import handbookStyles from "./handbook.module.css";
+import { HANDBOOK_HREF, useHandbookStatus } from "./HandbookStatus";
 
 function BadgesRow({ my }) {
   const earned = new Map(earnedBadges(my).map((badge) => [badge.id, badge]));
@@ -94,6 +97,7 @@ export default function PortalDashboard() {
         title={`Welcome back, ${account?.name?.split(" ")[0] || "there"}! 👋`}
         description={my.intern?.mentorName ? `Your mentor is ${my.intern.mentorName}. Your next chapter at Olentra, all in one place.` : "Your next chapter at Olentra, all in one place."}
       />
+      <HandbookStartCard />
       <section className={styles.welcomeBanner}>
         <div>
           <span className={styles.eyebrow}>
@@ -352,6 +356,29 @@ export default function PortalDashboard() {
         </Panel>
       )}
     </>
+  );
+}
+
+/** "Start here": the handbook, first thing on the dashboard until it's acknowledged. */
+function HandbookStartCard() {
+  const status = useHandbookStatus();
+  const next = status.next;
+  if (!status.pending || !next) return null;
+  const again = next.status === "Needs re-acknowledging";
+  return (
+    <section className={handbookStyles.startCard} aria-label="Start here">
+      <span className={handbookStyles.startIcon}><BookOpenCheck size={24} /></span>
+      <div>
+        <small>{again ? "Updated" : "Start here"}</small>
+        <strong>{again ? `Review the updated ${next.title}` : `Read the ${next.title}`}</strong>
+        <p>
+          {again ? "We’ve made important changes. Please review them and acknowledge the handbook again." : "Before you start anything else, read how the internship works and what we expect from you, then confirm at the end."}
+          {status.locked ? " Your Day-1 assignment hand-in, onboarding and tasks unlock as soon as you do." : ""}
+          {status.pending > 1 ? ` (${status.pending} handbooks to acknowledge.)` : ""}
+        </p>
+      </div>
+      <Link href={HANDBOOK_HREF}>{again ? "Review changes" : "Read the handbook"} <ArrowRight size={14} /></Link>
+    </section>
   );
 }
 

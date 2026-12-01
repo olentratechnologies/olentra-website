@@ -12,6 +12,7 @@ import {
   Award,
   BadgeCheck,
   Bell,
+  BookOpen,
   BriefcaseBusiness,
   Check,
   ChevronDown,
@@ -39,6 +40,8 @@ import {
   formatDate,
 } from "./PortalUI";
 import styles from "./portal.module.css";
+import handbookStyles from "./handbook.module.css";
+import { HandbookBanner, useHandbookStatus } from "./HandbookStatus";
 // The header profile menu shares the admin dashboard's styles so both workspaces match.
 import dashboardStyles from "../dashboard/dashboard.module.css";
 import { useSiteFeatures } from "@olentra/site-features/react";
@@ -67,6 +70,7 @@ import useWorkspaceNavigation from "@/components/intern/useWorkspaceNavigation";
 
 const navigation = [
   { href: "/intern/portal", label: "Dashboard", icon: House },
+  { href: "/intern/portal/handbook", label: "Handbook", icon: BookOpen, handbook: true },
   {
     href: "/intern/portal/application",
     label: "My Application",
@@ -104,6 +108,9 @@ export default function PortalShell({ children }) {
   // The Day-1 Assignment link only shows once one has been sent.
   const assessmentPeek = useInternQuery("assessment.mine", { peek: true }, { enabled: account?.role === "intern" });
   const hasAssessment = Boolean(assessmentPeek.data?.assessment);
+  // The Handbook link shows once one is aimed at this intern, flagged until they acknowledge it.
+  const handbook = useHandbookStatus();
+  const hasHandbook = handbook.handbooks.length > 0;
   const { navigate, pendingPathname } = useWorkspaceNavigation(pathname);
   const visiblePathname = pendingPathname || pathname;
   const contentState = workspaceState || (!ready ? "loading" : null);
@@ -254,7 +261,7 @@ export default function PortalShell({ children }) {
         </button>
         <p className={styles.workspaceLabel}>YOUR INTERNSHIP</p>
         <nav>
-          {navigation.filter((item) => !item.assessment || hasAssessment).map(({ href, label, icon: Icon }) => (
+          {navigation.filter((item) => (!item.assessment || hasAssessment) && (!item.handbook || hasHandbook)).map(({ href, label, icon: Icon, handbook: isHandbook }) => (
             <Link
               key={href}
               href={href}
@@ -269,6 +276,7 @@ export default function PortalShell({ children }) {
             >
               <Icon size={21} strokeWidth={1.7} />
               <span>{label}</span>
+              {isHandbook && handbook.pending > 0 && <span className={handbookStyles.navBadge}>Read first</span>}
             </Link>
           ))}
         </nav>
@@ -367,7 +375,15 @@ export default function PortalShell({ children }) {
             </Popover.Root>
           </div>
         </header>
-        <div className={styles.content}>{pendingPathname || contentState ? <WorkspaceLoading pathname={pendingPathname || pathname} state={pendingPathname ? "loading" : contentState} onRetry={retryWorkspace} /> : children}</div>
+        <div className={styles.content}>
+          {pendingPathname || contentState ? <WorkspaceLoading pathname={pendingPathname || pathname} state={pendingPathname ? "loading" : contentState} onRetry={retryWorkspace} /> : (
+            <>
+              {/* The dashboard has its own "Start here" card; the handbook page is where it leads. */}
+              {!["/intern/portal", "/intern/portal/handbook"].includes(visiblePathname) && <HandbookBanner status={handbook} onOpen={navigate} />}
+              {children}
+            </>
+          )}
+        </div>
       </main>
       <Celebration
         open={Boolean(milestoneView)}
