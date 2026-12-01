@@ -23,6 +23,20 @@ function feeAnswer(tracks) {
   return `There is no fee to apply. ${charged.map((track) => `${track.name} has a program fee of ${formatMoney(track.fee)}`).join(" and ")}, shown on the program card before you apply.`;
 }
 
+const DEFAULT_WORK = "You will build software products across frontend and backend development, integrate AI APIs and language models, and explore agents, chatbots and workflow automation. Projects use tools such as Claude, Codex and Gemini, with mentor guidance and practical work for your portfolio.";
+const roleNames = (tracks) => tracks.map((track) => track.name).join(tracks.length > 2 ? ", " : " and ").replace(/, ([^,]*)$/, " and $1");
+
+/** With one role, its own answer; with several, a pointer to each role's card. */
+function workAnswer(tracks) {
+  if (tracks.length > 1) return `It depends on the role you choose: ${roleNames(tracks)}. Each role's card lists what you'll work on, and its own page has the details.`;
+  return tracks[0]?.faq?.find((item) => item.id === "work")?.answer || DEFAULT_WORK;
+}
+
+function applyAnswer(tracks) {
+  const intro = tracks.length === 1 ? `Apply to the ${tracks[0].name} program` : "Choose the internship role that suits you";
+  return `${intro} and select a part-time or full-time schedule. Complete the application form with your resume and LinkedIn profile. An introduction video is optional and helps us get to know you.`;
+}
+
 function buildQuestions({ duration, tracks }) {
   return [
     {
@@ -63,12 +77,12 @@ function buildQuestions({ duration, tracks }) {
     {
       id: "work",
       question: "What will I work on?",
-      answer: "You will build software products across frontend and backend development, integrate AI APIs and language models, and explore agents, chatbots and workflow automation. Projects use tools such as Claude, Codex and Gemini, with mentor guidance and practical work for your portfolio.",
+      answer: workAnswer(tracks),
     },
     {
       id: "apply",
       question: "How do I apply?",
-      answer: "Apply to the Software Engineer Intern program and select a part-time or full-time schedule. Complete the application form with your resume and LinkedIn profile. An introduction video is optional and helps us get to know you.",
+      answer: applyAnswer(tracks),
     },
     {
       id: "process",

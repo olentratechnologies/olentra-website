@@ -14,7 +14,9 @@ import { MediaPicker } from "./MediaLibrary";
 import { mediaImage } from "@/lib/intern/media-upload.mjs";
 import ReferenceArt from "../ReferenceArt";
 import RoleCard from "../RoleCard";
-import { DEFAULT_ACCENT, ROLE_ART, ROLE_LIMITS, RoleContentError, normalizeRoleContent, rolePublishProblem } from "@/lib/intern/roles.mjs";
+import { DEFAULT_ACCENT, PREREQUISITE_ICONS, ROLE_ART, ROLE_FORM_FIELDS, ROLE_FORM_MODES, ROLE_LIMITS, RoleContentError, normalizeRoleContent, rolePublishProblem } from "@/lib/intern/roles.mjs";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import internStyles from "../intern.module.css";
 import common from "./pages.module.css";
 import styles from "./roles.module.css";
@@ -33,10 +35,15 @@ const ART_LABELS = { book: "Book", trophy: "Trophy", bulb: "Idea", rocket: "Rock
 const TABS = [
   { id: "card", label: "Card" },
   { id: "lists", label: "Benefits & skills" },
+  { id: "page", label: "Role page" },
+  { id: "form", label: "Application form" },
+  { id: "search", label: "Search & sharing" },
   { id: "history", label: "History" },
 ];
 /** Which tab holds the field a validation message is about. */
-const tabFor = (field = "") => (/^(benefits|paidBenefits|workAreas|skills)/.test(field) ? "lists" : "card");
+const tabFor = (field = "") => (/^(benefits|paidBenefits|workAreas|skills)/.test(field) ? "lists"
+  : /^(description|prerequisites|faq|gallery|subtitle)/.test(field) ? "page"
+    : /^form/.test(field) ? "form" : /^seo/.test(field) ? "search" : "card");
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /** One role: edit the draft, preview it as visitors see it, publish, and manage its live settings. */
@@ -129,6 +136,16 @@ function RoleWorkspace({ role, refresh }) {
     if (dirty && !(await save({ quiet: true }))) return;
     setPublishing(true);
   }
+  /** Opens the role's page with the saved draft (saving first), through a 15-minute preview link. */
+  async function openPagePreview() {
+    // Open the tab now, while the click still counts as the user's, and point it at the preview once ready.
+    const tab = window.open("about:blank", "_blank");
+    if (dirty && !(await save({ quiet: true }))) { tab?.close(); return; }
+    const result = await commands.programRead("program.previewToken", { id: role.id });
+    if (!result.ok) { tab?.close(); notify(result.error || "Couldn’t open the preview."); return; }
+    const url = `/careers/intern/${encodeURIComponent(result.data.slug)}?preview=${encodeURIComponent(result.data.token)}`;
+    if (tab) { tab.opener = null; tab.location.href = url; } else window.location.assign(url);
+  }
   async function lifecycle(action) {
     const prompts = {
       discard: "Throw away the unpublished changes? The draft goes back to what’s published now.",
@@ -171,6 +188,7 @@ function RoleWorkspace({ role, refresh }) {
   return (
     <>
       <PageHeader title={form.name || role.name} description={description}>
+        {!archived && <Button variant="ghost" onClick={() => void openPagePreview()} disabled={busy} title="Opens the role’s own page with this draft, in a new tab"><Eye size={16} /> Page preview</Button>}
         {canEdit && <Button variant="secondary" onClick={() => void save()} disabled={busy || !dirty}><Save size={16} /> {busy ? "Saving…" : "Save draft"}</Button>}
         {canPublish && !archived && <Button onClick={() => void openPublish()} disabled={busy || (!dirty && role.status === "published" && !role.hasUnpublishedChanges)}><Send size={16} /> Publish…</Button>}
       </PageHeader>
@@ -209,6 +227,12 @@ function RoleWorkspace({ role, refresh }) {
             </Panel>
           ) : tab === "card" ? (
             <CardFields form={form} set={set} setLabel={setLabel} disabled={!canEdit} invalid={problem?.field} media={mediaMap} onMedia={addMedia} />
+          ) : tab === "page" ? (
+            <PageFields form={form} set={set} disabled={!canEdit} invalid={problem?.field} media={mediaMap} onMedia={addMedia} />
+          ) : tab === "form" ? (
+            <FormFields form={form} set={set} disabled={!canEdit} />
+          ) : tab === "search" ? (
+            <SearchFields form={form} set={set} disabled={!canEdit} invalid={problem?.field} media={mediaMap} onMedia={addMedia} roleId={role.id} />
           ) : (
             <ListFields form={form} set={set} disabled={!canEdit} invalid={problem?.field} />
           )}
@@ -457,5 +481,154 @@ function PublishDialog({ role, version, onClose, onPublished }) {
         </div>
       </form>
     </Modal>
+  );
+}
+
+const ICON_LABELS = { laptop: "Laptop", wifi: "Internet", "calendar-check": "Calendar", "messages-square": "Conversation", rocket: "Rocket", "graduation-cap": "Graduation", briefcase: "Briefcase", phone: "Phone", languages: "Languages", target: "Target", users: "People", clock: "Clock", handshake: "Handshake", presentation: "Presentation", "line-chart": "Chart", lightbulb: "Idea", "shield-check": "Shield", "book-open": "Book", code: "Code", megaphone: "Megaphone" };
+
+/** Rows of several fields (prerequisites, FAQ, gallery): add, reorder, remove. */
+function RowList({ label, hint, items = [], max, onChange, disabled, addLabel = "Add", blank, render }) {
+  const move = (index, delta) => { const next = [...items]; const [item] = next.splice(index, 1); next.splice(index + delta, 0, item); onChange(next); };
+  const update = (index, patch) => onChange(items.map((item, at) => (at === index ? { ...item, ...patch } : item)));
+  return (
+    <fieldset className={`${styles.list} ${styles.bare}`}>
+      <legend className={styles.groupTitle}>{label}</legend>
+      {hint && <p className={`${styles.groupHint} ${styles.flush}`}>{hint}</p>}
+      {items.map((item, index) => (
+        <div key={index} className={`${styles.listRow} ${styles.rowCard}`}>
+          <div className={styles.form}>{render(item, (patch) => update(index, patch), index)}</div>
+          <span className={styles.rowTools}>
+            <button type="button" onClick={() => move(index, -1)} disabled={disabled || index === 0} aria-label={`Move ${index + 1} up`}><ArrowUp size={15} /></button>
+            <button type="button" onClick={() => move(index, 1)} disabled={disabled || index === items.length - 1} aria-label={`Move ${index + 1} down`}><ArrowDown size={15} /></button>
+            <button type="button" onClick={() => onChange(items.filter((_, at) => at !== index))} disabled={disabled} aria-label={`Remove ${index + 1}`}><X size={15} /></button>
+          </span>
+        </div>
+      ))}
+      {blank && (
+        <div className={styles.listFoot}>
+          <Button variant="secondary" onClick={() => onChange([...items, blank()])} disabled={disabled || items.length >= max}><Plus size={15} /> {addLabel}</Button>
+          <span className={styles.counter}>{items.length}/{max}</span>
+        </div>
+      )}
+    </fieldset>
+  );
+}
+
+/** What only the role's own page shows: the full description, requirements, photos and questions. */
+function PageFields({ form, set, disabled, invalid, media, onMedia }) {
+  const [mode, setMode] = useState("write");
+  const [picking, setPicking] = useState(false);
+  return (
+    <Panel className={styles.form}>
+      <p className={styles.groupHint}>These appear on the role’s own page (careers/intern/…), below the card.</p>
+      <Field label="Label above the name" value={form.subtitle} max={ROLE_LIMITS.subtitle} invalid={invalid === "subtitle"} disabled={disabled} placeholder="Internship program" onChange={(event) => set("subtitle")(event.target.value)} />
+      <div className={styles.field}>
+        <span className={styles.fieldTop}>About the role <span className={styles.counter} data-over={form.description.length > ROLE_LIMITS.description}>{form.description.length.toLocaleString()}/{ROLE_LIMITS.description.toLocaleString()}</span></span>
+        <div className={styles.modeTabs} role="tablist" aria-label="Description mode">
+          <button type="button" role="tab" aria-selected={mode === "write"} onClick={() => setMode("write")}><PenLine size={14} /> Write</button>
+          <button type="button" role="tab" aria-selected={mode === "preview"} onClick={() => setMode("preview")}><Eye size={14} /> Preview</button>
+        </div>
+        {mode === "write"
+          ? <textarea rows={12} value={form.description} maxLength={ROLE_LIMITS.description} disabled={disabled} onChange={(event) => set("description")(event.target.value)} placeholder={"What the intern does day to day, who they work with, and what they'll have achieved by the end.\n\n## A typical week\n- …"} />
+          : <div className={styles.markdownPreview}>{form.description.trim() ? <Markdown remarkPlugins={[remarkGfm]} skipHtml>{form.description}</Markdown> : <p className={styles.muted}>Nothing written yet.</p>}</div>}
+        <small>Markdown works: <code>## headings</code>, <code>**bold**</code>, <code>- lists</code> and links.</small>
+      </div>
+      <RowList label="What you need to get started" hint="Requirements such as a laptop, availability or languages." items={form.prerequisites} max={ROLE_LIMITS.prerequisites} disabled={disabled} onChange={set("prerequisites")} addLabel="Add requirement"
+        blank={() => ({ icon: "rocket", title: "", text: "" })}
+        render={(item, update, index) => (
+          <div className={styles.threeCol}>
+            <label className={styles.field}>Icon
+              <select value={item.icon} disabled={disabled} onChange={(event) => update({ icon: event.target.value })}>
+                {PREREQUISITE_ICONS.map((icon) => <option key={icon} value={icon}>{ICON_LABELS[icon] || icon}</option>)}
+              </select>
+            </label>
+            <Field label="Title" value={item.title} max={ROLE_LIMITS.prerequisiteTitle} invalid={invalid === `prerequisites.${index}.title`} disabled={disabled} onChange={(event) => update({ title: event.target.value })} />
+            <Field label="Details" value={item.text} max={ROLE_LIMITS.prerequisiteText} disabled={disabled} onChange={(event) => update({ text: event.target.value })} />
+          </div>
+        )} />
+      <RowList label="Questions about this role" hint="Answers can use Markdown. They also help this role show up in search." items={form.faq} max={ROLE_LIMITS.faq} disabled={disabled} onChange={set("faq")} addLabel="Add question"
+        blank={() => ({ id: "", question: "", answer: "" })}
+        render={(item, update, index) => (
+          <>
+            <Field label="Question" value={item.question} max={ROLE_LIMITS.question} invalid={invalid === `faq.${index}.question`} disabled={disabled} onChange={(event) => update({ question: event.target.value })} />
+            <Field label="Answer" multiline rows={3} value={item.answer} max={ROLE_LIMITS.answer} invalid={invalid === `faq.${index}.answer`} disabled={disabled} onChange={(event) => update({ answer: event.target.value })} />
+          </>
+        )} />
+      <RowList label="Photo gallery" hint="Photos of interns at work and the team. Photos of people need their consent recorded in the media library." items={form.gallery} max={ROLE_LIMITS.gallery} disabled={disabled} onChange={set("gallery")}
+        render={(item, update, index) => {
+          const image = mediaImage(media?.[item.mediaId]);
+          return (
+            <div className={styles.galleryRow}>
+              {/* eslint-disable-next-line @next/next/no-img-element -- served at fixed widths by the internship service */}
+              {image ? <img className={styles.thumb} src={image.src} srcSet={image.srcSet} sizes="160px" alt="" /> : <span className={styles.thumb} />}
+              <div className={styles.form}>
+                <Field label="Description for screen readers" value={item.alt} max={ROLE_LIMITS.coverAlt} invalid={invalid === `gallery.${index}.alt`} disabled={disabled} onChange={(event) => update({ alt: event.target.value })} />
+                <Field label="Caption (optional)" value={item.caption} max={ROLE_LIMITS.caption} disabled={disabled} onChange={(event) => update({ caption: event.target.value })} />
+              </div>
+            </div>
+          );
+        }} />
+      <div className={styles.listFoot}>
+        <Button variant="secondary" onClick={() => setPicking(true)} disabled={disabled || form.gallery.length >= ROLE_LIMITS.gallery}><Plus size={15} /> Add a photo</Button>
+        <span className={styles.counter}>{form.gallery.length}/{ROLE_LIMITS.gallery}</span>
+      </div>
+      {picking && (
+        <MediaPicker title="Add a photo to the gallery" onClose={() => setPicking(false)}
+          onPick={(item) => { onMedia({ [item.id]: item }); if (!form.gallery.some((row) => row.mediaId === item.id)) set("gallery")([...form.gallery, { mediaId: item.id, alt: item.alt, caption: item.caption || "" }]); setPicking(false); }} />
+      )}
+    </Panel>
+  );
+}
+
+/** Which profile links applicants to this role must, may or don't give. */
+function FormFields({ form, set, disabled }) {
+  const modes = form.form || {};
+  const labels = { required: "Required", optional: "Optional", hidden: "Not asked" };
+  return (
+    <Panel className={styles.form}>
+      <p className={styles.groupHint}>Name, email, schedule and a resume are always required. Choose what else this role asks for; the website and the server both apply it.</p>
+      {ROLE_FORM_FIELDS.map((field) => (
+        <div key={field.id} className={styles.formModeRow}>
+          <strong>{field.label}</strong>
+          <div className={styles.modeTabs} role="radiogroup" aria-label={field.label}>
+            {ROLE_FORM_MODES.map((mode) => (
+              <button key={mode} type="button" role="radio" aria-checked={modes[field.id] === mode} aria-selected={modes[field.id] === mode} disabled={disabled}
+                onClick={() => set("form")({ ...modes, [field.id]: mode })}>{labels[mode]}</button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </Panel>
+  );
+}
+
+/** The role page's title and description in search results and link previews, and its share image. */
+function SearchFields({ form, set, disabled, invalid, media, onMedia, roleId }) {
+  const seo = form.seo || {};
+  const [picking, setPicking] = useState(false);
+  const update = (patch) => set("seo")({ ...seo, ...patch });
+  const title = seo.title || form.name, text = seo.description || form.summary;
+  const share = mediaImage(media?.[seo.ogImageId]);
+  return (
+    <Panel className={styles.form}>
+      <div className={styles.snippet} aria-label="Search result preview">
+        <small>olentratechnologies.com › careers › intern › {roleId}</small>
+        <strong>{title} | Olentra Technologies</strong>
+        <span>{text || "Add a summary or a search description."}</span>
+      </div>
+      <Field label="Search title" value={seo.title} max={ROLE_LIMITS.seoTitle} invalid={invalid === "seo.title"} disabled={disabled} placeholder={form.name} onChange={(event) => update({ title: event.target.value })} hint="Leave empty to use the role name." />
+      <Field label="Search description" multiline rows={2} value={seo.description} max={ROLE_LIMITS.seoDescription} invalid={invalid === "seo.description"} disabled={disabled} placeholder={form.summary} onChange={(event) => update({ description: event.target.value })} hint="Leave empty to use the summary. About 150 characters works best." />
+      <Field label="Keywords" value={(seo.keywords || []).join(", ")} disabled={disabled} placeholder="sales internship, business development" onChange={(event) => update({ keywords: event.target.value.split(",").map((word) => word.trimStart()).slice(0, ROLE_LIMITS.keywords) })} hint="Separated by commas." />
+      <div className={styles.field}>
+        Share image <small>(shown when the page is shared; the cover image is used if empty)</small>
+        <div className={styles.coverRow}>
+          {/* eslint-disable-next-line @next/next/no-img-element -- served at fixed widths by the internship service */}
+          {share && <img className={styles.thumb} src={share.src} srcSet={share.srcSet} sizes="180px" alt="" />}
+          <Button variant="secondary" onClick={() => setPicking(true)} disabled={disabled}>{seo.ogImageId ? "Change image" : "Choose an image"}</Button>
+          {seo.ogImageId && <Button variant="ghost" onClick={() => update({ ogImageId: "" })} disabled={disabled}>Remove</Button>}
+        </div>
+      </div>
+      {picking && <MediaPicker title="Choose a share image" selectedId={seo.ogImageId} people={false} onClose={() => setPicking(false)} onPick={(item) => { onMedia({ [item.id]: item }); update({ ogImageId: item.id }); setPicking(false); }} />}
+    </Panel>
   );
 }

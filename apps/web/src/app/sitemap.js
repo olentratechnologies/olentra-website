@@ -3,10 +3,11 @@ import { servicePages } from "@/data/service-pages";
 import { absoluteUrl } from "@/lib/site";
 import { readSiteFeatures } from "@olentra/site-features/server/store";
 import { siteRouteStatus } from "@olentra/site-features/rules";
+import { getRoleCatalog } from "@/lib/intern/role-catalog.server.mjs";
 export const dynamic = "force-dynamic";
 
 export default async function sitemap() {
-  const { environments } = await readSiteFeatures();
+  const [{ environments }, catalog] = await Promise.all([readSiteFeatures(), getRoleCatalog()]);
   const staticRoutes = [
     "",
     "/about",
@@ -32,6 +33,11 @@ export default async function sitemap() {
     ...servicePages.map((page) => ({
       url: absoluteUrl(`/services/${page.slug}`),
       lastModified: new Date(),
+    })),
+    // Each published internship role has its own page.
+    ...(catalog?.roles || []).map((role) => ({
+      url: absoluteUrl(`/careers/intern/${role.id}`),
+      lastModified: new Date(role.publishedAt || Date.now()),
     })),
     ...blogs.map((blog) => ({
       url: absoluteUrl(`/blogs/${blog.slug}`),

@@ -63,6 +63,7 @@ backend/
 /careers/intern                ← PUBLIC MARKETING & APPLICATION INTAKE
                                  Calls realtime-server (:3003) to check if
                                  applications are open (feature-gated).
+/careers/intern/[roleSlug]     One internship role: details, gallery, FAQ, JobPosting (server-rendered from the role catalog)
 /contact-preview               Contact preview
 /accessibility                 Accessibility statement
 /privacy-policy                Privacy policy

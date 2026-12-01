@@ -127,6 +127,21 @@ The original Software Engineer Intern content is seeded once from
   applications switch save immediately. The careers page reads each published
   role's card from the catalog and falls back to the built-in Software Engineer
   content while it loads.
+- Each published role has its own page, `/careers/intern/<id>`, rendered on
+  the server from the catalog and refreshed at most once a minute. It shows:
+  - the card details, the description (Markdown), prerequisites, the photo
+    gallery and the role's FAQ;
+  - schema.org `JobPosting` data while the role accepts applications, plus
+    `FAQPage` and breadcrumb data.
+
+  Role pages follow the website switch "Careers (internships) › Intern
+  roles". The sitemap lists every published role. The dashboard's
+  **Page preview** opens the page with the saved draft through a 15-minute
+  preview link that is not indexed.
+- Each role's **Application form** tab makes LinkedIn, GitHub/portfolio and the
+  introduction video required, optional or not asked. The careers form and
+  `application.submit` both apply it (hidden fields are never stored).
+  `/careers/intern?role=<id>` preselects an open role.
 - `GET /intern/public/catalog` returns the published roles and the intake
   window (cached, with an `ETag`). `GET /intern/public/catalog/preview?token=`
   returns one draft for a 15-minute preview token from `program.previewToken`.

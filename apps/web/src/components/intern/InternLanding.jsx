@@ -42,6 +42,7 @@ import { INTERNSHIP_OPPORTUNITIES } from "@/lib/intern/opportunities.mjs";
 
 const MAX_RESUME_BYTES = 5 * 1024 * 1024;
 
+const DEFAULT_FORM_MODES = { linkedin: "required", github: "optional", videoUrl: "optional" };
 const WORK_MODE = "100% remote";
 const SCHEDULE = "Part-time/full-time";
 
@@ -118,7 +119,7 @@ function BackgroundWaves() {
 
 const INVITE_ERRORS = { INVITE_USED: "used", INVITE_EXPIRED: "expired", INVITE_INVALID: "invalid" };
 
-export default function InternLanding({ inviteToken = "" }) {
+export default function InternLanding({ inviteToken = "", initialCatalog = null }) {
   const { commands, ready, sessionReady, connected, data } = useInternship();
   const { features, ready: featuresReady } = useSiteFeatures();
   // A personal invite link shows only the program and the form: no countdown, closed or extended-window notices.
@@ -126,11 +127,13 @@ export default function InternLanding({ inviteToken = "" }) {
   const inviteMode = Boolean(inviteToken);
   const inviteValid = invite?.status === "valid";
   const opportunities = data.opportunities || INTERNSHIP_OPPORTUNITIES;
-  const internshipDuration = (data.settings.duration || opportunities.duration || INTERNSHIP_OPPORTUNITIES.duration).replace(/\bcalendar\s+/gi, "").trim();
   // Published roles, with their text from the role catalog and live fee, stipend and switch from the snapshot.
-  const catalog = useRoleCatalog();
-  const roles = useMemo(() => rolesForPrograms(data.programs, catalog?.roles), [data.programs, catalog]);
-  const visibleRoles = roles.filter((role) => matchesCompensationMode(role.program, data.settings.compensationMode));
+  // The server renders the cards from the catalog; the live snapshot then takes over fee, stipend and the switch.
+  const catalog = useRoleCatalog(initialCatalog);
+  const internshipDuration = (data.settings.duration || catalog?.settings?.duration || opportunities.duration || INTERNSHIP_OPPORTUNITIES.duration).replace(/\bcalendar\s+/gi, "").trim();
+  const cardPrograms = useMemo(() => data.programs.length ? data.programs : (catalog?.roles || []).map(({ id, name, fee, stipend, enabled, order }) => ({ id, name, fee, stipend, enabled, order, status: "published" })), [data.programs, catalog]);
+  const roles = useMemo(() => rolesForPrograms(cardPrograms, catalog?.roles), [cardPrograms, catalog]);
+  const visibleRoles = roles.filter((role) => matchesCompensationMode(role.program, data.programs.length ? data.settings.compensationMode : catalog?.settings?.compensationMode));
   const availablePrograms = useMemo(() => data.programs.filter((program) => inviteMode ? isProgramOpenToInvite(program, data.settings) : isProgramAvailable(program, data.settings)), [data.programs, data.settings, inviteMode]);
   const availableTrackIds = useMemo(() => availablePrograms.map((program) => program.id), [availablePrograms]);
   const soleAvailableProgram = availablePrograms.length === 1 ? availablePrograms[0] : null;
@@ -152,6 +155,8 @@ export default function InternLanding({ inviteToken = "" }) {
   const [scheduleChoice, setScheduleChoice] = useState("");
   const [draftReady, setDraftReady] = useState(false);
   const selectedTrack = resolveProgramSelection(trackChoice, availableTrackIds);
+  // The chosen role decides which profile links are required, optional or hidden.
+  const formModes = roles.find((role) => role.id === selectedTrack)?.content.form || DEFAULT_FORM_MODES;
   const [previewComplete, setPreviewComplete] = useState(false);
   const [launchPhase, setLaunchPhase] = useState("idle");
   const [showValidation, setShowValidation] = useState(false);
@@ -182,7 +187,10 @@ export default function InternLanding({ inviteToken = "" }) {
       const input = form.elements.namedItem(field);
       if (input && "value" in input && !input.value && typeof draft[field] === "string") input.value = draft[field];
     }
-    if (typeof draft?.track === "string") setTrackChoice(draft.track);
+    // A link from a role's own page (?role=…) picks that role, if it is open.
+    const linked = new URLSearchParams(window.location.search).get("role");
+    if (linked && availableTrackIdsRef.current.includes(linked)) setTrackChoice(linked);
+    else if (typeof draft?.track === "string") setTrackChoice(draft.track);
     setScheduleChoice(draft?.schedule || "");
     setDraftReady(true);
   }, [canApply]);
@@ -475,7 +483,7 @@ export default function InternLanding({ inviteToken = "" }) {
     const value = input.value.trim();
     let message = "";
     if (!value) {
-      message = "Please enter your LinkedIn profile URL.";
+      if (formModes.linkedin === "required") message = "Please enter your LinkedIn profile URL.";
     } else {
       try {
         const url = new URL(value);
@@ -503,6 +511,7 @@ export default function InternLanding({ inviteToken = "" }) {
   function validateGitHub(input) {
     const value = input.value.trim();
     let message = "";
+    if (!value && formModes.github === "required") message = "Please enter your GitHub profile or portfolio link.";
     if (value) {
       try {
         const url = new URL(value);
@@ -520,6 +529,7 @@ export default function InternLanding({ inviteToken = "" }) {
   function validateVideo(input) {
     const value = input.value.trim();
     let message = "";
+    if (!value && formModes.videoUrl === "required") message = "Please add the link to your introduction video.";
     if (value) {
       try {
         const url = new URL(value);
@@ -616,6 +626,7 @@ export default function InternLanding({ inviteToken = "" }) {
                 media={catalog?.media}
                 duration={internshipDuration}
                 showApply={canApply && availableTrackIds.includes(role.id)}
+                detailsHref={features["careers.roles"] ? `/careers/intern/${role.id}` : undefined}
                 onApply={(event) => applyForTrack(event, role.id)}
               />
             ))}
@@ -683,7 +694,7 @@ export default function InternLanding({ inviteToken = "" }) {
               duration={internshipDuration}
               deadline={data.settings.applicationDeadline}
               hideDeadline={inviteMode}
-              tracks={visibleRoles.map((role) => ({ name: role.content.name, stipend: role.program.stipend, fee: role.program.fee }))}
+              tracks={visibleRoles.map((role) => ({ id: role.id, name: role.content.name, stipend: role.program.stipend, fee: role.program.fee, faq: role.content.faq }))}
             />
           </Feature>
 
@@ -779,9 +790,9 @@ export default function InternLanding({ inviteToken = "" }) {
                     ) : (
                       <input type="hidden" name="track" value={selectedTrack} />
                     )}
-                    <div className={styles.profileField}>
+                    {formModes.linkedin !== "hidden" && <div className={styles.profileField}>
                       <label htmlFor="intern-linkedin">
-                        LinkedIn profile <span className={styles.requiredMark}>*</span>
+                        LinkedIn profile {formModes.linkedin === "required" ? <span className={styles.requiredMark}>*</span> : "(optional)"}
                       </label>
                       <input
                         ref={linkedInInput}
@@ -790,7 +801,7 @@ export default function InternLanding({ inviteToken = "" }) {
                         type="url"
                         placeholder="https://www.linkedin.com/in/your-name"
                         autoComplete="url"
-                        required
+                        required={formModes.linkedin === "required"}
                         maxLength={500}
                         spellCheck={false}
                         aria-describedby={
@@ -814,10 +825,10 @@ export default function InternLanding({ inviteToken = "" }) {
                           {linkedInError}
                         </p>
                       )}
-                    </div>
-                    <div className={styles.profileField}>
+                    </div>}
+                    {formModes.github !== "hidden" && <div className={styles.profileField}>
                       <label htmlFor="intern-github">
-                        GitHub profile or portfolio (optional)
+                        GitHub profile or portfolio {formModes.github === "required" ? <span className={styles.requiredMark}>*</span> : "(optional)"}
                       </label>
                       <input
                         ref={githubInput}
@@ -826,6 +837,7 @@ export default function InternLanding({ inviteToken = "" }) {
                         type="url"
                         placeholder="https://github.com/your-username"
                         autoComplete="url"
+                        required={formModes.github === "required"}
                         maxLength={500}
                         spellCheck={false}
                         aria-describedby={
@@ -849,7 +861,7 @@ export default function InternLanding({ inviteToken = "" }) {
                           {githubError}
                         </p>
                       )}
-                    </div>
+                    </div>}
                     <fieldset className={styles.scheduleField}>
                       <legend>Schedule <span>*</span></legend>
                       <div className={styles.scheduleOptions}>
@@ -861,9 +873,9 @@ export default function InternLanding({ inviteToken = "" }) {
                         ))}
                       </div>
                     </fieldset>
-                    <div className={`${styles.profileField} ${styles.profileFieldWide}`}>
+                    {formModes.videoUrl !== "hidden" && <div className={`${styles.profileField} ${styles.profileFieldWide}`}>
                       <label htmlFor="intern-video">
-                        Introduction video link <span className={styles.preferredTag}>Optional · preferred</span>
+                        Introduction video link {formModes.videoUrl === "required" ? <span className={styles.requiredMark}>*</span> : <span className={styles.preferredTag}>Optional · preferred</span>}
                       </label>
                       <input
                         ref={videoInput}
@@ -871,6 +883,7 @@ export default function InternLanding({ inviteToken = "" }) {
                         name="videoUrl"
                         type="url"
                         placeholder="YouTube, Google Drive, or Loom URL"
+                        required={formModes.videoUrl === "required"}
                         maxLength={500}
                         spellCheck={false}
                         aria-describedby={`intern-video-hint${videoError ? " intern-video-error" : ""}`}
@@ -893,7 +906,7 @@ export default function InternLanding({ inviteToken = "" }) {
                           {videoError}
                         </p>
                       )}
-                    </div>
+                    </div>}
                   </div>
                   <div className={styles.resumeField}>
                     <label htmlFor="intern-resume">

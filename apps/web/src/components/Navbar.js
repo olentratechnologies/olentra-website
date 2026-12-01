@@ -368,7 +368,7 @@ export default function Navbar() {
   const visibleProducts = useMemo(() => products.filter((product) => isVisibleHref(product.href)), [isVisibleHref]);
   const showInternLogin = ready && features.portal;
   const showInternApply = ready && features.internships && features.applications;
-  const isInternPage = pathname === "/careers/intern" || pathname === "/intern/login";
+  const isInternPage = pathname === "/careers/intern" || pathname.startsWith("/careers/intern/") || pathname === "/intern/login";
   const isInternLanding = pathname === "/careers/intern";
   const hasInternDock = pathname === "/careers/intern";
   // On the careers page, scroll to the form in place so the query (e.g. a personal ?invite= link) is kept.
@@ -482,7 +482,8 @@ export default function Navbar() {
     let sampleY = 0;
 
     const updateTheme = () => {
-      if (isInternLanding) {
+      // The careers page and each role's page are light throughout.
+      if (isInternLanding || pathname.startsWith("/careers/intern/")) {
         setIsLightSection(true);
         return;
       }

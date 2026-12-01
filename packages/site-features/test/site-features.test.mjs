@@ -176,6 +176,17 @@ test("direct route prefixes cover nested controlled pages without matching unrel
   assert.equal(siteRouteStatus("/intern/portal/projects/example", { ...flags, portal: false }), 404);
 });
 
+test("each role's page follows the Intern roles switch, and internships", () => {
+  const enabled = rawFlags();
+  for (const url of ["/careers/intern/sales-executive", "/careers/intern/sales-executive/", "/careers/intern/sales-executive?preview=x#apply"]) {
+    assert.equal(featureForPath(url), "careers.roles", url);
+    assert.equal(siteRouteStatus(url, enabled), 200, url);
+    assert.equal(siteRouteStatus(url, { ...enabled, "careers.roles": false }), 404, url);
+    assert.equal(siteRouteStatus(url, { ...enabled, internships: false }), 404, url);
+  }
+  assert.equal(featureForPath("/careers/intern-extra/x"), null);
+});
+
 test("the canonical careers internship route handles query, hash and trailing-slash forms without changing private prefixes", () => {
   const enabled = rawFlags(), disabled = { ...enabled, internships: false };
   for (const url of ["/careers/intern", "/careers/intern/", "/careers/intern?source=careers", "/careers/intern#apply", "/careers/intern/?source=careers#apply"]) {

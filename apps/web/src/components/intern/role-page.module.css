@@ -1,0 +1,303 @@
+/* One internship role's own page, in the careers page's light sky-blue look. */
+.page {
+  --ink: #080e48;
+  --muted: #46567c;
+  --blue: #0045f8;
+  --accent: #2957b5;
+  min-height: 100vh;
+  padding: 108px 0 72px;
+  color: var(--ink);
+  color-scheme: light;
+  font-family: var(--font-inter), Arial, sans-serif;
+  font-size: 15px;
+  background:
+    radial-gradient(ellipse 50% 30% at 100% 0%, #9cc2ff 0%, #c9defd 55%, transparent 100%),
+    radial-gradient(ellipse 45% 25% at 0% 18%, #c3d7ff 0%, transparent 90%),
+    linear-gradient(180deg, #f3f7ff 0%, #eef4ff 60%, #f7faff 100%);
+}
+.page *,
+.page *::before,
+.page *::after {
+  box-sizing: border-box;
+}
+.page :where(h1, h2, h3, p, ul, ol, figure) {
+  margin: 0;
+}
+.container {
+  width: min(1120px, calc(100% - 32px));
+  margin: 0 auto;
+}
+.previewBanner {
+  position: sticky;
+  top: 76px;
+  z-index: 5;
+  width: min(1120px, calc(100% - 32px));
+  margin: 0 auto 18px;
+  padding: 10px 16px;
+  border: 1px solid #f5c98f;
+  border-radius: 12px;
+  background: #fff6ea;
+  color: #6b3d00;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 18px;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+  color: var(--muted);
+}
+.crumbs a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.crumbs li + li::before {
+  content: "›";
+  margin-right: 6px;
+}
+.hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 28px;
+  align-items: center;
+  overflow: hidden;
+  padding: clamp(24px, 4vw, 48px);
+  border: 1px solid #cbd9ed;
+  border-radius: 28px;
+  background: linear-gradient(115deg, #f8fbff, color-mix(in srgb, var(--accent) 14%, white));
+  box-shadow: 0 18px 44px -24px #263f7270;
+}
+.eyebrow {
+  display: inline-block;
+  margin-bottom: 12px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, white);
+  color: var(--accent);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.hero h1 {
+  font-size: clamp(34px, 5vw, 58px);
+  font-weight: 650;
+  letter-spacing: -0.05em;
+  line-height: 1.05;
+}
+.summary {
+  max-width: 52ch;
+  margin-top: 14px !important;
+  color: var(--muted);
+  font-size: 16.5px;
+  line-height: 1.6;
+}
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 18px 0 0 !important;
+  padding: 0;
+  list-style: none;
+}
+.facts li {
+  padding: 6px 12px;
+  border: 1px solid #d3e0f5;
+  border-radius: 999px;
+  background: white;
+  color: #23375f;
+  font-size: 13px;
+  font-weight: 600;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+  margin-top: 24px;
+}
+.apply {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 11px 20px;
+  border-radius: 12px;
+  background: var(--accent);
+  color: white;
+  font-weight: 650;
+  text-decoration: none;
+}
+.apply:hover {
+  filter: brightness(0.92);
+}
+.closed {
+  display: inline-flex;
+  align-items: center;
+  min-height: 46px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: #eef2f8;
+  color: #46567c;
+  font-weight: 600;
+}
+.secondary {
+  color: var(--accent);
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.heroMedia {
+  display: grid;
+  place-items: center;
+  min-height: 220px;
+}
+.heroMedia img {
+  width: 100%;
+  height: 100%;
+  max-height: 360px;
+  object-fit: cover;
+  border-radius: 20px;
+  box-shadow: 0 18px 40px -24px #1b2f5c80;
+}
+.heroArt {
+  width: min(100%, 280px);
+  mask-image: radial-gradient(ellipse, black 55%, transparent 76%);
+}
+.section {
+  margin-top: 40px;
+}
+.section > h2 {
+  margin-bottom: 16px;
+  font-size: clamp(24px, 3vw, 32px);
+  font-weight: 650;
+  letter-spacing: -0.03em;
+}
+.prose {
+  max-width: 72ch;
+  color: #2b3b5c;
+  font-size: 16px;
+  line-height: 1.7;
+}
+.prose :where(p, ul, ol) {
+  margin: 0 0 14px;
+}
+.prose h2,
+.prose h3 {
+  margin: 22px 0 8px;
+  color: var(--ink);
+  line-height: 1.3;
+}
+.prose a {
+  color: var(--accent);
+}
+.essentials {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 14px;
+  padding: 0;
+  list-style: none;
+}
+.essentials li {
+  display: grid;
+  gap: 6px;
+  padding: 18px;
+  border: 1px solid #d5e2f5;
+  border-radius: 18px;
+  background: white;
+}
+.essentials svg {
+  color: var(--accent);
+}
+.essentials strong {
+  font-size: 15px;
+}
+.essentials span {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.55;
+}
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: 14px;
+}
+.gallery figure {
+  overflow: hidden;
+  border-radius: 18px;
+  background: white;
+  border: 1px solid #d5e2f5;
+}
+.gallery img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+}
+.gallery figcaption {
+  padding: 10px 14px;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.faq {
+  display: grid;
+  gap: 10px;
+}
+.faq details {
+  border: 1px solid #d5e2f5;
+  border-radius: 16px;
+  background: white;
+}
+.faq summary {
+  padding: 16px 18px;
+  font-size: 16px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.faq details > div {
+  padding: 0 18px 16px;
+  color: #2b3b5c;
+  line-height: 1.65;
+}
+.band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 44px;
+  padding: 26px clamp(20px, 4vw, 36px);
+  border-radius: 24px;
+  background: linear-gradient(115deg, #0b1f5c, color-mix(in srgb, var(--accent) 70%, #0b1f5c));
+  color: white;
+}
+.band h2 {
+  font-size: clamp(20px, 2.4vw, 26px);
+  font-weight: 650;
+}
+.band p {
+  margin-top: 4px !important;
+  color: #d6e2ff;
+}
+.band .apply {
+  background: white;
+  color: #0b1f5c;
+}
+.band .closed {
+  background: #ffffff1f;
+  color: white;
+}
+@media (max-width: 860px) {
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .heroMedia {
+    min-height: 0;
+  }
+}

@@ -22,7 +22,7 @@ function accentStyle(accent) {
  * One internship role as shown on the careers page. Shared with the dashboard's preview, so
  * staff see exactly what visitors will. `program` carries the live fee, stipend and switch.
  */
-export default function RoleCard({ content, program, duration, media, mediaBase, applyHref = "#internship-application", onApply, showApply = false }) {
+export default function RoleCard({ content, program, duration, media, mediaBase, applyHref = "#internship-application", onApply, showApply = false, detailsHref, showHeader = true }) {
   // An uploaded cover image replaces the illustration once it is available.
   const coverRef = content.coverImageId ? media?.[content.coverImageId] : null;
   const cover = coverRef ? mediaImage(coverRef, mediaBase) : null;
@@ -30,7 +30,7 @@ export default function RoleCard({ content, program, duration, media, mediaBase,
   const labels = content.labels || {};
   return (
     <article className={styles.trackCard} style={accentStyle(content.accent)}>
-      <header className={styles.trackHeader}>
+      {showHeader && <header className={styles.trackHeader}>
         {cover ? (
           // eslint-disable-next-line @next/next/no-img-element -- served at fixed widths by the internship service
           <img className={styles.trackCover} src={cover.src} srcSet={cover.srcSet} sizes="(max-width: 640px) 90vw, 45vw" width={cover.width} height={cover.height} alt={content.coverAlt || coverRef.alt || ""} loading="lazy" decoding="async" />
@@ -38,13 +38,18 @@ export default function RoleCard({ content, program, duration, media, mediaBase,
         <div className={styles.trackIntro}>
           <h2>{content.name}</h2>
           {content.summary && <p>{content.summary}</p>}
-          {showApply && (
-            <a href={applyHref} className={styles.trackButton} onClick={onApply}>
-              {content.ctaLabel || "Apply now"} <ArrowRight size={16} aria-hidden="true" />
-            </a>
+          {(showApply || detailsHref) && (
+            <div className={styles.trackActions}>
+              {showApply && (
+                <a href={applyHref} className={styles.trackButton} onClick={onApply}>
+                  {content.ctaLabel || "Apply now"} <ArrowRight size={16} aria-hidden="true" />
+                </a>
+              )}
+              {detailsHref && <a href={detailsHref} className={styles.trackDetailsLink}>Role details</a>}
+            </div>
           )}
         </div>
-      </header>
+      </header>}
       <div className={styles.trackContent}>
         <div className={styles.trackPanel}>
           <h3>Program details</h3>
