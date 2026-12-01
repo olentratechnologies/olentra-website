@@ -11,7 +11,7 @@ import ui from "./staff.module.css";
 import page from "./pages.module.css";
 
 const blankStaff = { name: "", email: "", password: "", staffRole: "viewer" };
-const dependencies = { "applications.review":["applications.read"], "resumes.read":["applications.read"], "projects.read":["projects.summary","interns.read"], "projects.manage":["projects.read","interns.read"], "tasks.read":["projects.read","interns.read"], "tasks.manage":["tasks.read"], "submissions.read":["tasks.read"], "submissions.feedback":["submissions.read"], "messages.applicants":["applications.read"], "messages.interns":["interns.read"] };
+const dependencies = { "applications.review":["applications.read"], "resumes.read":["applications.read"], "projects.read":["projects.summary","interns.read"], "projects.manage":["projects.read","interns.read"], "tasks.read":["projects.read","interns.read"], "tasks.manage":["tasks.read"], "submissions.read":["tasks.read"], "submissions.feedback":["submissions.read"], "messages.applicants":["applications.read"], "messages.interns":["interns.read"], "programs.edit":["programs.view"], "programs.publish":["programs.edit","programs.view"], "media.manage":["programs.view"] };
 function changePermission(current, permission, checked) {
   const selected = new Set(current);
   const include = id => { if (selected.has(id)) return; selected.add(id); for (const dependency of dependencies[id] || []) include(dependency); };

@@ -31,7 +31,9 @@ backend/
   - Preserves legacy `ping`, JSON ping, `get_presence`, snapshots, and
     `metrics:presence`.
 - **Internship protocol**: WebSocket `/ws/intern` for authenticated JSON-RPC,
-  HTTP `/intern/auth/*` and `/intern/files*`, and readiness `/intern/health`.
+  HTTP `/intern/auth/*` and `/intern/files*`, the public role catalog
+  `/intern/public/catalog` (and `/catalog/preview` for staff previews), and
+  readiness `/intern/health`.
 - **Storage**: Presence is in-memory; internship uses MongoDB Atlas replica-set
   transactions and GridFS. MongoDB initialization is asynchronous and does not
   prevent presence from binding.

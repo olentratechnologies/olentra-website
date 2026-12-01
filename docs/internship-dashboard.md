@@ -42,8 +42,8 @@ precedence, and using a deprecated name emits a clear warning.
 The public catalog is shared with the website from
 `backend/realtime-server/src/modules/programs/opportunities.mjs` and included as
 `opportunities` in public and authenticated snapshots. New `application.submit`
-commands require `roleId` (`build` or `automate`) and `schedule`
-(`part_time` or `full_time`) separately from `programId`. The service stamps
+commands require `programId` and `schedule` (`part_time` or `full_time`); a
+stale `roleId` from old clients is accepted and ignored. The service stamps
 `workMode: "remote"` and the configured duration; client values cannot override
 these terms. Administrators can edit the duration as free text in General
 settings, up to 120 characters. New applications keep the duration that was
@@ -98,6 +98,32 @@ Missing configuration or failed delivery returns a failure, allowing queued jobs
 retry; no environment treats missing credentials as a successful send. An admin can also create an
 account or reset an intern's password after verifying their identity; resetting
 the password invalidates existing sessions.
+
+## Internship roles
+
+Each internship role is a document in `intern_programs` (its id is also its web
+address, e.g. `sales-executive`). Its public text, lists and images live in
+`intern_program_content` as a staff-only `draft` and a `published` copy;
+every publish adds an immutable row to `intern_program_revisions`. The schema
+and limits are in `modules/programs/role-content.mjs`, shared with the website.
+The original Software Engineer Intern content is seeded once from
+`modules/programs/default-content.mjs`, which the website also uses as a fallback.
+
+- `program.*` commands: `list`, `get`, `create` (blank or a copy), `saveDraft`,
+  `publish`, `discardDraft`, `restore` (a revision into the draft), `archive`,
+  `unarchive`, `reorder`, `previewToken` and `delete` (never-published roles
+  without applications only). Content writes take `expectedVersion`; a stale
+  version is rejected with `CONFLICT`. Every change is in the staff audit log
+  (area `programs`).
+- `program.configure` (open to applicants, fee, stipend) applies immediately to
+  any role that isn't archived; a draft role must be published first.
+- Permissions: `programs.view`, `programs.edit`, `programs.publish` and
+  `media.manage`, granted in **Staff & Roles**. Admins have all of them.
+- Drafts and archived roles never reach visitors, insights or public intake. An
+  admin's test application may target a draft role.
+- `GET /intern/public/catalog` returns the published roles and the intake
+  window (cached, with an `ETag`). `GET /intern/public/catalog/preview?token=`
+  returns one draft for a 15-minute preview token from `program.previewToken`.
 
 ## Workflow
 

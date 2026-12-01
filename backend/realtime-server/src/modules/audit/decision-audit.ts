@@ -13,6 +13,7 @@ export const AUDIT_AREAS = {
   applications: /^(application|offer|onboarding|certificate|applicant)\./,
   attendance: /^attendance\./,
   testAccounts: /^testAccount\./,
+  programs: /^(program|media)\./,
 } as const;
 export type AuditArea = keyof typeof AUDIT_AREAS;
 

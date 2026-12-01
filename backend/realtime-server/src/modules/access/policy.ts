@@ -25,6 +25,12 @@ export function authorizeStaff(method: string, params: Record<string, any>, acto
     "task.remind": ["tasks.read", "tasks.manage"], "task.createMany": ["tasks.read", "tasks.manage"], "task.create": ["tasks.read", "tasks.manage"], "task.update": ["tasks.read", "tasks.manage"], "task.delete": ["tasks.read", "tasks.manage"],
     "application.update": ["applications.read", "applications.review"], "application.bulkUpdate": ["applications.read", "applications.review"], "review.list": ["applications.read"], "staff.reviewers": ["applications.read"], "template.list": [], "view.list": [], "resource.list": [], "checkin.list": [], "feedback.summary": ["overview.read"], "checkin.reply": [], "view.save": [], "view.delete": [], "application.assign": ["applications.read", "applications.review"], "application.bookmark": ["applications.read", "applications.review"], "application.aiReview": ["applications.read"], "application.aiQueue": ["applications.read"], "application.aiReviewRerun": ["applications.read", "applications.review"], "review.save": ["applications.read", "applications.review"], "interview.schedule": ["applications.read", "applications.review"], "interview.cancel": ["applications.read", "applications.review"], "submission.review": ["submissions.read", "submissions.feedback"],
     "message.list": [], "message.send": [], "email.progress": [],
+    // Internship roles. Deleting a never-published role stays admin-only (not listed).
+    "program.list": ["programs.view"], "program.get": ["programs.view"], "program.revisions": ["programs.view"], "program.previewToken": ["programs.view"],
+    "program.create": ["programs.view", "programs.edit"], "program.saveDraft": ["programs.view", "programs.edit"], "program.discardDraft": ["programs.view", "programs.edit"], "program.restore": ["programs.view", "programs.edit"], "program.reorder": ["programs.view", "programs.edit"],
+    "program.publish": ["programs.view", "programs.edit", "programs.publish"], "program.archive": ["programs.view", "programs.edit", "programs.publish"], "program.unarchive": ["programs.view", "programs.edit", "programs.publish"],
+    // Opening a role to applicants, and its fee and stipend, take effect immediately, like publishing.
+    "program.configure": ["programs.view", "programs.edit", "programs.publish"],
   };
   if (method === "project.list") {
     if (!can(actor, "projects.read") && !can(actor, "projects.summary")) throw new DomainError("FORBIDDEN", "Your internship staff role does not allow this action.");

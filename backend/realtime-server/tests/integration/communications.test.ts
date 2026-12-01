@@ -78,7 +78,8 @@ test("messages, notifications, announcements and analytics respect role and owne
 test("settings cannot configure retired programs or enable unavailable integrations", async () => {
   await expect(communications.execute("settings.update", { patch: { compensationMode: "invalid" } }, staff, "settings-invalid-mode")).rejects.toMatchObject({ code: "INVALID_REQUEST" });
   await expect(communications.execute("settings.update", { patch: { compensationMode: null } }, staff, "settings-null-mode")).rejects.toMatchObject({ code: "INVALID_REQUEST" });
-  await expect(domain.execute("program.configure", { programId: "explorer", fee: 0, stipend: 0, enabled: true }, staff, "settings-retired-program-01")).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  // Retired programs were removed, so there is nothing to configure.
+  await expect(domain.execute("program.configure", { programId: "explorer", fee: 0, stipend: 0, enabled: true }, staff, "settings-retired-program-01")).rejects.toMatchObject({ code: "NOT_FOUND" });
   await expect(communications.execute("settings.update", { patch: { emailNotifications: true } }, staff, "settings-email-disabled-02")).rejects.toBeInstanceOf(DomainError);
   // The weekly digest and review reminders are available now; general email notifications are not.
   await communications.execute("settings.update", { patch: { weeklyDigest: true, reviewReminder: true } }, staff, "settings-digest-enable-03");

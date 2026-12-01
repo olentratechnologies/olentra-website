@@ -30,7 +30,8 @@ export async function migrateLegacyPrograms(collection: CollectionOf) {
   await resources.updateMany({ programIds: { $in: legacyIds } }, { $pull: { programIds: { $in: legacyIds } } } as any);
 
   await collection("notifications").updateMany({ audience: { $in: legacyIds } }, { $set: { audience: PROGRAM_ID } });
-  await collection("views").updateMany({ "filters.programId": { $in: legacyIds } }, { $set: { "filters.programId": PROGRAM_ID } });
+  // Saved Applications filters live in `staff_views`.
+  await collection("staff_views").updateMany({ "filters.programId": { $in: legacyIds } }, { $set: { "filters.programId": PROGRAM_ID } });
   await collection("programs").deleteMany({ _id: { $in: legacyIds } });
   await collection("settings").updateOne(
     { _id: "program" },

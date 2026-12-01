@@ -27,6 +27,10 @@ export const STAFF_PERMISSIONS = [
   { id: "messages.interns", label: "Read and send active-intern messages" },
   { id: "notifications.read", label: "View relevant notifications" },
   { id: "certificates.read", label: "View issued certificates" },
+  { id: "programs.view", label: "View internship roles and their drafts" },
+  { id: "programs.edit", label: "Create internship roles and edit their drafts" },
+  { id: "programs.publish", label: "Publish, archive and open internship roles to applicants" },
+  { id: "media.manage", label: "Upload and manage careers images" },
   // Company workspace (/dashboard) access levels. Admins always have full access;
   // other roles get the highest level they are granted, or none.
   { id: "workspace.administrator", label: "Company workspace: administrator (all modules and live website switches)" },
@@ -53,7 +57,7 @@ const requirePassword = (value: unknown) => { if (typeof value !== "string" || v
 const validatePermissions = (value: unknown): string[] => {
   if (!Array.isArray(value) || value.some(item => typeof item !== "string" || !allowed.has(item))) throw new DomainError("INVALID_REQUEST", "Choose permissions from the allowed list. Admin-only powers cannot be assigned to custom roles.");
   const result = [...new Set(value)] as string[];
-  const dependencies: Record<string, string[]> = { "applications.review": ["applications.read"], "resumes.read": ["applications.read"], "projects.read": ["projects.summary", "interns.read"], "projects.manage": ["projects.read", "interns.read"], "teams.read": ["interns.read"], "teams.manage": ["teams.read", "interns.read"], "tasks.read": ["projects.read", "interns.read"], "tasks.manage": ["tasks.read"], "submissions.read": ["tasks.read"], "submissions.feedback": ["submissions.read"], "messages.applicants": ["applications.read"], "messages.interns": ["interns.read"] };
+  const dependencies: Record<string, string[]> = { "applications.review": ["applications.read"], "resumes.read": ["applications.read"], "projects.read": ["projects.summary", "interns.read"], "projects.manage": ["projects.read", "interns.read"], "teams.read": ["interns.read"], "teams.manage": ["teams.read", "interns.read"], "tasks.read": ["projects.read", "interns.read"], "tasks.manage": ["tasks.read"], "submissions.read": ["tasks.read"], "submissions.feedback": ["submissions.read"], "messages.applicants": ["applications.read"], "messages.interns": ["interns.read"], "programs.edit": ["programs.view"], "programs.publish": ["programs.edit", "programs.view"], "media.manage": ["programs.view"] };
   for (const [permission, prerequisites] of Object.entries(dependencies)) for (const prerequisite of prerequisites) if (result.includes(permission) && !result.includes(prerequisite)) throw new DomainError("INVALID_REQUEST", `${permission} requires ${prerequisite}.`);
   return result;
 };
@@ -136,7 +140,7 @@ export function createStaffManagement({ collection, transact, client }: Options)
     if (method === "audit.list") {
       const page = Math.max(1, Math.min(100000, Math.floor(Number(params.page) || 1))), pageSize = Math.max(1, Math.min(100, Math.floor(Number(params.pageSize) || 20)));
       // Optional area filter: "staff" (accounts and roles) or "applications" (decisions).
-      const area = params.area === "staff" || params.area === "applications" || params.area === "attendance" || params.area === "testAccounts" ? params.area as AuditArea : null;
+      const area = typeof params.area === "string" && Object.hasOwn(AUDIT_AREAS, params.area) ? params.area as AuditArea : null;
       const filter = area ? { action: { $regex: AUDIT_AREAS[area] } } : {};
       const [rows, total] = await Promise.all([audit.find(filter).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * pageSize).limit(pageSize).toArray(), audit.countDocuments(filter)]);
       return { items: rows.map(({ _id, ...row }) => ({ id: _id, ...row })), total, page, pageSize };

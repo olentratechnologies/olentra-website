@@ -143,6 +143,8 @@ export function createPublicInsights({ collection }: { collection: (name: string
 /** Same availability rule as the admin Settings page and the careers page track list. */
 export function isTrackEnabled(program: Record<string, any> | null | undefined, compensationMode: unknown) {
   const fee = program?.fee;
+  // Draft and archived roles are never public, even if switched on.
+  if (program?.status === "draft" || program?.status === "archived") return false;
   return program?.enabled === true && typeof fee === "number" && Number.isSafeInteger(fee) && fee >= 0 && acceptsCompensationMode(program.stipend, compensationMode);
 }
 

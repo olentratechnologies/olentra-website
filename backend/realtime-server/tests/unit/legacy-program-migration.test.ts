@@ -10,7 +10,7 @@ test("legacy program migration rewrites references and can be rerun", async () =
     stories: [{ _id: "s1", programId: "innovator", program: "Tech Innovator" }],
     resources: [{ _id: "r1", programIds: ["explorer", "innovator", "software-engineer"] }],
     notifications: [{ _id: "n1", audience: "innovator" }],
-    views: [{ _id: "v1", filters: { programId: "explorer" } }],
+    staff_views: [{ _id: "v1", filters: { programId: "explorer" } }],
     programs: [{ _id: "software-engineer" }, { _id: "explorer" }, { _id: "innovator" }],
     settings: [{ _id: "program", explorerEnabled: true, innovatorEnabled: false }],
   };
@@ -47,7 +47,7 @@ test("legacy program migration rewrites references and can be rerun", async () =
   }
   expect(store.resources[0].programIds).toEqual([PROGRAM_ID]);
   expect(store.notifications[0].audience).toBe(PROGRAM_ID);
-  expect(store.views[0].filters.programId).toBe(PROGRAM_ID);
+  expect(store.staff_views[0].filters.programId).toBe(PROGRAM_ID);
   expect(store.programs.map(row => row._id)).toEqual([PROGRAM_ID]);
   expect(store.settings[0]).toEqual({ _id: "program" });
   expect(LEGACY_PROGRAM_IDS).toEqual(["explorer", "innovator"]);

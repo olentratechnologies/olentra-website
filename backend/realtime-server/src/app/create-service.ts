@@ -86,6 +86,11 @@ const unavailable = (origin: string | null, sendJson: (body: unknown, origin: st
 
 /** At most 20 certificate checks per connection per minute. */
 const VERIFY_LIMIT = 20, VERIFY_WINDOW_MS = 60_000;
+/** Commands whose payload may exceed 64 KB (long project plans, role content). Frames are capped at 768 KB. */
+const LARGE_FRAME_METHODS = new Set(["project.plan.save", "project.create", "program.saveDraft", "program.create"]);
+export const ROLE_CATALOG_PATH = "/intern/public/catalog";
+export const ROLE_PREVIEW_PATH = "/intern/public/catalog/preview";
+
 export function allowVerify(socket: { data: { verifyWindow?: { start: number; count: number } } }, now = Date.now()) {
   const window = socket.data.verifyWindow;
   if (!window || now - window.start >= VERIFY_WINDOW_MS) { socket.data.verifyWindow = { start: now, count: 1 }; return true; }
@@ -470,6 +475,18 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
           const { settings } = await runtime.domain.execute("intern.public", {}, null, "") as { settings: { programEnabled: boolean; applicationDeadline: string | null; deadlineExtension: unknown } };
           return sendJson({ ok: true, data: { programEnabled: settings.programEnabled, applicationDeadline: settings.applicationDeadline, deadlineExtension: settings.deadlineExtension } }, origin);
         }
+        // Published internship roles and the intake window, for the careers pages (server-rendered and cached).
+        if (url.pathname === ROLE_CATALOG_PATH && request.method === "GET") {
+          const { data, etag } = await runtime.domain.roleCatalog();
+          const headers = { ETag: etag, "Cache-Control": "public, max-age=30, stale-while-revalidate=60" };
+          if (request.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: withCors(origin, headers) });
+          return sendJson({ ok: true, data }, origin, 200, headers);
+        }
+        // One role's unpublished draft, opened from the dashboard with a short-lived preview token.
+        if (url.pathname === ROLE_PREVIEW_PATH && request.method === "GET") {
+          const data = await runtime.domain.rolePreview(url.searchParams.get("token") || "");
+          return sendJson({ ok: true, data }, origin, 200, { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" });
+        }
         if (url.pathname === SITE_FEATURES_PATH && request.method === "PUT") {
           // Only owners and workspace administrators may change live website switches.
           const token = bearerToken(request);
@@ -529,7 +546,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
         const request = parseInternRpcFrame(frame);
         if (!request || request.type !== "request" || typeof request.id !== "string" || typeof request.method !== "string") return;
         try {
-          if (largeFrame && !["project.plan.save", "project.create"].includes(request.method)) throw new DomainError("INVALID_REQUEST", "Message too large.");
+          if (largeFrame && !LARGE_FRAME_METHODS.has(request.method)) throw new DomainError("INVALID_REQUEST", "Message too large.");
           let result: unknown;
           if (request.method === "files.subscribe") {
             if (!runtime.directUploads) throw new DomainError("NOT_FOUND", "Uploads unavailable.");

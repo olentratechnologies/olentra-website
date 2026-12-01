@@ -53,6 +53,7 @@ import { statusPath } from "../modules/applications/status-path";
 import { createEmailLog } from "../modules/email-log/email-log";
 import { mentorScope } from "../modules/access/mentor-scope";
 import { migrateLegacyPrograms, PROGRAM_ID, PROGRAM_NAME } from "../modules/programs/legacy-program-migration";
+import { createPrograms, roleStatus, type RoleStatus } from "../modules/programs/programs.service";
 import { DEFAULT_ONBOARDING_LEAD_DAYS, normalizeLeadDays } from "../modules/programs/offer-policy.mjs";
 import { backfillBatches, INITIAL_BATCH } from "../modules/programs/batch-backfill";
 import { runReminders } from "../modules/reminders/reminders";
@@ -115,6 +116,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       emailLog.initialize(),
       communications.initialize(),
       staffManagement.initialize(),
+      internshipRoles.initialize(),
       users.createIndex({ email: 1 }, { unique: true }),
       applications.createIndex({ email: 1 }, { unique: true }),
       applications.createIndex({ appliedOn: -1, _id: -1 }),
@@ -145,6 +147,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       applications.updateMany({ status: { $in: FINAL_STATUSES }, statusChangedOn: { $exists: false } }, { $set: { statusChangedOn: new Date().toISOString() } }),
     ]);
     await migrateLegacyPrograms(collection);
+    // The original role gets its editable content and first revision (once).
+    await internshipRoles.seed();
     await backfillBatches(collection);
   }
   /** Adds LinkedIn keys to older applications and flags the ones that share a profile. */
@@ -193,15 +197,16 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   type PublicData = {
     opportunities: typeof INTERNSHIP_OPPORTUNITIES;
     organization: { name: string; legalName: string; website: string };
-    programs: { id: string; name: string; fee: number | null; stipend: number | null; enabled: boolean }[];
+    programs: { id: string; name: string; fee: number | null; stipend: number | null; enabled: boolean; status: RoleStatus; order: number }[];
     settings: { programEnabled: boolean; compensationMode: CompensationMode; maxStipend: number; defaultBatch: string; onboardingLeadDays: number; programName: string; applicationAlerts: boolean; weeklyDigest: boolean; reviewReminder: boolean; rejectionEmails: boolean; retentionDays: number | null; rubric: Criterion[]; onboardingDocuments: { id: string; label: string; required: boolean }[]; emailNotifications: boolean; integrations: Record<string, unknown>; applicationDeadline: string | null; deadlineExtension: PublicDeadlineExtension | null; duration: string; durationSpec: any; scheduleRevision: string };
   };
   let cachedPublicData: PublicData | null = null;
-  function invalidatePublicData() { cachedPublicData = null; }
+  function invalidatePublicData() { cachedPublicData = null; internshipRoles.invalidate(); }
   async function fetchPublicData(): Promise<PublicData> {
-    const [rows, config] = await Promise.all([programs.find({}).sort({ _id: 1 }).toArray(), settings.findOne({ _id: "program" })]);
+    // Only the operational fields: role content lives in its own collection and is read through the role catalog.
+    const [rows, config] = await Promise.all([programs.find({}, { projection: { name: 1, fee: 1, stipend: 1, enabled: 1, status: 1, order: 1 } }).sort({ order: 1, _id: 1 }).toArray(), settings.findOne({ _id: "program" })]);
     const duration = normalizeInternshipDuration(config?.duration);
-    return { opportunities: { ...INTERNSHIP_OPPORTUNITIES, duration }, organization: { name: "Olentra", legalName: "Olentra Technologies Pvt. Ltd.", website: "/" }, programs: rows.map(({ _id, ...row }: any) => ({ id: _id, ...row })), settings: { programEnabled: !!config?.programEnabled, compensationMode: normalizeCompensationMode(config?.compensationMode), maxStipend: config?.maxStipend ?? 0, defaultBatch: config?.defaultBatch || "", onboardingLeadDays: normalizeLeadDays(config?.onboardingLeadDays), programName: config?.programName || "Olentra Internship Program", applicationAlerts: config?.applicationAlerts !== false, weeklyDigest: !!config?.weeklyDigest, reviewReminder: !!config?.reviewReminder, rejectionEmails: config?.rejectionEmails === true, retentionDays: typeof config?.retentionDays === "number" ? config.retentionDays : null, rubric: Array.isArray(config?.rubric) && config.rubric.length ? config.rubric : DEFAULT_RUBRIC, onboardingDocuments: Array.isArray(config?.onboardingDocuments) ? config.onboardingDocuments : [], durationSpec:parseDuration(config?.durationSpec||config?.duration), scheduleRevision:String(config?.scheduleRevision||config?.duration||""), emailNotifications: false, integrations: {}, applicationDeadline: normalizeDeadline(config?.applicationDeadline), deadlineExtension: activeDeadlineExtension(config), duration } };
+    return { opportunities: { ...INTERNSHIP_OPPORTUNITIES, duration }, organization: { name: "Olentra", legalName: "Olentra Technologies Pvt. Ltd.", website: "/" }, programs: rows.map(row => ({ id: row._id, name: String(row.name || row._id), fee: row.fee ?? null, stipend: row.stipend ?? null, enabled: row.enabled === true, status: roleStatus(row), order: Number(row.order ?? 0) })), settings: { programEnabled: !!config?.programEnabled, compensationMode: normalizeCompensationMode(config?.compensationMode), maxStipend: config?.maxStipend ?? 0, defaultBatch: config?.defaultBatch || "", onboardingLeadDays: normalizeLeadDays(config?.onboardingLeadDays), programName: config?.programName || "Olentra Internship Program", applicationAlerts: config?.applicationAlerts !== false, weeklyDigest: !!config?.weeklyDigest, reviewReminder: !!config?.reviewReminder, rejectionEmails: config?.rejectionEmails === true, retentionDays: typeof config?.retentionDays === "number" ? config.retentionDays : null, rubric: Array.isArray(config?.rubric) && config.rubric.length ? config.rubric : DEFAULT_RUBRIC, onboardingDocuments: Array.isArray(config?.onboardingDocuments) ? config.onboardingDocuments : [], durationSpec:parseDuration(config?.durationSpec||config?.duration), scheduleRevision:String(config?.scheduleRevision||config?.duration||""), emailNotifications: false, integrations: {}, applicationDeadline: normalizeDeadline(config?.applicationDeadline), deadlineExtension: activeDeadlineExtension(config), duration } };
   }
   /**
    * What anonymous visitors and interns may see: tracks and whether they are
@@ -211,7 +216,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   async function anonymousData() {
     const { organization, programs: tracks, settings: all, opportunities } = await publicData();
     const { programEnabled, compensationMode, programName, applicationDeadline, duration, deadlineExtension } = all;
-    return { organization, programs: tracks, opportunities, settings: { programEnabled, compensationMode, programName, applicationDeadline, duration, deadlineExtension } };
+    // Draft and archived roles are staff-only.
+    return { organization, programs: tracks.filter(track => track.status === "published"), opportunities, settings: { programEnabled, compensationMode, programName, applicationDeadline, duration, deadlineExtension } };
   }
   async function publicData(): Promise<PublicData> {
     if (cachedPublicData) return cachedPublicData;
@@ -372,6 +378,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   const checkins = createCheckins({ collection, transact });
   const feedback = createFeedback({ collection, transact });
   const staffManagement = createStaffManagement({ collection, transact, client });
+  const internshipRoles = createPrograms({ collection, transact, publicSettings: async () => (await anonymousData()).settings, onChange: () => { cachedPublicData = null; } });
   const resumeAccess = createResumeAccess({ applications, files });
   const rejections = createRejections({
     collection,
@@ -405,6 +412,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   async function execute(method: string, params: Record<string, any> = {}, actor: Principal | null = null, key = ""): Promise<any> {
     if (actor?.role === "company") authorizeStaff(method, params, actor);
     if (staffManagement.supports(method)) return staffManagement.execute(method, params, actor, key);
+    if (internshipRoles.supports(method)) return internshipRoles.execute(method, params, actor, key);
     if (resumeAccess.supports(method)) return resumeAccess.execute(params, actor);
     if (rejections.supports(method)) return rejections.execute(method, params, actor, key);
     // Work waits until the intern has acknowledged every locking handbook aimed at them.
@@ -500,25 +508,36 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     if (method === "program.configure") {
       company(actor);
       const programId = str(params.programId), fee = Number(params.fee), stipend = Number(params.stipend);
-      if (!["number", "string"].includes(typeof params.fee) || !["number", "string"].includes(typeof params.stipend) || str(String(params.fee)) === "" || str(String(params.stipend)) === "" || programId !== PROGRAM_ID || !Number.isSafeInteger(fee) || fee < 0 || !Number.isSafeInteger(stipend) || stipend < 0 || typeof params.enabled !== "boolean") throw new DomainError("INVALID_REQUEST", "Enter a valid program, fee and stipend.");
-      return transact(key, actor, { method, params }, async session => {
+      if (!["number", "string"].includes(typeof params.fee) || !["number", "string"].includes(typeof params.stipend) || str(String(params.fee)) === "" || str(String(params.stipend)) === "" || !programId || !Number.isSafeInteger(fee) || fee < 0 || !Number.isSafeInteger(stipend) || stipend < 0 || typeof params.enabled !== "boolean") throw new DomainError("INVALID_REQUEST", "Enter a valid program, fee and stipend.");
+      // Fee, stipend and the open switch apply at once (they aren't drafted), for any role that isn't archived.
+      const checkRole = (row: Row | null) => {
+        if (!row) throw new DomainError("NOT_FOUND", "Program not found.");
+        if (roleStatus(row) === "archived") throw new DomainError("CONFLICT", "Restore this role before changing it.");
+        if (roleStatus(row) === "draft" && params.enabled) throw new DomainError("CONFLICT", "Publish this role before accepting applications.");
+        return row;
+      };
+      const audited = (session: ClientSession, row: Row) => auditDecision(collection("staff_audit"), session, actor, "program.configured", row._id, { fee, stipend, enabled: params.enabled, before: { fee: row.fee ?? null, stipend: row.stipend ?? null, enabled: row.enabled === true } });
+      const result = await transact(key, actor, { method, params }, async session => {
         if (communications.supportsTransactionalBulk()) {
-          const row = await programs.findOne({ _id: programId }, { session, projection: { name: 1 } });
-          if (!row) throw new DomainError("NOT_FOUND", "Program not found.");
+          const row = checkRole(await programs.findOne({ _id: programId }, { session, projection: { name: 1, status: 1, fee: 1, stipend: 1, enabled: 1 } }));
           await communications.bulkTransactionWrites(session, [
             { namespace: programs.namespace, name: "updateOne", filter: { _id: programId }, update: { $set: { fee, stipend, enabled: params.enabled } } },
             { namespace: settings.namespace, name: "updateOne", filter: { _id: "program" }, update: { $max: { maxStipend: stipend } } },
             { namespace: events.namespace, name: "insertOne", document: { _id: id("EVT"), type: "program.configure", public: true, applicationIds: [], createdAt: new Date() } },
           ]);
+          await audited(session, row);
           return { id: row._id, name: row.name, fee, stipend, enabled: params.enabled };
         }
+        const before = checkRole(await programs.findOne({ _id: programId }, { session }));
         const row = await programs.findOneAndUpdate({ _id: programId }, { $set: { fee, stipend, enabled: params.enabled } }, { session, returnDocument: "after" });
         if (!row) throw new DomainError("NOT_FOUND", "Program not found.");
         await settings.updateOne({ _id: "program" }, { $max: { maxStipend: stipend } }, { session });
         await events.insertOne({ _id: id("EVT"), type: "program.configure", public: true, applicationIds: [], createdAt: new Date() }, { session });
-        invalidatePublicData();
+        await audited(session, before);
         return { id: row._id, name: row.name, fee: row.fee, stipend: row.stipend, enabled: row.enabled };
       });
+      invalidatePublicData();
+      return result;
     }
     if (method === "intern.snapshot") {
       // These reads have no ordering dependency. Running them together avoids
@@ -609,6 +628,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         const config = await settings.findOne({ _id: "program" }, { session });
         const file = await files.findOne({ _id: fileId, kind: "resume", status: "ready", accessTokenHash: digest(fileToken), applicationId: { $exists: false } }, { session });
         if (!program) throw test ? new DomainError("INVALID_REQUEST", "Choose an internship track.") : new DomainError("CLOSED", "This internship track is not accepting applications.");
+        // An admin's test application may try out a draft role before it is published; nobody can apply to an archived one.
+        if (roleStatus(program) === "archived" || (!test && roleStatus(program) === "draft")) throw new DomainError("CLOSED", "This internship track is not accepting applications.");
         // An invite skips the program switch and the deadline, but the fee and stipend setup must still be complete.
         if (!test && ((!invite && (!program.enabled || !config?.programEnabled)) || program.fee == null || !acceptsCompensationMode(program.stipend, config?.compensationMode))) throw new DomainError("CLOSED", "This internship track is not accepting applications.");
         const deadline = normalizeDeadline(config?.applicationDeadline);
@@ -1116,5 +1137,5 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     const passwordHash = await Bun.password.hash(nextPassword, { algorithm: "argon2id" });
     return savePassword(user, passwordHash, user.sessionVersion ?? 1, "account.passwordChanged");
   }
-  return { recordEmail: (entry: Parameters<typeof emailLog.recordDirect>[0]) => emailLog.recordDirect(entry), readAutomatedEmailTemplate: templates.readAutomated, aiReviews, db, client, prefix, initialize, login, account, createTestStaff, bootstrapFirstAdmin: staffManagement.bootstrapFirstAdmin, execute, publicData, anonymousData, collection, invalidateAnalytics: communications.invalidateAnalytics, invalidatePublicData, resolveRole: staffManagement.resolveRole, resolveRoleSync: staffManagement.resolveRoleSync, setHooks, processOutbox, runGithubAccess: githubAccess.reconcile, githubAccessEnabled: githubAccess.enabled, runQuidloSync: quidloInvites.reconcile, quidloEnabled: quidloInvites.enabled, ingestZoomEvent: attendance.ingest, zoomWebhookSecret: zoomSetup.client ? zoomSetup.webhookSecret : null, runAttendanceSync: attendance.syncAll, runAttendanceTick: (at?: Date) => attendance.tick(at), zoomEnabled: attendance.enabled, runRetention, runReminders: remind, autoProvisionAccount, findApplicationByEmail, findUserByEmail, selfResetPassword, changePassword };
+  return { recordEmail: (entry: Parameters<typeof emailLog.recordDirect>[0]) => emailLog.recordDirect(entry), readAutomatedEmailTemplate: templates.readAutomated, aiReviews, db, client, prefix, initialize, login, account, createTestStaff, bootstrapFirstAdmin: staffManagement.bootstrapFirstAdmin, execute, publicData, anonymousData, collection, invalidateAnalytics: communications.invalidateAnalytics, invalidatePublicData, roleCatalog: internshipRoles.catalog, rolePreview: internshipRoles.preview, resolveRole: staffManagement.resolveRole, resolveRoleSync: staffManagement.resolveRoleSync, setHooks, processOutbox, runGithubAccess: githubAccess.reconcile, githubAccessEnabled: githubAccess.enabled, runQuidloSync: quidloInvites.reconcile, quidloEnabled: quidloInvites.enabled, ingestZoomEvent: attendance.ingest, zoomWebhookSecret: zoomSetup.client ? zoomSetup.webhookSecret : null, runAttendanceSync: attendance.syncAll, runAttendanceTick: (at?: Date) => attendance.tick(at), zoomEnabled: attendance.enabled, runRetention, runReminders: remind, autoProvisionAccount, findApplicationByEmail, findUserByEmail, selfResetPassword, changePassword };
 }
