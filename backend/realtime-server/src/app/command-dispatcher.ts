@@ -294,11 +294,13 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       if (status.startsWith("assessment-")) {
         const row = await collection("assessments").findOne({ applicationId });
         if (!row || row.review?.decision) return { suppressed: true };
-        if (status !== "assessment-received" && (row.submission?.submittedAt || ["Withdrawn", "Declined", "Rejected"].includes(String(application.status)))) return { suppressed: true };
+        const closedApplication = ["Withdrawn", "Declined", "Rejected"].includes(String(application.status));
+        // An extension also goes to interns who handed in: they can update their hand-in until the new deadline.
+        if (status === "assessment-extended" ? closedApplication : status !== "assessment-received" && (row.submission?.submittedAt || closedApplication)) return { suppressed: true };
         if (status === "assessment-reminder" && Date.parse(row.dueAt) <= Date.now()) return { suppressed: true };
         // Only the latest extension is announced, and only while that deadline still stands.
         if (status === "assessment-extended" && (str(payload.dueAt) !== str(row.dueAt) || Date.parse(row.dueAt) <= Date.now())) return { suppressed: true };
-        assessment = { title: str(row.title), dueAt: str(row.dueAt), ...(row.previousDueAt ? { previousDueAt: str(row.previousDueAt) } : {}), ...(row.submission ? { videoUrl: str(row.submission.videoUrl), liveUrl: str(row.submission.liveUrl), repoUrl: str(row.submission.repoUrl), late: Boolean(row.submission.late) } : {}) };
+        assessment = { title: str(row.title), dueAt: str(row.dueAt), ...(row.previousDueAt ? { previousDueAt: str(row.previousDueAt) } : {}), ...(row.submission?.submittedAt ? { submitted: true } : {}), ...(row.submission ? { videoUrl: str(row.submission.videoUrl), liveUrl: str(row.submission.liveUrl), repoUrl: str(row.submission.repoUrl), late: Boolean(row.submission.late) } : {}) };
       }
       // Handbook emails name the handbook and are dropped once it's acknowledged, archived or no longer aimed at them.
       let handbook: ApplicantStatusNotice["handbook"];

@@ -17,7 +17,7 @@ interface ApplicantStatusEmailOptions {
   certificateVerifyUrl?: string;
   linkedinShareUrl?: string;
   schedule?: Record<string, any>;
-  assessment?: { title: string; dueAt: string; previousDueAt?: string; videoUrl?: string; liveUrl?: string; repoUrl?: string; late?: boolean };
+  assessment?: { title: string; dueAt: string; previousDueAt?: string; submitted?: boolean; videoUrl?: string; liveUrl?: string; repoUrl?: string; late?: boolean };
   handbook?: { title: string; version: string; updated?: boolean; changeNote?: string };
   pdfAttachment?: { filename: string; content: string | Buffer; contentType: string };
 }
@@ -165,7 +165,7 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
     const attachments: Attachment[] = [];
     if(id.startsWith("assessment-")&&options.assessment) {
       if(id==="assessment-received")details.push(`Video: ${options.assessment.videoUrl}`,`Live website: ${options.assessment.liveUrl}`,`GitHub repository: ${options.assessment.repoUrl}`,...(options.assessment.late?["Submitted after the deadline."]:[]));
-      else if(id==="assessment-extended")details.push(...(options.assessment.previousDueAt?[`Previous deadline: ${formatDeadline(options.assessment.previousDueAt)}`]:[]),`New deadline: ${formatDeadline(options.assessment.dueAt)}`);
+      else if(id==="assessment-extended")details.push(...(options.assessment.previousDueAt?[`Previous deadline: ${formatDeadline(options.assessment.previousDueAt)}`]:[]),`New deadline: ${formatDeadline(options.assessment.dueAt)}`,...(options.assessment.submitted?["You’ve already handed in. You can update your links in the portal until the new deadline."]:[]));
       else details.push(`Due: ${formatDeadline(options.assessment.dueAt)}`);
     }
     if(id.startsWith("handbook-")&&options.handbook) {

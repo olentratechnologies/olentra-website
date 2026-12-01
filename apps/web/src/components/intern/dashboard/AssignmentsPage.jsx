@@ -245,7 +245,7 @@ function ReviewDialog({ item, criteria, onClose, onSaved, now }) {
     } finally { setBusy(false); }
   }
   const save = () => run(() => commands.reviewAssessment({ id: item.id, scores, notes, decision }), `${item.name || "Intern"} marked ${decision}.`);
-  const extend = (hours) => run(() => commands.extendAssessment(item.id, hours, emailExtension && !item.submission), `Deadline extended by ${hours} hours.${emailExtension && !item.submission ? " We’re emailing them the new deadline." : ""}`);
+  const extend = (hours) => run(() => commands.extendAssessment(item.id, hours, emailExtension), `Deadline extended by ${hours} hours.${item.submission ? " They can update their hand-in until then." : ""}${emailExtension ? " We’re emailing them the new deadline." : ""}`);
   const reopen = () => run(() => commands.reopenAssessment(item.id), "Review reopened.");
 
   return (
@@ -287,7 +287,7 @@ function ReviewDialog({ item, criteria, onClose, onSaved, now }) {
         {!reviewed && (
           <span className={styles.extend}>
             More time: {[12, 24, 48].map((hours) => <Button key={hours} variant="ghost" disabled={busy} onClick={() => void extend(hours)}>+{hours}h</Button>)}
-            {!item.submission && <label className={styles.extendEmail}><input type="checkbox" checked={emailExtension} onChange={(event) => setEmailExtension(event.target.checked)} disabled={busy} /> Email them</label>}
+            <label className={styles.extendEmail}><input type="checkbox" checked={emailExtension} onChange={(event) => setEmailExtension(event.target.checked)} disabled={busy} /> Email them</label>
           </span>
         )}
         <Button variant="ghost" onClick={onClose} disabled={busy}>Close</Button>
@@ -472,11 +472,12 @@ function RemindAssignments({ view, onSent }) {
 }
 
 const EXTEND_SHOW = [
-  { id: "all", label: "Everyone not handed in", match: () => true },
-  { id: "missed", label: "Deadline passed", match: (item) => item.status === "Missed" },
-  { id: "running", label: "Still running", match: (item) => item.status !== "Missed" },
+  { id: "all", label: "Everyone not reviewed yet", match: () => true },
+  { id: "pending", label: "Not handed in", match: (item) => !item.submittedAt },
+  { id: "missed", label: "Deadline passed, not handed in", match: (item) => item.status === "Missed" },
+  { id: "handedIn", label: "Handed in (can update until reviewed)", match: (item) => Boolean(item.submittedAt) },
 ];
-const EXTENDED_HELP = { ...DELIVERY_HELP, skipped: "Not sent because they handed in, or the deadline changed again, before it went out." };
+const EXTENDED_HELP = { ...DELIVERY_HELP, skipped: "Not sent because the deadline changed again, or the application closed, before it went out." };
 
 /** The deadline each intern would get: the later of their current deadline and now, plus the extra hours. */
 function newDeadline(dueAt, hours, now) {
@@ -485,7 +486,8 @@ function newDeadline(dueAt, hours, now) {
 }
 
 /**
- * "Give more time": everyone who hasn't handed in (missed deadlines included), all ticked. Pick
+ * "Give more time": everyone whose assignment isn't reviewed yet, all ticked: not handed in (missed
+ * deadlines included) and handed in (they can update their links until the new deadline). Pick
  * +12h / +24h / +48h, filter to a group or untick anyone, and optionally email the new deadline.
  */
 function ExtendAssignments({ view, onDone }) {
@@ -538,18 +540,18 @@ function ExtendAssignments({ view, onDone }) {
     try {
       const result = await commands.extendAssessments({ applicationIds: picked.map((item) => item.applicationId), hours, notify: emailThem });
       if (!result.ok) { notify(typeof result.error === "string" ? result.error : "Couldn’t give more time."); return; }
-      const { extended = 0, skipped = [] } = result.data || {};
-      notify(`Gave ${extended} ${extended === 1 ? "intern" : "interns"} ${hours} more hours.${emailThem && extended ? " The emails with their new deadline are going out now." : ""}${skipped.length ? ` ${skipped.length} skipped: ${skipped[0].reason}` : ""}`);
+      const { extended = 0, handedIn = 0, skipped = [] } = result.data || {};
+      notify(`Gave ${extended} ${extended === 1 ? "intern" : "interns"} ${hours} more hours${handedIn ? ` (${handedIn} already handed in and can now update)` : ""}.${emailThem && extended ? " The emails with their new deadline are going out now." : ""}${skipped.length ? ` ${skipped.length} skipped: ${skipped[0].reason}` : ""}`);
       setChosen(new Set());
       await Promise.all([listing.refresh(), onDone?.()]);
     } finally { setBusy(false); }
   }
   return (
     <>
-      <Button variant="secondary" onClick={openDialog} disabled={!listing.data || !items.length} title="Extend the Day-1 assignment deadline for interns who haven’t handed in">
+      <Button variant="secondary" onClick={openDialog} disabled={!listing.data || !items.length} title="Extend the Day-1 assignment deadline for interns whose assignment isn’t reviewed yet">
         <TimerReset size={16} /> Give more time{listing.data ? ` (${items.length})` : ""}
       </Button>
-      <Modal open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }} title="Give more time on the Day-1 assignment" description="Everyone who hasn’t handed in yet, including anyone past their deadline. Each intern’s new deadline is the later of their current deadline and now, plus the hours you choose, and the automatic reminder is set again for 4 hours before it.">
+      <Modal open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }} title="Give more time on the Day-1 assignment" description="Everyone whose assignment isn’t reviewed yet: those who haven’t handed in (including anyone past their deadline) and those who have, who can then update their links until the new deadline. Each new deadline is the later of the current deadline and now, plus the hours you choose. Interns see a banner and a notification in their portal.">
         <div className={offerStyles.reminderToolbar}>
           <label className={offerStyles.extendDays}>
             Show
@@ -584,14 +586,14 @@ function ExtendAssignments({ view, onDone }) {
                 <input type="checkbox" checked={chosen.has(item.applicationId)} disabled={busy} onChange={() => toggle(item.applicationId)} />
                 <span>
                   <strong>{item.name || item.email} <StatusBadge status={item.status} /> {view === "all" && <ScheduleBadge schedule={item.scheduleId} />}</strong>
-                  <small>{item.email} · due {when(item.dueAt)} ({timeLeft(item.dueAt, now)}){item.extendedAt ? " · extended before" : ""}</small>
+                  <small>{item.email} · due {when(item.dueAt)} ({timeLeft(item.dueAt, now)}){item.submittedAt ? ` · handed in ${when(item.submittedAt)}` : ""}{item.extendedAt ? " · extended before" : ""}</small>
                   {chosen.has(item.applicationId) && <small className={offerStyles.deadlineChange}>New deadline: {when(newDeadline(item.dueAt, hours, now))}</small>}
                 </span>
                 <DeliveryBadge delivery={item.delivery} empty="Not extended" help={EXTENDED_HELP} />
               </label>
             </li>
           ))}
-          {!shown.length && <li className={offerStyles.reminderEmpty}>{term ? `No one matches “${search}”.` : "Everyone here has handed in."}</li>}
+          {!shown.length && <li className={offerStyles.reminderEmpty}>{term ? `No one matches “${search}”.` : "No one in this group."}</li>}
         </ul>
         <div className={offerStyles.reminderActions}>
           <span className={offerStyles.reminderNote}>{picked.length} of {items.length} selected</span>

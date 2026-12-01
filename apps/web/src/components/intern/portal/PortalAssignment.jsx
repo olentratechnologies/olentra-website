@@ -19,7 +19,7 @@ function useNow(intervalMs = 1000) {
 }
 
 /** "13:04:52 left" counting down; "2h 10m past the deadline" after. */
-function Countdown({ dueAt }) {
+function Countdown({ dueAt, handedIn = false }) {
   const now = useNow();
   const ms = Date.parse(dueAt) - now;
   if (!Number.isFinite(ms)) return null;
@@ -31,7 +31,7 @@ function Countdown({ dueAt }) {
       <Clock3 size={18} />
       <div>
         <strong>{ms >= 0 ? `${pad(h)}:${pad(m)}:${pad(s)}` : `${h}h ${m}m`}</strong>
-        <small>{ms >= 0 ? `left · due ${when(dueAt)}` : `past the deadline (${when(dueAt)}). You can still hand in; it will be marked late.`}</small>
+        <small>{ms >= 0 ? `${handedIn ? "left to update your hand-in" : "left"} · due ${when(dueAt)}` : `past the deadline (${when(dueAt)}). You can still hand in; it will be marked late.`}</small>
       </div>
     </div>
   );
@@ -92,12 +92,13 @@ export default function PortalAssignment() {
   return (
     <>
       <Heading title={assessment.title} description={`Sent ${when(assessment.sentAt)}. You have 24 hours to hand in three links.`} />
-      {!submission && !locked && <Countdown dueAt={assessment.dueAt} />}
+      {/* After handing in, the clock shows again while there's time left (for example after an extension). */}
+      {!locked && (!submission || Date.parse(assessment.dueAt) > Date.now()) && <Countdown dueAt={assessment.dueAt} handedIn={Boolean(submission)} />}
       {submission && (
         <Notice tone={locked ? "blue" : "green"}>
           <div>
             <strong><CheckCircle2 size={16} className={own.inlineIcon} /> {locked ? "Reviewed by the Olentra team" : "Handed in"}{submission.late ? " (after the deadline)" : ""}</strong>
-            <p>{locked ? "Your assignment has been reviewed. The next steps will come from the Olentra team." : `We received your links on ${when(submission.submittedAt)}. You can update them below until we review your work.`}</p>
+            <p>{locked ? "Your assignment has been reviewed. The next steps will come from the Olentra team." : `We received your links on ${when(submission.submittedAt)}. You can update them below until we review your work${Date.parse(assessment.dueAt) > Date.now() ? `; updates before ${when(assessment.dueAt)} count as on time` : ""}.`}</p>
           </div>
         </Notice>
       )}

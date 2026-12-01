@@ -42,6 +42,7 @@ import {
 import styles from "./portal.module.css";
 import handbookStyles from "./handbook.module.css";
 import { HandbookBanner, useHandbookStatus } from "./HandbookStatus";
+import { AssignmentExtensionBanner } from "./AssignmentExtension";
 // The header profile menu shares the admin dashboard's styles so both workspaces match.
 import dashboardStyles from "../dashboard/dashboard.module.css";
 import { useSiteFeatures } from "@olentra/site-features/react";
@@ -108,6 +109,13 @@ export default function PortalShell({ children }) {
   // The Day-1 Assignment link only shows once one has been sent.
   const assessmentPeek = useInternQuery("assessment.mine", { peek: true }, { enabled: account?.role === "intern" });
   const hasAssessment = Boolean(assessmentPeek.data?.assessment);
+  // Re-check when the intern comes back to the tab, so a deadline extension shows without a reload.
+  const refreshAssessment = assessmentPeek.refresh;
+  useEffect(() => {
+    const onVisible = () => { if (document.visibilityState === "visible") void refreshAssessment(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [refreshAssessment]);
   // The Handbook link shows once one is aimed at this intern, flagged until they acknowledge it.
   const handbook = useHandbookStatus();
   const hasHandbook = handbook.handbooks.length > 0;
@@ -379,6 +387,7 @@ export default function PortalShell({ children }) {
           {pendingPathname || contentState ? <WorkspaceLoading pathname={pendingPathname || pathname} state={pendingPathname ? "loading" : contentState} onRetry={retryWorkspace} /> : (
             <>
               {/* The dashboard has its own "Start here" card; the handbook page is where it leads. */}
+              <AssignmentExtensionBanner key={assessmentPeek.data?.assessment?.extendedAt || "none"} assessment={assessmentPeek.data?.assessment} onOpen={visiblePathname === "/intern/portal/assignment" ? undefined : navigate} />
               {!["/intern/portal", "/intern/portal/handbook"].includes(visiblePathname) && <HandbookBanner status={handbook} onOpen={navigate} />}
               {children}
             </>

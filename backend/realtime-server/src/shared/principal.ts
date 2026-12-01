@@ -19,7 +19,7 @@ export type ApplicantStatusNotice = {
   certificateNumber?: string;
   schedule?: Record<string, any>;
   /** The Day-1 assignment, for assessment-* emails. */
-  assessment?: { title: string; dueAt: string; previousDueAt?: string; videoUrl?: string; liveUrl?: string; repoUrl?: string; late?: boolean };
+  assessment?: { title: string; dueAt: string; previousDueAt?: string; submitted?: boolean; videoUrl?: string; liveUrl?: string; repoUrl?: string; late?: boolean };
   /** The intern handbook, for handbook-* emails. */
   handbook?: { title: string; version: string; updated?: boolean; changeNote?: string };
   pdfAttachment?: { filename: string; content: Buffer; contentType: string };
