@@ -933,3 +933,14 @@ span.bookmarkToggle {
     max-width: 100%;
   }
 }
+
+/* The role's accent as a small dot before its name. */
+.trackBadge::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--track-dot, #2583ff);
+  flex-shrink: 0;
+}

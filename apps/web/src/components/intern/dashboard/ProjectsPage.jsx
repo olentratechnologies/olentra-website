@@ -255,14 +255,17 @@ export function ProjectsPage() {
   const [search, setSearch] = useState("");
   const [track, setTrack] = useState("all");
   const [createOpen, setCreateOpen] = useState(false);
-  const [form, setForm] = useState({
+  // Projects belong to a published role (drafts have no interns yet).
+  const projectRoles = (data.programs || []).filter((program) => program.status === "published");
+  const defaultRoleId = projectRoles[0]?.id || "software-engineer";
+  const [form, setForm] = useState(() => ({
     name: "",
     description: "",
-    program: "Software Engineer Intern",
+    programId: defaultRoleId,
     dueOn: "",
     art: "planet",
     team: [],
-  });
+  }));
   const [formError, setFormError] = useState("");
   const [contributionSearch, setContributionSearch] = useState("");
   const [allContributions, setAllContributions] = useState(false);
@@ -307,7 +310,7 @@ export function ProjectsPage() {
       return setFormError("Enter a project name with at least 3 characters.");
     if (form.description.trim().length < 12)
       return setFormError("Describe the project in at least 12 characters.");
-    if (!data.programs.some((program) => program.name === form.program))
+    if (!projectRoles.some((program) => program.id === form.programId))
       return setFormError("Choose a valid internship program.");
     if (form.team.some((id) => !activeIds.has(id)))
       return setFormError(
@@ -329,7 +332,7 @@ export function ProjectsPage() {
       setForm({
         name: "",
         description: "",
-        program: "Software Engineer Intern",
+        programId: defaultRoleId,
         dueOn: "",
         art: "planet",
         team: [],
@@ -444,8 +447,8 @@ export function ProjectsPage() {
                 <ProjectPlan project={project} canEdit={canManage} />
                 <div className={styles.projectMeta}>
                   <TrackBadge
-                    programId="software-engineer"
-                    label={project.program || "Software Engineer Intern"}
+                    programId={project.programId}
+                    label={project.program}
                   />
                   <span>{project.team.length} members</span>
                 </div>
@@ -602,13 +605,13 @@ export function ProjectsPage() {
             <label className={common.field}>
               Internship program
               <select
-                value={form.program}
+                value={form.programId}
                 onChange={(event) =>
-                  setForm({ ...form, program: event.target.value })
+                  setForm({ ...form, programId: event.target.value })
                 }
               >
-                {data.programs.map((program) => (
-                  <option key={program.id} value={program.name}>
+                {projectRoles.map((program) => (
+                  <option key={program.id} value={program.id}>
                     {program.name}
                   </option>
                 ))}

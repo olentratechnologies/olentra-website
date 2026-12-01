@@ -110,6 +110,8 @@ export default function InternDashboard() {
   const canNotifications = hasStaffPermission(account, "notifications.read");
   // Both panels are computed from live data (they used to read empty placeholder lists).
   const insights = dashboardInsights(data.analytics);
+  // Roles that have (or had) applicants: drafts never do, and archived ones only matter while they still have a share.
+  const chartRoles = (data.programs || []).filter((program) => program.status !== "draft" && (program.status !== "archived" || program.share > 0));
   const quickActions = dashboardQuickActions({ isAdmin: account?.staffRole === "admin", can: (permission) => hasStaffPermission(account, permission) });
   const [periodId, setPeriodId] = useState("1Y");
   const router = useRouter();
@@ -332,11 +334,11 @@ export default function InternDashboard() {
                   <span className={styles.programHeadingIcon}>✥</span> Program
                 </h2>
                 <ProgramDonut
-                  programs={data.programs}
+                  programs={chartRoles}
                   className={styles.programDonut}
                 />
                 <div className={styles.programLegend}>
-                  {data.programs.map((program) => (
+                  {chartRoles.map((program) => (
                     <div key={program.id}>
                       <i style={{ background: program.color }} />
                       <span>

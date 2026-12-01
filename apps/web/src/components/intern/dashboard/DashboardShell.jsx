@@ -506,7 +506,7 @@ export default function DashboardShell({ children }) {
                 Recipients
                 <select name="audience">
                   <option value="all interns">All interns</option>
-                  {data.programs.map((program) => (
+                  {data.programs.filter((program) => program.status !== "draft").map((program) => (
                     <option key={program.id} value={program.name}>
                       {program.name}
                     </option>

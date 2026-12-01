@@ -50,5 +50,5 @@ export type InternshipHooks = {
   /** A one-time portal sign-in link (15 minutes) for an admin opening a test account. */
   portalSignInLink?: (email: string, applicationId: string) => Promise<string>;
   /** A personal application invite; the hook turns `token` into the careers-page link. */
-  sendApplicationInvite?: (notice: { to: string; name: string; token: string; expiresAt: string }) => Promise<unknown>;
+  sendApplicationInvite?: (notice: { to: string; name: string; token: string; expiresAt: string; programId?: string; programName?: string }) => Promise<unknown>;
 };

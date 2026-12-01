@@ -528,14 +528,14 @@ export function ApplicationsAreaChart({ period, className }) {
   const hovered = hoveredIndex !== null ? points[hoveredIndex] : null;
   return (
     <div className={className} style={{ position: "relative", width: "100%", height: "100%", minWidth: 0 }}>
-      <svg viewBox="0 0 600 230" width="100%" height="100%" preserveAspectRatio="none" fill="none" role="img" aria-label="Applications over time for Software Engineer Intern" style={{ display: "block", overflow: "visible" }} onMouseLeave={() => setHoveredIndex(null)} onMouseMove={(event) => {
+      <svg viewBox="0 0 600 230" width="100%" height="100%" preserveAspectRatio="none" fill="none" role="img" aria-label="Applications over time, all internship roles" style={{ display: "block", overflow: "visible" }} onMouseLeave={() => setHoveredIndex(null)} onMouseMove={(event) => {
         const bounds = event.currentTarget.getBoundingClientRect();
         const position = ((event.clientX - bounds.left) / bounds.width) * 600;
         if (!points.length) return;
         const index = Math.round(((position - plot.left) / (plot.right - plot.left)) * (points.length - 1));
         setHoveredIndex(Math.max(0, Math.min(points.length - 1, index)));
       }}>
-        <title>Applications overview: Software Engineer Intern</title>
+        <title>Applications overview: all internship roles</title>
         <defs><linearGradient id={`${id}-blue`} x1="0" y1="0" x2="0" y2="1"><stop stopColor="var(--ad-chart-fill-1, #438cff)" stopOpacity=".3"/><stop offset="1" stopColor="var(--ad-chart-fill-1, #5798ff)" stopOpacity=".03"/></linearGradient></defs>
         {[0, 1, 2, 3, 4].map((index) => {
           const value = (maximum * index) / 4;
@@ -546,68 +546,38 @@ export function ApplicationsAreaChart({ period, className }) {
         {points.length > 0 && <><path d={`${path} L ${plot.right} ${plot.bottom} L ${plot.left} ${plot.bottom} Z`} fill={`url(#${id}-blue)`}/><path d={path} stroke="var(--ad-chart-series-1, #237cff)" strokeWidth="2.3" vectorEffect="non-scaling-stroke"/></>}
         {hovered && <g><line x1={x(hoveredIndex)} x2={x(hoveredIndex)} y1={plot.top} y2={plot.bottom} stroke="var(--ad-subtle, #6b8cda)" strokeDasharray="4 4"/><circle cx={x(hoveredIndex)} cy={y(count(hovered))} r="4" fill="var(--ad-chart-series-1, #237cff)" stroke="var(--ad-panel, white)" strokeWidth="2"/></g>}
       </svg>
-      {hovered && <div style={{ position: "absolute", pointerEvents: "none", top: 4, left: `${Math.min(66, Math.max(8, x(hoveredIndex) / 6 - 9))}%`, border: "1px solid var(--ad-border, #d6e1ff)", borderRadius: 9, padding: "9px 12px", background: "var(--ad-panel, rgba(255,255,255,.96))", color: "var(--ad-text, #152451)", boxShadow: "0 6px 18px #294c9b18", fontSize: 11, zIndex: 2, lineHeight: 1.65, whiteSpace: "nowrap" }}><strong>{hovered.label}</strong><div style={{ color: "var(--ad-link, #237cff)" }}>Software Engineer Intern: {count(hovered).toLocaleString()}</div></div>}
+      {hovered && <div style={{ position: "absolute", pointerEvents: "none", top: 4, left: `${Math.min(66, Math.max(8, x(hoveredIndex) / 6 - 9))}%`, border: "1px solid var(--ad-border, #d6e1ff)", borderRadius: 9, padding: "9px 12px", background: "var(--ad-panel, rgba(255,255,255,.96))", color: "var(--ad-text, #152451)", boxShadow: "0 6px 18px #294c9b18", fontSize: 11, zIndex: 2, lineHeight: 1.65, whiteSpace: "nowrap" }}><strong>{hovered.label}</strong><div style={{ color: "var(--ad-link, #237cff)" }}>Applications: {count(hovered).toLocaleString()}</div></div>}
     </div>
   );
 }
 
+/** Each role's share of applications, one segment per role in its accent colour. */
 export function ProgramDonut({ programs = [], className }) {
-  const id = useSvgId("donut");
-  const first = programs[0] || {
-    share: 100,
-    name: "Software Engineer Intern",
-    color: "#2583ff",
-  };
+  const shown = programs.length ? programs : [{ id: "none", name: "Internship", share: 0, color: "#2583ff" }];
+  const total = shown.reduce((sum, program) => sum + (program.share || 0), 0);
+  const radius = 64, circumference = 2 * Math.PI * radius;
+  let offset = 0;
+  const segments = total > 0 ? shown.filter((program) => program.share > 0).map((program) => {
+    const length = (program.share / total) * circumference;
+    const segment = { ...program, length, offset };
+    offset += length;
+    return segment;
+  }) : [];
+  const single = shown.length === 1;
+  const label = shown.map((program) => `${program.name}: ${program.share || 0}%`).join(", ");
   return (
-    <svg
-      className={className}
-      viewBox="0 0 180 180"
-      fill="none"
-      role="img"
-      aria-label={`${first.name}: ${first.share}%`}
-    >
-      <title>{`Software Engineer Intern: ${first.share}%`}</title>
-      <defs>
-        <linearGradient
-          id={`${id}-blue`}
-          x1="15"
-          y1="36"
-          x2="165"
-          y2="144"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop stopColor="#2279ff" />
-          <stop offset="1" stopColor="#298eff" />
-        </linearGradient>
-      </defs>
-      <circle
-        cx="90"
-        cy="90"
-        r="64"
-        stroke={`url(#${id}-blue)`}
-        strokeWidth="24"
-      />
-      <text
-        x="90"
-        y="94"
-        textAnchor="middle"
-        fill="var(--ad-text, #0a164c)"
-        fontFamily="Inter, Arial, sans-serif"
-        fontWeight="750"
-        fontSize="27"
-        letterSpacing="-1"
-      >
-        {first.share}%
+    <svg className={className} viewBox="0 0 180 180" fill="none" role="img" aria-label={label}>
+      <title>{label}</title>
+      <circle cx="90" cy="90" r={radius} stroke="var(--ad-panel-alt, #e6eefc)" strokeWidth="24" />
+      {segments.map((segment) => (
+        <circle key={segment.id} cx="90" cy="90" r={radius} stroke={segment.color || "#2583ff"} strokeWidth="24"
+          strokeDasharray={`${segment.length} ${circumference - segment.length}`} strokeDashoffset={-segment.offset} transform="rotate(-90 90 90)" />
+      ))}
+      <text x="90" y="94" textAnchor="middle" fill="var(--ad-text, #0a164c)" fontFamily="Inter, Arial, sans-serif" fontWeight="750" fontSize="27" letterSpacing="-1">
+        {single ? `${shown[0].share || 0}%` : shown.length}
       </text>
-      <text
-        x="90"
-        y="112"
-        textAnchor="middle"
-        fill="var(--ad-muted, #172655)"
-        fontFamily="Inter, Arial, sans-serif"
-        fontSize="12.5"
-      >
-        Program
+      <text x="90" y="112" textAnchor="middle" fill="var(--ad-muted, #172655)" fontFamily="Inter, Arial, sans-serif" fontSize="12.5">
+        {single ? "Program" : "Roles"}
       </text>
     </svg>
   );

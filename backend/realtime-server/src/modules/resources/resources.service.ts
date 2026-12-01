@@ -7,18 +7,17 @@ import { isAdmin } from "../access/policy";
 type Row = Document & { _id: string };
 type Tx = <T>(key: string, actor: Principal | null, input: unknown, fn: (session: ClientSession) => Promise<T>) => Promise<T>;
 export const RESOURCE_TYPES = ["article", "video", "course", "doc"] as const;
-const PROGRAMS = ["software-engineer"];
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 
-/** Validates an admin's resource. An empty track list means every track. */
-export function validateResource(params: Record<string, unknown>) {
+/** Validates an admin's resource against the roles that exist. An empty track list means every track. */
+export function validateResource(params: Record<string, unknown>, known: readonly string[] = ["software-engineer"]) {
   const title = text(params.title).slice(0, 120), url = text(params.url), type = text(params.type) || "article", minutes = Number(params.minutes ?? 0);
   if (!title) throw new DomainError("INVALID_REQUEST", "Give the resource a title.");
   let parsed: URL | null = null; try { parsed = new URL(url); } catch { /* invalid */ }
   if (!parsed || !["http:", "https:"].includes(parsed.protocol) || url.length > 2000) throw new DomainError("INVALID_REQUEST", "Enter a valid http or https link.");
   if (!(RESOURCE_TYPES as readonly string[]).includes(type)) throw new DomainError("INVALID_REQUEST", "Choose a resource type.");
   if (!Number.isInteger(minutes) || minutes < 0 || minutes > 6000) throw new DomainError("INVALID_REQUEST", "Estimated time must be 0 to 6,000 minutes.");
-  const programIds = Array.isArray(params.programIds) ? [...new Set(params.programIds.filter((id): id is string => typeof id === "string" && PROGRAMS.includes(id)))] : [];
+  const programIds = Array.isArray(params.programIds) ? [...new Set(params.programIds.filter((id): id is string => typeof id === "string" && known.includes(id)))] : [];
   return { title, url, type, minutes, programIds };
 }
 
@@ -69,7 +68,8 @@ export function createResources({ collection, transact }: { collection: (name: s
         return { deleted: true };
       });
     }
-    const values = validateResource(params);
+    const known = (await collection("programs").find({ status: { $ne: "draft" } }, { projection: { _id: 1 } }).toArray()).map(row => String(row._id));
+    const values = validateResource(params, known);
     return transact(key, actor, { method, params }, async session => {
       const id = text(params.id);
       if (id) {

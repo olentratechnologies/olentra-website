@@ -5,7 +5,7 @@ import { renderInternshipEmail } from "../../src/modules/email-templates/interns
 const inviteUrl = "https://www.olentratechnologies.com/careers/intern?invite=abc_DEF-123";
 
 test("the invite email carries the personal link, the recipient's name and the expiry in IST", () => {
-  const html = renderApplicationInviteEmail({ name: "  Ira   <Invitee> ", inviteUrl, expiresAt: "2026-12-05T10:12:00.000Z" });
+  const html = renderApplicationInviteEmail({ name: "  Ira   <Invitee> ", inviteUrl, expiresAt: "2026-12-05T10:12:00.000Z", programName: "Software Engineer Intern" });
   expect(html).toContain("Hello Ira &lt;Invitee&gt;,");
   expect(html).not.toContain("<Invitee>");
   expect(html).toContain(`href="${inviteUrl}"`);
@@ -32,4 +32,15 @@ test("invite expiry choices and the subject stay within what the server accepts"
   expect(inviteExpiresAt(3, new Date("2026-01-01T00:00:00Z")).toISOString()).toBe("2026-01-04T00:00:00.000Z");
   expect(APPLICATION_INVITE_SUBJECT.length).toBeLessThanOrEqual(160);
   expect(formatInviteExpiry("not a date")).toBe("");
+});
+
+test("an invite names its role, or the internship in general when it has none", async () => {
+  const { applicationInviteSubject } = await import("../../src/modules/email-templates/application-invite-email.mjs");
+  expect(applicationInviteSubject("Sales <Intern>")).toBe("You're invited to apply — Sales <Intern> | Olentra Technologies");
+  expect(applicationInviteSubject("")).toBe("You're invited to apply — Internships at Olentra Technologies");
+  const sales = renderApplicationInviteEmail({ name: "", inviteUrl, expiresAt: new Date(), programName: "Sales <Intern>" });
+  expect(sales).toContain("<strong>Sales &lt;Intern&gt;</strong>");
+  const general = renderApplicationInviteEmail({ name: "", inviteUrl, expiresAt: new Date() });
+  expect(general).toContain("apply for an internship at");
+  expect(general).not.toContain("Software Engineer");
 });

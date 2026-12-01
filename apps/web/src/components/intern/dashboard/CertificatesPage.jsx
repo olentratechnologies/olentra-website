@@ -174,13 +174,13 @@ export function CertificatesPage() {
             icon: "check",
             tone: "green",
           }] : []),
-          {
-            id: "software-engineer",
-            label: "Software Engineer Intern",
-            value: summary ? summary.counts?.programs?.["software-engineer"] || 0 : "—",
-            icon: "users",
-            tone: "purple",
-          },
+          // Certificates per role: the three roles with the most (with one role, that role).
+          ...(data.programs || [])
+            .filter((program) => program.status !== "draft")
+            .map((program) => ({ program, count: summary?.counts?.programs?.[program.id] || 0 }))
+            .sort((a, b) => b.count - a.count || (a.program.order ?? 0) - (b.program.order ?? 0))
+            .slice(0, 3)
+            .map(({ program, count }) => ({ id: `role-${program.id}`, label: program.name, value: summary ? count : "—", icon: "users", tone: "purple" })),
         ]}
       />
       <Panel className={styles.certificatesPanel} aria-busy={listQuery.loading || listQuery.refreshing}>
@@ -208,7 +208,7 @@ export function CertificatesPage() {
                   onChange={(event) => { setTrack(event.target.value); setPage(1); }}
                 >
                   <option value="all">All programs</option>
-                  {data.programs.map((program) => (
+                  {data.programs.filter((program) => program.status !== "draft").map((program) => (
                     <option value={program.id} key={program.id}>
                       {program.name}
                     </option>

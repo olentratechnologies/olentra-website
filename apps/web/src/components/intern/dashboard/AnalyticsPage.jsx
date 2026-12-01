@@ -11,12 +11,15 @@ import styles from "./analytics.module.css";
 const number = value => Number(value || 0).toLocaleString("en-US");
 const percent = (value, total) => total ? `${((value / total) * 100).toFixed(1)}%` : "0%";
 
-function ProgramPerformance({ months, large = false }) {
+/** A month's applications: all roles, or one role. */
+const monthCount = (month, role) => (role === "all" ? month.applications ?? month["software-engineer"] ?? 0 : month.programs?.[role] ?? 0);
+
+function ProgramPerformance({ months, role = "all", roleName = "All roles", large = false }) {
   const id = `program-bars-${useId().replace(/:/g, "")}`;
   const [hovered, setHovered] = useState(null);
   const maximum = Math.max(
     4,
-    Math.ceil(Math.max(...months.map((month) => month.applications ?? month["software-engineer"] ?? 0), 0) / 4) * 4,
+    Math.ceil(Math.max(...months.map((month) => monthCount(month, role)), 0) / 4) * 4,
   );
   const chart = { left: 43, right: 624, top: 20, bottom: 239 };
   const groupWidth = (chart.right - chart.left) / Math.max(months.length, 1);
@@ -31,10 +34,10 @@ function ProgramPerformance({ months, large = false }) {
         viewBox="0 0 648 280"
         preserveAspectRatio="none"
         role="img"
-        aria-label="Monthly applications for Software Engineer Intern"
+        aria-label={`Monthly applications: ${roleName}`}
         onMouseLeave={() => setHovered(null)}
       >
-        <title>Monthly applications for Software Engineer Intern</title>
+        <title>{`Monthly applications: ${roleName}`}</title>
         <defs>
           <linearGradient id={`${id}-blue`} x1="0" y1="0" x2="0" y2="1">
             <stop stopColor="var(--ad-chart-fill-1, #53c5ff)" />
@@ -73,7 +76,7 @@ function ProgramPerformance({ months, large = false }) {
               key={`${month.label}-${index}`}
               tabIndex={0}
               role="button"
-              aria-label={`${month.month || month.label}: ${number(month.applications ?? month["software-engineer"] ?? 0)} applications`}
+              aria-label={`${month.month || month.label}: ${number(monthCount(month, role))} applications`}
               onFocus={() => setHovered(index)}
               onBlur={() => setHovered(null)}
               onMouseEnter={() => setHovered(index)}
@@ -89,9 +92,9 @@ function ProgramPerformance({ months, large = false }) {
               />
               <rect
                 x={center - barWidth / 2}
-                y={y(month.applications ?? month["software-engineer"] ?? 0)}
+                y={y(monthCount(month, role))}
                 width={barWidth}
-                height={chart.bottom - y(month.applications ?? month["software-engineer"] ?? 0)}
+                height={chart.bottom - y(monthCount(month, role))}
                 rx="4"
                 fill={`url(#${id}-blue)`}
               />
@@ -118,7 +121,7 @@ function ProgramPerformance({ months, large = false }) {
           <strong>{active.label}</strong>
           <span>
             <i className={styles.blueDot} />
-            Software Engineer Intern <b>{number(active.applications ?? active["software-engineer"] ?? 0)}</b>
+            {roleName} <b>{number(monthCount(active, role))}</b>
           </span>
         </div>
       )}
@@ -132,6 +135,11 @@ export default function AnalyticsPage() {
   const [range, setRange] = useState("6m");
   const [expanded, setExpanded] = useState(false);
   const [skillQuery, setSkillQuery] = useState("");
+  const [role, setRole] = useState("all");
+  // Roles with applicants to chart: everything but drafts (archived roles keep their history).
+  const roles = (data.programs || []).filter((program) => program.status !== "draft");
+  // With a single role, "all roles" is that role, so it is named as before.
+  const roleName = role === "all" ? (roles.length === 1 ? roles[0].name : "All roles") : roles.find((program) => program.id === role)?.name || "Role";
   const stats = data.analytics || {}, counts = stats.statusCounts || {};
   const total = stats.totalApplications || 0;
   const months = (stats.months || []).slice(-({ "3m": 3, "6m": 6, "1y": 12 }[range]));
@@ -144,16 +152,16 @@ export default function AnalyticsPage() {
     { id: "selected", label: "Currently selected", value: counts.Selected || 0, tone: "green", icon: "check" },
     { id: "joined", label: "Joined", value: counts.Joined || 0, tone: "orange", icon: "users" },
   ];
-  const chartHeader = <div className={styles.chartHeader}><h2>Software Engineer Intern applications</h2><div className={styles.chartHeaderRight}><button type="button" className={styles.iconButton} onClick={() => setExpanded(true)} aria-label="Expand applications chart"><Maximize2 size={16}/></button></div></div>;
+  const chartHeader = <div className={styles.chartHeader}><h2>{role === "all" && roles.length !== 1 ? "Applications, all roles" : `${roleName} applications`}</h2>{roles.length > 1 && <label className={styles.rangeSelect}><select value={role} onChange={event => setRole(event.target.value)} aria-label="Role shown in the chart"><option value="all">All roles</option>{roles.map(program => <option key={program.id} value={program.id}>{program.name}</option>)}</select><ChevronDown size={14}/></label>}<div className={styles.chartHeaderRight}><button type="button" className={styles.iconButton} onClick={() => setExpanded(true)} aria-label="Expand applications chart"><Maximize2 size={16}/></button></div></div>;
   const statusPanel = <Panel className={styles.funnelPanel}><h2 className={styles.sectionTitle}>Current application status</h2><p className={styles.description}>Each application is counted in its current status.</p><div className={styles.skillsGrid}>{statuses.map((status, index) => <div className={styles.skillRow} key={status}><div><span className={styles.skillRank}>{String(index + 1).padStart(2, "0")}</span><strong>{status}</strong><span>{number(counts[status])}</span></div><div className={styles.skillBar}><span style={{ width: percent(counts[status] || 0, total), background: index % 2 ? "var(--ad-chart-gradient-2, linear-gradient(90deg,#ad8bff,#8764f4))" : "var(--ad-chart-gradient-1, linear-gradient(90deg,#69c6ff,#3e8aff))" }}/></div></div>)}</div></Panel>;
   return <div className={ui.page}>
     <PageHeader title="Analytics" description="Insights from real internship records"><label className={styles.rangeSelect}><CalendarDays size={16}/><select value={range} onChange={event => setRange(event.target.value)} aria-label="Monthly chart date range"><option value="3m">Last 3 Months</option><option value="6m">Last 6 Months</option><option value="1y">Last 12 Months</option></select><ChevronDown size={14}/></label></PageHeader>
     <Tabs label="Analytics views" value={tab} onChange={setTab} items={[{ id: "overview", label: "Overview" }, { id: "statuses", label: "Application Status" }, { id: "skills", label: "Skills Analysis" }, { id: "feedback", label: "Feedback" }]}/>
     <StatCards items={items}/>
-    {tab === "overview" && <div className={styles.analyticsGrid}><Panel className={styles.performancePanel}>{chartHeader}<ProgramPerformance months={months}/><div className={styles.chartFootnote}><span>Applications by calendar month</span><span>Totals above cover all time</span></div></Panel>{statusPanel}</div>}
+    {tab === "overview" && <div className={styles.analyticsGrid}><Panel className={styles.performancePanel}>{chartHeader}<ProgramPerformance months={months} role={role} roleName={roleName}/><div className={styles.chartFootnote}><span>Applications by calendar month</span><span>Totals above cover all time</span></div></Panel>{statusPanel}</div>}
     {tab === "statuses" && <div className={styles.analyticsGrid}>{statusPanel}<Panel className={styles.detailedFunnelPanel}><h2 className={styles.sectionTitle}>About these counts</h2><p className={styles.description}>These totals show current application statuses, including rejected and declined applications. They do not represent historical conversion rates.</p></Panel></div>}
     {tab === "feedback" && <FeedbackSummary/>}
     {tab === "skills" && <Panel className={styles.skillsPanel}><div className={styles.chartHeader}><div><h2>Skills across your talent pool</h2><p className={styles.description}>Skills recorded on all applications.</p></div><label className={styles.skillSearch}><Search size={16}/><input value={skillQuery} onChange={event => setSkillQuery(event.target.value)} placeholder="Find a skill..." aria-label="Search skills"/></label></div>{skills.length ? <div className={styles.skillsGrid}>{skills.map((skill, index) => <article className={styles.skillRow} key={skill.name}><div><span className={styles.skillRank}>{String(index + 1).padStart(2, "0")}</span><strong>{skill.name}</strong><span>{number(skill.count)} applicants</span></div><div className={styles.skillBar}><span style={{ width: `${skill.count / highestSkill * 100}%`, background: index % 2 ? "var(--ad-chart-gradient-2, linear-gradient(90deg,#ad8bff,#8764f4))" : "var(--ad-chart-gradient-1, linear-gradient(90deg,#69c6ff,#3e8aff))" }}/></div></article>)}</div> : <EmptyState title={skillQuery ? "No matching skills" : "No skills recorded yet"} description={skillQuery ? "Try another search." : "Skills appear here when applicants add them."}/>}</Panel>}
-    <Modal open={expanded} onOpenChange={setExpanded} title="Program Performance" description="Monthly applications for Software Engineer Intern."><div className={styles.expandedChart}><ProgramPerformance months={months} large/></div></Modal>
+    <Modal open={expanded} onOpenChange={setExpanded} title="Program Performance" description={`Monthly applications: ${roleName}.`}><div className={styles.expandedChart}><ProgramPerformance months={months} role={role} roleName={roleName} large/></div></Modal>
   </div>;
 }

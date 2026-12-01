@@ -146,6 +146,25 @@ The original Software Engineer Intern content is seeded once from
   window (cached, with an `ETag`). `GET /intern/public/catalog/preview?token=`
   returns one draft for a 15-minute preview token from `program.previewToken`.
 
+### Working with several roles
+
+- Badges, the dashboard's role chart and Certificates show each role's name in
+  its accent colour (stored on the role when it is published). Analytics can
+  chart one role at a time; monthly counts carry a per-role breakdown.
+- Projects store the role's id (`programId`) as well as its name; older projects
+  get their id from the name once, at startup.
+- Learning resources, announcements and handbooks can be aimed at any role that
+  isn't a draft. A handbook's audience has `programIds` next to batches and
+  schedules; none chosen means every role.
+- An invitation campaign can be for one published role: the email names it and
+  the link (`?invite=…&role=…`) opens the form with it chosen. Without a role
+  the email speaks about the internship in general.
+- Filters and pickers leave draft roles out, except the Applications tabs in
+  Test mode, where test applications can use them.
+- An unknown `/careers/intern/<role>` address answers 404 from the website's
+  proxy, which keeps a one-minute list of published role ids (refreshed early
+  for a role it hasn't seen).
+
 ## Careers images
 
 The **Media library** tab under Internship roles holds role cover images and

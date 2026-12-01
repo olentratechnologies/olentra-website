@@ -9,3 +9,7 @@ test("resources need a title and a web link, and keep only known tracks", () => 
   expect(() => validateResource({ title: "x", url: "https://a.test", type: "podcast" })).toThrow();
   expect(validateResource({ title: "x", url: "https://a.test" }).programIds).toEqual([]);
 });
+
+test("resources can be aimed at any role that exists", () => {
+  expect(validateResource({ title: "x", url: "https://a.test", programIds: ["sales-intern", "ghost"] }, ["software-engineer", "sales-intern"]).programIds).toEqual(["sales-intern"]);
+});

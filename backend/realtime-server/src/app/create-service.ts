@@ -2,7 +2,7 @@ import { APPLICATIONS_PATH, createApplicationRoutes } from "../interfaces/http/a
 import { INVITE_CHECK_PATH, createInviteRoutes } from "../interfaces/http/invites.routes";
 import { ZOOM_WEBHOOK_PATH, createZoomWebhookRoutes } from "../interfaces/http/zoom-webhook.routes";
 import { inviteUrl } from "../modules/invites/applicant-invites";
-import { APPLICATION_INVITE_SUBJECT, renderApplicationInviteEmail } from "../modules/email-templates/application-invite-email.mjs";
+import { applicationInviteSubject, renderApplicationInviteEmail } from "../modules/email-templates/application-invite-email.mjs";
 import type { Server, ServerWebSocket } from "bun";
 import { DomainError } from "../shared/errors";
 import type { createInternshipDomain } from "./command-dispatcher";
@@ -221,9 +221,9 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
       async sendCustomEmail(notice) {
         throwUndelivered(await mailer.sendCustomEmail(notice), "Custom email was not delivered.");
       },
-      async sendApplicationInvite({ to, name, token, expiresAt }) {
-        const body = renderApplicationInviteEmail({ name, inviteUrl: inviteUrl(token, siteOrigin), expiresAt });
-        throwUndelivered(await mailer.sendCustomEmail({ to, subject: APPLICATION_INVITE_SUBJECT, body, format: "html" }), "Invite email was not delivered.");
+      async sendApplicationInvite({ to, name, token, expiresAt, programId = "", programName = "" }) {
+        const body = renderApplicationInviteEmail({ name, inviteUrl: inviteUrl(token, siteOrigin, programId), expiresAt, programName });
+        throwUndelivered(await mailer.sendCustomEmail({ to, subject: applicationInviteSubject(programName), body, format: "html" }), "Invite email was not delivered.");
       },
       async sendInterviewCancelled(notice) {
         const result = await mailer.sendInterviewCancelled({ ...notice, portalUrl: `${siteOrigin}/intern/portal` });

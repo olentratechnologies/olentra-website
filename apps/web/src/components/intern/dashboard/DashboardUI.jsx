@@ -20,6 +20,7 @@ import { MetricGlyph, Sparkline } from "./DashboardVisuals";
 import styles from "./pages.module.css";
 import dashboardStyles from "./dashboard.module.css";
 import { csvCell } from "@/lib/csv-cell.mjs";
+import { useInternship } from "../InternshipProvider";
 
 export const formatDate = (value) =>
   value
@@ -175,10 +176,13 @@ export function Avatar({ person, size = 32 }) {
     </span>
   );
 }
+/** A role's name with its accent colour, looked up from the workspace's list of roles. */
 export function TrackBadge({ programId, label }) {
+  const { data } = useInternship();
+  const program = (data?.programs || []).find((item) => item.id === programId);
   return (
-    <span className={styles.trackBadge} data-track={programId}>
-      {label || "Software Engineer Intern"}
+    <span className={styles.trackBadge} data-track={programId} style={{ "--track-dot": program?.accent || "#2583ff" }}>
+      {label || program?.name || "Internship"}
     </span>
   );
 }

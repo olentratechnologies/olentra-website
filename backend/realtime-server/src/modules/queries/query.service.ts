@@ -46,7 +46,7 @@ export function createInternshipQueries(collection: CollectionOf, tests: TestDir
       const program = str(params.programId);
       if (program && program !== "all") {
         const configuredProgram = await collection("programs").findOne({ _id: program }, { projection: { name: 1 } });
-        filter.program = configuredProgram?.name || program;
+        filter.$or = [{ programId: program }, { programId: { $exists: false }, program: configuredProgram?.name || program }];
       }
       const searches = [str(params.search), str(params.query)].filter(Boolean);
       if (searches.length) filter.$and = searches.map(search => ({ name: { $regex: escaped(search), $options: "i" } }));
@@ -132,10 +132,11 @@ export function createInternshipQueries(collection: CollectionOf, tests: TestDir
     for (const search of [str(params.search), str(params.query)].filter(Boolean)) filters.push({ $or: searchFields.map(field => ({ [field]: { $regex: escaped(search), $options: "i" } })) });
     const programId = str(params.programId);
     if (programId && programId !== "all") {
-      const programValue = method === "project.list"
-        ? (await collection("programs").findOne({ _id: programId }, { projection: { name: 1 } }))?.name || programId
-        : programId;
-      filters.push({ [programField]: programValue });
+      if (method === "project.list") {
+        // Projects created before roles had ids carry only the role's name.
+        const name = (await collection("programs").findOne({ _id: programId }, { projection: { name: 1 } }))?.name || programId;
+        filters.push({ $or: [{ programId }, { programId: { $exists: false }, program: name }] });
+      } else filters.push({ [programField]: programId });
     }
     const status = str(params.status);
     if (status && status !== "all") statusFilter.push({ status: { $regex: `^${escaped(status)}$`, $options: "i" } });

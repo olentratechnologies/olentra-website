@@ -110,6 +110,13 @@ type ReminderDelivery = { status: "queued" | "retrying" | "sent" | "failed" | "s
 
 export function createLifecycle({ collection, transact, outbox, onResumeChanged, tests = createTestDirectory(collection("applications")) }: { collection: (name: string) => Collection<Row>; transact: Tx; outbox: Pick<Outbox, "enqueue" | "enqueueMany">; onResumeChanged?: (applicationId: string, fileId: string, session: ClientSession) => Promise<void>; tests?: TestDirectory }) {
   const applications = collection("applications"), accounts = collection("accounts"), programs = collection("programs"), settings = collection("settings"), files = collection("files");
+  /** A project's role, by id (or, from older clients, by name). Draft roles have no interns yet. */
+  const projectRole = async (input: Record<string, any>, opts: Record<string, unknown>) => {
+    const programId = text(input.programId), name = text(input.program);
+    if (!programId && !name) return null;
+    const role = await programs.findOne(programId ? { _id: programId } : { name }, { ...opts, projection: { name: 1, status: 1 } });
+    return role && role.status !== "draft" ? role : null;
+  };
   const audit = collection("staff_audit");
   const events = collection("events"), notifications = collection("notifications"), activity = collection("activity"), offers = collection("offers"), onboarding = collection("onboarding"), interns = collection("interns"), projects = collection("projects"), tasks = collection("tasks"), submissions = collection("submissions"), certificates = collection("certificates"), interviews = collection("interviews");
   const plans = collection("project_plans");
@@ -590,8 +597,9 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
       if (method === "project.create") {
         staff(actor); const input = p.project || {}; const testProject = dataScope(p, actor) === "test"; const team = await validateTeam(input.team || [], session, testProject); const name = required(input.name, "project name", 200), description = required(input.description, "project description", 5000);
         if (input.dueOn && !validDate(input.dueOn)) throw new DomainError("INVALID_REQUEST", "Choose a valid due date.");
-        if (!await programs.findOne({ name: text(input.program) }, opts)) throw new DomainError("INVALID_REQUEST", "Choose a valid internship track.");
-        const project: Row = { _id: newId("PRJ"), name, description, team, dueOn: input.dueOn || day(), createdOn: day(), art: "planet", progress: 0, status: "In progress", program: text(input.program), ...(testProject ? { test: true } : {}) };
+        const role = await projectRole(input, opts);
+        if (!role) throw new DomainError("INVALID_REQUEST", "Choose a valid internship track.");
+        const project: Row = { _id: newId("PRJ"), name, description, team, dueOn: input.dueOn || day(), createdOn: day(), art: "planet", progress: 0, status: "In progress", program: String(role.name), programId: role._id, ...(testProject ? { test: true } : {}) };
         const markdown = projectMarkdown(input.plan ?? "");
         project.hasPlan = Boolean(markdown);
         if (input.planVisibleToInterns === false) project.planHidden = true;
@@ -673,7 +681,11 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         staff(actor); const project = await projects.findOne({ _id: required(p.id, "project") }, opts); if (!project) throw new DomainError("NOT_FOUND", "Project not found.");
         const input = p.patch || {}, patch: Record<string, any> = {};
         for (const name of ["name", "description", "status", "program", "dueOn"]) if (input[name] !== undefined) patch[name] = required(input[name], name, 5000);
-        if (patch.program && !await programs.findOne({ name: patch.program }, opts)) throw new DomainError("INVALID_REQUEST", "Choose a valid internship track.");
+        if (patch.program || input.programId !== undefined) {
+          const role = await projectRole(input, opts);
+          if (!role) throw new DomainError("INVALID_REQUEST", "Choose a valid internship track.");
+          patch.program = String(role.name); patch.programId = role._id;
+        }
         if (patch.status && !["Planning", "In progress", "In review", "Completed"].includes(patch.status)) throw new DomainError("INVALID_REQUEST", "Choose a valid project status.");
         if (patch.name && patch.name.length > 200) throw new DomainError("INVALID_REQUEST", "Project name must be 200 characters or fewer.");
         if (patch.dueOn && !validDate(patch.dueOn)) throw new DomainError("INVALID_REQUEST", "Choose a valid due date.");

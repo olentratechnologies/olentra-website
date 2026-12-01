@@ -77,7 +77,7 @@ export default function ProjectDetailPage({ projectId, initialTab = "overview" }
       <div className={styles.titleBlock}>
         <div className={styles.badges}>
           <StatusBadge status={project.status} />
-          <TrackBadge programId="software-engineer" label={project.program || "Software Engineer Intern"} />
+          <TrackBadge programId={project.programId} label={project.program} />
         </div>
         <h1>{project.name}</h1>
         <div className={styles.facts}>

@@ -134,7 +134,7 @@ export default function ApplicationsPage() {
 }
 
 function ApplicationsWorkspace({ view, chooseView }) {
-  const { data, query, setQuery, notify, updateApplication, account } = useDashboard();
+  const { data, query, setQuery, notify, updateApplication, account, testMode } = useDashboard();
   const canReview = hasStaffPermission(account, "applications.review");
   const canResume = hasStaffPermission(account, "resumes.read");
   const [resumeApplication, setResumeApplication] = useState(null);
@@ -315,7 +315,8 @@ function ApplicationsWorkspace({ view, chooseView }) {
   const filtered = applications;
   const currentPage = page;
   const displayed = applications;
-  const trackTabs = [{ id: "all", label: "All", count: tabSummary?.total }, ...(data.programs || []).map(program => ({ id: program.id, label: program.name, count: tabSummary ? tabSummary.counts?.programs?.[program.id] || 0 : undefined }))];
+  // Draft roles only receive test applications, so their tab appears in Test mode only.
+  const trackTabs = [{ id: "all", label: "All", count: tabSummary?.total }, ...(data.programs || []).filter(program => program.status !== "draft" || testMode).map(program => ({ id: program.id, label: program.name, count: tabSummary ? tabSummary.counts?.programs?.[program.id] || 0 : undefined }))];
   const metricItems = [applicationMetric(data, "applications", "Total Applications", summary?.total ?? "—", "blue", "users"), applicationMetric(data, "under-review", "Under Review", summary ? summary.counts?.statuses?.["Under Review"] || 0 : "—", "orange", "users"), applicationMetric(data, "shortlisted", "Shortlisted", summary ? summary.counts?.statuses?.Shortlisted || 0 : "—", "green", "check"), applicationMetric(data, "rejected", "Rejected", summary ? summary.counts?.statuses?.Rejected || 0 : "—", "purple", "users")];
 
   function changeSort(key) {

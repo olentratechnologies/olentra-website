@@ -3,10 +3,34 @@ import { readSiteFeatures } from "@olentra/site-features/server/store";
 import { siteRouteStatus } from "@olentra/site-features/rules";
 import { featureRequestOrigin } from "@olentra/site-features/server/auth";
 
+// Published role ids, so an unknown /careers/intern/<role> answers 404 before the page starts streaming.
+const ROLE_PATH = /^\/careers\/intern\/([^/]+)\/?$/;
+let knownRoles = { ids: null, at: 0 };
+async function roleIds(fresh = false) {
+  if (knownRoles.ids && Date.now() - knownRoles.at < (fresh ? 5_000 : 60_000)) return knownRoles.ids;
+  const base = (process.env.INTERNSHIP_BACKEND_URL || process.env.NEXT_PUBLIC_INTERNSHIP_BACKEND_URL || "http://127.0.0.1:3003").replace(/\/$/, "");
+  try {
+    const response = await fetch(`${base}/intern/public/catalog`, { signal: AbortSignal.timeout(3000), cache: "no-store" });
+    const body = response.ok ? await response.json() : null;
+    if (Array.isArray(body?.data?.roles)) knownRoles = { ids: new Set(body.data.roles.map((role) => role.id)), at: Date.now() };
+  } catch { /* unknown: let the page decide */ }
+  return knownRoles.ids;
+}
+async function unknownRole(request) {
+  const match = ROLE_PATH.exec(request.nextUrl.pathname);
+  if (!match || request.nextUrl.searchParams.has("preview")) return false;
+  const slug = decodeURIComponent(match[1]);
+  let ids = await roleIds();
+  // A role published in the last minute: check again before saying it doesn't exist.
+  if (ids && !ids.has(slug)) ids = await roleIds(true);
+  return Boolean(ids && !ids.has(slug));
+}
+
 export async function proxy(request) {
   let state;
   try { state = await readSiteFeatures(); } catch { return new NextResponse("Website settings are temporarily unavailable.", { status: 503, headers: { "Cache-Control": "no-store" } }); }
-  const status = siteRouteStatus(request.nextUrl.pathname, state.environments.Production);
+  let status = siteRouteStatus(request.nextUrl.pathname, state.environments.Production);
+  if (status === 200 && await unknownRole(request)) status = 404;
   if (status === 200 && request.nextUrl.pathname.replace(/\/+$/, "") === "/intern") {
     const destination = new URL("/careers/intern", featureRequestOrigin(request));
     destination.search = request.nextUrl.search;

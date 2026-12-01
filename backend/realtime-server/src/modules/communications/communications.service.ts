@@ -155,7 +155,10 @@ export function createCommunications({ collection, transact, tests = createTestD
     const months = Array.from({ length: 12 }, (_, index) => {
       const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 11 + index, 1));
       const key = date.toISOString().slice(0, 7), matching = monthly.filter(row => row._id.month === key);
-      return { label: date.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" }), month: key, applications: matching.reduce((sum, row) => sum + row.count, 0) };
+      // `programs`: the month's applications per role, for the Analytics role filter.
+      const programs: Record<string, number> = {};
+      for (const row of matching) if (typeof row._id.program === "string") programs[row._id.program] = (programs[row._id.program] || 0) + row.count;
+      return { label: date.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" }), month: key, applications: matching.reduce((sum, row) => sum + row.count, 0), programs };
     });
     return { statusCounts: Object.fromEntries(statuses.map(row => [row._id, row.count])), byProgram: Object.fromEntries(tracks.map(row => [row._id, row.count])), totalApplications: statuses.reduce((sum, row) => sum + row.count, 0), months, previousMonths: [], skills: skills.map(row => ({ name: row._id, count: row.count })), views: null };
   }
@@ -239,7 +242,8 @@ export function createCommunications({ collection, transact, tests = createTestD
     }
     if (method === "announcement.send") {
       const sender = staff(actor), subject = str(params.subject), body = str(params.message), chosen = str(params.audience) || "all-interns";
-      if (!subject || subject.length > 140 || !body || body.length > 3000 || !["all-interns", "software-engineer"].includes(chosen)) throw new DomainError("INVALID_REQUEST", "Enter a valid subject, message and audience.");
+      const roleExists = chosen !== "all-interns" && Boolean(await collection("programs").findOne({ _id: chosen, status: { $ne: "draft" } }, { projection: { _id: 1 } }));
+      if (!subject || subject.length > 140 || !body || body.length > 3000 || (chosen !== "all-interns" && !roleExists)) throw new DomainError("INVALID_REQUEST", "Enter a valid subject, message and audience.");
       // In Test mode an announcement goes to test interns only.
       const scope = dataScope(params, actor), audience = scope === "test" ? "test-interns" : chosen;
       return transact(key, sender, { method, params }, async session => {

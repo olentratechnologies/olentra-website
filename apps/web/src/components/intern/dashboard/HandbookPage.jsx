@@ -24,7 +24,8 @@ const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one :
 function audienceLabel(audience) {
   const batches = audience?.batches?.length ? audience.batches.join(", ") : "All batches";
   const schedules = audience?.schedules?.length ? audience.schedules.map(scheduleLabel).join(" & ") : "Full-time & Part-time";
-  return `${batches} · ${schedules}`;
+  const roles = audience?.programIds?.length ? ` · ${audience.programIds.length === 1 ? "1 role" : `${audience.programIds.length} roles`}` : "";
+  return `${batches} · ${schedules}${roles}`;
 }
 const statusText = (item) => (item.status === "Published" ? `Published v${item.version}` : item.status);
 const ruleText = (item) => (!item.requireAck ? "Information only" : item.lockWork ? "Must sign before work" : "Must acknowledge");
@@ -212,15 +213,18 @@ function HandbookDetail({ id, view, list, onBack, onCreated, onOpen }) {
 
 /** Title, audience, rules and the Markdown text, with a preview that matches the portal exactly. */
 /** What the server stores, so "unsaved changes" ignores spacing and batch order. */
-const normalized = (form) => JSON.stringify({ ...form, title: form.title.trim(), summary: form.summary.trim(), batches: [...form.batches].sort() });
+const normalized = (form) => JSON.stringify({ ...form, title: form.title.trim(), summary: form.summary.trim(), batches: [...form.batches].sort(), programIds: [...form.programIds].sort() });
 
 function HandbookEditor({ handbook, defaultSchedule = "all", batches, audienceCount, onSaved, onPublish }) {
-  const { commands, notify } = useDashboard();
+  const { commands, notify, data } = useDashboard();
+  // Roles a handbook can be aimed at (drafts have no interns yet).
+  const roles = (data?.programs || []).filter((program) => program.status !== "draft");
   const initial = useMemo(() => ({
     title: handbook?.title || "Olentra Intern Handbook",
     summary: handbook?.summary || "",
     body: handbook?.body || "",
     batches: handbook?.audience?.batches || [],
+    programIds: handbook?.audience?.programIds || [],
     schedule: handbook ? (handbook.audience?.schedules?.length === 1 ? handbook.audience.schedules[0] : "all") : defaultSchedule,
     requireAck: handbook ? handbook.requireAck : true,
     lockWork: handbook ? handbook.lockWork : true,
@@ -241,6 +245,9 @@ function HandbookEditor({ handbook, defaultSchedule = "all", batches, audienceCo
     return () => window.removeEventListener("beforeunload", warn);
   }, [dirty]);
 
+  function toggleRole(id) {
+    setForm((current) => ({ ...current, programIds: current.programIds.includes(id) ? current.programIds.filter((value) => value !== id) : [...current.programIds, id] }));
+  }
   function toggleBatch(name) {
     setForm((current) => ({ ...current, batches: current.batches.includes(name) ? current.batches.filter((value) => value !== name) : [...current.batches, name] }));
   }
@@ -261,7 +268,7 @@ function HandbookEditor({ handbook, defaultSchedule = "all", batches, audienceCo
       const result = await commands.saveHandbook({
         ...(handbook ? { id: handbook.id } : {}),
         title: form.title, summary: form.summary, body: form.body,
-        audience: { batches: form.batches, schedules: form.schedule === "all" ? [] : [form.schedule] },
+        audience: { batches: form.batches, schedules: form.schedule === "all" ? [] : [form.schedule], programIds: form.programIds },
         requireAck: form.requireAck, lockWork: form.lockWork,
       });
       if (!result.ok) { notify(errorText(result, "Couldn’t save the handbook.")); return null; }
@@ -339,6 +346,17 @@ function HandbookEditor({ handbook, defaultSchedule = "all", batches, audienceCo
               {unknownBatches.map((name) => <button type="button" key={name} aria-pressed onClick={() => toggleBatch(name)}>{name} <small>0</small></button>)}
             </div>
           </fieldset>
+          {(roles.length > 1 || form.programIds.length > 0) && (
+            <fieldset className={styles.group} disabled={archived}>
+              <legend>Internship roles</legend>
+              <div className={styles.toggleChips}>
+                <button type="button" aria-pressed={!form.programIds.length} onClick={() => set("programIds")([])}>All roles</button>
+                {roles.map((role) => (
+                  <button type="button" key={role.id} aria-pressed={form.programIds.includes(role.id)} onClick={() => toggleRole(role.id)}>{role.name}</button>
+                ))}
+              </div>
+            </fieldset>
+          )}
           <fieldset className={styles.group} disabled={archived}>
             <legend>Schedule</legend>
             <div className={styles.toggleChips} role="radiogroup">

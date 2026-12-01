@@ -4,7 +4,7 @@ import { APPLICATION_INVITE_SUBJECT } from "../../../../backend/realtime-server/
 export { normalizeCustomEmailName, renderCustomEmailGreeting } from "../../../../backend/realtime-server/src/modules/templates/custom-email-greeting.mjs";
 export { renderInternshipTextEmail } from "../../../../backend/realtime-server/src/modules/email-templates/internship-email-layout.mjs";
 import { formatInviteExpiry } from "../../../../backend/realtime-server/src/modules/email-templates/application-invite-email.mjs";
-export { DEFAULT_INVITE_DAYS, INVITE_EXPIRY_DAYS, formatInviteExpiry, inviteExpiresAt, renderApplicationInviteEmail } from "../../../../backend/realtime-server/src/modules/email-templates/application-invite-email.mjs";
+export { DEFAULT_INVITE_DAYS, INVITE_EXPIRY_DAYS, formatInviteExpiry, inviteExpiresAt, renderApplicationInviteEmail, applicationInviteSubject } from "../../../../backend/realtime-server/src/modules/email-templates/application-invite-email.mjs";
 
 // Email content supplied by the user for the Custom email dashboard.
 export const LINKEDIN_FOLLOWUP_TEMPLATE = Object.freeze({

@@ -95,7 +95,7 @@ export function createPublicInsights({ collection }: { collection: (name: string
         { $match: { programId: { $in: ids }, test: { $ne: true } } },
         { $limit: 8 },
       ]).toArray(),
-      projects.countDocuments({ program: { $in: names }, test: { $ne: true } }),
+      projects.countDocuments({ $or: [{ programId: { $in: ids } }, { programId: { $exists: false }, program: { $in: names } }], test: { $ne: true } }),
       certificates.countDocuments({ programId: { $in: ids }, test: { $ne: true } }),
     ]) : [[undefined], [], 0, 0] as const;
     const statuses = Object.fromEntries(((facets?.statuses || []) as { _id: string; count: number }[]).map(row => [row._id, row.count]));

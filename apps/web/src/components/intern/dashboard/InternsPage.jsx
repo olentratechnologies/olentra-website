@@ -257,7 +257,7 @@ function InternsWorkspace({ view, chooseView }) {
                 onChange={(event) => updateFilter(setTrack, event.target.value)}
               >
                 <option value="all">All programs</option>
-                {(data.programs || []).map((program) => (
+                {(data.programs || []).filter((program) => program.status !== "draft").map((program) => (
                   <option key={program.id} value={program.id}>
                     {program.name}
                   </option>

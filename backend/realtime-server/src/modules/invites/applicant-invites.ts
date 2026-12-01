@@ -18,8 +18,9 @@ const LIST_LIMIT = 200;
 const EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
 
 /** The careers-page link for an invite token. Same site origin the emails use. */
-export function inviteUrl(token: string, siteOrigin = internshipEnv("INTERNSHIP_SITE_ORIGIN", "INTERN_SITE_ORIGIN") || "http://localhost:3000") {
-  return `${siteOrigin.replace(/\/$/, "")}/careers/intern?invite=${encodeURIComponent(token)}`;
+export function inviteUrl(token: string, siteOrigin = internshipEnv("INTERNSHIP_SITE_ORIGIN", "INTERN_SITE_ORIGIN") || "http://localhost:3000", programId = "") {
+  // An invite for one role opens the form with that role chosen.
+  return `${siteOrigin.replace(/\/$/, "")}/careers/intern?invite=${encodeURIComponent(token)}${programId ? `&role=${encodeURIComponent(programId)}` : ""}`;
 }
 
 export type InviteStatus = "queued" | "sent" | "used" | "expired" | "revoked";
@@ -72,7 +73,7 @@ export function createApplicantInvites({ collection, transact, siteOrigin }: { c
   const hasApplied = async (email: string, session?: ClientSession) => Boolean(await applications.findOne({ email }, { session, projection: { _id: 1 } }));
 
   /** One invite per recipient of a Custom email campaign, created with the campaign. Returns email → invite ID. */
-  async function createForCampaign(recipients: { email: string; name?: string }[], { campaignId, expiresAt, createdBy }: { campaignId: string; expiresAt: Date; createdBy: string }, session: ClientSession) {
+  async function createForCampaign(recipients: { email: string; name?: string }[], { campaignId, expiresAt, createdBy, programId = "", programName = "" }: { campaignId: string; expiresAt: Date; createdBy: string; programId?: string; programName?: string }, session: ClientSession) {
     const createdAt = new Date();
     const rows: Row[] = recipients.map(({ email, name }) => ({
       _id: id("INV"),
@@ -80,6 +81,7 @@ export function createApplicantInvites({ collection, transact, siteOrigin }: { c
       email,
       name: name || "",
       campaignId,
+      ...(programId ? { programId, programName } : {}),
       createdBy,
       createdAt,
       expiresAt,
@@ -106,7 +108,7 @@ export function createApplicantInvites({ collection, transact, siteOrigin }: { c
       { returnDocument: "after" },
     );
     if (!updated) return null;
-    return { token: raw, email: String(updated.email), name: String(updated.name || ""), expiresAt: new Date(time(updated.expiresAt)) };
+    return { token: raw, email: String(updated.email), name: String(updated.name || ""), expiresAt: new Date(time(updated.expiresAt)), programId: String(updated.programId || ""), programName: String(updated.programName || "") };
   }
 
   /** What the careers page needs to know about a link. The email is only revealed for a usable link. */

@@ -250,3 +250,11 @@ test("a published shared handbook keeps part-time interns until their own versio
   const tracking = await domain.execute("handbook.tracking", { id: original.id }, admin, "");
   expect(tracking.items.map((item: any) => item.applicationId)).toEqual(["done", "formal"]);
 });
+
+test("a handbook can be aimed at internship roles; none chosen means every role", () => {
+  const sales = validateHandbook({ title: "Sales handbook", body: "x", audience: { programIds: ["sales-intern", "Bad Id", "sales-intern"] } });
+  expect(sales.audience).toEqual({ batches: [], schedules: [], programIds: ["sales-intern"] });
+  expect(inAudience(sales, { batch: "Batch 1", scheduleId: "full_time", programId: "sales-intern" })).toBe(true);
+  expect(inAudience(sales, { batch: "Batch 1", scheduleId: "full_time", programId: "software-engineer" })).toBe(false);
+  expect(inAudience(validateHandbook({ title: "All", body: "x" }), { batch: "Batch 1", scheduleId: "full_time", programId: "software-engineer" })).toBe(true);
+});

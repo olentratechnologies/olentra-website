@@ -5,7 +5,7 @@ import { Check, FileSpreadsheet, Mail, Send, X } from "lucide-react";
 import { useInternship } from "@/components/intern/InternshipProvider";
 import { useInternQuery } from "../useInternQuery";
 import { readEmailRowsFromFile } from "@/lib/intern/email-recipient-import.mjs";
-import { BUILT_IN_TEMPLATES, DEFAULT_INVITE_DAYS, INVITE_EXPIRY_DAYS, SAMPLE_INVITE_URL, inviteExpiresAt, normalizeCustomEmailName, renderApplicationInviteEmail, renderCustomEmailGreeting, renderInternshipTextEmail } from "@/data/custom-email-templates.mjs";
+import { BUILT_IN_TEMPLATES, applicationInviteSubject, DEFAULT_INVITE_DAYS, INVITE_EXPIRY_DAYS, SAMPLE_INVITE_URL, inviteExpiresAt, normalizeCustomEmailName, renderApplicationInviteEmail, renderCustomEmailGreeting, renderInternshipTextEmail } from "@/data/custom-email-templates.mjs";
 import { Button, PageHeader, Panel } from "./DashboardUI";
 import QueryStatus from "./QueryStatus";
 import ApplicationInvitesPanel from "./ApplicationInvitesPanel";
@@ -26,7 +26,15 @@ function splitAddresses(value) {
 }
 
 export default function CustomEmailPage() {
-  const { commands } = useInternship();
+  const { commands, data } = useInternship();
+  // An invitation can be for one published role (named in the email, preselected on the form) or for any.
+  const inviteRoles = (data?.programs || []).filter(program => program.status === "published");
+  const [inviteRole, setInviteRole] = useState(() => inviteRoles.length === 1 ? inviteRoles[0].id : "");
+  const inviteRoleName = inviteRoles.find(program => program.id === inviteRole)?.name || "";
+  const inviteRoleTouched = useRef(false);
+  const soleRoleId = inviteRoles.length === 1 ? inviteRoles[0].id : "";
+  // With a single published role, invitations name it (as before) unless someone chooses otherwise.
+  useEffect(() => { if (!inviteRoleTouched.current && soleRoleId) setInviteRole(soleRoleId); }, [soleRoleId]);
   const templateQuery = useInternQuery("template.list", {});
   const savedTemplates = templateQuery.data || NO_TEMPLATES;
   const templates = useMemo(() => [
@@ -41,7 +49,7 @@ export default function CustomEmailPage() {
   const isInvite = selectedTemplate?.format === "invite";
   const [inviteDays, setInviteDays] = useState(DEFAULT_INVITE_DAYS);
   const [skippedRecipients, setSkippedRecipients] = useState([]);
-  const subject = selectedTemplate?.subject || "";
+  const subject = selectedTemplate?.format === "invite" ? applicationInviteSubject(inviteRoleName) : selectedTemplate?.subject || "";
   const [content, setContent] = useState(BUILT_IN_TEMPLATES[0].body);
   const [manualText, setManualText] = useState("");
   const [importedRecipients, setImportedRecipients] = useState(() => new Map());
@@ -63,8 +71,8 @@ export default function CustomEmailPage() {
   const duplicateCount = validManual.length + importedRecipients.size - uniqueRecipients.length;
   const previewName = usesRecipientGreeting ? [...importedRecipients.values()].find(Boolean) : undefined;
   const invitePreview = useMemo(() => isInvite
-    ? renderApplicationInviteEmail({ name: previewName, inviteUrl: SAMPLE_INVITE_URL, expiresAt: inviteExpiresAt(inviteDays) })
-    : "", [isInvite, previewName, inviteDays]);
+    ? renderApplicationInviteEmail({ name: previewName, inviteUrl: SAMPLE_INVITE_URL, expiresAt: inviteExpiresAt(inviteDays), programName: inviteRoleName })
+    : "", [isInvite, previewName, inviteDays, inviteRoleName]);
   const previewContent = isInvite ? invitePreview
     : selectedTemplate?.format === "html"
       ? renderCustomEmailGreeting(content, previewName)
@@ -167,7 +175,7 @@ export default function CustomEmailPage() {
     });
     // Invite emails are rendered per recipient on the server, with the link expiry chosen here.
     const payload = isInvite
-      ? { recipients, format: "invite", inviteDays }
+      ? { recipients, format: "invite", inviteDays, ...(inviteRole ? { programId: inviteRole } : {}) }
       : { recipients, subject, body: content, format: selectedTemplate.format };
     if (new TextEncoder().encode(JSON.stringify(payload)).byteLength > MAX_CAMPAIGN_BYTES) {
       setSendError("Split the recipient list into smaller batches to send this campaign.");
@@ -254,6 +262,13 @@ export default function CustomEmailPage() {
             </select>
           </label>
           {isInvite && <>
+            {inviteRoles.length > 0 && <label className={styles.field}>
+              Internship role
+              <select value={inviteRole} onChange={event => { inviteRoleTouched.current = true; setInviteRole(event.target.value); }} disabled={sendBusy}>
+                <option value="">Any role (they choose on the form)</option>
+                {inviteRoles.map(program => <option key={program.id} value={program.id}>{program.name}</option>)}
+              </select>
+            </label>}
             <label className={styles.field}>
               Link expires in
               <select value={inviteDays} onChange={event => setInviteDays(Number(event.target.value))} disabled={sendBusy}>

@@ -83,6 +83,24 @@ export function createPrograms({ collection, transact, publicSettings, onChange,
     await contents.updateOne({ _id: PROGRAM_ID }, { $setOnInsert: { draft: seeded, published: seeded, createdAt: now, updatedAt: now } }, { upsert: true });
     await revisions.updateOne({ _id: `${PROGRAM_ID}:1` }, { $setOnInsert: { programId: PROGRAM_ID, revision: 1, content: seeded, note: "Imported from the original careers page.", publishedAt: now, publishedBy: "system", publishedByName: "System" } }, { upsert: true });
     await programs.updateOne({ _id: PROGRAM_ID, status: { $exists: false } }, { $set: { status: "published", order: 0, version: 1, publishedRevision: 1, publishedAt: now, publishedByName: "System", draftDirty: false, updatedAt: now, updatedByName: "System" } });
+    await backfillRoleRefs();
+  }
+
+  /**
+   * Fills in what older records lack, once: each role's published accent (for badges and charts),
+   * and the role id on projects that only stored the role's name.
+   */
+  async function backfillRoleRefs() {
+    const roles = await programs.find({}, { projection: { name: 1, accent: 1 } }).toArray();
+    const projects = collection("projects");
+    for (const role of roles) {
+      if (!role.accent) {
+        const doc = await contents.findOne({ _id: role._id }, { projection: { "published.accent": 1, "draft.accent": 1 } });
+        const accent = doc?.published?.accent || doc?.draft?.accent;
+        if (typeof accent === "string") await programs.updateOne({ _id: role._id, accent: { $exists: false } }, { $set: { accent } });
+      }
+      if (role.name) await projects.updateMany({ programId: { $exists: false }, program: role.name }, { $set: { programId: role._id } });
+    }
   }
 
   function invalidate() { catalogCache = null; }
@@ -289,7 +307,7 @@ export function createPrograms({ collection, transact, publicSettings, onChange,
         const revision = Number(current.publishedRevision || 0) + 1, now = new Date();
         await revisions.insertOne({ _id: `${programId}:${revision}`, programId, revision, content: draft, note: note || (first ? "First version." : ""), publishedAt: now, publishedBy: actor.id, publishedByName: actor.name }, { session });
         await contents.updateOne({ _id: programId }, { $set: { draft, published: draft, updatedAt: now } }, { session, upsert: true });
-        const row = await bump(programId, expected, { status: "published", name: draft.name, publishedRevision: revision, publishedAt: now, publishedBy: actor.id, publishedByName: actor.name, draftDirty: false, ...stamp(actor) }, session);
+        const row = await bump(programId, expected, { status: "published", name: draft.name, accent: draft.accent, publishedRevision: revision, publishedAt: now, publishedBy: actor.id, publishedByName: actor.name, draftDirty: false, ...stamp(actor) }, session);
         await auditDecision(audit, session, actor, "program.published", programId, { revision, name: draft.name, fields, ...(note ? { note } : {}) });
         await changed(session);
         return { ...summary(row, draft), draft, published: draft };

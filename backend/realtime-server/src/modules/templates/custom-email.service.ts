@@ -5,7 +5,7 @@ import type { Principal } from "../../shared/principal";
 import type { Outbox } from "../outbox/outbox";
 import { isAdmin } from "../access/policy";
 import { CUSTOM_EMAIL_GREETING, normalizeCustomEmailName } from "./custom-email-greeting.mjs";
-import { APPLICATION_INVITE_SUBJECT, inviteExpiresAt, isInviteExpiryDays } from "../email-templates/application-invite-email.mjs";
+import { applicationInviteSubject, inviteExpiresAt, isInviteExpiryDays } from "../email-templates/application-invite-email.mjs";
 import type { ApplicantInvites } from "../invites/applicant-invites";
 
 type Row = Document & { _id: string };
@@ -86,7 +86,12 @@ export function createCustomEmails({ collection, transact, outbox, invites }: {
     const format = params.format === "html" || params.format === "text" || params.format === "invite" ? params.format as "html" | "text" | "invite" : "";
     const invite = format === "invite";
     // Invite emails are rendered per recipient on the server, so the subject and body are fixed.
-    const subject = invite ? APPLICATION_INVITE_SUBJECT : text(params.subject).trim();
+    // An invite may be for one published role; it names the role and opens the form with it chosen.
+    const programId = invite ? text(params.programId).trim() : "";
+    const role = programId ? await collection("programs").findOne({ _id: programId, status: { $nin: ["draft", "archived"] } }, { projection: { name: 1 } }) : null;
+    if (programId && !role) throw new DomainError("INVALID_REQUEST", "Choose a published internship role for the invitation.");
+    const programName = role ? String(role.name || programId) : "";
+    const subject = invite ? applicationInviteSubject(programName) : text(params.subject).trim();
     const body = invite ? "" : text(params.body);
     const inviteDays = Number(params.inviteDays);
     if (invite && !isInviteExpiryDays(inviteDays)) {
@@ -139,7 +144,7 @@ export function createCustomEmails({ collection, transact, outbox, invites }: {
       };
       await campaigns.insertOne(row, { session });
       const inviteIds = inviteExpiry
-        ? await invites.createForCampaign([...sendTo].map(([email, name]) => ({ email, name })), { campaignId, expiresAt: inviteExpiry, createdBy: actor!.id }, session)
+        ? await invites.createForCampaign([...sendTo].map(([email, name]) => ({ email, name })), { campaignId, expiresAt: inviteExpiry, createdBy: actor!.id, programId: role ? programId : "", programName }, session)
         : null;
       await outbox.enqueueMany([...sendTo].map(([to, name]) => ({
         type: "customEmail",

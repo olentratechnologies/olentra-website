@@ -33,9 +33,10 @@ type Row = Document & { _id: string };
 type Tx = <T>(key: string, actor: Principal | null, input: unknown, fn: (session: ClientSession) => Promise<T>) => Promise<T>;
 type Delivery = { status: "queued" | "retrying" | "sent" | "failed" | "skipped"; at: string; error: string | null };
 export type HandbookStage = "Offer accepted" | "Onboarding submitted" | "Active intern" | "Completed";
-export type HandbookMember = { applicationId: string; name: string; email: string; batch: string; scheduleId: string; program: string; stage: HandbookStage; readOnly: boolean };
+export type HandbookMember = { applicationId: string; name: string; email: string; batch: string; scheduleId: string; program: string; programId: string; stage: HandbookStage; readOnly: boolean };
 export type HandbookStatus = "Not opened" | "Opened" | "Read" | "Acknowledged" | "Needs re-acknowledging";
-type Audience = { batches: string[]; schedules: string[] };
+/** Who a handbook is for. An empty list means everyone on that dimension. */
+type Audience = { batches: string[]; schedules: string[]; programIds: string[] };
 
 const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
 const iso = (value: unknown) => value instanceof Date ? value.toISOString() : typeof value === "string" ? value : "";
@@ -58,14 +59,17 @@ export function validateHandbook(input: Record<string, any>) {
   let schedules = Array.isArray(raw.schedules) ? [...new Set(raw.schedules.filter((value: unknown) => (HANDBOOK_SCHEDULES as readonly unknown[]).includes(value)))] as string[] : [];
   // Both schedules is the same as everyone.
   if (schedules.length === HANDBOOK_SCHEDULES.length) schedules = [];
+  // Internship roles, by id (e.g. a Sales handbook). None chosen means every role.
+  const programIds = Array.isArray(raw.programIds) ? [...new Set(raw.programIds.map(text).filter((id: string) => /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id) && id.length <= 60))] as string[] : [];
+  if (programIds.length > 50) throw new DomainError("INVALID_REQUEST", "Choose up to 50 roles.");
   const requireAck = input.requireAck !== false;
-  return { title, summary, body, audience: { batches: batches.sort(), schedules } as Audience, requireAck, lockWork: requireAck && input.lockWork !== false };
+  return { title, summary, body, audience: { batches: batches.sort(), schedules, programIds: programIds.sort() } as Audience, requireAck, lockWork: requireAck && input.lockWork !== false };
 }
 
-/** Whether a handbook is aimed at this intern (no batches / no schedules means everyone). */
-export function inAudience(handbook: Document, member: Pick<HandbookMember, "batch" | "scheduleId">) {
-  const batches: string[] = handbook.audience?.batches || [], schedules: string[] = handbook.audience?.schedules || [];
-  return (!batches.length || batches.includes(member.batch)) && (!schedules.length || schedules.includes(member.scheduleId));
+/** Whether a handbook is aimed at this intern (no batches / schedules / roles chosen means everyone). */
+export function inAudience(handbook: Document, member: Pick<HandbookMember, "batch" | "scheduleId"> & { programId?: string }) {
+  const batches: string[] = handbook.audience?.batches || [], schedules: string[] = handbook.audience?.schedules || [], roles: string[] = handbook.audience?.programIds || [];
+  return (!batches.length || batches.includes(member.batch)) && (!schedules.length || schedules.includes(member.scheduleId)) && (!roles.length || roles.includes(member.programId || ""));
 }
 
 /** Whether a handbook reaches interns on this schedule (no schedule chosen, or aimed at both, means yes). */
@@ -106,7 +110,7 @@ export function createHandbooks({ collection, transact, enqueue }: {
     const all = [...new Set([...accepted.map(row => String(row.applicationId)), ...joined.map(row => String(row._id))])];
     if (!all.length) return [];
     const [apps, internRows, forms] = await Promise.all([
-      applications.find({ _id: { $in: all } }, { ...opts, projection: { name: 1, email: 1, schedule: 1, status: 1, batch: 1, program: 1, test: 1 } }).toArray(),
+      applications.find({ _id: { $in: all } }, { ...opts, projection: { name: 1, email: 1, schedule: 1, status: 1, batch: 1, program: 1, programId: 1, test: 1 } }).toArray(),
       interns.find({ applicationId: { $in: all } }, { ...opts, projection: { applicationId: 1, status: 1, batch: 1 } }).toArray(),
       onboarding.find({ applicationId: { $in: all } }, { ...opts, projection: { applicationId: 1, status: 1 } }).toArray(),
     ]);
@@ -116,7 +120,7 @@ export function createHandbooks({ collection, transact, enqueue }: {
       if (!app.email || CLOSED_APPLICATION.includes(String(app.status)) || intern?.status === "Dropped") return [];
       if (!rowInScope(app, scope)) return [];
       const stage: HandbookStage = intern?.status === "Completed" ? "Completed" : intern?.status === "Active" ? "Active intern" : form?.status === "Submitted" ? "Onboarding submitted" : "Offer accepted";
-      return [{ applicationId, name: String(app.name || ""), email: String(app.email), batch: text(intern?.batch) || text(app.batch), scheduleId: String(app.schedule || ""), program: String(app.program || ""), stage, readOnly: stage === "Completed" }];
+      return [{ applicationId, name: String(app.name || ""), email: String(app.email), batch: text(intern?.batch) || text(app.batch), scheduleId: String(app.schedule || ""), program: String(app.program || ""), programId: String(app.programId || ""), stage, readOnly: stage === "Completed" }];
     }).sort(byName);
   }
 
@@ -184,7 +188,7 @@ export function createHandbooks({ collection, transact, enqueue }: {
 
   function adminSummary(row: Row, stats?: { audience: number; acknowledged: number }) {
     return {
-      id: row._id, title: row.title, summary: row.summary || "", audience: row.audience || { batches: [], schedules: [] }, requireAck: Boolean(row.requireAck), lockWork: Boolean(row.lockWork),
+      id: row._id, title: row.title, summary: row.summary || "", audience: { batches: [], schedules: [], programIds: [], ...(row.audience || {}) }, requireAck: Boolean(row.requireAck), lockWork: Boolean(row.lockWork),
       status: row.status, version: Number(row.version || 0), requiredVersion: Number(row.requiredVersion || 0), publishedAt: iso(row.publishedAt) || null,
       createdAt: iso(row.createdAt), updatedAt: iso(row.updatedAt), updatedBy: row.updatedBy || "", hasDraftChanges: Boolean(row.draftDirty), splitFrom: row.splitFrom || null,
       ...(stats ? { audienceCount: stats.audience, acknowledgedCount: stats.acknowledged } : {}),
@@ -457,7 +461,7 @@ export function createHandbooks({ collection, transact, enqueue }: {
         if (existing) return { ...adminSummary(existing), existed: true, originalNarrowed: false };
         if (await handbooks.countDocuments({}, { session }) >= MAX_HANDBOOKS) throw new DomainError("INVALID_REQUEST", `Keep at most ${MAX_HANDBOOKS} handbooks. Delete or reuse an old one.`);
         const copy: Row = {
-          _id: `HBK-${randomUUID()}`, title: row.title, summary: row.summary || "", audience: { batches: row.audience?.batches || [], schedules: [schedule] },
+          _id: `HBK-${randomUUID()}`, title: row.title, summary: row.summary || "", audience: { batches: row.audience?.batches || [], schedules: [schedule], programIds: row.audience?.programIds || [] },
           requireAck: Boolean(row.requireAck), lockWork: Boolean(row.lockWork), draftBody: String(row.draftBody || ""), draftDirty: true,
           status: "Draft", version: 0, requiredVersion: 0, splitFrom: row._id, createdAt: nowIso, createdBy: actor.name, updatedAt: nowIso, updatedBy: actor.name,
         };
