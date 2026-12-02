@@ -1188,10 +1188,12 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
  * Shown once applications close: they're being reviewed and results follow within REVIEW_DAYS.
  * With a deadline, the dates are shown and, after the review window, it says results were shared.
  * Closed by a switch there's no closing date, so no dates are shown.
- * Dates use the viewer's own time zone, so they're filled in after the page loads.
+ * Dates use the viewer's own time zone. The page only renders this in the browser (after the site
+ * settings load), so the clock is read on the first render; reading it in an effect instead showed
+ * the dateless "within N days" text for a frame before switching to "Results have been shared".
  */
 export function ApplicationsUnderReview({ deadline, portal, contactEmail = "intern.support@olentratechnologies.com" }) {
-  const [now, setNow] = useState(null);
+  const [now, setNow] = useState(() => (typeof window === "undefined" ? null : Date.now()));
   useEffect(() => {
     setNow(Date.now());
     if (deadline === null) return undefined;
