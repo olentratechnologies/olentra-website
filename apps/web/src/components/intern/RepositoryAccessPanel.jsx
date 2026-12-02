@@ -33,7 +33,9 @@ function timeAgo(value) {
  * role for the repository and override it per intern; pause, end dates and bulk changes
  * sit beside it. The GitHub sync applies changes within a couple of minutes.
  */
-export function RepositoryAccessPanel({ project, link, members, canEdit, automatic, githubEnabled, installUrl, onLinkChange, onNotify }) {
+export function RepositoryAccessPanel({ project, link, members, canEdit, automatic, githubEnabled, installUrl, onLinkChange, onNotify, scope = "project" }) {
+  // On an intern's own page the panel shows only them: no repository-wide default and no "Everyone" changes.
+  const internOnly = scope === "intern";
   const { commands, account } = useInternship();
   const isAdmin = account?.role === "company" && account?.staffRole === "admin";
   const today = civilToday();
@@ -97,7 +99,7 @@ export function RepositoryAccessPanel({ project, link, members, canEdit, automat
     <header className={styles.head}>
       <div className={styles.headText}>
         <h4><ShieldCheck size={15} aria-hidden="true" /> Repository access</h4>
-        <p className={styles.summary} aria-live="polite">
+        {!internOnly && <p className={styles.summary} aria-live="polite">
           {summary.total ? <>
             <span>{summary.total} {summary.total === 1 ? "intern" : "interns"}</span>
             {summary.active > 0 && <span data-tone="green">{summary.active} with access</span>}
@@ -105,9 +107,9 @@ export function RepositoryAccessPanel({ project, link, members, canEdit, automat
             {summary.off > 0 && <span data-tone="muted">{summary.off} paused or ended</span>}
             {summary.problems > 0 && <span data-tone="red">{summary.problems} need attention</span>}
           </> : <span>No interns yet</span>}
-        </p>
+        </p>}
       </div>
-      {members.length > 0 && <div className={styles.headControls}>
+      {members.length > 0 && !internOnly && <div className={styles.headControls}>
         <RoleMenu
           label="Default role"
           value={defaultRole}
@@ -233,7 +235,7 @@ export function RepositoryAccessPanel({ project, link, members, canEdit, automat
 
     <div className={styles.foot}>
       <RoleGuide current={defaultRole} />
-      <AccessHistory project={project} link={link} members={members} />
+      <AccessHistory project={project} link={link} members={members} onlyFor={internOnly ? members[0]?.id : null} />
     </div>
   </section>;
 }
@@ -426,10 +428,15 @@ function RoleGuide({ current }) {
 const HISTORY_ICONS = { "github.invited": Mail, "github.granted": Check, "github.roleChanged": RefreshCw, "github.roleRestored": RotateCcw, "github.revoked": Pause, "github.adopted": UserCheck, "github.repositoryMoved": Building2 };
 
 /** Who changed access to this repository and what the GitHub sync did, newest first. */
-function AccessHistory({ project, link, members }) {
+function AccessHistory({ project, link, members, onlyFor = null }) {
   const { commands } = useInternship();
   const [state, setState] = useState({ loading: false, error: "", items: null });
   const nameOf = id => members.find(member => member.id === id)?.name;
+  // For one intern: rows about them, plus changes to the link itself (which name no intern).
+  const visible = items => !onlyFor ? items : items.filter(item => {
+    const ids = item.detail?.applicationIds || (item.detail?.applicationId ? [item.detail.applicationId] : []);
+    return !ids.length || ids.includes(onlyFor);
+  });
   async function load() {
     setState(current => ({ ...current, loading: true, error: "" }));
     const result = await commands.repositoryHistory(project.id, link.id);
@@ -439,8 +446,8 @@ function AccessHistory({ project, link, members }) {
     <summary><History size={14} aria-hidden="true" /> Access history</summary>
     {state.loading && <p className={styles.muted} role="status">Loading history…</p>}
     {state.error && <p className={styles.error} role="alert">{state.error} <button type="button" className={styles.linkButton} onClick={load}>Try again</button></p>}
-    {state.items && (state.items.length ? <ol className={styles.timeline}>
-      {state.items.map(item => {
+    {state.items && (visible(state.items).length ? <ol className={styles.timeline}>
+      {visible(state.items).map(item => {
         const Icon = HISTORY_ICONS[item.action] || ShieldCheck;
         const people = (item.detail?.applicationIds || (item.detail?.applicationId ? [item.detail.applicationId] : [])).map(nameOf).filter(Boolean);
         return <li key={item.id} data-sync={item.action.startsWith("github.") || undefined}>

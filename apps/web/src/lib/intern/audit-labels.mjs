@@ -96,6 +96,13 @@ const LABELS = {
   "quidlo.remove": (detail) => `Removed ${detail?.email || "an intern"} from Quidlo`,
   "project.link.access": (detail) => detail?.status === "granted" ? "Marked repository access as granted" : "Marked repository access as pending",
   "project.link.overrides": describeOverrides,
+  "project.memberRemoved": (detail) => {
+    const parts = [];
+    if (detail?.deletedTasks) parts.push(`deleted ${detail.deletedTasks} ${detail.deletedTasks === 1 ? "task" : "tasks"}`);
+    if (detail?.keptTasks) parts.push(`kept ${detail.keptTasks} approved ${detail.keptTasks === 1 ? "task" : "tasks"}`);
+    return `Removed an intern from ${detail?.name || "a project"}${parts.length ? `: ${parts.join(", ")}` : ""}`;
+  },
+  "project.deleted": (detail) => `Deleted project ${detail?.name || ""}`.trim(),
   "github.invited": (detail) => `Invited ${who(detail)} with ${roleName(detail?.role)} access`,
   "github.granted": (detail) => `${who(detail)} now has ${roleName(detail?.role)} access`,
   "github.roleChanged": (detail) => `Changed ${who(detail)} from ${roleName(detail?.from)} to ${roleName(detail?.to)}${detail?.pending ? " on their open invite" : ""}`,

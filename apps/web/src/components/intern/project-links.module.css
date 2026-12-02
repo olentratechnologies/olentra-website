@@ -112,6 +112,10 @@ a.primary { text-decoration: none; }
 .lockMessage svg { flex: none; margin-top: .2rem; color: var(--ad-muted, #5f6f86); }
 .lockMessage a, .inlineAction { padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--ad-link, #2465d4); text-decoration: underline; cursor: pointer; display: inline-flex; align-items: center; gap: .25rem; }
 .srOnly { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+/* An intern's own page: links added there are only theirs; shared ones are changed from the project page. */
+.onlyFor, .sharedNote { display: flex; gap: .4rem; align-items: flex-start; margin: 0; font-size: .8rem; line-height: 1.45; color: var(--ad-muted, #5f6f86); }
+.onlyFor { padding: .5rem .65rem; border-radius: .55rem; background: var(--ad-blue-soft, #e8effb); color: var(--ad-text, #101828); }
+.onlyFor svg, .sharedNote svg { flex: none; margin-top: .15rem; color: var(--ad-blue, #3866bd); }
 /* Access level choice in the repository form: Read → Admin. */
 .roleOptions { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: .45rem; }
 .roleOption { position: relative; display: flex; gap: .5rem; align-items: flex-start; padding: .6rem .65rem; border: 1px solid var(--ad-border, #d6deea); border-radius: .65rem; background: var(--ad-field, #fff); cursor: pointer; font-size: .8rem; transition: border-color .15s, background .15s; }

@@ -82,6 +82,8 @@ export function validateLink(value: any) {
   }
   return link;
 }
+/** A link that exactly one intern can use, so changing it affects nobody else. */
+export const onlyFor = (link: any, applicationId: string) => link?.visibleToInterns !== false && Array.isArray(link?.members) && link.members.length === 1 && link.members[0] === applicationId;
 /** Selected interns must be on the project team. */
 function requireTeamMembers(link: { members?: string[] }, team: string[]) {
   if (Array.isArray(link.members) && link.members.some((id: string) => !team.includes(id))) throw new DomainError("CONFLICT", "Choose interns who are on this project team.");
@@ -144,7 +146,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
   const events = collection("events"), notifications = collection("notifications"), activity = collection("activity"), offers = collection("offers"), onboarding = collection("onboarding"), interns = collection("interns"), projects = collection("projects"), tasks = collection("tasks"), submissions = collection("submissions"), certificates = collection("certificates"), interviews = collection("interviews");
   const plans = collection("project_plans");
   const schedules = createOfferSchedules(collection);
-  const names = new Set(["offer.list", "task.createMany", "project.link.save", "project.link.delete", "project.link.access", "project.link.overrides", "project.link.history", "offer.enrollDirect", "offer.preview", "offer.versions", "offer.revise", "offer.revision.accept", "offer.revision.decline", "offer.revision.withdraw","intern.assignMentor", "onboarding.document", "onboarding.reviewDocument", "offer.remind", "onboarding.pending", "onboarding.remind", "onboarding.remindAll", "onboarding.reviewQueue", "onboarding.approveMany", "offer.extendable", "offer.extendMany", "offer.expiredNotices", "offer.notifyExpired", "offer.extend", "application.withdraw", "interview.cancel", "offer.send", "offer.accept", "offer.decline", "onboarding.save", "onboarding.submit", "onboarding.approve", "profile.update", "project.plan.get", "project.plan.save", "project.create", "project.assign", "project.update", "project.delete", "task.remind", "task.create", "task.update", "task.delete", "task.start", "submission.create", "submission.review", "intern.update", "certificate.generate", "interview.schedule"]);
+  const names = new Set(["offer.list", "task.createMany", "project.link.save", "project.link.delete", "project.link.access", "project.link.overrides", "project.link.history", "project.removeMember", "offer.enrollDirect", "offer.preview", "offer.versions", "offer.revise", "offer.revision.accept", "offer.revision.decline", "offer.revision.withdraw","intern.assignMentor", "onboarding.document", "onboarding.reviewDocument", "offer.remind", "onboarding.pending", "onboarding.remind", "onboarding.remindAll", "onboarding.reviewQueue", "onboarding.approveMany", "offer.extendable", "offer.extendMany", "offer.expiredNotices", "offer.notifyExpired", "offer.extend", "application.withdraw", "interview.cancel", "offer.send", "offer.accept", "offer.decline", "onboarding.save", "onboarding.submit", "onboarding.approve", "profile.update", "project.plan.get", "project.plan.save", "project.create", "project.assign", "project.update", "project.delete", "task.remind", "task.create", "task.update", "task.delete", "task.start", "submission.create", "submission.review", "intern.update", "certificate.generate", "interview.schedule"]);
   async function initialize() {
     await Promise.all([
       schedules.initialize(),
@@ -663,6 +665,12 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         const linkId = text(method === "project.link.save" ? p.link?.id : p.linkId);
         const current = linkId ? links.find(link => link.id === linkId) : null;
         if (linkId && !current) throw new DomainError("NOT_FOUND", "This link was removed. Reopen the project to see the latest links.");
+        // From an intern's own page: links are only for that intern, and shared links can't be changed there.
+        const forIntern = p.forIntern === undefined || p.forIntern === null ? null : required(p.forIntern, "intern", 80);
+        if (forIntern && (method === "project.link.save" || method === "project.link.delete")) {
+          if (!team.includes(forIntern)) throw new DomainError("CONFLICT", "This intern isn't on the project team.");
+          if (current && !onlyFor(current, forIntern)) throw new DomainError("FORBIDDEN", "This link is shared with other interns. Change it from the project page.");
+        }
         if (method === "project.link.delete") {
           if (!current) throw new DomainError("INVALID_REQUEST", "Choose a link.");
           await projects.updateOne({ _id: projectId }, { $pull: { links: { id: linkId } } } as any, opts);
@@ -716,7 +724,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
           await auditDecision(audit, session, actor, "project.link.overrides", projectId, { linkId, label: current.label, applicationIds: ids, change: reset ? { reset: true } : { ...(role !== undefined ? { role } : {}), ...(paused !== undefined ? { paused } : {}), ...(until !== undefined ? { until } : {}) } });
           return { id: projectId, link: { ...current, overrides }, affectedApplications: ids };
         }
-        const values = validateLink(p.link);
+        const values = validateLink(forIntern ? { ...p.link, visibleToInterns: true, members: [forIntern] } : p.link);
         requireTeamMembers(values, team);
         const repositoryLink = values.kind === "repository";
         // A client that doesn't send a role keeps the one already chosen.
@@ -764,6 +772,37 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         await touch(await active(applicationId, session), session);
         await projects.updateOne({ _id: projectId }, { $addToSet: { team: applicationId } }, opts);
         return { id: projectId, applicationId };
+      }
+      if (method === "project.removeMember") {
+        // One intern leaves one project. Only their own work and access change: the project,
+        // its plan and every teammate's tasks, submissions and link access stay as they are.
+        staff(actor);
+        const projectId = required(p.projectId, "project"), applicationId = required(p.applicationId, "intern", 80);
+        const work = p.work === undefined ? "keepApproved" : p.work;
+        if (work !== "keepApproved" && work !== "deleteAll") throw new DomainError("INVALID_REQUEST", "Choose whether to keep their approved work.");
+        const project = await projects.findOne({ _id: projectId, team: applicationId }, opts);
+        if (!project) throw new DomainError("NOT_FOUND", "This intern isn't on the project.");
+        const scope = await mentorScope(actor, interns);
+        if (scope && !scope.includes(applicationId)) throw new DomainError("FORBIDDEN", "You can only remove interns you mentor.");
+        const theirTasks = await tasks.find({ projectId, applicationId }, opts).project({ _id: 1, status: 1 }).toArray();
+        const doomed = theirTasks.filter(task => work === "deleteAll" || task.status !== "Approved").map(task => String(task._id));
+        if (doomed.length && !can(actor, "tasks.manage")) throw new DomainError("FORBIDDEN", "Removing them deletes their tasks, which needs permission to manage tasks.");
+        let deletedSubmissions = 0;
+        if (doomed.length) {
+          deletedSubmissions = (await submissions.deleteMany({ taskId: { $in: doomed }, applicationId }, opts))?.deletedCount ?? 0;
+          await tasks.deleteMany({ _id: { $in: doomed }, projectId, applicationId }, opts);
+        }
+        const update: Record<string, any> = { $pull: { team: applicationId }, $inc: { revision: 1 } };
+        // Their access and per-intern settings go; a link only they could use becomes staff-only.
+        if (Array.isArray(project.links)) update.$set = { links: linksWithout(project.links, [applicationId]) };
+        if (project.teamSources && Object.hasOwn(project.teamSources, applicationId)) update.$unset = { [`teamSources.${applicationId}`]: "" };
+        const changed = await projects.updateOne({ _id: projectId, team: applicationId }, update, opts);
+        if (!changed.modifiedCount) throw new DomainError("CONFLICT", "The project changed meanwhile. Reopen it and try again.");
+        // Ended internships can be removed too, so this doesn't require an active intern.
+        await interns.updateOne({ applicationId }, { $inc: { revision: 1 } }, opts);
+        const detail = { applicationId, work, deletedTasks: doomed.length, keptTasks: theirTasks.length - doomed.length, deletedSubmissions };
+        await auditDecision(audit, session, actor, "project.memberRemoved", projectId, { name: project.name, ...detail });
+        return { id: projectId, ...detail, affectedApplications: [applicationId] };
       }
       if (method === "project.update") {
         staff(actor); const project = await projects.findOne({ _id: required(p.id, "project") }, opts); if (!project) throw new DomainError("NOT_FOUND", "Project not found.");
@@ -1002,7 +1041,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
       const rows = Array.isArray(result) ? result : [result];
       const applicationIds = [...new Set(rows.flatMap((row: any) => [row.applicationId, ...(row.team || []), ...(row.affectedApplications || [])]).filter(Boolean))];
       if (actor?.applicationId && !applicationIds.includes(actor.applicationId)) applicationIds.push(actor.applicationId);
-      const labels: Record<string, string> = { "offer.revise": "Internship schedule revision awaiting your decision", "offer.revision.accept": "Schedule revision accepted", "offer.revision.decline": "Schedule revision declined", "offer.revision.withdraw": "Schedule revision withdrawn", "offer.enrollDirect": "Welcome! Your internship is confirmed", "offer.send": "Your internship offer is ready", "application.withdraw": "Application withdrawn", "interview.cancel": "Interview cancelled", "offer.extend": "Your offer deadline was extended", "offer.extendMany": "Your offer deadline was extended", "onboarding.document": "Onboarding document uploaded", "intern.assignMentor": "Your mentor was updated", "onboarding.reviewDocument": "Onboarding document reviewed", "offer.accept": "Internship offer accepted", "offer.decline": "Internship offer declined", "onboarding.submit": "Onboarding ready for approval", "onboarding.approve": "Your onboarding was approved", "project.link.access": "Repository access granted", "project.create": "You joined a project", "project.assign": "You joined a project", "project.update": "Your project was updated", "project.delete": "Your project was deleted", "task.create": "A new task is ready", "task.createMany": "A new task is ready", "task.update": "Your task was updated", "task.delete": "Your task was deleted", "submission.create": "Work ready to review", "submission.review": "Your work was reviewed", "intern.update": "Internship status updated", "certificate.generate": "Your certificate is ready", "interview.schedule": "Interview scheduled" };
+      const labels: Record<string, string> = { "offer.revise": "Internship schedule revision awaiting your decision", "offer.revision.accept": "Schedule revision accepted", "offer.revision.decline": "Schedule revision declined", "offer.revision.withdraw": "Schedule revision withdrawn", "offer.enrollDirect": "Welcome! Your internship is confirmed", "offer.send": "Your internship offer is ready", "application.withdraw": "Application withdrawn", "interview.cancel": "Interview cancelled", "offer.extend": "Your offer deadline was extended", "offer.extendMany": "Your offer deadline was extended", "onboarding.document": "Onboarding document uploaded", "intern.assignMentor": "Your mentor was updated", "onboarding.reviewDocument": "Onboarding document reviewed", "offer.accept": "Internship offer accepted", "offer.decline": "Internship offer declined", "onboarding.submit": "Onboarding ready for approval", "onboarding.approve": "Your onboarding was approved", "project.link.access": "Repository access granted", "project.create": "You joined a project", "project.assign": "You joined a project", "project.removeMember": "You were removed from a project", "project.update": "Your project was updated", "project.delete": "Your project was deleted", "task.create": "A new task is ready", "task.createMany": "A new task is ready", "task.update": "Your task was updated", "task.delete": "Your task was deleted", "submission.create": "Work ready to review", "submission.review": "Your work was reviewed", "intern.update": "Internship status updated", "certificate.generate": "Your certificate is ready", "interview.schedule": "Interview scheduled" };
       const interviewScheduledAt = method === "interview.schedule" && !Array.isArray(result) && "scheduledAt" in result ? text(result.scheduledAt) : "";
       const label = (method === "project.link.access" && (result as any)?.status !== "granted") || (method === "offer.extendMany" && !(result as any)?.extended) ? undefined : labels[method];
       if (label && actor) {

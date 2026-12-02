@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, CalendarDays, Check, Github, Users } from "lucide-react";
+import { ArrowLeft, CalendarDays, Check, Github, UserMinus, Users } from "lucide-react";
 import ProjectPlan from "../ProjectPlan";
 import { StaffProjectLinks } from "../ProjectLinks";
 import { useDashboard } from "./DashboardProvider";
@@ -12,6 +12,8 @@ import { useInternQuery } from "../useInternQuery";
 import QueryStatus from "./QueryStatus";
 import { ProjectWorkflow } from "./CompanyWorkflow";
 import { TeamPicker } from "./ProjectsPage";
+import RemoveFromProjectDialog from "./RemoveFromProjectDialog";
+import { tasksLabel } from "@/lib/intern/project-membership.mjs";
 import { Avatar, Button, EmptyState, Panel, RowMenu, StatusBadge, Tabs, TrackBadge, formatDate } from "./DashboardUI";
 import common from "./pages.module.css";
 import styles from "./project-detail.module.css";
@@ -26,6 +28,7 @@ export default function ProjectDetailPage({ projectId, initialTab = "overview" }
   const { data, notify, updateProject, deleteProject, account } = useDashboard();
   const canManage = hasStaffPermission(account, "projects.manage");
   const canReadTasks = hasStaffPermission(account, "tasks.read");
+  const canManageTasks = canReadTasks && hasStaffPermission(account, "tasks.manage");
   const [tab, setTab] = useState(TABS.includes(initialTab) ? initialTab : "overview");
   const query = useInternQuery("project.list", { id: projectId, page: 1, pageSize: 1 });
   // Only accept the requested project (an older server ignores the id filter and returns the first one).
@@ -89,25 +92,29 @@ export default function ProjectDetailPage({ projectId, initialTab = "overview" }
           </span>
         </div>
       </div>
-      {canManage && <DeleteProject project={project} deleteProject={deleteProject} notify={notify} onDeleted={() => router.push("/intern/dashboard/projects")} />}
+      {canManage && <DeleteProject project={project} canReadTasks={canReadTasks} deleteProject={deleteProject} notify={notify} onDeleted={() => router.push("/intern/dashboard/projects")} />}
     </header>
     <Tabs items={tabs} value={current} onChange={selectTab} label="Project sections" />
     <div role="tabpanel" aria-label={tabs.find(item => item.id === current)?.label} className={styles.panel}>
       {current === "overview" && <Overview key={project.id} project={project} canManage={canManage} data={data} updateProject={updateProject} notify={notify} />}
       {current === "resources" && <Panel><StaffProjectLinks project={project} members={members} canEdit={canManage} onNotify={notify} /></Panel>}
-      {current === "team" && <Team key={project.id} project={project} people={people} activeIds={activeIds} canManage={canManage} rememberPeople={rememberPeople} updateProject={updateProject} notify={notify} />}
+      {current === "team" && <Team key={project.id} project={project} people={people} activeIds={activeIds} canManage={canManage} canReadTasks={canReadTasks} canManageTasks={canManageTasks} rememberPeople={rememberPeople} notify={notify} />}
       {current === "tasks" && canReadTasks && <ProjectWorkflow projectId={project.id} projectRecord={project} directoryPeople={people} activeMemberIds={activeIds} />}
     </div>
   </div>;
 }
 
-function DeleteProject({ project, deleteProject, notify, onDeleted }) {
+/** Deletes the whole project for everyone on it. Taking one intern off is "Remove" on the Team tab. */
+function DeleteProject({ project, canReadTasks, deleteProject, notify, onDeleted }) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const tasks = useInternQuery("task.list", { projectId: project.id, page: 1, pageSize: 1 }, { enabled: confirming && canReadTasks });
+  const interns = project.team.length;
   return <div className={styles.headerActions}>
     <RowMenu items={[{ label: "Delete project", danger: true, onClick: () => setConfirming(true) }]} />
     {confirming && <div role="alert" className={styles.deleteConfirm}>
-      <p>Delete “{project.name}”? This permanently removes the project and all its tasks and submissions. This cannot be undone.</p>
+      <p>Delete “{project.name}” for everyone? This permanently removes the project, its plan and resources for {interns === 1 ? "the 1 intern" : `all ${interns} interns`} on it{tasks.data ? `, including ${tasksLabel(tasks.data.total)} and their submissions` : ", including all tasks and submissions"}. This cannot be undone.</p>
+      <p className={styles.deleteHint}>To take one intern off the project instead, use Remove on the Team tab.</p>
       <div className={common.formActions}>
         <Button variant="ghost" disabled={busy} onClick={() => setConfirming(false)}>Keep project</Button>
         <Button variant="danger" disabled={busy} onClick={async () => {
@@ -200,25 +207,39 @@ function Overview({ project, canManage, data, updateProject, notify }) {
   </div>;
 }
 
-function Team({ project, people, activeIds, canManage, rememberPeople, updateProject, notify }) {
-  const [team, setTeam] = useState(project.team);
+/**
+ * Who is on the project. Adding someone puts only them on it; removing someone asks what
+ * happens to their own work and never touches anyone else's.
+ */
+function Team({ project, people, activeIds, canManage, canReadTasks, canManageTasks, rememberPeople, notify }) {
+  const { commands } = useDashboard();
+  // Interns picked to add, not saved yet. Current members are removed one at a time instead.
+  const [added, setAdded] = useState([]);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [removing, setRemoving] = useState(null);
   const teamKey = project.team.join(",");
-  useEffect(() => { if (!saving) setTeam(project.team); }, [teamKey]);
-  const dirty = team.join(",") !== teamKey;
+  useEffect(() => { setAdded(current => current.filter(id => !project.team.includes(id))); }, [teamKey]);
+  const team = [...project.team, ...added.filter(id => !project.team.includes(id))];
+  const dirty = added.length > 0;
   // Teams assigned to this project; members they added are labelled with the team.
   const teamsQuery = useInternQuery("team.list", { projectId: project.id, status: "all", page: 1, pageSize: 50 }, { enabled: (project.teamIds || []).length > 0 });
   const teamNames = new Map((teamsQuery.data?.items || []).map(item => [item.id, item.name]));
 
+  /** Each new member is added on their own, so one teammate's ended internship never blocks it. */
   async function save() {
-    if (saving) return;
-    const original = new Set(project.team);
-    if (team.some(id => !people.has(id) || (!activeIds.has(id) && !original.has(id)))) return setError("New team members must be active interns.");
+    if (saving || !dirty) return;
+    if (added.some(id => !people.has(id) || !activeIds.has(id))) return setError("New team members must be active interns.");
     setError(""); setSaving(true);
     try {
-      const result = await updateProject(project.id, { team: [...new Set(team)] });
-      if (result !== false) notify("Team saved.");
+      const failed = [];
+      for (const id of added) {
+        const result = await commands.assignProject(project.id, id);
+        if (!result.ok) failed.push(`${people.get(id)?.name || "An intern"}: ${result.error || "couldn’t be added."}`);
+      }
+      const done = added.length - failed.length;
+      if (done) notify(`Added ${done} ${done === 1 ? "intern" : "interns"} to the project.`);
+      if (failed.length) setError(failed.join(" "));
     } finally { setSaving(false); }
   }
 
@@ -242,18 +263,29 @@ function Team({ project, people, activeIds, canManage, rememberPeople, updatePro
               <span>{login ? <><Github size={12} aria-hidden="true" /> @{login}</> : person.email || person.program}</span>
             </div>
             {!project.team.includes(id) && <span className={styles.newBadge}>New</span>}
-            {canManage && <Button variant="ghost" disabled={saving} onClick={() => setTeam(team.filter(member => member !== id))}>Remove<span className={styles.srOnly}> {person.name}</span></Button>}
+            {canManage && (project.team.includes(id)
+              ? <Button variant="ghost" className={styles.removeMember} disabled={saving} onClick={() => setRemoving(person)}><UserMinus size={14} aria-hidden="true" /> Remove<span className={styles.srOnly}> {person.name} from the project</span></Button>
+              : <Button variant="ghost" disabled={saving} onClick={() => setAdded(current => current.filter(member => member !== id))}>Don’t add<span className={styles.srOnly}> {person.name}</span></Button>)}
           </li>;
         })}
       </ul> : <p className={common.muted}>No team members assigned yet.</p>}
       {error && <p role="alert" className={common.error}>{error}</p>}
+      {canManage && <p className={common.muted}>Removing someone affects only them: you choose whether their approved work stays. Other interns’ work is never touched.</p>}
       {canManage && <div className={common.formActions}>
-        <Button variant="ghost" disabled={!dirty || saving} onClick={() => { setTeam(project.team); setError(""); }}>Discard changes</Button>
-        <Button disabled={!dirty || saving} onClick={save}><Check size={15} /> {saving ? "Saving…" : "Save team"}</Button>
+        <Button variant="ghost" disabled={!dirty || saving} onClick={() => { setAdded([]); setError(""); }}>Discard changes</Button>
+        <Button disabled={!dirty || saving} onClick={save}><Check size={15} /> {saving ? "Adding…" : dirty ? `Add ${added.length} to project` : "Add to project"}</Button>
       </div>}
     </Panel>
     {canManage && <Panel>
-      <TeamPicker onPeople={rememberPeople} selected={team} onChange={setTeam} label="Add active interns" />
+      <TeamPicker onPeople={rememberPeople} selected={team} onChange={next => setAdded(next.filter(id => !project.team.includes(id)))} label="Add active interns" />
     </Panel>}
+    {removing && <RemoveFromProjectDialog
+      project={project}
+      member={removing}
+      teamName={teamNames.get(project.teamSources?.[removing.id]) || (project.teamSources?.[removing.id] ? "a team" : "")}
+      canReadTasks={canReadTasks}
+      canDeleteTasks={canManageTasks}
+      onClose={() => setRemoving(null)}
+    />}
   </div>;
 }

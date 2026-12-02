@@ -167,3 +167,8 @@
 .teamsOnProject li span { color: var(--ad-subtle, #5a709b); }
 .teamsOnProject p { margin: 0; color: var(--ad-subtle, #5a709b); font-size: 11px; }
 .teamTag { margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--ad-blue-soft, #e3edff); color: var(--ad-link, #2465d4); font-size: 10px; font-weight: 650; }
+/* Delete confirm: points to removing one intern instead. */
+.deleteHint { margin: .35rem 0 0; font-size: .8rem; color: var(--ad-muted, #5f6f86); }
+/* Removing one member from the team (only their own work). */
+.removeMember { color: var(--ad-danger, #cb3e67); }
+.removeMember:hover { background: var(--ad-danger-bg, #fdecec); }

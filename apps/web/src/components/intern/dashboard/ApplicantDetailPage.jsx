@@ -28,6 +28,7 @@ import {
   MessageSquare,
   Phone,
   Send,
+  UserMinus,
   X,
 } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
@@ -38,6 +39,8 @@ import { hasStaffPermission } from "./staffAccess";
 import { downloadAttachment } from "@/lib/intern-attachments.mjs";
 import { useInternQuery } from "../useInternQuery";
 import AssignmentEditor, { AssignExistingProject } from "./AssignmentEditor";
+import RemoveFromProjectDialog from "./RemoveFromProjectDialog";
+import { internProgress, linkIsForIntern, tasksLabel } from "@/lib/intern/project-membership.mjs";
 import QueryStatus from "./QueryStatus";
 import ResumeViewer from "./ResumeViewer";
 import { ApplicantNextAction, ApplicantSubmissions, ApplicantWorkflow } from "./CompanyWorkflow";
@@ -174,6 +177,7 @@ export default function ApplicantDetailPage({ applicationId }) {
   const [editor, setEditor] = useState(null);
   // The project whose repositories and links are open in the Resources dialog.
   const [resourcesProjectId, setResourcesProjectId] = useState(null);
+  const [removingProject, setRemovingProject] = useState(null);
   const canManageProjects = canProjects && hasStaffPermission(account, "projects.manage");
   const canManageTasks = canTasks && hasStaffPermission(account, "tasks.manage");
   const activeIntern = data.interns?.some(intern => intern.applicationId === applicationId && intern.status === "Active");
@@ -858,8 +862,10 @@ export default function ApplicantDetailPage({ applicationId }) {
           </div>
           {linkedProjects.length ? (
             <div className={styles.linkedProjects}>
-              {linkedProjects.map((project) => (
-                <article className={styles.linkedProject} key={project.id}>
+              {linkedProjects.map((project) => {
+                const theirLinks = (project.links || []).filter(link => linkIsForIntern(link, application.id));
+                const teammates = Math.max(0, (project.team?.length || 1) - 1);
+                return <article className={styles.linkedProject} key={project.id}>
                   <span className={styles.linkedProjectIcon}>
                     <BriefcaseBusiness size={23} />
                   </span>
@@ -868,36 +874,25 @@ export default function ApplicantDetailPage({ applicationId }) {
                     <StatusBadge status={project.status} />
                   </div>
                   <p>{project.description}</p>
-                  <ProjectPlan project={project} canEdit={canManageProjects} />
-                  <div className={styles.projectProgressLabel}>
-                    <span>Project progress</span>
-                    <strong>{project.progress}%</strong>
-                  </div>
-                  <div
-                    className={styles.projectProgress}
-                    role="progressbar"
-                    aria-label={`${project.name} progress`}
-                    aria-valuenow={project.progress}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                  >
-                    <span style={{ width: `${project.progress}%` }} />
-                  </div>
+                  {canTasks && <InternProjectProgress projectId={project.id} applicationId={application.id} name={application.name} />}
+                  {/* The shared project, for context only: it's changed from the project page. */}
+                  <dl className={styles.sharedProjectFacts} aria-label="Shared project details">
+                    <div><dt>Project due</dt><dd>{project.dueOn ? formatDate(project.dueOn) : "Not set"}</dd></div>
+                    <div><dt>Overall progress</dt><dd>{project.progress ?? 0}%</dd></div>
+                    <div><dt>Teammates</dt><dd>{teammates ? `${teammates} other ${teammates === 1 ? "intern" : "interns"}` : "Only this intern"}</dd></div>
+                  </dl>
+                  <ProjectPlan project={project} canEdit={false} />
                   <div className={styles.projectFooter}>
-                    <span>{project.team?.length || 0} team members</span>
-                    <Button variant="secondary" onClick={() => setResourcesProjectId(project.id)}>Resources ({(project.links || []).length})</Button>
+                    <Button variant="secondary" onClick={() => setResourcesProjectId(project.id)}>Resources ({theirLinks.length})</Button>
                     {canManageTasks && activeIntern && <Button onClick={() => setEditor({ kind: "task", action: "create", project })}>Assign task</Button>}
-                    {canManageProjects && <>
-                      <Button variant="secondary" onClick={() => setEditor({ kind: "project", action: "edit", record: project })}>Edit project</Button>
-                      <Button variant="ghost" onClick={() => setEditor({ kind: "project", action: "delete", record: project })}>Delete project</Button>
-                    </>}
-                    <Link href="/intern/dashboard/projects">
-                      View projects
+                    {canManageProjects && <Button variant="ghost" className={styles.removeFromProject} onClick={() => setRemovingProject(project)}><UserMinus size={14} aria-hidden="true" /> Remove from project</Button>}
+                    <Link href={`/intern/dashboard/projects/${encodeURIComponent(project.id)}`}>
+                      Open project
                       <ArrowUpRight size={14} />
                     </Link>
                   </div>
-                </article>
-              ))}
+                </article>;
+              })}
             </div>
           ) : (
             <EmptyState
@@ -916,13 +911,22 @@ export default function ApplicantDetailPage({ applicationId }) {
           <Modal
             open={Boolean(project)}
             onOpenChange={(open) => { if (!open) { setResourcesProjectId(null); void projectQuery.refresh(); } }}
-            title={project ? `${project.name}: resources` : "Resources"}
-            description="Repositories and links for this project, the same as the project’s Resources tab. Repository invites go out automatically once an intern connects GitHub."
+            title={project ? `${project.name}: ${application.name.split(/\s+/)[0]}’s resources` : "Resources"}
+            description={`The repositories and links ${application.name.split(/\s+/)[0]} can use on this project. Changes here affect only them; shared links are changed from the project page.`}
           >
-            {project && <StaffProjectLinks project={project} members={project.members?.length ? project.members : [application]} canEdit={canManageProjects} onNotify={notify} />}
+            {project && <StaffProjectLinks project={project} members={project.members?.length ? project.members : [application]} forMember={application} canEdit={canManageProjects} onNotify={notify} />}
           </Modal>
         );
       })()}
+      {removingProject && <RemoveFromProjectDialog
+        project={removingProject}
+        member={application}
+        teamName={removingProject.teamSources?.[application.id] ? "a team" : ""}
+        canReadTasks={canTasks}
+        canDeleteTasks={canManageTasks}
+        onClose={() => setRemovingProject(null)}
+        onRemoved={() => { void projectQuery.refresh(); }}
+      />}
       {editor?.action === "assign" && <AssignExistingProject application={application} onClose={() => setEditor(null)} />}
       {editor && editor.action !== "assign" && <AssignmentEditor editor={editor} application={application} onClose={() => setEditor(null)} />}
 
@@ -1100,6 +1104,22 @@ function TaskReminderButton({ taskId }) {
 
 // Tasks whose work has been handed in at least once.
 const SUBMITTED_STATUSES = ["Under review", "Changes requested", "Approved"];
+
+/** This intern's own progress on a shared project: their approved tasks out of all of theirs. */
+function InternProjectProgress({ projectId, applicationId, name }) {
+  const query = useInternQuery("task.list", { projectId, applicationId, page: 1, pageSize: 1 });
+  const first = String(name || "Their").split(/\s+/)[0];
+  const progress = internProgress(query.data?.counts?.statuses, query.data?.total);
+  return <div className={styles.internProgress}>
+    <div className={styles.projectProgressLabel}>
+      <span>{first}’s progress</span>
+      <strong>{!query.data ? "…" : progress.total ? `${progress.approved} of ${tasksLabel(progress.total)} approved` : "No tasks yet"}</strong>
+    </div>
+    <div className={styles.projectProgress} role="progressbar" aria-label={`${first}’s progress on this project`} aria-valuenow={progress.percent} aria-valuemin={0} aria-valuemax={100} aria-valuetext={progress.total ? `${progress.approved} of ${progress.total} tasks approved` : "No tasks yet"}>
+      <span style={{ width: `${progress.percent}%` }} />
+    </div>
+  </div>;
+}
 
 function AssignedTasks({ applicationId, applicant, canManage, canReadSubmissions, onEdit }) {
   const [view, setView] = useState("tasks");

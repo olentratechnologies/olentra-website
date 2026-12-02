@@ -7,6 +7,7 @@ import { useInternship } from "./InternshipProvider";
 import { RepositoryAccessPanel } from "./RepositoryAccessPanel";
 import { GITHUB_RETURN_KEY, repositoryAccess, safeReturnPath } from "@/lib/intern/repository-access.mjs";
 import { DEFAULT_ROLE, REPOSITORY_ROLES, formatAccessDate, roleOf } from "@/lib/intern/repository-roles.mjs";
+import { linkIsForIntern, linkIsOnlyFor } from "@/lib/intern/project-membership.mjs";
 import styles from "./project-links.module.css";
 
 export const LINK_KINDS = [
@@ -266,7 +267,7 @@ function DefaultRoleField({ value, onChange, disabled, idPrefix, ownerType, isAd
   </fieldset>;
 }
 
-function LinkFields({ value, onChange, disabled, idPrefix, team, ownerType, isAdmin, initialRole }) {
+function LinkFields({ value, onChange, disabled, idPrefix, team, ownerType, isAdmin, initialRole, onlyFor }) {
   const set = (name, next) => onChange({ ...value, [name]: next });
   return <div className={styles.fields}>
     <label className={styles.field}>Type
@@ -284,7 +285,7 @@ function LinkFields({ value, onChange, disabled, idPrefix, team, ownerType, isAd
       <input value={value.note || ""} maxLength={500} disabled={disabled} placeholder="Use the dev branch. Ask your mentor for environment access." onChange={event => set("note", event.target.value)} />
     </label>
     {team && value.kind === "repository" && <DefaultRoleField value={value} onChange={onChange} disabled={disabled} idPrefix={idPrefix} ownerType={ownerType} isAdmin={isAdmin} initialRole={initialRole} />}
-    {team ? <AudienceField value={value} onChange={onChange} disabled={disabled} idPrefix={idPrefix} team={team} /> : <label className={`${styles.toggle} ${styles.wide}`} htmlFor={`${idPrefix}-visible`}>
+    {onlyFor ? <p className={`${styles.onlyFor} ${styles.wide}`}><Lock size={13} aria-hidden="true" /> Only {onlyFor} can use this link. Other interns on the project don’t see it.</p> : team ? <AudienceField value={value} onChange={onChange} disabled={disabled} idPrefix={idPrefix} team={team} /> : <label className={`${styles.toggle} ${styles.wide}`} htmlFor={`${idPrefix}-visible`}>
       <input id={`${idPrefix}-visible`} type="checkbox" checked={value.visibleToInterns !== false} disabled={disabled} onChange={event => set("visibleToInterns", event.target.checked)} />
       <span><strong>Visible to interns</strong> Turn off for staff-only links, such as admin consoles.</span>
     </label>}
@@ -292,7 +293,7 @@ function LinkFields({ value, onChange, disabled, idPrefix, team, ownerType, isAd
   </div>;
 }
 
-function LinkForm({ initial, onCancel, onSave, busy, idPrefix, team, ownerType, isAdmin }) {
+function LinkForm({ initial, onCancel, onSave, busy, idPrefix, team, ownerType, isAdmin, onlyFor }) {
   const [draft, setDraft] = useState(initial);
   const [error, setError] = useState("");
   async function submit(event) {
@@ -306,7 +307,7 @@ function LinkForm({ initial, onCancel, onSave, busy, idPrefix, team, ownerType, 
     if (message) setError(message);
   }
   return <form className={styles.form} onSubmit={submit} noValidate>
-    <LinkFields value={draft} onChange={setDraft} disabled={busy} idPrefix={idPrefix} team={team} ownerType={ownerType || draft.ownerType} isAdmin={isAdmin} initialRole={initial.role} />
+    <LinkFields value={draft} onChange={setDraft} disabled={busy} idPrefix={idPrefix} team={team} ownerType={ownerType || draft.ownerType} isAdmin={isAdmin} initialRole={initial.role} onlyFor={onlyFor} />
     {error && <p role="alert" className={styles.error}>{error}</p>}
     <div className={styles.actions}>
       <button type="button" className={styles.ghost} disabled={busy} onClick={onCancel}>Cancel</button>
@@ -372,10 +373,14 @@ export function RepositoryPicker({ existing, onChoose, onCancel, fetchRepositori
  * Staff view of a project's links. Managers add, edit and delete links and record who has
  * repository access; other staff with project access read them.
  */
-export function StaffProjectLinks({ project, members = [], canEdit = false, onNotify, githubIntegration }) {
+export function StaffProjectLinks({ project, members = [], canEdit = false, onNotify, githubIntegration, forMember = null }) {
   const { commands, data, account } = useInternship();
   const github = githubIntegration || data?.githubIntegration || {};
   const isAdmin = account?.role === "company" && account?.staffRole === "admin";
+  // On an intern's own page: only their links, links added there are only for them, and shared links are read-only.
+  const focus = forMember?.id || null;
+  const first = focus ? String(forMember.name || "this intern").split(/\s+/)[0] : "";
+  const blank = kind => focus ? { ...EMPTY, kind, members: [focus] } : { ...EMPTY, kind };
   const [links, setLinks] = useState(project.links || []);
   const [editing, setEditing] = useState(null);
   const [draftLink, setDraftLink] = useState(EMPTY);
@@ -387,7 +392,7 @@ export function StaffProjectLinks({ project, members = [], canEdit = false, onNo
   async function save(link) {
     setBusy("save");
     try {
-      const result = await commands.saveProjectLink(project.id, link);
+      const result = await commands.saveProjectLink(project.id, link, focus || undefined);
       if (!result.ok) return result.error || "The link could not be saved.";
       const saved = result.data.link;
       setLinks(current => current.some(item => item.id === saved.id) ? current.map(item => item.id === saved.id ? saved : item) : [...current, saved]);
@@ -399,37 +404,40 @@ export function StaffProjectLinks({ project, members = [], canEdit = false, onNo
   async function remove(link) {
     setBusy(link.id); setError("");
     try {
-      const result = await commands.deleteProjectLink(project.id, link.id);
+      const result = await commands.deleteProjectLink(project.id, link.id, focus || undefined);
       if (!result.ok) { setError(result.error || "The link could not be deleted."); return; }
       setLinks(current => current.filter(item => item.id !== link.id));
       setConfirmDelete(null);
       onNotify?.("Link deleted.");
     } finally { setBusy(""); }
   }
-  if (!canEdit && !links.length) return null;
+  const shown = focus ? links.filter(link => linkIsForIntern(link, focus)) : links;
+  const editable = link => canEdit && (!focus || linkIsOnlyFor(link, focus));
+  if (!canEdit && !shown.length) return null;
   return <section className={styles.section} aria-labelledby={`resources-${project.id}`}>
     <div className={styles.header}>
-      <h3 id={`resources-${project.id}`}>Resources</h3>
+      <h3 id={`resources-${project.id}`}>{focus ? `Resources for ${first}` : "Resources"}</h3>
       {canEdit && editing === null && links.length < 20 && <div className={styles.headerButtons}>
-        {github.enabled && <button type="button" className={styles.primary} onClick={() => { setEditing("pick"); setConfirmDelete(null); }}><Github size={14} aria-hidden="true" /> Add repository</button>}
-        <button type="button" className={styles.secondary} onClick={() => { setDraftLink(github.enabled ? { ...EMPTY, kind: "docs" } : EMPTY); setEditing("new"); setConfirmDelete(null); }}><Plus size={14} aria-hidden="true" /> Add link</button>
+        {github.enabled && <button type="button" className={styles.primary} onClick={() => { setEditing("pick"); setConfirmDelete(null); }}><Github size={14} aria-hidden="true" /> {focus ? `Add repository for ${first}` : "Add repository"}</button>}
+        <button type="button" className={styles.secondary} onClick={() => { setDraftLink(blank(github.enabled ? "docs" : "repository")); setEditing("new"); setConfirmDelete(null); }}><Plus size={14} aria-hidden="true" /> {focus ? `Add link for ${first}` : "Add link"}</button>
       </div>}
     </div>
-    {!links.length && editing === null && <p className={styles.empty}>Share the repository, docs, designs and environments interns need for this project.</p>}
+    {!shown.length && editing === null && <p className={styles.empty}>{focus ? `${first} has no links on this project yet. Links you add here are only for ${first}.` : "Share the repository, docs, designs and environments interns need for this project."}</p>}
     {error && <p role="alert" className={styles.error}>{error}</p>}
     {editing === "pick" && <RepositoryPicker existing={links} onCancel={() => setEditing(null)} onChoose={repo => {
-      setDraftLink(repo ? { ...EMPTY, kind: "repository", label: repo.name, url: repo.url, note: repo.description || "", ownerType: repo.ownerType } : EMPTY);
+      setDraftLink(repo ? { ...blank("repository"), label: repo.name, url: repo.url, note: repo.description || "", ownerType: repo.ownerType } : blank("repository"));
       setEditing("new");
     }} />}
-    {editing === "new" && <LinkForm key={draftLink.url || "blank"} idPrefix={`${project.id}-new`} initial={draftLink} team={members} isAdmin={isAdmin} busy={busy === "save"} onCancel={() => setEditing(null)} onSave={save} />}
-    {links.length > 0 && <ul className={styles.list}>
-      {links.map(link => editing === link.id
-        ? <li key={link.id} className={styles.row}><LinkForm idPrefix={link.id} initial={{ ...EMPTY, ...link, members: Array.isArray(link.members) ? link.members.filter(id => members.some(member => member.id === id)) : undefined }} team={members} ownerType={link.github?.ownerType} isAdmin={isAdmin} busy={busy === "save"} onCancel={() => setEditing(null)} onSave={value => save({ ...value, id: link.id })} /></li>
+    {editing === "new" && <LinkForm key={draftLink.url || "blank"} idPrefix={`${project.id}-new`} initial={draftLink} team={members} onlyFor={focus ? first : ""} isAdmin={isAdmin} busy={busy === "save"} onCancel={() => setEditing(null)} onSave={save} />}
+    {shown.length > 0 && <ul className={styles.list}>
+      {shown.map(link => editing === link.id
+        ? <li key={link.id} className={styles.row}><LinkForm idPrefix={link.id} initial={{ ...EMPTY, ...link, members: Array.isArray(link.members) ? link.members.filter(id => members.some(member => member.id === id)) : undefined }} team={members} onlyFor={focus ? first : ""} ownerType={link.github?.ownerType} isAdmin={isAdmin} busy={busy === "save"} onCancel={() => setEditing(null)} onSave={value => save({ ...value, id: link.id })} /></li>
         : <LinkRow key={link.id} link={link}>
           {link.kind === "repository" && <RepositoryAccessPanel
             project={project}
             link={link}
-            members={linkAudience(link, members)}
+            members={focus ? linkAudience(link, members).filter(member => member.id === focus) : linkAudience(link, members)}
+            scope={focus ? "intern" : "project"}
             canEdit={canEdit}
             automatic={Boolean(github.enabled && link.github?.installed)}
             githubEnabled={Boolean(github.enabled && invitationUrl(link.url))}
@@ -437,9 +445,10 @@ export function StaffProjectLinks({ project, members = [], canEdit = false, onNo
             onLinkChange={next => setLinks(current => current.map(item => item.id === next.id ? next : item))}
             onNotify={onNotify}
           />}
-          {canEdit && (confirmDelete === link.id
+          {canEdit && !editable(link) && <p className={styles.sharedNote}><Users size={13} aria-hidden="true" /> Shared with {Array.isArray(link.members) ? `${link.members.length} interns` : "everyone on the project"}. Change or delete it from the project page.</p>}
+          {editable(link) && (confirmDelete === link.id
             ? <div className={styles.confirm} role="alert">
-              <span>Delete “{link.label}”? Interns will lose this link.</span>
+              <span>Delete “{link.label}”? {focus ? `${first} will lose this link.` : "Interns will lose this link."}</span>
               <button type="button" className={styles.ghost} disabled={busy === link.id} onClick={() => setConfirmDelete(null)}>Keep</button>
               <button type="button" className={styles.danger} disabled={busy === link.id} onClick={() => remove(link)}>{busy === link.id ? "Deleting…" : "Delete link"}</button>
             </div>

@@ -381,3 +381,25 @@ test("interns who leave a project lose their per-intern access settings", () => 
   expect(linksWithout(links, ["a"])[0]).toMatchObject({ access: { b: { status: "granted" } }, overrides: { b: { paused: true } } });
   expect(linksWithout(links, ["a"])[0].overrides.a).toBeUndefined();
 });
+
+test("from an intern's page, links are only for that intern and shared links can't be changed", async () => {
+  const { lifecycle, project } = fixture(["intern1", "intern2"]);
+  const docs = { kind: "docs", label: "Notes", url: "https://docs.example.test/notes" };
+  const save = (link: any, forIntern?: string) => lifecycle.execute("project.link.save", { projectId: "p1", link, ...(forIntern ? { forIntern } : {}) }, manager, "save");
+  const remove = (linkId: string, forIntern?: string) => lifecycle.execute("project.link.delete", { projectId: "p1", linkId, ...(forIntern ? { forIntern } : {}) }, manager, "delete");
+
+  // Created from intern1's page: only intern1 can use it, whatever the form sent.
+  const { link: mine }: any = await save({ ...docs, visibleToInterns: false, members: ["intern2"] }, "intern1");
+  expect(mine).toMatchObject({ visibleToInterns: true, members: ["intern1"] });
+  const { link: shared }: any = await save(docs);
+  await expect(save(docs, "intern9")).rejects.toMatchObject({ code: "CONFLICT" });
+
+  // Their own link can be edited and deleted there; a shared one, or someone else's, can't.
+  expect(((await save({ ...docs, id: mine.id, label: "My notes" }, "intern1")) as any).link).toMatchObject({ label: "My notes", members: ["intern1"] });
+  await expect(save({ ...docs, id: shared.id, label: "Changed" }, "intern1")).rejects.toMatchObject({ code: "FORBIDDEN", message: expect.stringContaining("project page") });
+  await expect(remove(shared.id, "intern1")).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(remove(mine.id, "intern2")).rejects.toMatchObject({ code: "FORBIDDEN" });
+  expect(project().links).toHaveLength(2);
+  await remove(mine.id, "intern1");
+  expect(project().links.map((link: any) => link.id)).toEqual([shared.id]);
+});

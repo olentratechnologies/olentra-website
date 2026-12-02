@@ -943,6 +943,43 @@
   color: var(--ad-subtle, #4b7dd1);
   text-decoration: none;
 }
+/* This intern's own progress, above the shared project's details. */
+.internProgress {
+  margin-bottom: 14px;
+}
+/* The shared project, read-only here: it is changed from the project page. */
+.sharedProjectFacts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 6.5rem), 1fr));
+  gap: 8px 12px;
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px dashed var(--ad-border, #d3e0ff);
+  border-radius: 10px;
+}
+.sharedProjectFacts div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.sharedProjectFacts dt {
+  color: var(--ad-subtle, #8398bb);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.sharedProjectFacts dd {
+  margin: 0;
+  color: var(--ad-muted, #2d4a77);
+  font-size: 12px;
+  font-weight: 600;
+}
+.projectFooter .removeFromProject {
+  color: var(--ad-danger, #cb3e67);
+}
+.projectFooter .removeFromProject:hover {
+  background: var(--ad-danger-bg, #fdecec);
+}
 .activityTimeline {
   list-style: none;
   padding: 0;

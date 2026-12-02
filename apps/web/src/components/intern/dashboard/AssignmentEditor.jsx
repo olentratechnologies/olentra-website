@@ -10,14 +10,18 @@ import { Button, Modal, Pagination } from "./DashboardUI";
 import layout from "./applicant.module.css";
 import styles from "./pages.module.css";
 
+/**
+ * Tasks for one intern (assign, edit, delete) and new projects for them. Everything here
+ * affects only this intern: changes to a shared project are made on the project page.
+ */
 export default function AssignmentEditor({ editor, application, onClose }) {
   const { commands } = useInternship();
-  const { createProject, updateProject, deleteProject, notify } = useDashboard();
+  const { createProject, notify } = useDashboard();
   const { action, kind, record, project } = editor;
   const isTask = kind === "task";
-  const deleting = action === "delete";
+  const deleting = isTask && action === "delete";
   const creating = action === "create";
-  const title = deleting ? `Delete ${kind}` : creating ? (isTask ? "Assign task" : "Create project") : `Edit ${kind}`;
+  const title = deleting ? "Delete task" : creating ? (isTask ? "Assign task" : "Create project") : "Edit task";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -33,13 +37,11 @@ export default function AssignmentEditor({ editor, application, onClose }) {
         else result = await commands.updateTask(record.id, values);
         if (!result.ok) { setError(result.error); return; }
       } else {
-        let saved;
-        if (deleting) saved = await deleteProject(record.id);
-        else if (creating) saved = await createProject({ ...values, program: application.program, team: [application.id] });
-        else saved = await updateProject(record.id, values);
+        // A new project whose team is only this intern.
+        const saved = await createProject({ ...values, program: application.program, team: [application.id] });
         if (!saved) return;
       }
-      notify(`${isTask ? "Task" : "Project"} ${deleting ? "deleted" : creating ? "assigned" : "updated"}.`);
+      notify(isTask ? `Task ${deleting ? "deleted" : creating ? "assigned" : "updated"}.` : "Project created.");
       onClose();
     } catch (cause) {
       setError(cause?.message || "The change could not be saved.");
@@ -52,10 +54,10 @@ export default function AssignmentEditor({ editor, application, onClose }) {
     <Modal open className={layout.assignmentDialog} onOpenChange={open => { if (!open && !busy) onClose(); }} title={title}
       description={[application.name, project?.name || record?.name || record?.title].filter(Boolean).join(" · ")}>
       {deleting ? <>
-        <p>{isTask ? "Delete this task and all its submissions?" : "Delete this project for all team members, including all tasks and submissions?"} This cannot be undone.</p>
+        <p>Delete this task and all its submissions? Only {application.name} is affected. This cannot be undone.</p>
         <div className={layout.assignmentActions}>
-          <Button variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
-          <Button disabled={busy} onClick={() => save()}>{title}</Button>
+          <Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
+          <Button variant="danger" disabled={busy} onClick={() => save()}>{busy ? "Deleting…" : "Delete task"}</Button>
         </div>
       </> : isTask ? (
         <TaskEditor task={record || { title: "", description: "", dueOn: project.dueOn || "", required: true, reminderAfterDays: 1 }}
@@ -64,24 +66,17 @@ export default function AssignmentEditor({ editor, application, onClose }) {
         <form className={styles.formGrid} onSubmit={event => {
           event.preventDefault();
           const values = Object.fromEntries(new FormData(event.currentTarget));
-          if (values.status === "Completed") values.progress = 100;
-          if (creating) values.planVisibleToInterns = values.planVisibleToInterns === "on";
+          values.planVisibleToInterns = values.planVisibleToInterns === "on";
           void save(values);
         }}>
-          <label className={styles.field}>Project name<input name="name" defaultValue={record?.name} required maxLength={200} /></label>
-          <label className={styles.field}>Due date<input name="dueOn" type="date" defaultValue={record?.dueOn} required /></label>
-          <label className={`${styles.field} ${styles.fullWidth}`}>Description<textarea name="description" defaultValue={record?.description} required maxLength={5000} /></label>
-          {creating && <label className={`${styles.field} ${styles.fullWidth}`}>Project plan (Markdown, optional)<textarea name="plan" rows={6} maxLength={100000} /></label>}
-          {creating && <label className={`${styles.field} ${styles.fullWidth}`}><span><input type="checkbox" name="planVisibleToInterns" defaultChecked /> Plan visible to interns</span></label>}
-          {!creating && <>
-            <label className={styles.field}>Status<select name="status" defaultValue={record.status}>
-              {["Planning", "In progress", "In review", "Completed"].map(status => <option key={status}>{status}</option>)}
-            </select></label>
-            <label className={styles.field}>Progress (%)<input name="progress" type="number" min="0" max="100" defaultValue={record.progress} required /></label>
-          </>}
+          <label className={styles.field}>Project name<input name="name" required maxLength={200} /></label>
+          <label className={styles.field}>Due date<input name="dueOn" type="date" required /></label>
+          <label className={`${styles.field} ${styles.fullWidth}`}>Description<textarea name="description" required maxLength={5000} /></label>
+          <label className={`${styles.field} ${styles.fullWidth}`}>Project plan (Markdown, optional)<textarea name="plan" rows={6} maxLength={100000} /></label>
+          <label className={`${styles.field} ${styles.fullWidth}`}><span><input type="checkbox" name="planVisibleToInterns" defaultChecked /> Plan visible to interns</span></label>
           <div className={layout.assignmentActions}>
             <Button variant="secondary" disabled={busy} onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={busy}>{creating ? "Create project" : "Save project"}</Button>
+            <Button type="submit" disabled={busy}>{busy ? "Creating…" : "Create project"}</Button>
           </div>
         </form>
       )}
