@@ -26,7 +26,10 @@ afterAll(async () => {
 
 test("clean database initializes only closed named programs", async () => {
   const data = await domain.publicData();
-  expect(data.programs.map(p => p.id)).toEqual(["software-engineer"]);
+  // The original role, plus the three Launchpad roles as drafts nobody outside the team can see.
+  expect(data.programs.map(p => p.id)).toEqual(["software-engineer", "business-development", "social-media-creative-content", "seo-organic-growth"]);
+  expect(data.programs.every(p => p.enabled === false)).toBe(true);
+  expect(data.programs.filter(p => p.status !== "draft").map(p => p.id)).toEqual(["software-engineer"]);
   expect(data.settings.programEnabled).toBe(false);
   expect(data.settings.compensationMode).toBe("both");
   expect(await domain.collection("applications").countDocuments()).toBe(0);
