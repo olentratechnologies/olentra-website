@@ -1,5 +1,5 @@
 /*
- * Compact role cards for the careers page when it lists several roles, and the heading above
+ * Showcase role cards for the careers page when it lists several roles, and the heading above
  * them. Each card is tinted by its role's colour (`--role-accent`).
  */
 .heading {
@@ -55,274 +55,247 @@
 .card {
   --accent: var(--role-accent, #2583ff);
   --accent-ink: color-mix(in srgb, var(--accent) 72%, #0b1530);
-  --accent-wash: color-mix(in srgb, var(--accent) 11%, white);
-  --accent-line: color-mix(in srgb, var(--accent) 22%, #dfe7f3);
+  --accent-line: color-mix(in srgb, var(--accent) 20%, #dfe7f3);
   container: role-summary / inline-size;
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 16px;
   min-width: 0;
-  padding: 26px;
+  overflow: hidden;
   scroll-margin-top: 110px;
-  border: 1px solid var(--accent-line);
-  border-radius: 24px;
+  border: 1px solid #dfe7f4;
+  border-radius: 26px;
   color: var(--ink, #080e48);
-  background:
-    radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, var(--accent) 13%, white), transparent 58%),
-    linear-gradient(180deg, #ffffff, #fbfcff);
-  box-shadow: 0 18px 44px -26px #263f7270, inset 0 0 0 1px #ffffffb3;
-  transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+  background: #ffffff;
+  box-shadow: 0 30px 60px -36px #1b2f5c59, inset 0 0 0 1px #ffffff;
+  transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
 }
 @media (hover: hover) {
   .card:hover {
-    transform: translateY(-3px);
-    border-color: color-mix(in srgb, var(--accent) 42%, #dfe7f3);
-    box-shadow: 0 28px 52px -28px color-mix(in srgb, var(--accent) 50%, #263f72), inset 0 0 0 1px #ffffffb3;
+    transform: translateY(-4px);
+    border-color: var(--accent-line);
+    box-shadow: 0 36px 64px -34px color-mix(in srgb, var(--accent) 45%, #1b2f5c), inset 0 0 0 1px #ffffff;
+  }
+  .card:hover .art {
+    transform: translateY(-4px) scale(1.03);
   }
 }
 
-.head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
+/* The stage: the role's artwork, lit in its colour. */
+.stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 236px;
+  padding-top: 30px;
+  background:
+    radial-gradient(circle at 50% 62%, color-mix(in srgb, var(--accent) 24%, white) 0%, transparent 62%),
+    linear-gradient(160deg, color-mix(in srgb, var(--accent) 6%, white), color-mix(in srgb, var(--accent) 17%, white));
 }
-.titles {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-  min-width: 0;
+.stage::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--accent-line), transparent);
+}
+.art {
+  width: 196px;
+  transition: transform 0.35s ease;
+}
+.art[data-kind="picture"] {
+  filter: drop-shadow(0 18px 22px #1b2f5c29);
+}
+.art[data-kind="emblem"] {
+  width: 132px;
+}
+/* The 3D illustrations from the art sheet carry their own backdrop: fade it out. */
+.art:not([data-kind]) {
+  width: 190px;
+  mask-image: radial-gradient(ellipse, black 52%, transparent 74%);
+}
+.stageCover {
+  padding-top: 0;
+}
+.cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 .tag {
-  max-width: 100%;
-  padding: 4px 10px;
-  border: 1px solid var(--accent-line);
-  /* A pill on one line; a neat label if a long department name wraps to two. */
-  border-radius: 12px;
+  position: absolute;
+  top: 20px;
+  left: 22px;
+  max-width: calc(100% - 44px);
+  padding: 6px 12px;
+  border-radius: 999px;
   color: var(--accent-ink);
-  background: var(--accent-wash);
+  background: #ffffffd9;
+  backdrop-filter: blur(6px);
+  box-shadow: 0 2px 8px #1b2f5c12;
   font-size: 11px;
   line-height: 1.35;
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.titles h3 {
+
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding: 26px 28px 28px;
+}
+.body h3 {
   color: var(--ink, #080e48);
-  font-size: 28px;
-  line-height: 1.12;
-  font-weight: 700;
-  letter-spacing: -0.035em;
+  font-size: 26px;
+  line-height: 1.15;
+  font-weight: 750;
+  letter-spacing: -0.03em;
   overflow-wrap: break-word;
   text-wrap: balance;
 }
-.art {
-  width: 104px;
-  margin: -6px -4px 0 0;
-}
-/* The 3D illustrations carry their own backdrop: fade it out, as the full card does. */
-.art:not([data-kind="emblem"]) {
-  width: 122px;
-  margin: -14px -12px -8px 0;
-  mask-image: radial-gradient(ellipse, black 52%, transparent 74%);
-}
-/* The role pictures carry their own glow: no fade, a touch larger than an emblem. */
-.art[data-kind="picture"] {
-  width: 144px;
-  margin: -22px -14px -14px 0;
-  mask-image: none;
-}
-.cover {
-  flex: none;
-  width: 104px;
-  height: 104px;
-  border-radius: 22px;
-  object-fit: cover;
-  box-shadow: 0 14px 26px -16px #1b2f5c80;
-}
-
 .summary {
+  margin-top: 10px;
   color: var(--muted, #46567c);
   font-size: 14.5px;
-  line-height: 1.62;
+  line-height: 1.6;
   text-wrap: pretty;
 }
 
 .facts {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.facts li {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 11px;
-  border: 1px solid #e0e8f4;
-  border-radius: 999px;
-  color: #22355b;
-  background: #f6f9fd;
-  font-size: 12.5px;
-  line-height: 1.3;
-  font-weight: 600;
-}
-.facts svg {
-  flex: none;
-  color: var(--accent-ink);
-}
-
-.work h4 {
-  margin-bottom: 10px;
-  color: #182d51;
-  font-size: 13px;
-  line-height: 1.3;
-  font-weight: 700;
-  letter-spacing: -0.005em;
-}
-.work ul {
   display: grid;
-  gap: 8px 20px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 20px 0 0;
 }
-.work li {
-  display: grid;
-  grid-template-columns: 20px minmax(0, 1fr);
-  align-items: start;
-  gap: 8px;
-  color: #2b3d63;
-  font-size: 13.5px;
-  line-height: 1.45;
+.facts div {
+  min-width: 0;
+  padding: 11px 14px;
+  border: 1px solid #e6edf7;
+  border-radius: 12px;
+  background: #f5f8fd;
 }
-.work li svg {
-  width: 20px;
-  height: 20px;
-  padding: 4px;
-  border-radius: 50%;
-  color: var(--accent-ink);
-  background: var(--accent-wash);
+.facts dt {
+  color: #6f7e9d;
+  font-size: 11.5px;
+  line-height: 1.3;
+  font-weight: 500;
 }
-.more {
-  margin-top: 10px;
-  padding-left: 28px;
-  color: #5b6b86;
-  font-size: 12.5px;
-  line-height: 1.4;
+.facts dd {
+  margin: 3px 0 0;
+  color: #13224a;
+  font-size: 14px;
+  line-height: 1.3;
+  font-weight: 650;
+  overflow-wrap: break-word;
 }
 
 .actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 18px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  gap: 10px;
   margin-top: auto;
-  padding-top: 4px;
+  padding-top: 22px;
 }
-.apply {
+.apply,
+.closed,
+.details {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  min-height: 46px;
-  padding: 11px 22px;
-  border-radius: 999px;
-  color: #ffffff;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 84%, #0b1530), var(--accent-ink));
-  box-shadow: 0 12px 22px -12px color-mix(in srgb, var(--accent) 80%, #0b1530), inset 0 1px 0 #ffffff40;
-  font-size: 14px;
+  gap: 8px;
+  min-height: 48px;
+  padding: 12px 18px;
+  border-radius: 14px;
+  font-size: 14.5px;
   line-height: 1.2;
   font-weight: 650;
   text-decoration: none;
-  transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+}
+.apply {
+  color: #ffffff;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 86%, #0b1530), var(--accent-ink));
+  box-shadow: 0 14px 24px -14px color-mix(in srgb, var(--accent) 85%, #0b1530), inset 0 1px 0 #ffffff33;
+  transition: transform 0.18s ease, filter 0.18s ease;
 }
 .apply svg {
   transition: transform 0.18s ease;
 }
+.closed {
+  color: #51607c;
+  background: #eef2f8;
+  font-size: 13.5px;
+  text-align: center;
+}
+.details {
+  border: 1px solid #dbe3f0;
+  color: var(--accent-ink);
+  background: #ffffff;
+  transition: border-color 0.18s ease, background-color 0.18s ease;
+}
+/* Only "Details" (the page is still loading): it takes the whole row. */
+.details:only-child {
+  grid-column: 1 / -1;
+}
 @media (hover: hover) {
   .apply:hover {
-    filter: brightness(1.06);
+    filter: brightness(1.07);
     transform: translateY(-1px);
   }
   .apply:hover svg {
     transform: translateX(3px);
   }
-}
-.details {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 44px;
-  padding: 0 2px;
-  color: var(--accent-ink);
-  font-size: 14px;
-  font-weight: 650;
-  text-decoration: none;
-}
-.details:hover {
-  text-decoration: underline;
-  text-underline-offset: 4px;
+  .details:hover {
+    border-color: var(--accent-line);
+    background: color-mix(in srgb, var(--accent) 6%, white);
+  }
 }
 .apply:focus-visible,
 .details:focus-visible {
   outline: 2px solid var(--accent-ink);
   outline-offset: 3px;
 }
-.closed {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  padding: 8px 14px;
-  border-radius: 12px;
-  color: #51607c;
-  background: #eef2f8;
-  font-size: 13px;
-  line-height: 1.3;
-  font-weight: 600;
-}
 
-/* Wide cards (desktop two-up): the highlights sit in two columns. */
-@container role-summary (min-width: 500px) {
-  .work ul {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-/* Narrow cards (phones, three-up): smaller type and artwork so long names keep their room. */
+/* Narrow cards (phones, three-up): a shorter stage and tighter body. */
 @container role-summary (max-width: 420px) {
-  .titles h3 {
-    font-size: 23px;
-  }
-  .tag {
-    font-size: 10.5px;
-    letter-spacing: 0.04em;
-  }
-  .head {
-    gap: 12px;
+  .stage {
+    height: 196px;
+    padding-top: 26px;
   }
   .art {
-    width: 68px;
-    margin: -4px -4px 0 0;
+    width: 160px;
   }
-  .art:not([data-kind="emblem"]) {
-    width: 84px;
-    margin: -10px -10px -6px 0;
+  .art:not([data-kind]) {
+    width: 156px;
   }
-  .art[data-kind="picture"] {
-    width: 96px;
-    margin: -12px -8px -8px 0;
+  .art[data-kind="emblem"] {
+    width: 112px;
   }
-  .cover {
-    width: 76px;
-    height: 76px;
-    border-radius: 18px;
+  .tag {
+    top: 16px;
+    left: 16px;
+    max-width: calc(100% - 32px);
+    font-size: 10.5px;
+    letter-spacing: 0.06em;
+  }
+  .body {
+    padding: 22px 20px 22px;
+  }
+  .body h3 {
+    font-size: 23px;
   }
   .summary {
     font-size: 14px;
+  }
+  .facts div {
+    padding: 10px 12px;
   }
 }
 @media (max-width: 767px) {
@@ -338,26 +311,23 @@
     line-height: 23px;
   }
   .card {
-    gap: 14px;
-    padding: 20px;
     border-radius: 22px;
   }
 }
 @media (max-width: 359px) {
-  .card {
-    padding: 18px 16px;
-  }
-  .apply {
-    flex: 1 1 100%;
+  .actions {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .card,
+  .art,
   .apply,
   .apply svg {
     transition: none;
   }
   .card:hover,
+  .card:hover .art,
   .apply:hover,
   .apply:hover svg {
     transform: none;
