@@ -3,9 +3,9 @@ import Footer from "@/components/Footer";
 import InternLanding from "@/components/intern/InternLanding";
 import { buildMetadata } from "@/lib/seo";
 import { getCareersPreview, getRoleCatalog } from "@/lib/intern/role-catalog.server.mjs";
+import { listNames } from "@/lib/intern/job-posting.mjs";
 import dockStyles from "@/components/intern/mobile-dock.module.css";
 
-const listNames = (names) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
 
 /** Search details for the careers page, naming the published roles (one role reads as it always has). */
 function careersMetadata(roles = []) {

@@ -51,6 +51,7 @@ export const SOFTWARE_ENGINEER_CONTENT = Object.freeze({
     description: "Learn, build, and grow with Olentra Technologies. Explore our Software Engineer Intern program, mentorship, and real-world projects.",
     keywords: ["Olentra internships", "Software Engineer Intern", "technology internship"],
     ogImageId: "",
+    applicantCountries: ["India"],
   },
   form: { linkedin: "required", github: "optional", videoUrl: "optional" },
   screening: { focus: "" },

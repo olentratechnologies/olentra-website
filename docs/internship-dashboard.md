@@ -132,7 +132,11 @@ The original Software Engineer Intern content is seeded once from
   - the card details, the description (Markdown), prerequisites, the photo
     gallery and the role's FAQ;
   - schema.org `JobPosting` data while the role accepts applications, plus
-    `FAQPage` and breadcrumb data.
+    `FAQPage` and breadcrumb data. For a remote role, the posting's
+    `applicantLocationRequirements` lists the countries set under the role's
+    Search & sharing tab ("Where applicants can be", India by default), and
+    the page shows the same countries ("Open to applicants in …"), as Google
+    requires.
 
   Role pages follow the website switch "Careers (internships) › Intern
   roles". The sitemap lists every published role. The dashboard's
@@ -190,6 +194,14 @@ The original Software Engineer Intern content is seeded once from
   set its own internship length and offer only part-time or full-time. New
   applications record the role's length, offers use it, and an offer preview
   goes stale when it changes. Bulk offers can't mix roles of different lengths.
+- **Offer letter terms.** Offers issued from 3 Dec 2026 use role-neutral
+  terms: interns work under their mentor and team leads, and the
+  intellectual-property clause covers all work product (software, designs,
+  documents, presentations, research, and sales and marketing materials).
+  Offers issued earlier keep the engineering wording they went out with, by
+  their issue date, so a re-downloaded letter never changes. Both PDF builders
+  (`offer-letter-layout.mjs` and the website's `offer-letter-pdf.js`) must stay
+  identical.
   The application deadline stays shared; close one role early with its
   Accepting applications switch.
 

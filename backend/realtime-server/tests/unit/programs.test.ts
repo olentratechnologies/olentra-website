@@ -236,3 +236,13 @@ test("a role's own duration and schedules are set at once, checked and audited",
   expect(cleared.terms).toMatchObject({ duration: null, schedules: [] });
   expect(store.collection("test_staff_audit").rows.filter(row => row.action === "program.termsSet")).toHaveLength(2);
 });
+
+test("a role lists where remote applicants can be: India by default, names only, at least one", () => {
+  expect(normalizeRoleContent(emptyRoleContent("Sales Intern")).seo.applicantCountries).toEqual(["India"]);
+  // Content saved before the setting existed gets the default.
+  expect(normalizeRoleContent({ ...emptyRoleContent("Sales Intern"), seo: { title: "" } }).seo.applicantCountries).toEqual(["India"]);
+  expect(normalizeRoleContent({ ...emptyRoleContent("Sales Intern"), seo: { applicantCountries: [] } }).seo.applicantCountries).toEqual(["India"]);
+  expect(normalizeRoleContent({ ...emptyRoleContent("Sales Intern"), seo: { applicantCountries: [" India ", "Sri Lanka", "India", "Côte d'Ivoire"] } }).seo.applicantCountries).toEqual(["India", "Sri Lanka", "Côte d'Ivoire"]);
+  expect(() => normalizeRoleContent({ ...emptyRoleContent("Sales Intern"), seo: { applicantCountries: ["<b>India</b>"] } })).toThrow("country");
+  expect(() => normalizeRoleContent({ ...emptyRoleContent("Sales Intern"), seo: { applicantCountries: Array.from({ length: 11 }, (_, i) => `Country${"x".repeat(i)}`) } })).toThrow("10");
+});

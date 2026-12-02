@@ -39,3 +39,20 @@ test("role FAQs become an FAQPage with plain-text answers", () => {
   assert.equal(roleFaqSchema({ faq: [] }), null);
   assert.equal(plainText("# Title\n\n- one\n- two"), "Title one two");
 });
+
+test("a remote role's Google Jobs data and page text name the same countries (India unless the role says otherwise)", () => {
+  const posting = jobPostingSchema(role(), open, { now });
+  assert.deepEqual(posting.applicantLocationRequirements, { "@type": "Country", name: "India" });
+  assert.ok(posting.description.includes("open to applicants located in India."));
+  // Content saved before the setting existed has no list: still India.
+  const older = role({ content: { ...role().content, seo: { title: "", description: "", keywords: [], ogImageId: "" } } });
+  assert.deepEqual(jobPostingSchema(older, open, { now }).applicantLocationRequirements, { "@type": "Country", name: "India" });
+  const regional = role({ content: { ...role().content, seo: { ...role().content.seo, applicantCountries: ["India", "Nepal", "Sri Lanka"] } } });
+  const many = jobPostingSchema(regional, open, { now });
+  assert.deepEqual(many.applicantLocationRequirements.map((place) => place.name), ["India", "Nepal", "Sri Lanka"]);
+  assert.ok(many.description.includes("India, Nepal and Sri Lanka"));
+  // An on-site role has a place instead.
+  const onsite = jobPostingSchema(role({ content: { ...role().content, labels: { ...role().content.labels, workMode: "On-site, Hyderabad" } } }), open, { now });
+  assert.equal(onsite.jobLocationType, undefined);
+  assert.ok(!onsite.description.includes("fully remote"));
+});

@@ -15,7 +15,7 @@ import AssignmentBriefEditor from "./AssignmentBriefEditor";
 import { mediaImage } from "@/lib/intern/media-upload.mjs";
 import ReferenceArt from "../ReferenceArt";
 import RoleCard from "../RoleCard";
-import { DEFAULT_ACCENT, PREREQUISITE_ICONS, ROLE_ART, ROLE_FORM_FIELDS, ROLE_FORM_MODES, ROLE_LIMITS, RoleContentError, normalizeRoleContent, rolePublishProblem } from "@/lib/intern/roles.mjs";
+import { DEFAULT_ACCENT, DEFAULT_APPLICANT_COUNTRIES, PREREQUISITE_ICONS, ROLE_ART, ROLE_FORM_FIELDS, ROLE_FORM_MODES, ROLE_LIMITS, RoleContentError, normalizeRoleContent, rolePublishProblem } from "@/lib/intern/roles.mjs";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import internStyles from "../intern.module.css";
@@ -632,6 +632,7 @@ function SearchFields({ form, set, disabled, invalid, media, onMedia, roleId }) 
       <Field label="Search title" value={seo.title} max={ROLE_LIMITS.seoTitle} invalid={invalid === "seo.title"} disabled={disabled} placeholder={form.name} onChange={(event) => update({ title: event.target.value })} hint="Leave empty to use the role name." />
       <Field label="Search description" multiline rows={2} value={seo.description} max={ROLE_LIMITS.seoDescription} invalid={invalid === "seo.description"} disabled={disabled} placeholder={form.summary} onChange={(event) => update({ description: event.target.value })} hint="Leave empty to use the summary. About 150 characters works best." />
       <Field label="Keywords" value={(seo.keywords || []).join(", ")} disabled={disabled} placeholder="sales internship, business development" onChange={(event) => update({ keywords: event.target.value.split(",").map((word) => word.trimStart()).slice(0, ROLE_LIMITS.keywords) })} hint="Separated by commas." />
+      <Field label="Where applicants can be" value={(seo.applicantCountries ?? DEFAULT_APPLICANT_COUNTRIES).join(", ")} invalid={invalid?.startsWith("seo.applicantCountries")} disabled={disabled} placeholder="India" onChange={(event) => update({ applicantCountries: event.target.value.split(",").map((name) => name.trimStart()).slice(0, ROLE_LIMITS.countries) })} hint="Countries, separated by commas. For a remote role, the role page says “Open to applicants in …” and Google Jobs lists it for these countries. Google needs at least one, so India is used if this is empty." />
       <div className={styles.field}>
         Share image <small>(shown when the page is shared; the cover image is used if empty)</small>
         <div className={styles.coverRow}>

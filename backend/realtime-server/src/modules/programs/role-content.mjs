@@ -26,7 +26,7 @@ export const ROLE_LIMITS = {
   name: 80, subtitle: 80, summary: 280, description: 20000, ctaLabel: 40, coverAlt: 200, label: 60,
   listItems: 20, listItem: 160, prerequisites: 12, prerequisiteTitle: 80, prerequisiteText: 240,
   faq: 30, question: 200, answer: 2000, gallery: 24, caption: 200,
-  seoTitle: 70, seoDescription: 160, keywords: 15, keyword: 40, mediaId: 80, bytes: 200_000, screeningFocus: 1000,
+  seoTitle: 70, seoDescription: 160, keywords: 15, keyword: 40, countries: 10, country: 56, mediaId: 80, bytes: 200_000, screeningFocus: 1000,
 };
 
 export class RoleContentError extends Error {
@@ -70,13 +70,24 @@ export function roleSlugProblem(slug) {
   return null;
 }
 
+/**
+ * Where applicants to a remote role may live. Google Jobs needs at least one country for a remote
+ * listing, and the role page shows the same list, so an empty list falls back to the default.
+ */
+export const DEFAULT_APPLICANT_COUNTRIES = ["India"];
+function applicantCountries(value) {
+  const rows = [...new Set(list(value ?? DEFAULT_APPLICANT_COUNTRIES, "seo.applicantCountries", "the countries", { items: ROLE_LIMITS.countries, item: ROLE_LIMITS.country }))];
+  if (rows.some(row => !/^[\p{L}][\p{L} .,'()&-]*$/u.test(row))) throw new RoleContentError("Write each country by its name, such as India.", "seo.applicantCountries");
+  return rows.length ? rows : [...DEFAULT_APPLICANT_COUNTRIES];
+}
+
 /** A new role's starting content. */
 export function emptyRoleContent(name = "") {
   return {
     name: plain(name), subtitle: "Internship program", summary: "", description: "", ctaLabel: "Apply now", accent: DEFAULT_ACCENT, art: "book",
     coverImageId: "", coverAlt: "", labels: { workMode: "100% remote", schedule: "Part-time/full-time", certificate: "Free" },
     benefits: [], paidBenefits: [], workAreas: [], skills: [], prerequisites: [], faq: [], gallery: [],
-    seo: { title: "", description: "", keywords: [], ogImageId: "" },
+    seo: { title: "", description: "", keywords: [], ogImageId: "", applicantCountries: [...DEFAULT_APPLICANT_COUNTRIES] },
     form: { linkedin: "required", github: "optional", videoUrl: "optional" },
     screening: { focus: "" },
   };
@@ -159,6 +170,7 @@ export function normalizeRoleContent(input) {
       description: limited(seo.description, ROLE_LIMITS.seoDescription, "seo.description", "the search description"),
       keywords: list(seo.keywords, "seo.keywords", "the keywords", { items: ROLE_LIMITS.keywords, item: ROLE_LIMITS.keyword }),
       ogImageId: mediaRef(seo.ogImageId, "seo.ogImageId"),
+      applicantCountries: applicantCountries(seo.applicantCountries),
     },
     form: formModes,
     // Notes for the AI resume screening: what the team looks for in this role.

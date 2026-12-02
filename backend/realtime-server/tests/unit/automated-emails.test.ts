@@ -41,6 +41,8 @@ test("all default templates render required links and details, with no portal li
     if (definition.id === "application-received") {
       expect(rendered.subject).toBe("Application Received: Software Engineer Intern (Ref: OL-123)");
       expect(rendered.text).toContain("3–5 business days");
+      expect(rendered.text).toContain("Our Admissions team will carefully review your profile.");
+      expect(rendered.text).not.toContain("Engineering");
       expect(rendered.text).toContain("Application Details");
       expect(rendered.text).toContain("Position: Software Engineer Intern");
       expect(rendered.text).toContain("Application Status: Received");

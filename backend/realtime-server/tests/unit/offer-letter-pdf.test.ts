@@ -74,3 +74,26 @@ test("offer letter duration follows the selected schedule quantity and unit", ()
   expect(pdf).toContain("6 weeks");
   expect(pdf).not.toContain("calendar");
 });
+
+test("offer letter terms fit every role from 3 Dec 2026; offers issued earlier keep their original wording", async () => {
+  const { buildOfferLetterPdfBytes } = await import("../../../../apps/web/src/lib/intern/offer-letter-pdf.js");
+  const base = { name: "Alex Kumar", email: "alex@example.test", program: "Sales Intern", applicationId: "OL-1", startOn: "2026-12-10", endOn: "2027-01-09", durationLabel: "1 calendar month", stipend: 0 };
+  const words = (issueDate?: string) => {
+    const raw = Buffer.from(buildOfferLetterPdfBytes({ ...base, ...(issueDate ? { issueDate } : {}) })).toString("latin1");
+    // Text is drawn in pieces (one per wrapped line); join them to read the sentences.
+    return [...raw.matchAll(/\(((?:\\.|[^\\)])*)\) Tj/g)].map(match => match[1]!.replace(/\\(.)/g, "$1")).join(" ");
+  };
+  const current = words("2026-12-03T09:00:00.000Z");
+  expect(current).toContain("mentor and team leads");
+  expect(current).toContain("sales and marketing materials");
+  expect(current).not.toContain("engineering leads");
+  expect(words()).toContain("mentor and team leads");
+  // The longer clause still fits the letter on one page.
+  expect(Buffer.from(buildOfferLetterPdfBytes({ ...base, issueDate: "2026-12-03T09:00:00.000Z" })).toString("latin1")).toMatch(/\/Count 1\b/);
+  const earlier = words("2026-11-17");
+  expect(earlier).toContain("engineering leads");
+  expect(earlier).toContain("technical documentation");
+  expect(earlier).not.toContain("sales and marketing materials");
+  // Browser download and emailed copy still match for both.
+  for (const issueDate of ["2026-11-17", "2026-12-03T09:00:00.000Z"]) expect(generateOfferLetterPdf({ ...base, issueDate } as any).equals(Buffer.from(buildOfferLetterPdfBytes({ ...base, issueDate })))).toBe(true);
+});

@@ -4,6 +4,7 @@ import remarkGfm from "remark-gfm";
 import { ArrowRight, Rocket } from "lucide-react";
 import { DEFAULT_ACCENT } from "@/lib/intern/roles.mjs";
 import { mediaImage } from "@/lib/intern/media-upload.mjs";
+import { applicantCountries, isRemoteRole, listNames } from "@/lib/intern/job-posting.mjs";
 import RoleCard from "./RoleCard";
 import ReferenceArt from "./ReferenceArt";
 import { PREREQUISITE_ICONS as ICONS } from "./InternPrerequisites";
@@ -31,7 +32,8 @@ export default function RolePage({ role, media = {}, duration, open, preview = f
   const cover = content.coverImageId ? mediaImage(media[content.coverImageId], mediaBase) : null;
   const applyHref = `/careers/intern?role=${encodeURIComponent(role.id)}#internship-application`;
   const gallery = (content.gallery || []).map((item) => ({ ...item, image: mediaImage(media[item.mediaId], mediaBase) })).filter((item) => item.image);
-  const facts = [content.labels?.workMode, content.labels?.schedule, duration && `Duration: ${duration}`].filter(Boolean);
+  // Where applicants may live is shown here as well as in the Google Jobs data, which must match the page.
+  const facts = [content.labels?.workMode, isRemoteRole(content) && `Open to applicants in ${listNames(applicantCountries(content))}`, content.labels?.schedule, duration && `Duration: ${duration}`].filter(Boolean);
   const applyButton = open
     ? <a href={applyHref} className={styles.apply}>{content.ctaLabel || "Apply now"} <ArrowRight size={17} aria-hidden="true" /></a>
     : <span className={styles.closed}>Not accepting applications right now</span>;

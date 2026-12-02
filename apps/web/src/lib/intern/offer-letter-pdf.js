@@ -120,10 +120,12 @@ export function buildOfferLetterPdfBytes(details) {
   }
   [202,400].forEach(x=>line(x,gridTop,x,gridTop-gridHeight,'0.64 0.75 0.94',.5));
   y-=25;y=ensure(y,145);section('Internship Terms','file-text',y);y-=17;
+  // Offers issued before the terms became role-neutral keep the wording they were issued with.
+  const original=Date.parse(details.issueDate||'')<Date.parse('2026-12-03T00:00:00Z');
   const clauses=[
     ['Academic & college validity','This document serves as formal confirmation of the internship offer for submission to university authorities, heads of department, and college training cells for NOC, attendance authorization, and academic credits.','graduation-cap'],
-    ['Mentorship & deliverables','You will be assigned to project tracks and work under the direction of engineering leads. Regular milestones and check-ins will be coordinated via the Olentra candidate portal.','target'],
-    ['Intellectual property & non-disclosure','All architectures, software source code, models, and technical documentation developed during your internship remain the sole intellectual property of Olentra Technologies Pvt. Ltd.','lock-keyhole'],
+    ['Mentorship & deliverables',original?'You will be assigned to project tracks and work under the direction of engineering leads. Regular milestones and check-ins will be coordinated via the Olentra candidate portal.':'You will be assigned to project tracks and work under the direction of your mentor and team leads. Regular milestones and check-ins will be coordinated via the Olentra candidate portal.','target'],
+    ['Intellectual property & non-disclosure',original?'All architectures, software source code, models, and technical documentation developed during your internship remain the sole intellectual property of Olentra Technologies Pvt. Ltd.':'All work product created during your internship, including software, designs, documents, presentations, research, and sales and marketing materials, remains the sole intellectual property of Olentra Technologies Pvt. Ltd.','lock-keyhole'],
     ['Certificate of completion','Upon successful completion of the internship milestones and task evaluation, an official Certificate of Completion with public verification credential ID will be issued.','award'],
   ];
   for(let row=0;row<2;row++){
