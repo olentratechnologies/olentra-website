@@ -3,13 +3,14 @@ import { affectsInsights, createPublicInsights, publicApplicantName, throttle } 
 
 const BOTH = [{ _id: "software-engineer", name: "Software Engineer Intern", enabled: true, fee: 0, stipend: 15000 }];
 
-function stubCollections({ facets, recent, projects = 0, certificates = 0, programs = BOTH, compensationMode = "both" }: { facets: any; recent: any[]; projects?: number; certificates?: number; programs?: any[]; compensationMode?: string }) {
+function stubCollections({ facets, recent, projects = 0, certificates = 0, programs = BOTH, compensationMode = "both" }: { facets: any; recent: any[]; projects?: number; certificates?: number | { _id: string; count: number }[]; programs?: any[]; compensationMode?: string }) {
+  const certificateRows = Array.isArray(certificates) ? certificates : certificates ? [{ _id: "software-engineer", count: certificates }] : [];
   const calls: Record<string, number> = {}, pipelines: Record<string, any[]> = {}, counts: Record<string, any> = {};
   const make = (name: string) => ({
     collectionName: `test_${name}`,
     find: () => ({ sort: () => ({ toArray: async () => programs }) }),
     findOne: async () => ({ _id: "program", compensationMode }),
-    aggregate: (pipeline: any[]) => { calls[name] = (calls[name] || 0) + 1; pipelines[name] = pipeline; return { toArray: async () => (name === "applications" ? [facets] : recent) }; },
+    aggregate: (pipeline: any[]) => { calls[name] = (calls[name] || 0) + 1; pipelines[name] = pipeline; return { toArray: async () => (name === "applications" ? [facets] : name === "certificates" ? certificateRows : recent) }; },
     countDocuments: async (filter: any) => { counts[name] = filter; return name === "projects" ? projects : certificates; },
   });
   return { collection: (name: string) => make(name) as any, calls, pipelines, counts };
@@ -33,7 +34,7 @@ const recent = [
 test("public insights compute the selection funnel and monthly totals", async () => {
   const { collection } = stubCollections({ facets, recent, projects: 4, certificates: 3 });
   const value = await createPublicInsights({ collection }).calculate();
-  expect(value.programs).toEqual([{ id: "software-engineer", name: "Software Engineer Intern" }]);
+  expect(value.programs).toEqual([{ id: "software-engineer", name: "Software Engineer Intern", accent: "#2583ff" }]);
   expect(value.totals).toEqual({ applied: 30, reviewed: 14, shortlisted: 10, selected: 7, onboarded: 5, certified: 3, projects: 4 });
   expect(value.byProgram).toEqual({ "software-engineer": 30 });
   expect(value).not.toHaveProperty("byRole");
@@ -129,4 +130,33 @@ test("throttle coalesces a burst into a leading and a trailing call", async () =
   await new Promise(resolve => setTimeout(resolve, 80));
   expect(count).toBe(2);
   run.cancel();
+});
+
+test("each role gets its colour, careers page order and its own numbers; stages wait for enough applications", async () => {
+  const programs = [
+    { _id: "seo", name: "SEO Intern", enabled: true, fee: 0, stipend: 0, order: 3, accent: "#D97706" },
+    { _id: "software-engineer", name: "Software Engineer Intern", enabled: true, fee: 0, stipend: 0, order: 0, accent: "red;" },
+    { _id: "draft-role", name: "Draft", enabled: true, fee: 0, stipend: 0, order: 1, status: "draft" },
+  ];
+  const roleFacets = {
+    ...facets,
+    statuses: [{ _id: "Applied", count: 14 }, { _id: "Shortlisted", count: 4 }, { _id: "Joined", count: 3 }],
+    roleStatuses: [
+      { _id: { program: "software-engineer", status: "Applied" }, count: 9 }, { _id: { program: "software-engineer", status: "Shortlisted" }, count: 4 },
+      { _id: { program: "software-engineer", status: "Joined" }, count: 3 }, { _id: { program: "seo", status: "Applied" }, count: 5 },
+      { _id: { program: "draft-role", status: "Applied" }, count: 7 },
+    ],
+    monthly: [{ _id: { month, program: "seo" }, count: 2 }, { _id: { month, program: "software-engineer" }, count: 6 }],
+  };
+  const value = await createPublicInsights({ collection: stubCollections({ facets: roleFacets, recent, programs, compensationMode: "free", certificates: [{ _id: "software-engineer", count: 2 }, { _id: "draft-role", count: 9 }] }).collection }).calculate();
+  expect(value.programs).toEqual([
+    { id: "software-engineer", name: "Software Engineer Intern", accent: "#2583ff" },
+    { id: "seo", name: "SEO Intern", accent: "#d97706" },
+  ]);
+  expect(value.roleStats["software-engineer"]).toEqual({ applied: 16, thisMonth: 6, lastMonth: 0, stages: { reviewed: 7, shortlisted: 7, selected: 3, onboarded: 3, certified: 2 } });
+  // Fewer than 10 applications: the count is public, the stages are not.
+  expect(value.roleStats.seo).toEqual({ applied: 5, thisMonth: 2, lastMonth: 0, stages: null });
+  expect(value.roleStats).not.toHaveProperty("draft-role");
+  expect(value.totals.certified).toBe(2);
+  expect(value).not.toHaveProperty("byRole");
 });

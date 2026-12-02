@@ -10,6 +10,8 @@
 //   MOCK_OPEN=0 bun scripts/dev/mock-intern-backend.mjs   the deadline has passed
 // While it runs, http://127.0.0.1:3103/__mock?roles=1&open=0 switches the same two things
 // (the website keeps the role catalog for up to a minute, so a role-count change takes that long).
+// __mock?insightsRoles=14 makes the "Internship insights" panel list that many roles (made-up
+// extra ones after the real four), to check how it copes with many roles. The numbers are samples.
 import { DEFAULT_ROLE_ID, softwareEngineerContent } from "../../backend/realtime-server/src/modules/programs/default-content.mjs";
 import { launchpadRoles } from "../../backend/realtime-server/src/modules/programs/launchpad-roles.mjs";
 import { normalizeRoleContent } from "../../backend/realtime-server/src/modules/programs/role-content.mjs";
@@ -36,6 +38,51 @@ const allRoles = [
   schedules: [...role.terms.schedules],
 }));
 const roles = () => allRoles.slice(0, roleCount);
+let insightsRoles = null;
+
+/** Made-up extra roles, only for the insights panel's many-roles check. */
+const EXTRA_ROLES = [
+  ["Data Analyst Intern", "#0891b2"], ["Product Design Intern", "#7c3aed"], ["Cloud & DevOps Intern", "#0f766e"], ["Cybersecurity Intern", "#b91c1c"],
+  ["Human Resources Intern", "#c2410c"], ["Finance & Accounting Intern", "#4d7c0f"], ["Content Writing Intern", "#be185d"], ["Quality Assurance Intern", "#1d4ed8"],
+  ["Machine Learning Intern", "#6d28d9"], ["Customer Success Intern", "#0e7490"], ["Legal & Compliance Intern", "#334155"], ["Mobile Developer Intern", "#15803d"],
+];
+const seeded = (text, salt) => { let hash = 2166136261; for (const char of `${text}:${salt}`) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619); return (hash >>> 0) / 4294967295; };
+
+/** Sample public insights in the service's shape. Software Engineer gets most applications, as it does today. */
+function insights() {
+  const count = Math.max(0, Math.min(allRoles.length + EXTRA_ROLES.length, insightsRoles ?? roleCount));
+  const listed = [
+    ...allRoles.map((role) => ({ id: role.id, name: role.content.name, accent: role.content.accent })),
+    ...EXTRA_ROLES.map(([name, accent]) => ({ id: name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/-$/, ""), name, accent })),
+  ].slice(0, count);
+  const now = new Date();
+  const months = Array.from({ length: 12 }, (_, index) => {
+    const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 11 + index, 1));
+    return { label: date.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" }), month: date.toISOString().slice(0, 7), applications: 0 };
+  });
+  const roleStats = {}, byProgram = {};
+  const totals = { applied: 0, reviewed: 0, shortlisted: 0, selected: 0, onboarded: 0, certified: 0, projects: 9 };
+  listed.forEach((role, index) => {
+    const applied = index === 0 ? 180 : Math.round(3 + seeded(role.id, "applied") * (index < 4 ? 14 : 40));
+    // Applications arrive over the last three months, most of them last month.
+    const recentMonths = [Math.round(applied * 0.15), Math.round(applied * 0.7)];
+    recentMonths.push(applied - recentMonths[0] - recentMonths[1]);
+    months[9][role.id] = recentMonths[0]; months[10][role.id] = recentMonths[1]; months[11][role.id] = recentMonths[2];
+    for (const month of months) { month[role.id] ??= 0; month.applications += month[role.id]; }
+    const reviewed = Math.round(applied * 0.3), shortlisted = Math.round(applied * 0.28), selected = Math.round(applied * 0.27), onboarded = Math.round(applied * 0.14);
+    roleStats[role.id] = { applied, thisMonth: recentMonths[2], lastMonth: recentMonths[1], stages: applied >= 10 ? { reviewed, shortlisted, selected, onboarded, certified: 0 } : null };
+    byProgram[role.id] = applied;
+    Object.assign(totals, { applied: totals.applied + applied, reviewed: totals.reviewed + reviewed, shortlisted: totals.shortlisted + shortlisted, selected: totals.selected + selected, onboarded: totals.onboarded + onboarded });
+  });
+  const people = ["Mekala P.", "Keerthana", "Anjan G.", "Veerakumar S.", "Rajesh M.", "Hariharan M.", "Ishika K.", "Ashwin G."];
+  const recent = listed.length ? people.map((name, index) => ({ name, programId: listed[(index * 3) % listed.length].id, at: new Date(Date.now() - (index + 1) * 5.3 * 3_600_000).toISOString() })) : [];
+  return {
+    programs: listed, roleStats, totals, byProgram, months,
+    thisMonth: months[11].applications, lastMonth: months[10].applications,
+    topSkills: [["React", 24], ["Python", 19], ["Canva", 12], ["SEO", 9], ["Excel", 8], ["Figma", 6]].map(([name, count]) => ({ name, count })),
+    recent, viewers: 3, updatedAt: new Date(Date.now() - 4 * 60_000).toISOString(),
+  };
+}
 
 /** What the page shows a visitor: the program is on, everything is unpaid, and the deadline is two weeks away (or just passed). */
 const settings = () => ({
@@ -60,6 +107,8 @@ const snapshot = () => ({
 const requests = {
   "intern.snapshot": snapshot,
   "story.public": () => [],
+  "insights.subscribe": insights,
+  "insights.unsubscribe": () => ({ ok: true }),
 };
 
 function cors(request) {
@@ -89,6 +138,7 @@ Bun.serve({
       const query = new URL(request.url).searchParams;
       if (query.has("roles")) roleCount = clampRoles(query.get("roles"));
       if (query.has("open")) open = query.get("open") !== "0";
+      if (query.has("insightsRoles")) insightsRoles = Math.max(0, Math.trunc(Number(query.get("insightsRoles"))) || 0);
       // Tell connected pages to fetch the snapshot again, as the real service does after a change.
       server.publish("intern", JSON.stringify({ type: "event", event: "intern.changed" }));
       return json(request, { ok: true, mock: true, roles: roles().map((role) => role.id), open });

@@ -4,9 +4,13 @@ import { acceptsCompensationMode } from "../programs/compensation";
 
 type Row = InternshipRow;
 
+/** Stage counts for one role; withheld (null) until the role has enough applications. */
+export type RoleStages = { reviewed: number; shortlisted: number; selected: number; onboarded: number; certified: number };
 export type PublicInsights = {
-  /** The currently enabled internship program. */
-  programs: { id: string; name: string }[];
+  /** The roles currently accepting applications, in careers page order, with their colour. */
+  programs: { id: string; name: string; accent: string }[];
+  /** Per role: applications overall and in the last two months, and stage counts once there are enough applications. */
+  roleStats: Record<string, { applied: number; thisMonth: number; lastMonth: number; stages: RoleStages | null }>;
   totals: { applied: number; reviewed: number; shortlisted: number; selected: number; onboarded: number; certified: number; projects: number };
   byProgram: Record<string, number>;
   thisMonth: number;
@@ -20,6 +24,13 @@ export type PublicInsights = {
 
 /** Skills are free text; hide entries only one applicant used so the feed cannot single anyone out. */
 export const MIN_SKILL_APPLICANTS = 2;
+/**
+ * A role's stage counts (reviewed, shortlisted, …) are public only once it has this many
+ * applications, so a small role's funnel can't reveal one named applicant's outcome.
+ */
+export const MIN_ROLE_STAGE_APPLICANTS = 10;
+const DEFAULT_ACCENT = "#2583ff";
+const roleOrder = (a: Row, b: Row) => (Number(a.order ?? 0) - Number(b.order ?? 0)) || String(a._id).localeCompare(String(b._id));
 const REVIEWED = ["Under Review", "Shortlisted", "Selected", "Joined"];
 const SHORTLISTED = ["Shortlisted", "Selected", "Joined"];
 const SELECTED = ["Selected", "Joined"];
@@ -60,15 +71,17 @@ export function createPublicInsights({ collection }: { collection: (name: string
     const [programRows, config] = await Promise.all([programs.find({}).sort({ _id: 1 }).toArray(), settings.findOne({ _id: "program" })]);
     const enabled = programRows
       .filter(row => isTrackEnabled(row, config?.compensationMode))
-      .map(row => ({ id: String(row._id), name: typeof row.name === "string" && row.name ? row.name : String(row._id) }));
+      .sort(roleOrder)
+      .map(row => ({ id: String(row._id), name: typeof row.name === "string" && row.name ? row.name : String(row._id), accent: typeof row.accent === "string" && /^#[0-9a-f]{6}$/i.test(row.accent) ? row.accent.toLowerCase() : DEFAULT_ACCENT }));
     const ids = enabled.map(track => track.id), names = enabled.map(track => track.name);
-    const [[facets], recentRows, projectCount, certificateCount] = ids.length ? await Promise.all([
+    const [[facets], recentRows, projectCount, certificateRows] = ids.length ? await Promise.all([
       // The public careers page never counts or names test accounts.
       applications.aggregate([
         { $match: { programId: { $in: ids }, test: { $ne: true } } },
         {
           $facet: {
             statuses: [{ $group: { _id: "$status", count: { $sum: 1 } } }],
+            roleStatuses: [{ $group: { _id: { program: "$programId", status: "$status" }, count: { $sum: 1 } } }],
             programs: [{ $group: { _id: "$programId", count: { $sum: 1 } } }],
             monthly: [
               { $match: { appliedOn: { $type: "string", $gte: firstMonth } } },
@@ -96,8 +109,13 @@ export function createPublicInsights({ collection }: { collection: (name: string
         { $limit: 8 },
       ]).toArray(),
       projects.countDocuments({ $or: [{ programId: { $in: ids } }, { programId: { $exists: false }, program: { $in: names } }], test: { $ne: true } }),
-      certificates.countDocuments({ programId: { $in: ids }, test: { $ne: true } }),
-    ]) : [[undefined], [], 0, 0] as const;
+      certificates.aggregate([
+        { $match: { programId: { $in: ids }, test: { $ne: true } } },
+        { $group: { _id: "$programId", count: { $sum: 1 } } },
+      ]).toArray(),
+    ]) : [[undefined], [], 0, []] as const;
+    const certificatesByRole = Object.fromEntries((certificateRows as { _id: unknown; count: number }[]).filter(row => typeof row._id === "string" && ids.includes(row._id)).map(row => [row._id as string, Number(row.count) || 0]));
+    const certificateCount = Object.values(certificatesByRole).reduce((total, count) => total + count, 0);
     const statuses = Object.fromEntries(((facets?.statuses || []) as { _id: string; count: number }[]).map(row => [row._id, row.count]));
     const sum = (names: string[]) => names.reduce((total, name) => total + (statuses[name] || 0), 0);
     const applied = Object.values(statuses).reduce((total: number, count) => total + Number(count), 0);
@@ -112,8 +130,20 @@ export function createPublicInsights({ collection }: { collection: (name: string
       return entry;
     });
     const monthTotal = (entry?: any) => entry ? ids.reduce((total, id) => total + (entry[id] || 0), 0) : 0;
+    const roleStatusRows = (facets?.roleStatuses || []) as { _id: { program: unknown; status: unknown }; count: number }[];
+    const roleStats = Object.fromEntries(ids.map(id => {
+      const counts: Record<string, number> = {};
+      for (const row of roleStatusRows) if (row._id?.program === id && typeof row._id.status === "string") counts[row._id.status] = (counts[row._id.status] || 0) + Number(row.count || 0);
+      const total = (names: string[]) => names.reduce((sum, name) => sum + (counts[name] || 0), 0);
+      const roleApplied = Object.values(counts).reduce((sum, count) => sum + count, 0);
+      const stages: RoleStages | null = roleApplied >= MIN_ROLE_STAGE_APPLICANTS
+        ? { reviewed: total(REVIEWED), shortlisted: total(SHORTLISTED), selected: total(SELECTED), onboarded: counts.Joined || 0, certified: certificatesByRole[id] || 0 }
+        : null;
+      return [id, { applied: roleApplied, thisMonth: Number(months[11][id]) || 0, lastMonth: Number(months[10][id]) || 0, stages }];
+    }));
     return {
       programs: enabled,
+      roleStats,
       totals: { applied, reviewed: sum(REVIEWED), shortlisted: sum(SHORTLISTED), selected: sum(SELECTED), onboarded: statuses.Joined || 0, certified: certificateCount, projects: projectCount },
       byProgram: Object.fromEntries(((facets?.programs || []) as { _id: unknown; count: number }[]).filter(row => typeof row._id === "string" && ids.includes(row._id)).map(row => [row._id as string, row.count])),
       thisMonth: monthTotal(months[11]),

@@ -422,6 +422,21 @@ The browser keeps a command's retry key in memory after an ambiguous network
 failure, including a manual retry of the same action. Reloading the tab clears
 that retry cache; persisted retries across browser restarts are not implemented.
 
+## Internship insights on the careers page
+
+`/careers/intern` shows live public numbers from `insights.subscribe`
+(`modules/insights/insights.service.ts`), covering the roles accepting
+applications:
+- headline numbers (applications, roles, shortlisted, onboarded);
+- a selection pipeline (funnel and the last 12 months) for all roles or one
+  role picked from a scrolling role filter;
+- applications by role, ranked, with "Show all" past six roles;
+- recent activity (first name and last initial only) and the top skills.
+
+A role's stage counts (reviewed, shortlisted, …) are public only once it has
+10 applications (`MIN_ROLE_STAGE_APPLICANTS`); below that the page shows its
+application count and trend only, so no one applicant can be singled out.
+
 ## Previewing the careers pages without a database
 
 `.env` points at the production database, so the internship service should not
@@ -432,5 +447,6 @@ from the repo's own role content, stores nothing and reaches nothing. Start
 (or run the script, then `npm run dev` with `INTERNSHIP_BACKEND_URL`,
 `NEXT_PUBLIC_INTERNSHIP_BACKEND_URL` and `NEXT_PUBLIC_REALTIME_WS_URL` pointing
 at it) and open `/careers/intern`. `http://127.0.0.1:3103/__mock?roles=1&open=0`
-switches between one and four roles and between open and closed applications.
+switches between one and four roles and between open and closed applications;
+`__mock?insightsRoles=14` fills the insights panel with 14 sample roles.
 Signing in, applying and the dashboard are not available against the mock.
