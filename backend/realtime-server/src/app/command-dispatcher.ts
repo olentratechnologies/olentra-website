@@ -230,14 +230,17 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     cachedPublicData = await fetchPublicData();
     return cachedPublicData;
   }
-  /** Which profile links a role's application form requires, makes optional or hides. */
-  async function roleFormModes(programId: string): Promise<Record<"linkedin" | "github" | "videoUrl", string>> {
-    const fallback = { linkedin: "required", github: "optional", videoUrl: "optional" };
+  /**
+   * Which profile links a role's application form requires, makes optional or hides, and what the
+   * role calls its link field ("Portfolio or work samples"; empty for the standard GitHub or portfolio field).
+   */
+  async function roleFormModes(programId: string): Promise<Record<"linkedin" | "github" | "videoUrl" | "githubLabel", string>> {
+    const fallback = { linkedin: "required", github: "optional", videoUrl: "optional", githubLabel: "" };
     if (!programId) return fallback;
     const doc = await collection("program_content").findOne({ _id: programId }, { projection: { "published.form": 1, "draft.form": 1 } });
     const form = doc?.published?.form || doc?.draft?.form;
     const mode = (value: unknown, otherwise: string) => value === "required" || value === "optional" || value === "hidden" ? value : otherwise;
-    return { linkedin: mode(form?.linkedin, fallback.linkedin), github: mode(form?.github, fallback.github), videoUrl: mode(form?.videoUrl, fallback.videoUrl) };
+    return { linkedin: mode(form?.linkedin, fallback.linkedin), github: mode(form?.github, fallback.github), videoUrl: mode(form?.videoUrl, fallback.videoUrl), githubLabel: typeof form?.githubLabel === "string" ? form.githubLabel.trim() : "" };
   }
   const company = (actor: Principal | null) => { if (actor?.role !== "company") throw new DomainError("FORBIDDEN", "Company access is required."); };
   const owner = (actor: Principal | null, applicationId: string) => { if (actor?.role !== "intern" || actor.applicationId !== applicationId) throw new DomainError("FORBIDDEN", "This record belongs to another account."); };
@@ -639,7 +642,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       const linkedin = take("linkedin"), videoUrl = take("videoUrl"), github = take("github");
       const httpUrl = (v: string) => { try { return ["http:", "https:"].includes(new URL(v).protocol); } catch { return false; } };
       if ((linkedin || form.linkedin === "required") && (linkedin.length > 500 || !httpUrl(linkedin) || !/(^|\.)linkedin\.com$/i.test(new URL(linkedin).hostname))) throw new DomainError("INVALID_REQUEST", "Enter your LinkedIn profile URL.");
-      if ((github || form.github === "required") && (github.length > 500 || !httpUrl(github))) throw new DomainError("INVALID_REQUEST", "Enter a valid http or https GitHub profile or portfolio link.");
+      // A role that renamed its link field ("Portfolio or work samples") is asked for that, not for GitHub.
+      if ((github || form.github === "required") && (github.length > 500 || !httpUrl(github))) throw new DomainError("INVALID_REQUEST", form.githubLabel ? `Enter a valid http or https link for: ${form.githubLabel}.` : "Enter a valid http or https GitHub profile or portfolio link.");
       if ((videoUrl || form.videoUrl === "required") && (videoUrl.length > 500 || !httpUrl(videoUrl))) throw new DomainError("INVALID_REQUEST", "Enter a valid http or https video link.");
       // Only a new application receives a confirmation with its reference ID.
       // Sockets and candidate accounts are only provisioned after admin selection.

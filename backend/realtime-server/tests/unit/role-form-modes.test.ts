@@ -43,6 +43,21 @@ test("a role can require GitHub and hide LinkedIn; hidden fields are never store
   expect(f.stored()).toMatchObject({ github: "https://github.com/test", linkedin: "" });
 });
 
+test("a role that renames its link field is asked for that link by name, not for GitHub", async () => {
+  const f = fixture({ linkedin: "optional", github: "required", githubLabel: "Portfolio or work samples", videoUrl: "optional" });
+  // Left out, or not a link: the message names the role's own field.
+  await expect(f.submit({})).rejects.toThrow("Enter a valid http or https link for: Portfolio or work samples.");
+  const invalid = await f.submit({ github: "not a url" }).catch(error => error);
+  expect(invalid.message).toBe("Enter a valid http or https link for: Portfolio or work samples.");
+  expect(invalid.message).not.toContain("GitHub");
+  expect((await f.submit({ github: "https://www.behance.net/test" })).received).toBe(true);
+  expect(f.stored()).toMatchObject({ github: "https://www.behance.net/test", linkedin: "" });
+  // An optional renamed field may be left out, but a bad link is still named after the field.
+  const optional = fixture({ linkedin: "hidden", github: "optional", githubLabel: "Website, blog or SEO work sample", videoUrl: "hidden" });
+  await expect(optional.submit({ github: "ftp://example.test/site" })).rejects.toThrow("Enter a valid http or https link for: Website, blog or SEO work sample.");
+  expect((await optional.submit({})).received).toBe(true);
+});
+
 test("an optional LinkedIn may be left out but must be a LinkedIn link when given; a required video must be present", async () => {
   const f = fixture({ linkedin: "optional", github: "hidden", videoUrl: "required" });
   await expect(f.submit({})).rejects.toThrow("video");

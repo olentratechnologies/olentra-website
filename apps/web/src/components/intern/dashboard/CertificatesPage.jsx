@@ -35,6 +35,7 @@ import {
 import common from "./pages.module.css";
 import styles from "./portfolio.module.css";
 import { burstFrom } from "@/lib/confetti.mjs";
+import { internshipRoleName } from "@/lib/intern/role-name.mjs";
 import StoriesReview from "./StoriesReview";
 
 export function CertificatesPage() {
@@ -513,7 +514,7 @@ export function CertificatesPage() {
                 <h3>{preview.recipient}</h3>
                 <p className={styles.certificateBody}>
                   For successfully completing the{" "}
-                  <strong>{preview.program}</strong> internship program at
+                  <strong>{internshipRoleName(preview.program)}</strong> internship program at
                   Olentra Technologies, demonstrating dedication, practical
                   skills, and a commitment to continuous learning.
                 </p>

@@ -296,8 +296,8 @@ function OnboardingForm({ application, onboarding }) {
             </h4>
             <div style={{ maxHeight: "120px", overflowY: "auto", fontSize: "12px", lineHeight: "1.6", color: "#94a3b8", paddingRight: "8px", margin: "0 0 12px" }}>
               <p style={{ margin: "0 0 6px" }}><strong>1. Remote Professional Conduct:</strong> As a verified Olentra intern, you agree to engage professionally, attend scheduled mentor syncs, and collaborate with integrity.</p>
-              <p style={{ margin: "0 0 6px" }}><strong>2. Confidentiality:</strong> All internal designs, source code, data, and discussions shared during your internship remain strictly confidential and property of Olentra Technologies Pvt. Ltd.</p>
-              <p style={{ margin: "0 0 6px" }}><strong>3. Original Work &amp; IP:</strong> You certify that all deliverables and code submitted are your original work, created for Olentra Technologies.</p>
+              <p style={{ margin: "0 0 6px" }}><strong>2. Confidentiality:</strong> All internal work (including any source code, designs, content and research), data, and discussions shared during your internship remain strictly confidential and property of Olentra Technologies Pvt. Ltd.</p>
+              <p style={{ margin: "0 0 6px" }}><strong>3. Original Work &amp; IP:</strong> You certify that all deliverables and work submitted, including any source code, designs, content and research, are your original work, created for Olentra Technologies.</p>
               <p style={{ margin: 0 }}><strong>4. Program Milestones:</strong> Completion certificates are awarded upon satisfactory completion of assigned milestones, peer/mentor reviews, and program criteria.</p>
             </div>
             <label className={styles.checkboxLabel}>

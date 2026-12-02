@@ -11,6 +11,7 @@ import { Avatar, Button, EmptyState, Modal, PageHeader, Panel, SearchBox, StatCa
 import { DELIVERY_HELP, DELIVERY_LABELS, DELIVERY_ORDER, DeliveryBadge } from "./DeliveryStatus";
 import { ScheduleBadge, ScheduleBanner, ScheduleEntry, useScheduleView } from "./ScheduleSplit";
 import { scheduleLabel, scheduleParams } from "@/lib/intern/schedule-split.mjs";
+import { assignmentExport } from "@/lib/intern/assignment-export.mjs";
 import common from "./pages.module.css";
 import offerStyles from "./offers.module.css";
 import AssignmentBriefEditor from "./AssignmentBriefEditor";
@@ -93,10 +94,9 @@ function AssignmentsWorkspace({ view, chooseView }) {
   const selected = reviewing ? (data?.items || []).find((item) => item.id === reviewing) : null;
 
   function exportRows() {
-    const criteria = data?.criteria || [];
-    exportCsv("olentra-day1-assignments.csv",
-      ["Intern", "Email", "Program", "Status", "Sent", "Due", "Opened", "Submitted", "Late", "Video", "Live website", "GitHub", "Other hand-ins", "Notes", ...criteria.map((c) => c.label), "Total", "Decision", "Review notes", "Reviewed by"],
-      items.map((item) => [item.name, item.email, item.program, item.status, item.sentAt, item.dueAt, item.openedAt || "", item.submission?.submittedAt || "", item.submission?.late ? "Yes" : "", item.submission?.videoUrl || "", item.submission?.liveUrl || "", item.submission?.repoUrl || "", handedIn(item).filter((entry) => !SHORT[entry.id]).map((entry) => `${entry.label}: ${entry.value}`).join("\n"), item.submission?.notes || "", ...criteria.map((c) => item.review?.scores?.[c.id] ?? ""), item.review?.total ?? "", item.review?.decision || "", item.review?.notes || "", item.review?.reviewerName || ""]));
+    // Each role's assignment has its own hand-in items and scoring criteria, so those columns come from the rows on screen.
+    const { headers, rows } = assignmentExport(items);
+    exportCsv("olentra-day1-assignments.csv", headers, rows);
   }
 
   return (
@@ -476,7 +476,7 @@ function newDeadline(dueAt, hours, now) {
 
 /**
  * "Give more time": everyone whose assignment isn't reviewed yet, all ticked: not handed in (missed
- * deadlines included) and handed in (they can update their links until the new deadline). Pick
+ * deadlines included) and handed in (they can update their hand-in until the new deadline). Pick
  * +12h / +24h / +48h, filter to a group or untick anyone, and optionally email the new deadline.
  */
 function ExtendAssignments({ view, onDone }) {
@@ -540,7 +540,7 @@ function ExtendAssignments({ view, onDone }) {
       <Button variant="secondary" onClick={openDialog} disabled={!listing.data || !items.length} title="Extend the Day-1 assignment deadline for interns whose assignment isn’t reviewed yet">
         <TimerReset size={16} /> Give more time{listing.data ? ` (${items.length})` : ""}
       </Button>
-      <Modal open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }} title="Give more time on the Day-1 assignment" description="Everyone whose assignment isn’t reviewed yet: those who haven’t handed in (including anyone past their deadline) and those who have, who can then update their links until the new deadline. Each new deadline is the later of the current deadline and now, plus the hours you choose. Interns see a banner and a notification in their portal.">
+      <Modal open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }} title="Give more time on the Day-1 assignment" description="Everyone whose assignment isn’t reviewed yet: those who haven’t handed in (including anyone past their deadline) and those who have, who can then update their hand-in until the new deadline. Each new deadline is the later of the current deadline and now, plus the hours you choose. Interns see a banner and a notification in their portal.">
         <div className={offerStyles.reminderToolbar}>
           <label className={offerStyles.extendDays}>
             Show

@@ -1,3 +1,5 @@
+import { internshipRoleName } from "./role-name.mjs";
+
 /** Public verification link for a certificate number. */
 export function verifyUrl(certificateNumber, origin) {
   return `${String(origin || "").replace(/\/$/, "")}/certificates/verify/${encodeURIComponent(certificateNumber)}`;
@@ -9,9 +11,11 @@ export function verifyUrl(certificateNumber, origin) {
  */
 export function linkedInAddUrl(certificate, origin) {
   const issued = new Date(`${String(certificate?.issuedOn || "").slice(0, 10)}T00:00:00Z`);
+  // "Software Engineer Intern" is listed as "Software Engineer Internship", not "… Intern Internship".
+  const role = internshipRoleName(certificate?.program);
   const params = new URLSearchParams({
     startTask: "CERTIFICATION_NAME",
-    name: `${certificate?.program || "Internship"} Internship`,
+    name: role ? `${role} Internship` : "Internship",
     organizationName: "Olentra Technologies",
     certUrl: verifyUrl(certificate?.certificateNumber || "", origin),
     certId: certificate?.certificateNumber || "",

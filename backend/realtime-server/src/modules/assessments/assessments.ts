@@ -382,6 +382,8 @@ export function createAssessments({ collection, transact, enqueue }: {
       for (const item of items) counts[item.status] = (counts[item.status] || 0) + 1;
       const decisions: Record<string, number> = {};
       for (const item of items) if (item.review?.decision) decisions[item.review.decision] = (decisions[item.review.decision] || 0) + 1;
+      // `criteria` here is only the original (Software Engineer) set, kept for older dashboards.
+      // Each item carries the `criteria` and `deliverables` its own assignment was sent with; use those.
       return { total: items.length, counts, decisions, criteria: ASSESSMENT_CRITERIA, items };
     }
     if (method === "assessment.sendMany") {

@@ -105,7 +105,7 @@ export function SubmitWorkModal({ task, onClose }) {
       <form className={styles.form} onSubmit={submit}>
         <ErrorMessage>{action.error}</ErrorMessage>
         <label className={styles.field}>
-          What did you build?
+          What did you do?
           <textarea
             name="notes"
             rows={4}
@@ -114,11 +114,11 @@ export function SubmitWorkModal({ task, onClose }) {
           />
         </label>
         <label className={styles.field}>
-          Project / repository link
+          Link to your work
           <input
             name="url"
             type="url"
-            placeholder="https://github.com/yourname/project"
+            placeholder="https://"
           />
           <small>
             Share an accessible repository, document, or deployed project.

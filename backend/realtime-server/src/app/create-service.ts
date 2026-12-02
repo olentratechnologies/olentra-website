@@ -101,6 +101,14 @@ export function allowVerify(socket: { data: { verifyWindow?: { start: number; co
   return window.count <= VERIFY_LIMIT;
 }
 
+/**
+ * The LinkedIn post suggested in the "offer accepted" email. Role-neutral, so the same text suits
+ * engineering, business, creative and marketing interns.
+ */
+export function offerAcceptedShareText(programName: string) {
+  return `I'm thrilled to share that I have been accepted into the Olentra Internship Program (${programName})! 🚀 Looking forward to learning, contributing and growing with Olentra Technologies.\n\n#OlentraInternship #Internship #NewBeginnings`;
+}
+
 /** Unified Bun composition root for presence and internship real-time modules. */
 export function createRealtimeServer(options: RealtimeServerOptions = {}) {
   const allowedOrigins = options.allowedOrigins ?? [];
@@ -195,8 +203,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
           portalUrl = token ? `${siteOrigin}/intern/verify?token=${token}` : `${siteOrigin}/intern/login?role=intern`;
         }
         if (notice.status === "offer-accepted") {
-          const shareText = `I'm thrilled to share that I have been accepted into the Olentra Internship Program (${notice.programName})! 🚀 Looking forward to building, learning, and growing with Olentra Technologies.\n\n#OlentraInternship #TechCareers #NewBeginnings`;
-          linkedinShareUrl = `https://www.linkedin.com/feed/?shareActive=true&text=${encodeURIComponent(shareText)}`;
+          linkedinShareUrl = `https://www.linkedin.com/feed/?shareActive=true&text=${encodeURIComponent(offerAcceptedShareText(notice.programName))}`;
         }
         const result = await mailer.sendApplicantStatus({
           ...notice,

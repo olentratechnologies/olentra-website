@@ -166,7 +166,7 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
     const attachments: Attachment[] = [];
     if(id.startsWith("assessment-")&&options.assessment) {
       if(id==="assessment-received")details.push(...(options.assessment.items?options.assessment.items.map((item: { label: string; value: string })=>`${item.label}: ${item.value}`):[`Video: ${options.assessment.videoUrl}`,`Live website: ${options.assessment.liveUrl}`,`GitHub repository: ${options.assessment.repoUrl}`]),...(options.assessment.late?["Submitted after the deadline."]:[]));
-      else if(id==="assessment-extended")details.push(...(options.assessment.previousDueAt?[`Previous deadline: ${formatDeadline(options.assessment.previousDueAt)}`]:[]),`New deadline: ${formatDeadline(options.assessment.dueAt)}`,...(options.assessment.submitted?["You’ve already handed in. You can update your links in the portal until the new deadline."]:[]));
+      else if(id==="assessment-extended")details.push(...(options.assessment.previousDueAt?[`Previous deadline: ${formatDeadline(options.assessment.previousDueAt)}`]:[]),`New deadline: ${formatDeadline(options.assessment.dueAt)}`,...(options.assessment.submitted?["You’ve already handed in. You can update your hand-in in the portal until the new deadline."]:[]));
       else details.push(`Due: ${formatDeadline(options.assessment.dueAt)}`);
     }
     if(id.startsWith("handbook-")&&options.handbook) {

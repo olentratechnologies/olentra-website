@@ -38,12 +38,14 @@ export type AiWorkerDeps = {
 export function createAiReviews({ collection, transact, now = Date.now }: { collection: (name: string) => Collection<Row>; transact: Tx; now?: () => number }) {
   /**
    * The role's own screening context (work areas, skills, staff notes), from its published content.
+   * A role that isn't published yet (an admin's test application to a draft) uses its draft, so it
+   * is screened the way real applications will be rather than as a Software Engineer.
    * The original role without notes keeps the original prompt, so its scores stay comparable.
    */
   async function screeningRole(programId: string): Promise<ScreeningRole | null> {
     if (!programId) return null;
-    const doc = await collection("program_content").findOne({ _id: programId }, { projection: { published: 1 } });
-    const content = doc?.published;
+    const doc = await collection("program_content").findOne({ _id: programId }, { projection: { published: 1, draft: 1 } });
+    const content = doc?.published || doc?.draft;
     if (!content) return null;
     const focus = typeof content.screening?.focus === "string" ? content.screening.focus.trim() : "";
     if (programId === DEFAULT_ROLE_ID && !focus) return null;

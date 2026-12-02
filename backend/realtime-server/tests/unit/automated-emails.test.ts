@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { AUTOMATED_EMAILS, validateEmailTemplate } from "../../src/modules/email-templates/automated-templates";
 import { createTemplates } from "../../src/modules/templates/templates.service";
 import { createInternshipMailer } from "../../src/infrastructure/email/mailer";
+import { offerAcceptedShareText } from "../../src/app/create-service";
 import type { Principal } from "../../src/shared/principal";
 
 const admin: Principal = { id: "admin", role: "company", staffRole: "admin", name: "Admin", email: "admin@example.test", applicationId: null, sessionVersion: 1 };
@@ -66,9 +67,12 @@ test("all default templates render required links and details, with no portal li
       expect(rendered.html).toContain("Share on LinkedIn (optional)");
       expect(rendered.text).toContain("Internship Offer Letter (PDF)");
     }
+    // Role names end in "Intern", so no default puts one straight before "internship".
+    expect(`${rendered.subject}\n${rendered.text}`).not.toMatch(/Intern internship/i);
     if (definition.id === "certificate") {
       expect(rendered.text).toContain(options.certificateVerifyUrl);
       expect(rendered.text).toContain(options.linkedinShareUrl);
+      expect(rendered.text).toContain("Your internship certificate for Software Engineer Intern has been issued.");
     }
     if (definition.id.startsWith("interview-")) {
       expect(rendered.text).toContain("15 Jan 2030");
@@ -77,6 +81,32 @@ test("all default templates render required links and details, with no portal li
       expect(rendered.attachments).toHaveLength(definition.id === "interview-reminder" ? 0 : 1);
     }
   }
+});
+
+test("the default Day-1 assignment emails talk about a hand-in, not links, so they fit every role", () => {
+  const mailer = createInternshipMailer("");
+  // An SEO intern hands in a document link and a written answer.
+  const assessment = { title: "Day-1 Assignment: Mini SEO Audit", dueAt: "2030-01-25T10:00:00.000Z", handIn: "your SEO audit link and your top three fixes", items: [{ label: "SEO audit link", value: "https://docs.example.test/audit" }, { label: "Top three fixes", value: "Titles, speed, schema" }] };
+  const render = (id: string) => mailer.renderAutomated(id as any, { ...options, programName: "SEO & Organic Growth Intern", assessment }, validateEmailTemplate(id, AUTOMATED_EMAILS.find(item => item.id === id)!));
+  const reminder = render("assessment-reminder");
+  expect(reminder.text).toContain("we haven’t received your hand-in yet.");
+  expect(reminder.text).toContain("Hand in your SEO audit link and your top three fixes in your candidate portal before the deadline.");
+  const received = render("assessment-received");
+  expect(received.text).toContain("You can update your hand-in in your candidate portal until we review it.");
+  expect(received.text).toContain("SEO audit link: https://docs.example.test/audit");
+  for (const id of ["assessment-assigned", "assessment-reminder", "assessment-extended", "assessment-received"]) {
+    const { text, html } = render(id);
+    for (const content of [text, html]) expect(content).not.toMatch(/your links|GitHub|live website|video/i);
+  }
+});
+
+test("the LinkedIn post suggested after accepting an offer suits every role", () => {
+  expect(offerAcceptedShareText("SEO & Organic Growth Intern")).toContain("accepted into the Olentra Internship Program (SEO & Organic Growth Intern)!");
+  // Apart from the role's own name, nothing in the text assumes an engineering role.
+  const text = offerAcceptedShareText("ROLE");
+  expect(text).toContain("Looking forward to learning, contributing and growing with Olentra Technologies.");
+  expect(text).toContain("#OlentraInternship #Internship #NewBeginnings");
+  expect(text).not.toMatch(/#TechCareers|building|software|engineer|\bcod(e|ing)\b/i);
 });
 
 test("template overrides persist across service instances; preview and delivery share rendering; reset restores defaults", async () => {

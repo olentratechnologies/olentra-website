@@ -4,7 +4,8 @@ import { strToU8, zipSync } from "fflate";
 import { extractResume, normalizeText, wordXmlToText } from "../../src/modules/ai-review/extract";
 import { createGroq, TransientAiError } from "../../src/modules/ai-review/groq";
 import { buildMessages, consistencyConcerns, decide, recommendationFor, validateReview, REVIEW_SCHEMA, analyzeResume } from "../../src/modules/ai-review/review";
-import { aiBackoff } from "../../src/modules/ai-review/ai-review.service";
+import { aiBackoff, createAiReviews } from "../../src/modules/ai-review/ai-review.service";
+import { createMemoryDb } from "./memory-mongo";
 
 const fixture = (name: string) => readFile(new URL(`../fixtures/ai-review/${name}`, import.meta.url)).then(bytes => new Uint8Array(bytes));
 const hasPoppler = Boolean(Bun.which("pdftotext") && Bun.which("pdftoppm") && Bun.which("pdfinfo"));
@@ -260,4 +261,40 @@ test("roles other than the original are screened on their own work areas, skills
   expect(original.content).toContain("remote software internship");
   expect(original.content).toContain("JavaScript or Python plus React");
   expect(promptVersionFor({ role: null })).toBe(PROMPT_VERSION);
+});
+
+test("a role that isn't published yet is screened on its draft content, not as a Software Engineer", async () => {
+  const store = createMemoryDb();
+  const content = (name: string, focus = "") => ({ name, workAreas: [`${name}: work`], skills: [`${name}: skill`], screening: { focus } });
+  store.seed("program_content", [
+    // Never published: only an admin's test application can reach it.
+    { _id: "seo-organic-growth", published: null, draft: content("SEO & Organic Growth Intern", "SEO fundamentals are mandatory.") },
+    // Published: screened on what is live, not on unpublished edits.
+    { _id: "sales-intern", published: content("Sales Intern"), draft: content("Sales Intern (unpublished edits)") },
+    // The original role without screening notes keeps the original prompt.
+    { _id: "software-engineer", published: content("Software Engineer Intern"), draft: content("Software Engineer Intern") },
+  ]);
+  const roles = ["seo-organic-growth", "sales-intern", "software-engineer", "role-without-content"];
+  store.seed("applications", roles.map(programId => ({ _id: `A-${programId}`, name: "Asha Rao", email: "asha@example.test", program: programId, programId, skills: [], resumeAttachmentId: `F-${programId}` })));
+  store.seed("files", roles.map(programId => ({ _id: `F-${programId}`, kind: "resume", status: "ready", name: "cv.pdf" })));
+  const reviews = createAiReviews({ collection: store.collection as any, transact: (async () => { throw new Error("not used here"); }) as any });
+  for (const programId of roles) await reviews.enqueue(`A-${programId}`, `F-${programId}`);
+  const screenedAs = new Map<string, unknown>();
+  const handled = await reviews.process({
+    readFile: async () => new Uint8Array(),
+    analyze: async (_file, person) => {
+      screenedAs.set(person.program, person.role);
+      return { status: "done", recommendation: "Recommended", score: 7, reason: "", extraction: { method: "text", pages: 1, characters: 400, warnings: [] }, result: null, model: "fake", promptVersion: "test" } as any;
+    },
+  }, 10);
+  expect(handled).toBe(4);
+  expect(screenedAs.get("seo-organic-growth")).toEqual({ name: "SEO & Organic Growth Intern", workAreas: ["SEO & Organic Growth Intern: work"], skills: ["SEO & Organic Growth Intern: skill"], focus: "SEO fundamentals are mandatory." });
+  expect(screenedAs.get("sales-intern")).toMatchObject({ name: "Sales Intern", workAreas: ["Sales Intern: work"] });
+  expect(screenedAs.get("software-engineer")).toBeNull();
+  expect(screenedAs.get("role-without-content")).toBeNull();
+  // The draft role's prompt is the role-aware one, built from its own work areas and notes.
+  const [system] = buildMessages("Resume text", { ...applicant, program: "SEO & Organic Growth Intern", role: screenedAs.get("seo-organic-growth") as any });
+  expect(system.content).toContain("remote SEO & Organic Growth Intern internship");
+  expect(system.content).toContain("SEO fundamentals are mandatory.");
+  expect(system.content).not.toContain("JavaScript or Python plus React");
 });

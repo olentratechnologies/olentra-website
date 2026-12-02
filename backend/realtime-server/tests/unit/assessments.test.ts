@@ -259,5 +259,5 @@ test("a late hand-in inside the extended deadline is no longer late; the intern 
   const extended = sent.find(notice => notice.status === "assessment-extended");
   expect(extended.assessment.submitted).toBe(true);
   const mail = createInternshipMailer("").renderAutomated("assessment-extended", { name: "Alex", portalUrl: "https://olentra.test/intern/portal/assignment", assessment: extended.assessment });
-  expect(mail.text).toContain("You’ve already handed in. You can update your links in the portal until the new deadline.");
+  expect(mail.text).toContain("You’ve already handed in. You can update your hand-in in the portal until the new deadline.");
 });

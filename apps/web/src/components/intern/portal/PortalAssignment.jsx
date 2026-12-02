@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Markdown from "react-markdown";
 import { CheckCircle2, ClipboardList, Clock3, FileText, Github, Globe, Link2, PlayCircle, Send } from "lucide-react";
-import { DEFAULT_CHECKLIST, DEFAULT_DELIVERABLES } from "@/lib/intern/assessment-config.mjs";
+import { DEFAULT_CHECKLIST, DEFAULT_DELIVERABLES, handInSentence } from "@/lib/intern/assessment-config.mjs";
 import { useInternship } from "@/components/intern/InternshipProvider";
 import { useInternQuery } from "@/components/intern/useInternQuery";
 import { Button, EmptyState, ErrorMessage, Heading, Loading, Notice, Panel, useAction } from "./PortalUI";
@@ -47,7 +47,7 @@ const FIELD = {
   text: { icon: FileText, placeholder: "" },
 };
 
-/** The intern's Day-1 assignment: brief, countdown and the three-link hand-in. */
+/** The intern's Day-1 assignment: brief, countdown and the hand-in form for what their role's assignment asks for. */
 export default function PortalAssignment() {
   const { ready, commands } = useInternship();
   const handbook = useHandbookStatus();
@@ -101,7 +101,7 @@ export default function PortalAssignment() {
         <Notice tone={locked ? "blue" : "green"}>
           <div>
             <strong><CheckCircle2 size={16} className={own.inlineIcon} /> {locked ? "Reviewed by the Olentra team" : "Handed in"}{submission.late ? " (after the deadline)" : ""}</strong>
-            <p>{locked ? "Your assignment has been reviewed. The next steps will come from the Olentra team." : `We received your links on ${when(submission.submittedAt)}. You can update them below until we review your work${Date.parse(assessment.dueAt) > Date.now() ? `; updates before ${when(assessment.dueAt)} count as on time` : ""}.`}</p>
+            <p>{locked ? "Your assignment has been reviewed. The next steps will come from the Olentra team." : `We received ${handInSentence(deliverables)} on ${when(submission.submittedAt)}. You can update your hand-in below until we review your work${Date.parse(assessment.dueAt) > Date.now() ? `; updates before ${when(assessment.dueAt)} count as on time` : ""}.`}</p>
           </div>
         </Notice>
       )}
@@ -140,7 +140,7 @@ export default function PortalAssignment() {
                   );
                 })}
                 <label className={styles.field}><span className={own.label}>Notes (optional)</span>
-                  <textarea rows={3} maxLength={3000} placeholder="Anything we should know: test credentials, known issues, what you’d improve next…" value={values.notes} onChange={set("notes")} />
+                  <textarea rows={3} maxLength={3000} placeholder="Anything we should know: what’s unfinished, what you’d improve next, or context that helps us review…" value={values.notes} onChange={set("notes")} />
                 </label>
               </fieldset>
               <ErrorMessage>{action.error}</ErrorMessage>

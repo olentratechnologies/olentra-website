@@ -239,10 +239,10 @@ function ProfileForm({ account, application }) {
               />
             </label>
             <label className={styles.field}>
-              GitHub
+              GitHub, portfolio or work link
               <input
                 type="url"
-                placeholder="https://github.com/yourname"
+                placeholder="https://"
                 value={values.github}
                 onChange={(event) => change("github", event.target.value)}
               />

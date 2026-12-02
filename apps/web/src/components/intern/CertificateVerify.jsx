@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Award, BadgeCheck, CalendarDays, FlaskConical, SearchX, ShieldCheck } from "lucide-react";
 import LoadingIndicator from "@olentra/ui/LoadingIndicator";
 import { useInternQuery } from "./useInternQuery";
+import { internshipRoleName } from "@/lib/intern/role-name.mjs";
 import styles from "./certificate-verify.module.css";
 
 const formatDate = (value) => {
@@ -26,7 +27,7 @@ export default function CertificateVerify({ number }) {
             <p className={styles.eyebrow}><ShieldCheck size={14} /> Verified by Olentra Technologies</p>
             <h1 className={styles.name}>{result.recipient}</h1>
             <p className={styles.lead}>successfully completed the</p>
-            <p className={styles.program}><Award size={18} /> {result.program} internship</p>
+            <p className={styles.program}><Award size={18} /> {internshipRoleName(result.program)} internship</p>
             <dl className={styles.details}>
               <div><dt><CalendarDays size={14} /> Issued</dt><dd>{formatDate(result.issuedOn)}</dd></div>
               <div><dt>Certificate ID</dt><dd className={styles.mono}>{result.certificateNumber}</dd></div>

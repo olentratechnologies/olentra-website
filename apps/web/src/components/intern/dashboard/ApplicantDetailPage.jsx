@@ -20,6 +20,7 @@ import {
   FileText,
   Github,
   GraduationCap,
+  Link2,
   Linkedin,
   Video,
   Mail,
@@ -110,6 +111,15 @@ function safeProfileUrl(value) {
     return ["http:", "https:"].includes(url.protocol) ? url.href : null;
   } catch {
     return null;
+  }
+}
+
+/** The applicant's own link is a GitHub profile only when it points at github.com; other roles ask for a portfolio or work samples. */
+function isGithubUrl(value) {
+  try {
+    return new URL(value).hostname.replace(/^www\./, "") === "github.com";
+  } catch {
+    return false;
   }
 }
 
@@ -383,6 +393,10 @@ export default function ApplicantDetailPage({ applicationId }) {
     }
   }
 
+  // The application form's link field: a GitHub profile for some roles, a portfolio or work samples for others.
+  const workLink = safeProfileUrl(application.github);
+  const workLinkIsGithub = Boolean(workLink) && isGithubUrl(workLink);
+  const workLinkLabel = workLinkIsGithub ? "GitHub" : "Portfolio or work link";
   const personalDetails = (
     <Panel className={styles.personalPanel}>
       <h2 className={styles.panelHeading}>Personal Details</h2>
@@ -410,18 +424,18 @@ export default function ApplicantDetailPage({ applicationId }) {
           <span>{application.location || "Not provided"}</span>
         </li>
         <li>
-          <Github size={15} />
-          {safeProfileUrl(application.github) ? (
+          {workLinkIsGithub ? <Github size={15} /> : <Link2 size={15} />}
+          {workLink ? (
             <a
-              href={safeProfileUrl(application.github)}
+              href={workLink}
               target="_blank"
               rel="noreferrer"
             >
-              GitHub
+              {workLinkLabel}
               <ExternalLink size={11} />
             </a>
           ) : (
-            <span>GitHub not provided</span>
+            <span>{workLinkLabel} not provided</span>
           )}
         </li>
         <li>

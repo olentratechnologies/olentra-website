@@ -96,6 +96,15 @@ test("each intern gets their role's assignment; it is handed in and scored on it
   const reviewed = await domain.execute("assessment.review", { id: sales._id, decision: "Qualified", scores: { persuasion: 5, productUnderstanding: 4, clarity: 4 } }, admin, key());
   expect(reviewed.review).toMatchObject({ total: 13, max: 15 });
 
+  // The admin list gives every row its own hand-in items and criteria; the CSV export is built from them.
+  const list = await domain.execute("assessment.list", {}, admin, "");
+  const listed = (id: string) => list.items.find((item: any) => item.applicationId === id);
+  expect(listed("sales").deliverables.map((item: any) => item.label)).toEqual(["Pitch video", "Slide deck", "Why this product?"]);
+  expect(listed("sales").criteria.map((item: any) => item.label)).toEqual(["Persuasion", "Product understanding", "Clarity"]);
+  expect(listed("sales")).toMatchObject({ submission: { pitchVideo: "https://youtu.be/x" }, review: { scores: { persuasion: 5, productUnderstanding: 4, clarity: 4 } } });
+  expect(listed("eng").deliverables.map((item: any) => item.id)).toEqual(["videoUrl", "liveUrl", "repoUrl"]);
+  expect(listed("eng").criteria.map((item: any) => item.id)).toEqual(["frontend", "backend", "email", "deployment", "code", "communication"]);
+
   // Resetting the role's brief makes it use the default again.
   await domain.execute("assessment.brief.save", { programId: "sales-intern", reset: true }, admin, key());
   expect(await domain.execute("assessment.brief.get", { programId: "sales-intern" }, admin, "")).toMatchObject({ inherited: true, title: "Day-1 Assignment: Build a Professional 3D Website" });

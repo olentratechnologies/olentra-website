@@ -384,7 +384,10 @@ function HandbookStartCard() {
   );
 }
 
-/** "Your Day-1 assignment is due in 13h" until it's handed in. */
+/**
+ * "Your Day-1 assignment is due in 13h" until it's handed in. This check carries only the title and
+ * deadline: what to hand in differs by role and is listed on the assignment page.
+ */
 function AssignmentBanner() {
   const peek = useInternQuery("assessment.mine", { peek: true });
   const assessment = peek.data?.assessment;
@@ -395,7 +398,7 @@ function AssignmentBanner() {
     <Notice>
       <div>
         <strong>Your Day-1 assignment is {ms > 0 ? `due in ${hours ? `${hours}h ` : ""}${minutes}m` : "past its deadline"}</strong>
-        <p>{assessment.title}. Hand in your video link, live website and GitHub repository{ms > 0 ? " before the deadline" : "; late hand-ins are still accepted"}.</p>
+        <p>{assessment.title}. Hand in your work{ms > 0 ? " before the deadline" : "; late hand-ins are still accepted"}.</p>
       </div>
       <Link href="/intern/portal/assignment">Open my assignment <ArrowRight size={14} /></Link>
     </Notice>

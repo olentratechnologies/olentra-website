@@ -628,7 +628,7 @@ function SendAssignment({ view }) {
       <Button variant="secondary" onClick={openDialog} disabled={!listing.data || !items.length} title="Send the 24-hour Day-1 assignment to interns who accepted their offer">
         <ClipboardList size={15} /> Send Day-1 assignment{listing.data ? ` (${pending.length})` : ""}
       </Button>
-      <Modal open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }} title="Send Day-1 assignment" description="Ticked interns get the Day-1 assignment in their portal and by email, with 24 hours from now to hand in a video link, their live website and their GitHub repository. Anyone who already has it is shown but can’t be picked. Edit the brief on the Assignments page.">
+      <Modal open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }} title="Send Day-1 assignment" description="Ticked interns get their role’s Day-1 assignment in their portal and by email, with 24 hours from now to hand in what it asks for. Anyone who already has it is shown but can’t be picked. Edit the brief on the Assignments page.">
         <div className={styles.deliverySummary} role="status">
           <span>Assignment emails:</span>
           {DELIVERY_ORDER.filter((value) => deliveryCounts[value]).map((value) => <span key={value} className={styles.delivery} data-status={value}>{deliveryCounts[value]} {DELIVERY_LABELS[value].toLowerCase()}</span>)}
