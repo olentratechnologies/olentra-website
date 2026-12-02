@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { BarChart3, CalendarCheck, CalendarDays, CheckCircle2, CircleAlert, Fingerprint, Mail, Plus, RefreshCw, Settings2, Stethoscope, UserPlus } from "lucide-react";
+import { BarChart3, CalendarCheck, CalendarDays, CalendarOff, CheckCircle2, CircleAlert, Fingerprint, Mail, Plus, RefreshCw, Settings2, Stethoscope, UserPlus } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { useInternQuery } from "../useInternQuery";
 import QueryStatus from "./QueryStatus";
@@ -141,7 +141,7 @@ function SeriesPanel({ series, connection, batches, onEdit, onChanged }) {
     <>
       <Panel className={styles.seriesHead}>
         <div>
-          <h2>{series.title} {series.audience === "test" && <StatusBadge status="Test meeting" />} {!series.active && <StatusBadge status="Inactive" />}</h2>
+          <h2>{series.title} {series.audience === "test" && <StatusBadge status="Test meeting" />} {!series.active && <StatusBadge status="Meetings off" />}</h2>
           <p className={styles.muted}>
             Zoom meeting {series.zoomMeetingId} · {series.startTime} IST for {series.durationMinutes} min · {series.days.map((day) => DAYS.find(([id]) => id === day)?.[1]).join(", ")} · {audience(series.eligibility)}
           </p>
@@ -153,6 +153,7 @@ function SeriesPanel({ series, connection, batches, onEdit, onChanged }) {
           <Button onClick={() => void register()} disabled={!connection.zoom || !connection.linkKey || Boolean(busy)} title={!connection.linkKey ? "Set ATTENDANCE_LINK_KEY first" : undefined}><UserPlus size={15} /> {busy === "sync" ? "Registering…" : "Register interns now"}</Button>
         </div>
       </Panel>
+      <MeetingSwitch series={series} onChanged={onChanged} />
       {check && (
         <div className={styles.readiness} data-ready={check.ready}>
           {check.ready ? <CheckCircle2 size={18} /> : <CircleAlert size={18} />}
@@ -174,6 +175,63 @@ function SeriesPanel({ series, connection, batches, onEdit, onChanged }) {
       </div>
       {tab === "attendance" ? <AttendanceSessions series={series} /> : tab === "reports" ? <AttendanceReports series={series} batches={batches} /> : tab === "registrations" ? <Registrations series={series} /> : <IdentityCheck series={series} />}
     </>
+  );
+}
+
+/** The meetings switch: off means nothing is scheduled until an admin turns it on again. */
+function MeetingSwitch({ series, onChanged }) {
+  const { commands, notify } = useDashboard();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const on = series.active;
+  const since = series.activeChangedBy ? ` Turned ${on ? "on" : "off"} by ${series.activeChangedBy}, ${when(series.activeChangedAt)}.` : "";
+  async function save() {
+    setBusy(true);
+    try {
+      const result = await commands.switchAttendanceMeetings({ id: series.id, on: !on, ...(reason.trim() ? { reason: reason.trim() } : {}) });
+      if (!result.ok) { notify(errorText(result, "Couldn't change the meetings.")); return; }
+      const { cancelled, restored } = result.data;
+      notify(on
+        ? `Meetings are off.${cancelled ? " Today's meeting is cancelled." : ""} Nothing is scheduled until you turn them on.`
+        : `Meetings are on.${restored ? " Today's meeting is back." : ""} Interns see the meeting in their portal again.`);
+      setOpen(false); setReason("");
+      await onChanged();
+    } finally { setBusy(false); }
+  }
+  return (
+    <div className={styles.meetingSwitch} data-on={on}>
+      {on ? <CalendarCheck size={20} /> : <CalendarOff size={20} />}
+      <div>
+        <strong>{on ? "Meetings are on" : "Meetings are off"}</strong>
+        <small>
+          {on
+            ? `Interns see the meeting and their join link in the portal, attendance is taken on each meeting day, and new interns are registered.${since}`
+            : `Nothing is scheduled: interns don't see the meeting, no attendance is taken, nobody is marked absent, and new interns aren't registered. The Zoom meeting itself isn't changed.${since}`}
+        </small>
+      </div>
+      <button type="button" role="switch" aria-checked={on} aria-label="Meetings" className={styles.switchButton} data-on={on} onClick={() => setOpen(true)} disabled={busy}>
+        <span>{on ? "On" : "Off"}</span><i aria-hidden="true" />
+      </button>
+      {open && (
+        <Modal
+          open
+          onOpenChange={(value) => { if (!value && !busy) setOpen(false); }}
+          title={on ? "Turn meetings off?" : "Turn meetings on?"}
+          description={on
+            ? "Until you turn them on again: interns stop seeing the meeting and its join link, no attendance is taken, nobody is marked absent, and new interns aren't registered. Today's meeting is cancelled if nobody has joined yet. The Zoom meeting and its emails aren't changed."
+            : "From now on interns see the meeting in their portal and attendance is taken. The days meetings were off are never counted. New interns are registered within the hour."}
+        >
+          <div className={styles.form}>
+            <label>Note (optional, for the activity log)<input value={reason} maxLength={300} onChange={(event) => setReason(event.target.value)} placeholder={on ? "For example: no stand-ups this week" : "For example: stand-ups start again"} /></label>
+          </div>
+          <div className={offerStyles.reminderActions}>
+            <Button variant="ghost" onClick={() => setOpen(false)} disabled={busy}>Cancel</Button>
+            <Button variant={on ? "danger" : "primary"} onClick={() => void save()} disabled={busy}>{busy ? "Saving…" : on ? "Turn meetings off" : "Turn meetings on"}</Button>
+          </div>
+        </Modal>
+      )}
+    </div>
   );
 }
 
@@ -377,7 +435,6 @@ function SeriesDialog({ series, batches, onClose, onSaved }) {
             <label>And at least (min)<input type="number" min={0} value={form.minMinutes} onChange={(event) => set("minMinutes")(event.target.value)} /></label>
           </div>
           <label className={styles.checkRow}><input type="checkbox" checked={form.required} onChange={(event) => set("required")(event.target.checked)} /> Attendance is required</label>
-          <label className={styles.checkRow}><input type="checkbox" checked={form.active} onChange={(event) => set("active")(event.target.checked)} /> Active (register new interns automatically)</label>
         </fieldset>
       </div>
       <div className={offerStyles.reminderActions}>

@@ -251,12 +251,14 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
     const nowMs = at.getTime();
     let created = 0;
     for (const row of await series.find({ active: true }).toArray()) {
-      const today = localDate(nowMs, row.timezone), createdAt = parse(row.createdAt);
+      const today = localDate(nowMs, row.timezone), createdAt = parse(row.createdAt), onSince = parse(row.activeSince);
       for (let back = LOOKBACK_DAYS; back >= 0; back--) {
         const date = addDays(today, -back), start = zonedTime(date, row.startTime, row.timezone);
         if (!(row.days || []).includes(weekdayOf(date))) continue;
         // Only meetings that start after the series was set up (not one already over when it was added).
         if (createdAt !== null && start < createdAt) continue;
+        // Nor one from while meetings were turned off: those days are never expected or counted.
+        if (onSince !== null && start < onSince) continue;
         if (nowMs < start - PLAN_AHEAD_MS) continue;
         if (await sessions.findOne({ _id: sessionIdOf(row._id, date) }, { projection: { _id: 1 } })) continue;
         const session = await ensureSession(row, date);
@@ -526,9 +528,33 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
     return touched.size;
   }
 
-  async function setCancelled(session: Row, cancel: { source: "zoom" | "admin"; by: string; reason: string }) {
+  async function setCancelled(session: Row, cancel: { source: "zoom" | "admin"; by: string; reason: string; paused?: boolean }) {
     await sessions.updateOne({ _id: session._id }, { $set: { status: "Cancelled", cancel: { ...cancel, at: now().toISOString() }, nextSyncAt: null, updatedAt: now().toISOString() } });
     await refreshEffective({ sessionId: session._id });
+  }
+
+  /**
+   * The meetings switch. Off: nothing is scheduled, shown, registered or recorded, and today's
+   * meeting is cancelled if nobody has joined it yet (one already running finishes and counts).
+   * On: only meetings that start from now on are planned, so the days it was off never count;
+   * a meeting the switch cancelled comes back if it hasn't started yet.
+   */
+  async function switchMeetings(row: Row, on: boolean, by: string) {
+    const at = now(), nowIso = at.toISOString();
+    if (on) {
+      await series.updateOne({ _id: row._id }, { $set: { active: true, activeSince: nowIso, activeChangedAt: nowIso, activeChangedBy: by } });
+      const back = await sessions.find({ seriesId: row._id, status: "Cancelled", "cancel.paused": true, scheduledStartAt: { $gt: nowIso } }).toArray();
+      for (const session of back) {
+        await sessions.updateOne({ _id: session._id }, { $set: { status: "Scheduled", cancel: null, syncStatus: "Pending", nextSyncAt: null, updatedAt: nowIso } });
+        await refreshEffective({ sessionId: session._id });
+      }
+      return { on, cancelled: 0, restored: back.length };
+    }
+    await series.updateOne({ _id: row._id }, { $set: { active: false, activeChangedAt: nowIso, activeChangedBy: by } });
+    const today = localDate(at.getTime(), row.timezone);
+    const waiting = await sessions.find({ seriesId: row._id, status: "Scheduled", date: { $gte: today } }).toArray();
+    for (const session of waiting) await setCancelled(session, { source: "admin", by, reason: "Meetings were turned off.", paused: true });
+    return { on, cancelled: waiting.length, restored: 0 };
   }
 
   /** Live attendance for a session that isn't final: from webhook events, open connections counted up to now. */
@@ -758,7 +784,7 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
   // ---------------------------------------------------------------------------------------------
 
   const INTERN_METHODS = new Set(["attendance.mine", "attendance.join"]);
-  const ADMIN_METHODS = new Set(["attendance.sessions", "attendance.session", "attendance.session.sync", "attendance.session.finalize", "attendance.session.cancel", "attendance.resolve", "attendance.record.correct", "attendance.series.autoDecisions", "attendance.report"]);
+  const ADMIN_METHODS = new Set(["attendance.sessions", "attendance.session", "attendance.session.sync", "attendance.session.finalize", "attendance.session.cancel", "attendance.resolve", "attendance.record.correct", "attendance.series.autoDecisions", "attendance.series.switch", "attendance.report"]);
   const reasonOf = (value: unknown) => {
     const reason = text(value);
     if (reason.length < 3 || reason.length > 300) throw new DomainError("INVALID_REQUEST", "Give a short reason (3 to 300 characters).");
@@ -880,6 +906,15 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
       const sessionsChanged = await refreshEffective({ seriesId: row._id, finalizedAt: { $exists: true } });
       return { autoDecisions: on, sessionsChanged };
     }
+    if (method === "attendance.series.switch") {
+      if (typeof p.on !== "boolean") throw new DomainError("INVALID_REQUEST", "Say whether meetings are on or off.");
+      const reason = text(p.reason);
+      if (reason.length > 300) throw new DomainError("INVALID_REQUEST", "Keep the note under 300 characters.");
+      const row = await series.findOne({ _id: text(p.id) });
+      if (!row) throw new DomainError("NOT_FOUND", "Meeting not found.");
+      await transact(key, actor, { method, params: p }, async tx => auditDecision(audit, tx, actor, p.on ? "attendance.meetingsOn" : "attendance.meetingsOff", row._id, { title: row.title, ...(reason ? { reason } : {}) }));
+      return switchMeetings(row, p.on, actor.name);
+    }
     throw new DomainError("NOT_IMPLEMENTED", "This action is not available.");
   }
 
@@ -903,5 +938,6 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
     runDueSyncs,
     syncSession,
     computeRecords,
+    switchMeetings,
   };
 }

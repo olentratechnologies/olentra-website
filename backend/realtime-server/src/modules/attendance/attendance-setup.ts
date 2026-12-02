@@ -188,6 +188,7 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
     timezone: row.timezone, days: row.days || [], eligibility: row.eligibility || { batches: [], schedules: [] }, policy: row.policy, active: Boolean(row.active),
     zoomCheck: row.zoomCheck || null, lastRegistrationSync: row.lastRegistrationSync || null, updatedAt: iso(row.updatedAt), updatedBy: row.updatedBy || "",
     autoDecisions: Boolean(row.autoDecisions), autoDecisionsChangedAt: row.autoDecisionsChangedAt || null, autoDecisionsChangedBy: row.autoDecisionsChangedBy || null,
+    activeChangedAt: row.activeChangedAt || null, activeChangedBy: row.activeChangedBy || null,
     audience: row.audience === "test" ? "test" : "real",
   });
   function requireZoom() {
@@ -373,13 +374,17 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
       // One Zoom meeting belongs to one attendance meeting, so real and test joins never mix.
       const sameMeeting = await series.findOne({ zoomMeetingId: values.zoomMeetingId, ...(text(p.id) ? { _id: { $ne: text(p.id) } } : {}) }, { projection: { title: 1 } });
       if (sameMeeting) throw new DomainError("CONFLICT", `This Zoom meeting is already used by “${sameMeeting.title}”. Use a separate Zoom meeting.`);
-      return transact(key, actor, { method, params: p }, async session => {
+      // Turning meetings on or off here works like the meetings switch (today's meeting, paused days).
+      const before = text(p.id) ? await find() : null;
+      const switched = Boolean(before) && Boolean(before!.active) !== values.active;
+      const saved = await transact(key, actor, { method, params: p }, async session => {
         if (text(p.id)) {
           const row = await find(session);
           const changedMeeting = row.zoomMeetingId !== values.zoomMeetingId;
-          await series.updateOne({ _id: row._id }, { $set: { ...values, ...(changedMeeting ? { zoomCheck: null } : {}), updatedAt: nowIso, updatedBy: actor.name } }, { session });
+          await series.updateOne({ _id: row._id }, { $set: { ...values, active: Boolean(row.active), ...(changedMeeting ? { zoomCheck: null } : {}), updatedAt: nowIso, updatedBy: actor.name } }, { session });
           await auditDecision(audit, session, actor, "attendance.seriesSaved", row._id, { title: values.title, zoomMeetingId: values.zoomMeetingId });
-          return shapeSeries({ ...row, ...values, updatedAt: nowIso, updatedBy: actor.name });
+          if (switched) await auditDecision(audit, session, actor, values.active ? "attendance.meetingsOn" : "attendance.meetingsOff", row._id, { title: values.title });
+          return shapeSeries({ ...row, ...values, active: Boolean(row.active), updatedAt: nowIso, updatedBy: actor.name });
         }
         // A meeting added in Test mode is a test meeting: test accounts only.
         const row: Row = { _id: `ATS-${randomUUID()}`, ...values, ...(dataScope(p, actor) === "test" ? { audience: "test" } : {}), createdAt: nowIso, createdBy: actor.name, updatedAt: nowIso, updatedBy: actor.name };
@@ -387,6 +392,9 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
         await auditDecision(audit, session, actor, "attendance.seriesCreated", row._id, { title: values.title, zoomMeetingId: values.zoomMeetingId });
         return shapeSeries(row);
       });
+      if (!switched) return saved;
+      await records.switchMeetings(before!, values.active, actor.name);
+      return shapeSeries((await series.findOne({ _id: before!._id }))!);
     }
     if (method === "attendance.series.check") {
       const row = await find();

@@ -433,3 +433,42 @@ test("a paused meeting disappears from the portal and records nothing", async ()
   expect(w.store.collection("test_attendance_sessions").rows.map(item => item.date)).toEqual(["2026-12-07"]);
   expect(w.store.collection("test_zoom_webhook_events").rows.every(item => item.status === "ignored")).toBe(true);
 });
+
+test("the meetings switch: off cancels today's meeting and pauses everything; on never counts the days it was off", async () => {
+  const w = world();
+  const series = await w.createSeries();
+  const dates = () => w.store.collection("test_attendance_sessions").rows.map(item => `${item.date} ${item.status}`).sort();
+  const peek = () => w.domain.execute("attendance.mine", { peek: true }, internOf("ana"), "");
+  const flip = (on: boolean, at: string) => { w.setClock(at); return w.domain.execute("attendance.series.switch", { id: series.id, on }, admin, key()); };
+
+  // 08:30 IST: today's meeting is planned. 09:00: meetings are turned off before anyone joins.
+  await w.tick("2026-12-07T03:00:00Z");
+  expect((await peek()).meetings).toHaveLength(1);
+  expect(await flip(false, "2026-12-07T03:30:00Z")).toEqual({ on: false, cancelled: 1, restored: 0 });
+  expect(w.session()).toMatchObject({ status: "Cancelled", cancel: { paused: true, reason: "Meetings were turned off." } });
+  expect(await peek()).toEqual({ meetings: [], hasAttendance: false });
+
+  // Two days off: nothing is planned.
+  await w.tick("2026-12-08T04:00:00Z");
+  await w.tick("2026-12-09T04:00:00Z");
+  expect(dates()).toEqual(["2026-12-07 Cancelled"]);
+
+  // On again at 09:00 on the 10th: only that day's meeting. The 8th and 9th are never looked back at.
+  expect(await flip(true, "2026-12-10T03:30:00Z")).toEqual({ on: true, cancelled: 0, restored: 0 });
+  await w.tick("2026-12-10T03:31:00Z");
+  expect(dates()).toEqual(["2026-12-07 Cancelled", "2026-12-10 Scheduled"]);
+  expect((await peek()).meetings).toHaveLength(1);
+
+  // Off and on again before it starts: the same meeting comes back; the 7th stays cancelled.
+  expect(await flip(false, "2026-12-10T04:00:00Z")).toEqual({ on: false, cancelled: 1, restored: 0 });
+  expect(await flip(true, "2026-12-10T04:10:00Z")).toEqual({ on: true, cancelled: 0, restored: 1 });
+  expect(dates()).toEqual(["2026-12-07 Cancelled", "2026-12-10 Scheduled"]);
+
+  // The Edit form's Active box works the same way, and every change is audited.
+  const form = { title: "Daily stand-up", zoomMeetingId: MEETING, startTime: "10:00", durationMinutes: 30, days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] };
+  w.setClock("2026-12-10T04:15:00Z");
+  expect(await w.domain.execute("attendance.series.save", { id: series.id, ...form, active: false }, admin, key())).toMatchObject({ active: false, activeChangedBy: "Admin" });
+  expect(dates()).toEqual(["2026-12-07 Cancelled", "2026-12-10 Cancelled"]);
+  expect(await w.domain.execute("attendance.series.save", { id: series.id, ...form, active: false, title: "Stand-up" }, admin, key())).toMatchObject({ active: false, title: "Stand-up" });
+  expect(w.store.collection("test_staff_audit").rows.map(row => row.action).filter(action => action.startsWith("attendance.meetings"))).toEqual(["attendance.meetingsOff", "attendance.meetingsOn", "attendance.meetingsOff", "attendance.meetingsOn", "attendance.meetingsOff"]);
+});

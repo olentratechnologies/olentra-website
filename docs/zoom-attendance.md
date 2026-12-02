@@ -54,6 +54,26 @@ Each meeting has **Automatic Present / Late / Absent**, which is **off** by defa
 
 Turn it on (a reason is required, and the change is audited) only after a test meeting proves that interns are matched by registrant ID. See the go-live checklist below.
 
+### Meetings switch (on / off)
+
+Each meeting has a **Meetings** switch under its title on the Attendance page. Use it to stop meetings for a while (for example a week without stand-ups).
+
+**Off** means nothing is scheduled until an admin turns it on again:
+
+- Interns don't see the meeting card, its join link or the Attendance menu (the menu stays if they already have attendance history).
+- No meeting day is created, no attendance is taken, and nobody is marked absent. Joins in Zoom while it's off are kept but ignored.
+- New interns aren't registered with Zoom.
+- Today's meeting is cancelled if nobody has joined it yet. One already running finishes and counts.
+- **The Zoom meeting isn't changed.** It still exists in Zoom and in interns' calendar invites. To remove days in Zoom too, delete those occurrences in Zoom (the matching days show as cancelled).
+
+**On** again:
+
+- Only meetings that start from that moment count. The days it was off are never looked back at, so they can't turn into absences.
+- If the switch cancelled today's meeting and it hasn't started yet, it comes back.
+- New interns are registered within the hour.
+
+Every change is in the activity log (Attendance), with an optional note. The meeting's **Edit** form no longer has an Active box; this switch replaces it.
+
 ## Setup
 
 ### 1. Zoom app (Zoom App Marketplace, as the account owner or an admin)

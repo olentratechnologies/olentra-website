@@ -185,6 +185,98 @@
 .readiness[data-ready="true"] > svg {
   color: var(--ad-success, #159c75);
 }
+.meetingSwitch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid color-mix(in srgb, var(--ad-success, #159c75) 40%, transparent);
+  border-radius: 12px;
+  background: var(--ad-success-bg, #e7f7f0);
+  font-size: 13px;
+  color: var(--ad-text, #10203f);
+}
+.meetingSwitch > svg {
+  flex: none;
+  color: var(--ad-success, #159c75);
+}
+.meetingSwitch > div {
+  flex: 1 1 300px;
+  display: grid;
+  gap: 4px;
+}
+.meetingSwitch strong {
+  font-size: 15px;
+}
+.meetingSwitch small {
+  color: var(--ad-subtle, #6c84aa);
+}
+.meetingSwitch[data-on="false"] {
+  border-color: var(--ad-border-strong, #c4d4f2);
+  background: var(--ad-panel-soft, var(--ad-panel, #f4f7fd));
+}
+.meetingSwitch[data-on="false"] > svg {
+  color: var(--ad-muted, #385781);
+}
+.switchButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 38px;
+  padding: 0 12px 0 14px;
+  border: 1px solid var(--ad-border, #dce7fb);
+  border-radius: 999px;
+  background: var(--ad-panel, #fff);
+  color: var(--ad-muted, #385781);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.switchButton i {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--ad-border-strong, #c4d4f2);
+  transition: background 0.2s ease;
+}
+.switchButton i::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgb(16 32 63 / 0.25);
+  transition: transform 0.2s ease;
+}
+.switchButton[data-on="true"] {
+  color: var(--ad-success, #159c75);
+}
+.switchButton[data-on="true"] i {
+  background: var(--ad-success, #159c75);
+}
+.switchButton[data-on="true"] i::after {
+  transform: translateX(16px);
+}
+.switchButton:focus-visible {
+  outline: 2px solid var(--ad-blue, #2563eb);
+  outline-offset: 2px;
+}
+.switchButton:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+@media (prefers-reduced-motion: reduce) {
+  .switchButton i,
+  .switchButton i::after {
+    transition: none;
+  }
+}
 .notice {
   display: flex;
   gap: 8px;
