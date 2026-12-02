@@ -18,23 +18,25 @@ const STORAGE_KEY = "olentra.careers.deadlineTab";
 /**
  * True once the deadline has passed. Uses a single timer (not a per-second
  * tick) so the large landing component re-renders only at the moment it closes.
+ * After hydration the answer is worked out during render, so the render that first
+ * receives a past deadline already knows it's closed; setting it from an effect left
+ * one render where the application form flashed up before "We're reviewing applications".
+ * Before hydration it's false, matching the server-rendered page.
  */
 export function useDeadlineClosed(deadline) {
   const time = deadlineTime(deadline);
-  const [closed, setClosed] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
+  const [tick, setTick] = useState(0);
+  useEffect(() => { setHydrated(true); }, []);
   useEffect(() => {
-    if (time === null) { setClosed(false); return undefined; }
-    let timer;
-    const check = () => {
-      const left = time - Date.now();
-      if (left <= 0) { setClosed(true); return; }
-      setClosed(false);
-      timer = setTimeout(check, Math.min(left + 50, MAX_TIMEOUT));
-    };
-    check();
+    if (time === null) return undefined;
+    const left = time - Date.now();
+    if (left <= 0) return undefined;
+    // Re-render when the deadline passes (or re-arm, for a deadline beyond setTimeout's range).
+    const timer = setTimeout(() => setTick((n) => n + 1), Math.min(left + 50, MAX_TIMEOUT));
     return () => clearTimeout(timer);
-  }, [time]);
-  return closed;
+  }, [time, tick]);
+  return hydrated && time !== null && time <= Date.now();
 }
 
 function readSaved() {

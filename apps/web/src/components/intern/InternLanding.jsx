@@ -1158,7 +1158,8 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
             >
               <LaunchAnimation />
             </aside>
-          </div> : inviteMode ? featuresReady && <div className={styles.applicationClosed} id="internship-application" role="status">
+          </div> : !ready ? featuresReady && <div id="internship-application"><LoadingIndicator label="Checking applications…" /></div> /* the first snapshot isn't in yet, so "unavailable" or "being updated" would be a guess */
+          : inviteMode ? featuresReady && <div className={styles.applicationClosed} id="internship-application" role="status">
             <h2>The application form isn't available right now</h2>
             <p>{!connected ? "The internship service is unavailable. Please try again shortly. Your invite link still works." : "The application form is being updated. Please try again shortly. Your invite link still works."}</p>
           </div> : featuresReady && reviewing ? <ApplicationsUnderReview deadline={deadlineClosed ? deadlineTime(data.settings.applicationDeadline) : null} portal={features.portal} contactEmail={page.contactEmail} /> : featuresReady && <div className={styles.applicationClosed} id="internship-application" role="status">
