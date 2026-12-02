@@ -131,7 +131,7 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null 
   // The server renders the cards from the catalog; the live snapshot then takes over fee, stipend and the switch.
   const catalog = useRoleCatalog(initialCatalog);
   const internshipDuration = (data.settings.duration || catalog?.settings?.duration || opportunities.duration || INTERNSHIP_OPPORTUNITIES.duration).replace(/\bcalendar\s+/gi, "").trim();
-  const cardPrograms = useMemo(() => data.programs.length ? data.programs : (catalog?.roles || []).map(({ id, name, fee, stipend, enabled, order }) => ({ id, name, fee, stipend, enabled, order, status: "published" })), [data.programs, catalog]);
+  const cardPrograms = useMemo(() => data.programs.length ? data.programs : (catalog?.roles || []).map(({ id, name, fee, stipend, enabled, order, duration, schedules }) => ({ id, name, fee, stipend, enabled, order, duration, schedules, status: "published" })), [data.programs, catalog]);
   const roles = useMemo(() => rolesForPrograms(cardPrograms, catalog?.roles), [cardPrograms, catalog]);
   const visibleRoles = roles.filter((role) => matchesCompensationMode(role.program, data.programs.length ? data.settings.compensationMode : catalog?.settings?.compensationMode));
   const availablePrograms = useMemo(() => data.programs.filter((program) => inviteMode ? isProgramOpenToInvite(program, data.settings) : isProgramAvailable(program, data.settings)), [data.programs, data.settings, inviteMode]);
@@ -156,7 +156,11 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null 
   const [draftReady, setDraftReady] = useState(false);
   const selectedTrack = resolveProgramSelection(trackChoice, availableTrackIds);
   // The chosen role decides which profile links are required, optional or hidden.
-  const formModes = roles.find((role) => role.id === selectedTrack)?.content.form || DEFAULT_FORM_MODES;
+  const selectedRole = roles.find((role) => role.id === selectedTrack);
+  const formModes = selectedRole?.content.form || DEFAULT_FORM_MODES;
+  // A role can offer only one schedule; the choices follow the chosen role.
+  const roleSchedules = selectedRole?.program.schedules?.length ? selectedRole.program.schedules : null;
+  const scheduleOptions = (opportunities.schedules || []).filter((schedule) => !roleSchedules || roleSchedules.includes(schedule.id));
   const [previewComplete, setPreviewComplete] = useState(false);
   const [launchPhase, setLaunchPhase] = useState("idle");
   const [showValidation, setShowValidation] = useState(false);
@@ -196,6 +200,12 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null 
   }, [canApply]);
   // Save controlled choices after rendering, including restored answers.
   useEffect(() => { if (draftReady) saveDraft(); }, [draftReady, trackChoice, scheduleChoice]);
+  // A schedule the chosen role doesn't offer is cleared (or set, when it offers just one).
+  useEffect(() => {
+    if (!roleSchedules) return;
+    if (roleSchedules.length === 1 && scheduleChoice !== roleSchedules[0]) setScheduleChoice(roleSchedules[0]);
+    else if (scheduleChoice && !roleSchedules.includes(scheduleChoice)) setScheduleChoice("");
+  }, [roleSchedules, scheduleChoice]);
   function saveDraft() {
     const form = formRef.current;
     if (!form) return;
@@ -624,7 +634,7 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null 
                 content={role.content}
                 program={role.program}
                 media={catalog?.media}
-                duration={internshipDuration}
+                duration={(role.program.duration || internshipDuration).replace(/\bcalendar\s+/gi, "")}
                 showApply={canApply && availableTrackIds.includes(role.id)}
                 detailsHref={features["careers.roles"] ? `/careers/intern/${role.id}` : undefined}
                 onApply={(event) => applyForTrack(event, role.id)}
@@ -865,7 +875,7 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null 
                     <fieldset className={styles.scheduleField}>
                       <legend>Schedule <span>*</span></legend>
                       <div className={styles.scheduleOptions}>
-                        {opportunities.schedules.map((schedule) => (
+                        {scheduleOptions.map((schedule) => (
                           <label className={styles.scheduleOption} key={schedule.id}>
                             <input type="radio" name="schedule" value={schedule.id} checked={scheduleChoice === schedule.id} onChange={(event) => setScheduleChoice(event.target.value)} required />
                             <span>{schedule.label}</span>

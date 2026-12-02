@@ -238,12 +238,15 @@ export function ApplicantWorkflow({ applicationId }) {
     const fallback = [...OPEN_FOR_OPTIONS].reverse().find(days => days <= longestWindow) || 1;
     setOfferForm(previous => ({ ...previous, expiresInDays: fallback }));
   }, [offerForm.startOn, offerForm.expiresInDays, longestWindow]);
+  // A role's own length, when it has one, is what its offers use (the server checks the same).
+  const roleDurationSpec=data.programs.find(program=>program.id===application?.programId)?.durationSpec||null;
+  const offerDuration=roleDurationSpec||data.settings.durationSpec||data.settings.duration;
   const [durationException,setDurationException]=useState(false);
   const [exceptionQuantity,setExceptionQuantity]=useState(1),[exceptionUnit,setExceptionUnit]=useState("months"),[exceptionReason,setExceptionReason]=useState("");
   useEffect(()=>{
     setOfferPreview(null);
-    setOfferForm(previous=>{let endOn="";try{endOn=completionDate(previous.startOn,durationException?{quantity:Number(exceptionQuantity),unit:exceptionUnit}:data.settings.durationSpec||data.settings.duration);}catch{}return {...previous,endOn};});
-  },[offerForm.startOn,offerForm.expiresInDays,data.settings.durationSpec,data.settings.duration,data.settings.scheduleRevision,durationException,exceptionQuantity,exceptionUnit,exceptionReason]);
+    setOfferForm(previous=>{let endOn="";try{endOn=completionDate(previous.startOn,durationException?{quantity:Number(exceptionQuantity),unit:exceptionUnit}:offerDuration);}catch{}return {...previous,endOn};});
+  },[offerForm.startOn,offerForm.expiresInDays,JSON.stringify(offerDuration),data.settings.scheduleRevision,durationException,exceptionQuantity,exceptionUnit,exceptionReason]);
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   useEffect(() => {
@@ -465,6 +468,7 @@ export function ApplicantWorkflow({ applicationId }) {
               mode="instant"
               application={application}
               settings={data.settings}
+              data={data}
               maxStipend={data.programs.find((program) => program.id === application?.programId)?.stipend ?? 0}
               commands={commands}
               notify={notify}
@@ -473,6 +477,7 @@ export function ApplicantWorkflow({ applicationId }) {
             <DirectEnrolForm
               application={application}
               settings={data.settings}
+              data={data}
               maxStipend={data.programs.find((program) => program.id === application?.programId)?.stipend ?? 0}
               commands={commands}
               notify={notify}
@@ -553,7 +558,7 @@ export function ApplicantWorkflow({ applicationId }) {
               </div>
               <label><input type="checkbox" checked={durationException} onChange={event=>setDurationException(event.target.checked)}/>Use a duration exception for this student</label>
               {durationException&&<div className={styles.formGrid}><label>Duration quantity<input type="number" min="1" step="1" required value={exceptionQuantity} onChange={event=>setExceptionQuantity(event.target.value)}/></label><label>Unit<select value={exceptionUnit} onChange={event=>setExceptionUnit(event.target.value)}><option value="months">Calendar months</option><option value="weeks">Weeks</option><option value="days">Days</option></select></label><label>Reason for exception<textarea required value={exceptionReason} onChange={event=>setExceptionReason(event.target.value)}/></label></div>}
-              <p id="calculated-offer-dates">Duration: {durationLabel(data.settings.durationSpec||data.settings.duration)}. Completion is calculated from the program settings.</p>
+              <p id="calculated-offer-dates">Duration: {durationLabel(offerDuration)}. Completion is calculated from the program settings.</p>
               {offerPreview && <div role="status"><strong>Confirm the schedule before sending</strong><p>{offerPreview.durationLabel} · {displayDate(offerPreview.startOn)} to {displayDate(offerPreview.endOn)}</p><p>Application originally recorded: {application.duration || "Not recorded"}. This offer uses the current configured duration.</p>{offerPreview.expiresOn && <p>Respond by {formatDeadline(offerPreview.expiresOn)}.</p>}</div>}
               <div className={styles.formActions}>
                 <Button type="submit" disabled={busy || startTooSoon}>

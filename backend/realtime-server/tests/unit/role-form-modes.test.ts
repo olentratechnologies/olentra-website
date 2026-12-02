@@ -4,7 +4,7 @@ import { createInternshipDomain } from "../../src/app/command-dispatcher";
 const base = { name: "Test Candidate", email: "candidate@example.test", programId: "sales-intern", schedule: "part_time", resumeAttachmentId: "resume", resumeAccessToken: "resume-token" };
 
 /** A role whose published application form uses `form`; everything else is open and valid. */
-function fixture(form?: Record<string, string>) {
+function fixture(form?: Record<string, string>, terms?: Record<string, unknown>) {
   let application: any = null;
   const commands = new Map<string, any>();
   const collection = (name: string) => ({
@@ -12,7 +12,7 @@ function fixture(form?: Record<string, string>) {
     findOne: async (filter: any) => {
       if (name === "test_applications") return filter?._id ? application : null;
       if (name === "test_commands") return commands.get(filter._id) || null;
-      if (name === "test_programs") return { _id: "sales-intern", status: "published", enabled: true, fee: 0, stipend: 0, name: "Sales Intern" };
+      if (name === "test_programs") return { _id: "sales-intern", status: "published", enabled: true, fee: 0, stipend: 0, name: "Sales Intern", ...(terms ? { terms } : {}) };
       if (name === "test_program_content") return form ? { _id: "sales-intern", published: { form } } : null;
       if (name === "test_settings") return { programEnabled: true, compensationMode: "both", applicationAlerts: false };
       if (name === "test_files") return { _id: "resume" };
@@ -49,4 +49,11 @@ test("an optional LinkedIn may be left out but must be a LinkedIn link when give
   await expect(f.submit({ videoUrl: "https://youtu.be/x", linkedin: "https://example.com/me" })).rejects.toThrow("LinkedIn");
   expect((await f.submit({ videoUrl: "https://youtu.be/x" })).received).toBe(true);
   expect(f.stored()).toMatchObject({ videoUrl: "https://youtu.be/x", linkedin: "", github: "" });
+});
+
+test("a role can offer one schedule and set its own duration", async () => {
+  const f = fixture(undefined, { schedules: ["full_time"], durationSpec: { quantity: 3, unit: "months" } });
+  await expect(f.submit({ linkedin: "https://www.linkedin.com/in/test" })).rejects.toThrow("full-time only");
+  expect((await f.submit({ linkedin: "https://www.linkedin.com/in/test", schedule: "full_time" })).received).toBe(true);
+  expect(f.stored()).toMatchObject({ schedule: "full_time", duration: "3 calendar months" });
 });

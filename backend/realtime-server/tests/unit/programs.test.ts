@@ -220,3 +220,19 @@ test("a program row without a status predates roles and counts as published", ()
   expect(isTrackEnabled({ enabled: true, fee: 0, stipend: 0, status: "draft" }, "both")).toBe(false);
   expect(isTrackEnabled({ enabled: true, fee: 0, stipend: 0, status: "archived" }, "both")).toBe(false);
 });
+
+test("a role's own duration and schedules are set at once, checked and audited", async () => {
+  const { store, run, seedRoles, editor, publisher } = setup();
+  await seedRoles();
+  await rejects(run("program.setTerms", { id: "software-engineer", duration: "3 months" }, editor), "FORBIDDEN");
+  await rejects(run("program.setTerms", { id: "software-engineer", duration: "a while" }, publisher), "INVALID_REQUEST", /days, weeks/);
+  await rejects(run("program.setTerms", { id: "software-engineer", schedules: ["weekends"] }, publisher), "INVALID_REQUEST", /Part-time/);
+  const set = await run("program.setTerms", { id: "software-engineer", duration: "3 months", schedules: ["full_time"] }, publisher);
+  expect(set.terms).toMatchObject({ duration: "3 calendar months", schedules: ["full_time"] });
+  const publicRole = ((await run("intern.public", {})) as any).programs[0];
+  expect(publicRole).toMatchObject({ duration: "3 calendar months", schedules: ["full_time"] });
+  // Both schedules is the same as no restriction; no duration means the shared one.
+  const cleared = await run("program.setTerms", { id: "software-engineer", duration: "", schedules: ["full_time", "part_time"] }, publisher);
+  expect(cleared.terms).toMatchObject({ duration: null, schedules: [] });
+  expect(store.collection("test_staff_audit").rows.filter(row => row.action === "program.termsSet")).toHaveLength(2);
+});

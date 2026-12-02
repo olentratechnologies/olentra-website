@@ -14,6 +14,9 @@ export default function OfferScheduleRevision({ application, offer, admin = fals
   const earliestStart=earliestStartDate(today,leadDays),longestWindow=movesStart?maxOpenDays(startOn,today,leadDays):30,startTooSoon=movesStart&&startOn<earliestStart;
   useEffect(()=>{let live=true;commands.listOfferVersions(application.id).then(result=>{if(live&&result.ok)setVersions(result.data);});return()=>{live=false;};},[commands,application.id,offer.revision,offer.currentVersion,offer.latestVersion]);
   const pending=offer.pendingRevision, expired=pending?.expiresOn&&Date.parse(pending.expiresOn)<=Date.now();
+  // The role's own length, when it has one, is what its offers are checked against.
+  const roleSpec=(data.programs||[]).find(program=>program.id===application.programId)?.durationSpec;
+  const durationConfig=roleSpec?{durationSpec:roleSpec}:data.settings;
   async function run(task){setBusy(true);setError('');try{const result=await task();if(!result.ok){setError(result.error||'Unable to update this offer.');return false;}notify('Offer schedule updated.');return result.data;}catch(e){setError(e.message||'Unable to update this offer.');return false;}finally{setBusy(false);}}
   async function propose(event){event.preventDefault();if(busy)return;
     const input={applicationId:application.id,revising:true,startOn,reason,expiresInDays:Number(days),...(override?{durationOverride:{quantity:Number(quantity),unit}}:{})};
@@ -26,7 +29,7 @@ export default function OfferScheduleRevision({ application, offer, admin = fals
     <h3>{offer.status==='Accepted'?'Confirmed internship schedule':'Offered internship schedule'}</h3>
     <dl className={styles.grid}><div><dt>Duration</dt><dd>{effectiveDuration}</dd></div><div><dt>Start date</dt><dd>{displayDate(offer.startOn)}</dd></div><div><dt>Completion date</dt><dd>{displayDate(offer.endOn)}</dd></div></dl>
     <p>Offer version {offer.currentVersion||1}. Dates include the start and completion day. Onboarding approval does not change your scheduled start date.</p>
-    {admin&&scheduleMismatch(offer,data.settings)&&<p className={styles.warning}>Schedule review required: this offer differs from the current program duration ({durationLabel(data.settings.durationSpec||data.settings.duration)}). Existing terms have not been changed.</p>}
+    {admin&&scheduleMismatch(offer,durationConfig)&&<p className={styles.warning}>Schedule review required: this offer differs from the current program duration ({durationLabel(durationConfig.durationSpec||durationConfig.duration)}). Existing terms have not been changed.</p>}
     {pending&&<div className={styles.revision}>
       <h4>{expired?'Schedule revision deadline passed':'Schedule revision awaiting your decision'}</h4>
       <p>The current accepted schedule remains effective until this revision is accepted.</p>

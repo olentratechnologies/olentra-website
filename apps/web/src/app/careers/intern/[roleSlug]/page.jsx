@@ -64,7 +64,7 @@ export default async function RoleRoute({ params, searchParams }) {
       {!preview && <JsonLd data={breadcrumbSchema([{ name: "Internships", path: "/careers/intern" }, { name: role.content.name, path: `/careers/intern/${role.id}` }])} />}
       {posting && <JsonLd data={posting} />}
       {faq && !preview && <JsonLd data={faq} />}
-      <RolePage role={role} media={media} duration={durationOf(settings)} open={open} preview={preview} />
+      <RolePage role={role} media={media} duration={durationOf({ duration: role.duration || settings?.duration })} open={open} preview={preview} />
       <Footer />
     </div>
   );

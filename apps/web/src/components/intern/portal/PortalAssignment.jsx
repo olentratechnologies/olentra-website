@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Markdown from "react-markdown";
-import { CheckCircle2, ClipboardList, Clock3, Github, Globe, PlayCircle, Send } from "lucide-react";
+import { CheckCircle2, ClipboardList, Clock3, FileText, Github, Globe, Link2, PlayCircle, Send } from "lucide-react";
+import { DEFAULT_CHECKLIST, DEFAULT_DELIVERABLES } from "@/lib/intern/assessment-config.mjs";
 import { useInternship } from "@/components/intern/InternshipProvider";
 import { useInternQuery } from "@/components/intern/useInternQuery";
 import { Button, EmptyState, ErrorMessage, Heading, Loading, Notice, Panel, useAction } from "./PortalUI";
@@ -37,15 +38,14 @@ function Countdown({ dueAt, handedIn = false }) {
   );
 }
 
-const CHECKLIST = [
-  "Next.js frontend with a 3D scene",
-  "Bun + Elysia backend",
-  "Contact form sends a real email over SMTP (app password)",
-  "No passwords or secrets in the repository",
-  "Deployed and working, including the contact form",
-  "Public GitHub repo with a README",
-  "Video walkthrough (5–10 min) with view access",
-];
+/** How each kind of hand-in item looks in the form. */
+const FIELD = {
+  video: { icon: PlayCircle, placeholder: "https://www.loom.com/share/… or YouTube (unlisted) / Google Drive" },
+  website: { icon: Globe, placeholder: "https://your-site.vercel.app" },
+  github: { icon: Github, placeholder: "https://github.com/your-name/your-repo" },
+  link: { icon: Link2, placeholder: "https://…" },
+  text: { icon: FileText, placeholder: "" },
+};
 
 /** The intern's Day-1 assignment: brief, countdown and the three-link hand-in. */
 export default function PortalAssignment() {
@@ -60,7 +60,10 @@ export default function PortalAssignment() {
   const [checked, setChecked] = useState(() => new Set());
   const [saved, setSaved] = useState(false);
   const submission = assessment?.submission;
-  const values = form || { videoUrl: submission?.videoUrl || "", liveUrl: submission?.liveUrl || "", repoUrl: submission?.repoUrl || "", notes: submission?.notes || "" };
+  // What this assignment asks for (older assignments: the original three links).
+  const deliverables = assessment?.deliverables?.length ? assessment.deliverables : DEFAULT_DELIVERABLES;
+  const checklist = Array.isArray(assessment?.checklist) ? assessment.checklist : DEFAULT_CHECKLIST;
+  const values = form || Object.fromEntries([...deliverables.map((item) => [item.id, submission?.[item.id] || ""]), ["notes", submission?.notes || ""]]);
 
   if (!ready || !handbook.settled || (query.loading && !query.data)) return <Loading />;
   if (query.error && !query.data) return <Panel><ErrorMessage>{typeof query.error === "string" ? query.error : "We couldn’t load your assignment. Refresh to try again."}</ErrorMessage></Panel>;
@@ -91,7 +94,7 @@ export default function PortalAssignment() {
 
   return (
     <>
-      <Heading title={assessment.title} description={`Sent ${when(assessment.sentAt)}. You have 24 hours to hand in three links.`} />
+      <Heading title={assessment.title} description={`Sent ${when(assessment.sentAt)}. You have 24 hours to hand in ${deliverables.filter((item) => item.required).length === 1 ? "your work" : `${deliverables.filter((item) => item.required).length} things`}.`} />
       {/* After handing in, the clock shows again while there's time left (for example after an extension). */}
       {!locked && (!submission || Date.parse(assessment.dueAt) > Date.now()) && <Countdown dueAt={assessment.dueAt} handedIn={Boolean(submission)} />}
       {submission && (
@@ -107,11 +110,11 @@ export default function PortalAssignment() {
           <Markdown>{assessment.brief}</Markdown>
         </Panel>
         <div className={own.side}>
-          <Panel>
+          {checklist.length > 0 && <Panel>
             <h2 className={own.sideTitle}>Before you hand in</h2>
             <p className={own.hint}>A quick self-check (just for you).</p>
             <ul className={own.checklist}>
-              {CHECKLIST.map((item) => (
+              {checklist.map((item) => (
                 <li key={item}>
                   <label>
                     <input type="checkbox" checked={checked.has(item)} onChange={() => setChecked((current) => { const next = new Set(current); if (next.has(item)) next.delete(item); else next.add(item); return next; })} />
@@ -120,21 +123,22 @@ export default function PortalAssignment() {
                 </li>
               ))}
             </ul>
-          </Panel>
+          </Panel>}
           <Panel>
             <h2 className={own.sideTitle}>{submission ? "Your hand-in" : "Hand in your work"}</h2>
             <form className={styles.form} onSubmit={submit}>
               <fieldset className={styles.fieldset} disabled={locked || action.busy}>
-                <label className={styles.field}><span className={own.label}><PlayCircle size={14} /> Video link</span>
-                  <input type="url" inputMode="url" required placeholder="https://www.loom.com/share/… or YouTube (unlisted) / Google Drive" value={values.videoUrl} onChange={set("videoUrl")} />
-                  <small className={own.hint}>Make sure anyone with the link can view it.</small>
-                </label>
-                <label className={styles.field}><span className={own.label}><Globe size={14} /> Live website link</span>
-                  <input type="url" inputMode="url" required placeholder="https://your-site.vercel.app" value={values.liveUrl} onChange={set("liveUrl")} />
-                </label>
-                <label className={styles.field}><span className={own.label}><Github size={14} /> Public GitHub repository</span>
-                  <input type="url" inputMode="url" required placeholder="https://github.com/your-name/your-repo" value={values.repoUrl} onChange={set("repoUrl")} />
-                </label>
+                {deliverables.map((item) => {
+                  const field = FIELD[item.type] || FIELD.link, Icon = field.icon;
+                  return (
+                    <label key={item.id} className={styles.field}><span className={own.label}><Icon size={14} /> {item.label}{item.required ? "" : " (optional)"}</span>
+                      {item.type === "text"
+                        ? <textarea rows={4} maxLength={3000} required={item.required} value={values[item.id] || ""} onChange={set(item.id)} />
+                        : <input type="url" inputMode="url" required={item.required} placeholder={field.placeholder} value={values[item.id] || ""} onChange={set(item.id)} />}
+                      {item.hint && <small className={own.hint}>{item.hint}</small>}
+                    </label>
+                  );
+                })}
                 <label className={styles.field}><span className={own.label}>Notes (optional)</span>
                   <textarea rows={3} maxLength={3000} placeholder="Anything we should know: test credentials, known issues, what you’d improve next…" value={values.notes} onChange={set("notes")} />
                 </label>

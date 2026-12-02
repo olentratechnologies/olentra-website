@@ -165,6 +165,34 @@ The original Software Engineer Intern content is seeded once from
   proxy, which keeps a one-minute list of published role ids (refreshed early
   for a role it hasn't seen).
 
+### Per-role assignment, screening and terms
+
+- **Day-1 assignment.** Each role can have its own (`settings/assessment:<role>`,
+  edited from the role editor's Day-1 assignment tab or Assignments › Edit
+  brief):
+  - a title and brief;
+  - what interns hand in, as items of kind video, website, GitHub repository,
+    any link or written answer;
+  - the criteria reviewers score from 1 to 5;
+  - the interns' self-check list.
+
+  Roles without their own use the default (`settings/assessment`, the original
+  3D website assignment). Each sent assignment keeps a copy of its setup, so
+  later edits never change it. Hand-ins are checked against that copy, and
+  reviews score its own criteria. The emails' `{assignmentHandIn}` placeholder
+  names the required items; for the original setup it reads exactly as before.
+- **AI resume screening.** Applications to roles other than the original one are
+  scored with a role-aware prompt (`ROLE_PROMPT_VERSION`): the role's work areas
+  and skills, plus the role's optional "What we look for" notes. The same five
+  criteria and fairness rules apply. The original role keeps the original
+  prompt and `PROMPT_VERSION` unless notes are added.
+- **Length and schedules** (`program.setTerms`, applied at once). A role can
+  set its own internship length and offer only part-time or full-time. New
+  applications record the role's length, offers use it, and an offer preview
+  goes stale when it changes. Bulk offers can't mix roles of different lengths.
+  The application deadline stays shared; close one role early with its
+  Accepting applications switch.
+
 ## Careers images
 
 The **Media library** tab under Internship roles holds role cover images and

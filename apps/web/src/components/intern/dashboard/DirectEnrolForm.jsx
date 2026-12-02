@@ -16,7 +16,9 @@ const DEFAULT_MESSAGE = "Welcome to the Olentra internship program! We’re glad
  * - "direct": the student already agreed (in person or on a call). The offer is recorded
  *   as accepted on their behalf and they become an intern at once.
  */
-export default function DirectEnrolForm({ application, settings, maxStipend, commands, notify, mode = "direct" }) {
+export default function DirectEnrolForm({ application, settings, maxStipend, commands, notify, mode = "direct", data }) {
+  // The role's own length, when it has one (the server uses the same).
+  const roleDurationSpec = (data?.programs || []).find((program) => program.id === application.programId)?.durationSpec || null;
   const instant = mode === "instant";
   const today = civilToday();
   const [startOn, setStartOn] = useState(today);
@@ -31,7 +33,7 @@ export default function DirectEnrolForm({ application, settings, maxStipend, com
   useEffect(() => { setStipend(maxStipend ?? 0); }, [maxStipend]);
   const override = exception ? { durationOverride: { quantity: Number(quantity), unit }, reason } : {};
   let endOn = "";
-  try { endOn = completionDate(startOn, exception ? { quantity: Number(quantity), unit } : settings.durationSpec || settings.duration); } catch { /* shown once a valid date is chosen */ }
+  try { endOn = completionDate(startOn, exception ? { quantity: Number(quantity), unit } : (roleDurationSpec || settings.durationSpec || settings.duration)); } catch { /* shown once a valid date is chosen */ }
 
   async function submit(event) {
     event.preventDefault();
@@ -90,7 +92,7 @@ export default function DirectEnrolForm({ application, settings, maxStipend, com
       </div>
       <label><input type="checkbox" checked={exception} onChange={event => setException(event.target.checked)} />Use a duration exception for this student</label>
       {exception && <div className={styles.formGrid}><label>Duration quantity<input type="number" min="1" step="1" required value={quantity} onChange={event => setQuantity(event.target.value)} /></label><label>Unit<select value={unit} onChange={event => setUnit(event.target.value)}><option value="months">Calendar months</option><option value="weeks">Weeks</option><option value="days">Days</option></select></label><label>Reason for exception<textarea required value={reason} onChange={event => setReason(event.target.value)} /></label></div>}
-      <p id="direct-duration" className={styles.hint}>Duration: {durationLabel(exception ? { quantity: Number(quantity), unit } : settings.durationSpec || settings.duration)}. {instant
+      <p id="direct-duration" className={styles.hint}>Duration: {durationLabel(exception ? { quantity: Number(quantity), unit } : (roleDurationSpec || settings.durationSpec || settings.duration))}. {instant
         ? `The student activates their portal from the email and must accept or decline by ${startOn ? formatDeadline(endOfDayIst(startOn)) : "the end of the start date"}. Accepting makes them an intern straight away; onboarding documents follow.`
         : "No decision deadline: the offer is recorded as accepted today, and the student uploads onboarding documents after joining."}</p>
       {preview && <div role="status"><strong>{instant ? "Confirm before sending" : "Confirm before enrolling"}</strong><p>{preview.durationLabel} · {displayDate(preview.startOn)} to {displayDate(preview.endOn)}</p>{instant && preview.expiresOn && <p>Respond by {formatDeadline(preview.expiresOn)}.</p>}</div>}

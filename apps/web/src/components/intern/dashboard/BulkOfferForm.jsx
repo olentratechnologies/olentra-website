@@ -69,7 +69,11 @@ export default function BulkOfferForm({ rows, commands, data, notify, onDone, on
   }, [people, query]);
   const earliest = earliestStartFor(kind, today, leadDays);
   const longestWindow = startOn ? maxOpenDays(startOn, today, leadDays) : 30;
-  const endOn = useMemo(() => { try { return startOn ? completionDate(startOn, settings.durationSpec || settings.duration) : ""; } catch { return ""; } }, [startOn, settings.durationSpec, settings.duration]);
+  // Roles can have their own length; one batch shares one schedule, so it must be one length.
+  const roleSpec = (row) => (data?.programs || []).find((program) => program.id === row.programId)?.durationSpec || null;
+  const mixedLengths = new Set(chosen.map((row) => JSON.stringify(roleSpec(row)))).size > 1;
+  const batchSpec = (chosen.length && roleSpec(chosen[0])) || settings.durationSpec || settings.duration;
+  const endOn = useMemo(() => { try { return startOn ? completionDate(startOn, batchSpec) : ""; } catch { return ""; } }, [startOn, batchSpec]);
   const problem = termsProblem({ kind, startOn, stipend, maxStipend, message, agreementNote, today, leadDays });
   const mixed = new Set(chosen.map((row) => row.schedule).filter(Boolean)).size > 1;
 
@@ -85,6 +89,7 @@ export default function BulkOfferForm({ rows, commands, data, notify, onDone, on
 
   async function checkAndReview() {
     if (checking || problem || !chosen.length) return;
+    if (mixedLengths) { notify("These applicants are in roles with different internship lengths. Send offers one role at a time."); return; }
     setChecking(true);
     try {
       // The schedule is the same for everyone, so one server check covers the batch.
@@ -194,6 +199,7 @@ export default function BulkOfferForm({ rows, commands, data, notify, onDone, on
               </li>
             ))}
           </ul>
+          {mixedLengths && <p className={styles.fieldError} role="alert">These applicants are in roles with different internship lengths, so they can’t share one schedule. Send offers one role at a time.</p>}
           {mixed && <p className={styles.fieldError} role="alert">This batch mixes full-time and part-time applicants. They’ll all get the same terms; to keep them apart, send from the Full-time and Part-time views separately.</p>}
         </>
       )}
@@ -218,7 +224,7 @@ export default function BulkOfferForm({ rows, commands, data, notify, onDone, on
             <input type="date" required min={earliest} value={startOn} onChange={(event) => setStartOn(event.target.value)} />
           </label>
           <p className={own.note}>
-            {endOn ? `Ends ${displayDate(endOn)} (${durationLabel(settings.durationSpec || settings.duration)}). ` : ""}
+            {endOn ? `Ends ${displayDate(endOn)} (${durationLabel(batchSpec)}). ` : ""}
             {kind === "formal" && `Students must respond by ${formatDeadline(decisionDeadline(new Date().toISOString(), Number(expiresInDays)))}, at least ${leadDays} days before the start.`}
             {kind === "instant" && `Students must accept by ${startOn ? formatDeadline(endOfDayIst(startOn)) : "the end of the start day"}.`}
             {kind === "direct" && "No decision step: they become active interns now."}

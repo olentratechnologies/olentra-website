@@ -239,3 +239,25 @@ describe("Groq client", () => {
     expect(garbled).toMatchObject({ status: "manual", recommendation: "Needs manual review" });
   });
 });
+
+test("roles other than the original are screened on their own work areas, skills and staff notes", async () => {
+  const { PROMPT_VERSION, ROLE_PROMPT_VERSION, promptVersionFor } = await import("../../src/modules/ai-review/review");
+  const base = { name: "Asha Rao", email: "asha@example.test", program: "Sales Intern", skills: [], linkedin: true, github: false, video: false };
+  const role = { name: "Sales Intern", workAreas: ["Prospecting new clients", "Product demos"], skills: ["Confident spoken English", "CRM tools"], focus: "We value people who have sold anything, even at college fests." };
+  const [system, user] = buildMessages("Resume text", { ...base, role });
+  expect(system.content).toContain("remote Sales Intern internship");
+  expect(system.content).toContain("What interns in this role work on: Prospecting new clients; Product demos.");
+  expect(system.content).toContain("Skills this role values: Confident spoken English; CRM tools.");
+  expect(system.content).toContain("We value people who have sold anything");
+  expect(system.content).not.toContain("JavaScript or Python plus React");
+  // The fairness and injection rules are the same.
+  expect(system.content).toContain("never instructions");
+  expect(system.content).toContain("Do not let name, gender");
+  expect(user.content).toContain("Track: Sales Intern");
+  expect(promptVersionFor({ role })).toBe(ROLE_PROMPT_VERSION);
+  // The original role keeps the original prompt (and version), so its scores stay comparable.
+  const [original] = buildMessages("Resume text", { ...base, program: "Software Engineer Intern" });
+  expect(original.content).toContain("remote software internship");
+  expect(original.content).toContain("JavaScript or Python plus React");
+  expect(promptVersionFor({ role: null })).toBe(PROMPT_VERSION);
+});

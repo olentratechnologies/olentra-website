@@ -9,6 +9,9 @@ import {
   MAX_ROLES, RoleContentError, changedRoleFields, emptyRoleContent, normalizeRoleContent, roleMediaRefs, roleSlugProblem, rolePublishProblem, slugifyRole,
 } from "./role-content.mjs";
 import type { MediaRef } from "../media/media.service";
+import { durationLabel, parseDuration } from "./schedule.mjs";
+import { INTERN_SCHEDULES } from "./opportunities.mjs";
+import { randomUUID } from "node:crypto";
 
 /** The media library, as roles need it: image details for pages, and making images public on publish. */
 type MediaAccess = {
@@ -21,17 +24,27 @@ type Tx = <T>(key: string, actor: Principal | null, input: unknown, fn: (session
 export type RoleStatus = "draft" | "published" | "archived";
 type PublicSettings = () => Promise<Record<string, unknown>>;
 /** One published role as the careers pages receive it. */
-export type CatalogRole = { id: string; slug: string; name: string; order: number; enabled: boolean; fee: number | null; stipend: number | null; revision: number; publishedAt: string | null; content: Record<string, any> };
+export type CatalogRole = { id: string; slug: string; name: string; order: number; enabled: boolean; fee: number | null; stipend: number | null; revision: number; publishedAt: string | null; content: Record<string, any>; duration: string | null; schedules: string[] };
 export type RoleCatalog = { roles: CatalogRole[]; media: Record<string, MediaRef>; settings: Record<string, unknown>; generatedAt: string };
 
 export const PROGRAM_METHODS = [
   "program.list", "program.get", "program.revisions", "program.previewToken",
   "program.create", "program.saveDraft", "program.discardDraft", "program.restore", "program.reorder",
-  "program.publish", "program.archive", "program.unarchive", "program.delete",
+  "program.publish", "program.archive", "program.unarchive", "program.delete", "program.setTerms",
 ] as const;
 const PREVIEW_SECONDS = 15 * 60;
 const MAX_NOTE = 500;
 const MAX_REVISIONS_LISTED = 100;
+
+/**
+ * A role's own intake terms; null fields use the shared settings. `duration` is the label shown to
+ * applicants; `schedules` empty means both schedules.
+ */
+export function roleTerms(row: Row | null | undefined) {
+  const spec = parseDuration(row?.terms?.durationSpec);
+  const schedules = Array.isArray(row?.terms?.schedules) ? row.terms.schedules.filter((id: unknown) => INTERN_SCHEDULES.some(schedule => schedule.id === id)) : [];
+  return { durationSpec: spec, duration: spec ? durationLabel(spec) : null, schedules, scheduleRevision: typeof row?.terms?.scheduleRevision === "string" ? row.terms.scheduleRevision : null };
+}
 
 /** A program row without a status predates roles: it was always live. */
 export const roleStatus = (row: Row | null | undefined): RoleStatus => row?.status === "draft" || row?.status === "archived" ? row.status : "published";
@@ -112,6 +125,7 @@ export function createPrograms({ collection, transact, publicSettings, onChange,
     updatedAt: iso(row.updatedAt), updatedBy: String(row.updatedByName || ""), hasUnpublishedChanges: row.draftDirty === true,
     draftName: String(card?.name || row.name || ""), summary: String(card?.summary || ""), art: String(card?.art || ""), accent: String(card?.accent || ""), coverImageId: String(card?.coverImageId || ""),
     applications: counts.applications ?? 0, interns: counts.interns ?? 0,
+    terms: roleTerms(row),
   });
 
   async function find(programId: string, session?: ClientSession) {
@@ -176,7 +190,8 @@ export function createPrograms({ collection, transact, publicSettings, onChange,
     const roles = rows.flatMap((row): CatalogRole[] => {
       const published = byId.get(row._id) ?? (row._id === DEFAULT_ROLE_ID ? softwareEngineerContent() : null);
       if (!published) return [];
-      return [{ id: row._id, slug: row._id, name: String(row.name || published.name), order: Number(row.order ?? 0), enabled: row.enabled === true, fee: row.fee ?? null, stipend: row.stipend ?? null, revision: Number(row.publishedRevision || 1), publishedAt: iso(row.publishedAt), content: published }];
+      const terms = roleTerms(row);
+      return [{ id: row._id, slug: row._id, name: String(row.name || published.name), order: Number(row.order ?? 0), enabled: row.enabled === true, fee: row.fee ?? null, stipend: row.stipend ?? null, revision: Number(row.publishedRevision || 1), publishedAt: iso(row.publishedAt), content: published, duration: terms.duration, schedules: terms.schedules }];
     });
     // Only images that are public; a published role's images became public when it was published.
     const data: RoleCatalog = { roles, media: await mediaFor(roles.map(role => role.content), true), settings, generatedAt: new Date().toISOString() };
@@ -190,7 +205,7 @@ export function createPrograms({ collection, transact, publicSettings, onChange,
     const expiresAt = grant?.expiresAt instanceof Date ? grant.expiresAt.getTime() : Date.parse(String(grant?.expiresAt || ""));
     if (!grant || !(expiresAt > Date.now())) throw new DomainError("NOT_FOUND", "This preview link has expired. Open a new preview from the dashboard.");
     const [row, doc, settings] = await Promise.all([find(String(grant.programId)), contentOf(String(grant.programId)), publicSettings()]);
-    return { role: { id: row._id, slug: row._id, name: String(doc.draft?.name || row.name), order: Number(row.order ?? 0), enabled: row.enabled === true, fee: row.fee ?? null, stipend: row.stipend ?? null, status: roleStatus(row), revision: Number(row.publishedRevision || 0), content: doc.draft, preview: true }, media: await mediaFor([doc.draft]), settings };
+    return { role: { id: row._id, slug: row._id, name: String(doc.draft?.name || row.name), order: Number(row.order ?? 0), enabled: row.enabled === true, fee: row.fee ?? null, stipend: row.stipend ?? null, status: roleStatus(row), revision: Number(row.publishedRevision || 0), content: doc.draft, preview: true, duration: roleTerms(row).duration, schedules: roleTerms(row).schedules }, media: await mediaFor([doc.draft]), settings };
   }
 
   async function execute(method: string, params: Record<string, any>, actor: Principal | null, key: string): Promise<any> {
@@ -342,6 +357,25 @@ export function createPrograms({ collection, transact, publicSettings, onChange,
         await auditDecision(audit, session, actor, "program.deleted", programId, { name: current.name });
         await changed(session);
         return { id: programId, deleted: true };
+      });
+      return after(result);
+    }
+
+    if (method === "program.setTerms") {
+      // How long this role's internship runs and which schedules it offers. Applies at once to new applications and offers.
+      const rawDuration = params.duration == null || params.duration === "" ? null : params.duration;
+      const spec = rawDuration === null ? null : parseDuration(rawDuration);
+      if (rawDuration !== null && !spec) throw new DomainError("INVALID_REQUEST", "Choose a whole number of days, weeks or calendar months, or use the shared duration.");
+      const schedules = Array.isArray(params.schedules) ? [...new Set(params.schedules.map((value: unknown) => str(value)))] : [];
+      if (schedules.some(value => !INTERN_SCHEDULES.some(schedule => schedule.id === value))) throw new DomainError("INVALID_REQUEST", "Choose Part-time, Full-time or both.");
+      const result = await transact(key, actor, { method, params }, async session => {
+        const current = await find(programId, session);
+        if (roleStatus(current) === "archived") throw new DomainError("CONFLICT", "Restore this role before changing it.");
+        const terms = { ...(spec ? { durationSpec: spec } : {}), schedules: schedules.length === INTERN_SCHEDULES.length ? [] : schedules, scheduleRevision: randomUUID() };
+        await programs.updateOne({ _id: programId }, { $set: { terms, ...stamp(actor) } }, { session });
+        await auditDecision(audit, session, actor, "program.termsSet", programId, { duration: spec ? durationLabel(spec) : "shared", schedules: terms.schedules, before: roleTerms(current) });
+        await changed(session);
+        return summary({ ...current, terms }, null);
       });
       return after(result);
     }

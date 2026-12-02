@@ -13,7 +13,17 @@ import { ScheduleBadge, ScheduleBanner, ScheduleEntry, useScheduleView } from ".
 import { scheduleLabel, scheduleParams } from "@/lib/intern/schedule-split.mjs";
 import common from "./pages.module.css";
 import offerStyles from "./offers.module.css";
+import AssignmentBriefEditor from "./AssignmentBriefEditor";
 import styles from "./assignments.module.css";
+
+/** The original hand-in items keep their short and long names. */
+const SHORT = { videoUrl: "Video", liveUrl: "Site", repoUrl: "Repo" };
+const LONG = { videoUrl: "Video walkthrough", liveUrl: "Live website", repoUrl: "GitHub repository" };
+const HAND_IN_ICONS = { video: PlayCircle, website: Globe, github: Github };
+/** What an intern handed in, item by item, for the assignment they were sent. */
+const handedIn = (item) => (item.deliverables || [{ id: "videoUrl", label: "Video", type: "video" }, { id: "liveUrl", label: "Live website", type: "website" }, { id: "repoUrl", label: "GitHub repository", type: "github" }])
+  .map((entry) => ({ ...entry, value: item.submission?.[entry.id] || "" }))
+  .filter((entry) => entry.value);
 
 const STATUSES = ["Not opened", "Opened", "Submitted", "Submitted late", "Missed", "Reviewed"];
 const DECISIONS = ["Qualified", "Not qualified", "On hold"];
@@ -85,8 +95,8 @@ function AssignmentsWorkspace({ view, chooseView }) {
   function exportRows() {
     const criteria = data?.criteria || [];
     exportCsv("olentra-day1-assignments.csv",
-      ["Intern", "Email", "Program", "Status", "Sent", "Due", "Opened", "Submitted", "Late", "Video", "Live website", "GitHub", "Notes", ...criteria.map((c) => c.label), "Total", "Decision", "Review notes", "Reviewed by"],
-      items.map((item) => [item.name, item.email, item.program, item.status, item.sentAt, item.dueAt, item.openedAt || "", item.submission?.submittedAt || "", item.submission?.late ? "Yes" : "", item.submission?.videoUrl || "", item.submission?.liveUrl || "", item.submission?.repoUrl || "", item.submission?.notes || "", ...criteria.map((c) => item.review?.scores?.[c.id] ?? ""), item.review?.total ?? "", item.review?.decision || "", item.review?.notes || "", item.review?.reviewerName || ""]));
+      ["Intern", "Email", "Program", "Status", "Sent", "Due", "Opened", "Submitted", "Late", "Video", "Live website", "GitHub", "Other hand-ins", "Notes", ...criteria.map((c) => c.label), "Total", "Decision", "Review notes", "Reviewed by"],
+      items.map((item) => [item.name, item.email, item.program, item.status, item.sentAt, item.dueAt, item.openedAt || "", item.submission?.submittedAt || "", item.submission?.late ? "Yes" : "", item.submission?.videoUrl || "", item.submission?.liveUrl || "", item.submission?.repoUrl || "", handedIn(item).filter((entry) => !SHORT[entry.id]).map((entry) => `${entry.label}: ${entry.value}`).join("\n"), item.submission?.notes || "", ...criteria.map((c) => item.review?.scores?.[c.id] ?? ""), item.review?.total ?? "", item.review?.decision || "", item.review?.notes || "", item.review?.reviewerName || ""]));
   }
 
   return (
@@ -156,9 +166,10 @@ function AssignmentsWorkspace({ view, chooseView }) {
                     <td>
                       {item.submission ? (
                         <div className={styles.links}>
-                          <a href={item.submission.videoUrl} target="_blank" rel="noopener noreferrer" title="Video"><PlayCircle size={15} /> Video</a>
-                          <a href={item.submission.liveUrl} target="_blank" rel="noopener noreferrer" title="Live website"><Globe size={15} /> Site</a>
-                          <a href={item.submission.repoUrl} target="_blank" rel="noopener noreferrer" title="GitHub repository"><Github size={15} /> Repo</a>
+                          {handedIn(item).filter((entry) => entry.type !== "text").map((entry) => {
+                            const Icon = HAND_IN_ICONS[entry.type] || ExternalLink;
+                            return <a key={entry.id} href={entry.value} target="_blank" rel="noopener noreferrer" title={entry.label}><Icon size={15} /> {SHORT[entry.id] || entry.label}</a>;
+                          })}
                           <small className={styles.muted}>{when(item.submission.submittedAt)}{item.submission.late ? " · late" : ""}{item.submission.version > 1 ? ` · v${item.submission.version}` : ""}</small>
                         </div>
                       ) : <span className={styles.muted}>{item.openedAt ? `Opened ${when(item.openedAt)}` : "Not opened yet"}</span>}
@@ -176,7 +187,7 @@ function AssignmentsWorkspace({ view, chooseView }) {
           </div>
         )}
       </Panel>
-      {selected && <ReviewDialog item={selected} criteria={data?.criteria || []} onClose={() => setReviewing(null)} onSaved={() => query.refresh()} now={now} />}
+      {selected && <ReviewDialog item={selected} criteria={selected.criteria || data?.criteria || []} onClose={() => setReviewing(null)} onSaved={() => query.refresh()} now={now} />}
       {editingBrief && <BriefDialog onClose={() => setEditingBrief(false)} />}
     </div>
   );
@@ -252,9 +263,12 @@ function ReviewDialog({ item, criteria, onClose, onSaved, now }) {
     <Modal open onOpenChange={(open) => { if (!open && !busy) onClose(); }} title={`Day-1 assignment: ${item.name || item.email}`} description={`${item.status} · sent ${when(item.sentAt)} · due ${when(item.dueAt)}${item.submission ? "" : ` (${timeLeft(item.dueAt, now)})`}`} className={styles.reviewModal}>
       {item.submission ? (
         <div className={styles.deliverables}>
-          <a href={item.submission.videoUrl} target="_blank" rel="noopener noreferrer"><PlayCircle size={18} /><span><strong>Video walkthrough</strong><small>{item.submission.videoUrl}</small></span><ExternalLink size={14} /></a>
-          <a href={item.submission.liveUrl} target="_blank" rel="noopener noreferrer"><Globe size={18} /><span><strong>Live website</strong><small>{item.submission.liveUrl}</small></span><ExternalLink size={14} /></a>
-          <a href={item.submission.repoUrl} target="_blank" rel="noopener noreferrer"><Github size={18} /><span><strong>GitHub repository</strong><small>{item.submission.repoUrl}</small></span><ExternalLink size={14} /></a>
+          {handedIn(item).map((entry) => {
+            const Icon = HAND_IN_ICONS[entry.type] || ExternalLink;
+            return entry.type === "text"
+              ? <p key={entry.id} className={styles.internNotes}><strong>{entry.label}:</strong> {entry.value}</p>
+              : <a key={entry.id} href={entry.value} target="_blank" rel="noopener noreferrer"><Icon size={18} /><span><strong>{LONG[entry.id] || entry.label}</strong><small>{entry.value}</small></span><ExternalLink size={14} /></a>;
+          })}
           {item.submission.notes && <p className={styles.internNotes}><strong>Intern’s notes:</strong> {item.submission.notes}</p>}
           <small className={styles.muted}>Handed in {when(item.submission.submittedAt)}{item.submission.late ? " · after the deadline" : ""}{item.submission.version > 1 ? ` · updated ${item.submission.version - 1} time${item.submission.version > 2 ? "s" : ""}` : ""}</small>
         </div>
@@ -299,48 +313,23 @@ function ReviewDialog({ item, criteria, onClose, onSaved, now }) {
   );
 }
 
-/** Edit the brief new assignments are sent with. Already-sent assignments keep the text they were sent. */
+/** Edit the assignment new interns are sent: the default, or one role's own. Already-sent assignments keep what they were sent. */
 function BriefDialog({ onClose }) {
-  const { commands, notify } = useDashboard();
-  const query = useInternQuery("assessment.brief.get", {});
-  const [title, setTitle] = useState(null);
-  const [brief, setBrief] = useState(null);
-  const [preview, setPreview] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const loaded = query.data;
-  const currentTitle = title ?? loaded?.title ?? "";
-  const currentBrief = brief ?? loaded?.brief ?? "";
-  async function save(reset = false) {
-    setBusy(true);
-    try {
-      const result = await commands.saveAssessmentBrief(reset ? { reset: true } : { title: currentTitle, brief: currentBrief });
-      if (!result.ok) { notify(typeof result.error === "string" ? result.error : "Couldn’t save the brief."); return; }
-      notify(reset ? "Brief reset to the default." : "Brief saved. New assignments will use it.");
-      await query.refresh();
-      setTitle(null); setBrief(null);
-      if (!reset) onClose();
-    } finally { setBusy(false); }
-  }
+  const { data } = useDashboard();
+  const roles = (data.programs || []).filter((program) => program.status !== "draft");
+  const [roleId, setRoleId] = useState("");
+  const role = roles.find((program) => program.id === roleId);
   return (
-    <Modal open onOpenChange={(open) => { if (!open && !busy) onClose(); }} title="Day-1 assignment brief" description="What interns see in their portal. Uses Markdown (## headings, **bold**, - lists). Assignments already sent keep the brief they were sent with." className={styles.reviewModal}>
-      <QueryStatus query={query} label="brief" />
-      {loaded && (
-        <div className={styles.briefEditor}>
-          <label>Title<input value={currentTitle} maxLength={160} onChange={(event) => setTitle(event.target.value)} /></label>
-          <div className={styles.briefTabs}>
-            <Button variant={preview ? "ghost" : "secondary"} onClick={() => setPreview(false)}>Edit</Button>
-            <Button variant={preview ? "secondary" : "ghost"} onClick={() => setPreview(true)}>Preview</Button>
-          </div>
-          {preview
-            ? <div className={styles.briefPreview}><h2>{currentTitle}</h2><Markdown>{currentBrief}</Markdown></div>
-            : <textarea value={currentBrief} rows={18} maxLength={20000} onChange={(event) => setBrief(event.target.value)} />}
-          <div className={offerStyles.reminderActions}>
-            {loaded.customized && <Button variant="ghost" onClick={() => void save(true)} disabled={busy}>Reset to default</Button>}
-            <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>
-            <Button onClick={() => void save()} disabled={busy || !currentTitle.trim() || !currentBrief.trim()}>{busy ? "Saving…" : "Save brief"}</Button>
-          </div>
-        </div>
+    <Modal open onOpenChange={(open) => { if (!open) onClose(); }} title="Day-1 assignment" description="What interns see in their portal, what they hand in and how it’s scored. Assignments already sent keep what they were sent with." className={styles.briefModal}>
+      {roles.length > 1 && (
+        <label className={styles.briefRole}>Assignment for
+          <select value={roleId} onChange={(event) => setRoleId(event.target.value)}>
+            <option value="">The default (every role without its own)</option>
+            {roles.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}
+          </select>
+        </label>
       )}
+      <AssignmentBriefEditor key={roleId || "default"} programId={roleId} roleName={role?.name} onDone={onClose} />
     </Modal>
   );
 }

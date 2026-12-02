@@ -44,3 +44,13 @@ test('declining a revision preserves accepted terms, and terminal internships ca
  expect(result.startOn).toBe(start);expect(result.emailSnapshot.startOn).toBe(start);expect(result.emailStatus).toBe('offer-revision-declined');
  f.rows.set('certificates',[{_id:'cert',applicationId:'OL-1'}]);await expect(f.service.execute('offer.revise',{applicationId:'OL-1',startOn:start,reason:'Correction',configRevision:'config1'},admin)).rejects.toMatchObject({code:'CONFLICT'});
 });
+test('a role with its own duration gets offers of that length, tied to its own revision',async()=>{
+ const f=fixture();
+ f.rows.get('programs')!.push({_id:'sales-intern',name:'Sales Intern',fee:0,stipend:5000,enabled:true,terms:{durationSpec:{quantity:3,unit:'months'},scheduleRevision:'sales-1'}});
+ f.rows.get('applications')![0].programId='sales-intern';
+ const preview=await f.service.execute('offer.preview',{applicationId:'OL-1',startOn:start},admin);
+ expect(preview.durationLabel).toBe('3 calendar months');expect(preview.endOn).toBe('2031-02-23');expect(preview.configRevision).toBe('sales-1');
+ // Changing the role's duration makes an old preview stale, like the shared setting does.
+ f.rows.get('programs')!.find((row:any)=>row._id==='sales-intern').terms.scheduleRevision='sales-2';
+ await expect(f.service.execute('offer.send',{...preview,stipend:100},admin)).rejects.toMatchObject({code:'CONFLICT'});
+});

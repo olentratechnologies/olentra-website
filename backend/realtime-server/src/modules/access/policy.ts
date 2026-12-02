@@ -30,7 +30,7 @@ export function authorizeStaff(method: string, params: Record<string, any>, acto
     "program.create": ["programs.view", "programs.edit"], "program.saveDraft": ["programs.view", "programs.edit"], "program.discardDraft": ["programs.view", "programs.edit"], "program.restore": ["programs.view", "programs.edit"], "program.reorder": ["programs.view", "programs.edit"],
     "program.publish": ["programs.view", "programs.edit", "programs.publish"], "program.archive": ["programs.view", "programs.edit", "programs.publish"], "program.unarchive": ["programs.view", "programs.edit", "programs.publish"],
     // Opening a role to applicants, and its fee and stipend, take effect immediately, like publishing.
-    "program.configure": ["programs.view", "programs.edit", "programs.publish"],
+    "program.configure": ["programs.view", "programs.edit", "programs.publish"], "program.setTerms": ["programs.view", "programs.edit", "programs.publish"],
     // Careers images (uploads go through HTTP and check media.manage there).
     "media.list": ["programs.view"], "media.update": ["programs.view", "media.manage"], "media.delete": ["programs.view", "media.manage"],
   };

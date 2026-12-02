@@ -62,7 +62,10 @@ export function createOfferSchedules(collection:any) {
       const direct=method==='offer.enrollDirect'||(method==='offer.preview'&&p.direct===true);
       // Instant offer: staff pick the start date and the offer stays open until that day ends (no lead time).
       const instant=(['offer.preview','offer.send'].includes(method)&&!p.revising&&p.route==='instant')||((method==='offer.revise'||(method==='offer.preview'&&p.revising))&&old?.status==='Sent'&&old?.route==='instant');
-      const duration=parseDuration(p.durationOverride||config?.durationSpec||config?.duration);
+      // A role's own duration (and its revision) wins over the shared one.
+      const role=await collection('programs').findOne({_id:app.programId},{...opts,projection:{terms:1}});
+      const roleSpec=parseDuration(role?.terms?.durationSpec);
+      const duration=parseDuration(p.durationOverride||roleSpec||config?.durationSpec||config?.duration);
       if(!duration)throw new DomainError('INVALID_REQUEST','Set a precise program duration in Settings before preparing an offer.');
       const reason=String(p.reason||'').trim().slice(0,2000);
       if(p.durationOverride&&!reason)throw new DomainError('INVALID_REQUEST','A duration exception requires a reason.');
@@ -74,7 +77,7 @@ export function createOfferSchedules(collection:any) {
       const leadDays=normalizeLeadDays(config?.onboardingLeadDays),expiresOn=direct?null:instant?(validStart(p.startOn)?endOfDayIst(p.startOn):null):decisionDeadline(now,days);
       const revising=method==='offer.revise'||(method==='offer.preview'&&p.revising&&old);
       if(!direct&&!instant&&(!revising||p.startOn!==old?.startOn)){const problem=offerWindowProblem({startOn:p.startOn,deadlineIso:expiresOn!,leadDays});if(problem)throw new DomainError('INVALID_REQUEST',problem);}
-      const configRevision=String(config?.scheduleRevision||config?.duration||'');
+      const configRevision=String((roleSpec&&role?.terms?.scheduleRevision)||config?.scheduleRevision||config?.duration||'');
       const preview={applicationId,startOn:p.startOn,endOn,duration,durationLabel:durationLabel(duration),configRevision,workMode:app.workMode||'remote',schedule:internScheduleLabel(app.schedule),expiresOn,leadDays,maxOpenDays:direct||instant?0:maxOpenDays(p.startOn,civilToday(),leadDays),direct,...(instant?{route:'instant'}:{})};
       if(method==='offer.preview')return preview;
       if(String(p.configRevision)!==configRevision)fail('Program duration changed or the preview is missing. Review the schedule again.');

@@ -11,6 +11,7 @@ import { Button, Modal, PageHeader, Panel, Tabs } from "./DashboardUI";
 import { hasStaffPermission } from "./staffAccess";
 import { RoleStatusChips } from "./RolesPage";
 import { MediaPicker } from "./MediaLibrary";
+import AssignmentBriefEditor from "./AssignmentBriefEditor";
 import { mediaImage } from "@/lib/intern/media-upload.mjs";
 import ReferenceArt from "../ReferenceArt";
 import RoleCard from "../RoleCard";
@@ -38,12 +39,13 @@ const TABS = [
   { id: "page", label: "Role page" },
   { id: "form", label: "Application form" },
   { id: "search", label: "Search & sharing" },
+  { id: "assignment", label: "Day-1 assignment", adminOnly: true },
   { id: "history", label: "History" },
 ];
 /** Which tab holds the field a validation message is about. */
 const tabFor = (field = "") => (/^(benefits|paidBenefits|workAreas|skills)/.test(field) ? "lists"
   : /^(description|prerequisites|faq|gallery|subtitle)/.test(field) ? "page"
-    : /^form/.test(field) ? "form" : /^seo/.test(field) ? "search" : "card");
+    : /^(form|screening)/.test(field) ? "form" : /^seo/.test(field) ? "search" : "card");
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /** One role: edit the draft, preview it as visitors see it, publish, and manage its live settings. */
@@ -208,8 +210,8 @@ function RoleWorkspace({ role, refresh }) {
       <div className={styles.layout}>
         <div className={styles.main}>
           <div className={styles.toolbar}>
-            <Tabs items={TABS.map((item) => item.id === "history" ? { ...item, count: role.revisions.length } : item)} value={tab} onChange={(value) => { setTab(value); if (value === "history") setMode("edit"); }} label="Role sections" />
-            {tab !== "history" && (
+            <Tabs items={TABS.filter((item) => !item.adminOnly || isAdmin).map((item) => item.id === "history" ? { ...item, count: role.revisions.length } : item)} value={tab} onChange={(value) => { setTab(value); if (value === "history" || value === "assignment") setMode("edit"); }} label="Role sections" />
+            {tab !== "history" && tab !== "assignment" && (
               <div className={styles.modeTabs} role="tablist" aria-label="Editor mode">
                 <button type="button" role="tab" aria-selected={mode === "edit"} onClick={() => setMode("edit")}><PenLine size={14} /> Edit</button>
                 <button type="button" role="tab" aria-selected={mode === "preview"} onClick={() => setMode("preview")}><Eye size={14} /> Preview</button>
@@ -218,6 +220,11 @@ function RoleWorkspace({ role, refresh }) {
           </div>
           {tab === "history" ? (
             <RoleHistory role={role} canRestore={canEdit} busy={busy} onRestore={(revision) => void restore(revision)} />
+          ) : tab === "assignment" ? (
+            <Panel>
+              <p className={styles.groupHint}>The task interns in this role get after accepting their offer. It saves straight away (it isn’t part of the role’s draft) and applies to assignments sent from now on.</p>
+              <AssignmentBriefEditor programId={role.id} roleName={role.name} />
+            </Panel>
           ) : mode === "preview" ? (
             <Panel>
               <p className={styles.muted}>How this card looks on the careers page{role.status === "published" ? " once you publish these changes" : " after you publish it"}. Stipend and fee are the live values.</p>
@@ -258,6 +265,7 @@ function RoleWorkspace({ role, refresh }) {
             </div>
           </Panel>
           <LiveSettings role={role} canChange={canPublish && !archived} onSaved={refresh} />
+          <RoleTerms role={role} canChange={canPublish && !archived} sharedDuration={data.settings.duration} onSaved={refresh} />
         </aside>
       </div>
       {publishing && <PublishDialog role={role} version={base.version} onClose={() => setPublishing(false)} onPublished={(saved) => { adopt(saved); void refresh(); }} />}
@@ -584,6 +592,7 @@ function PageFields({ form, set, disabled, invalid, media, onMedia }) {
 function FormFields({ form, set, disabled }) {
   const modes = form.form || {};
   const labels = { required: "Required", optional: "Optional", hidden: "Not asked" };
+  const focus = form.screening?.focus || "";
   return (
     <Panel className={styles.form}>
       <p className={styles.groupHint}>Name, email, schedule and a resume are always required. Choose what else this role asks for; the website and the server both apply it.</p>
@@ -598,6 +607,9 @@ function FormFields({ form, set, disabled }) {
           </div>
         </div>
       ))}
+      <h3 className={styles.groupTitle}>AI resume screening</h3>
+      <p className={styles.groupHint}>Resumes are scored against this role’s work areas and skills (Benefits & skills tab). Add what your team looks for; it’s used once you publish. The original Software Engineer role keeps its established scoring unless you add notes here.</p>
+      <Field label="What we look for" multiline rows={4} value={focus} max={1000} disabled={disabled} placeholder="e.g. Any selling experience counts, even at college events. Confident spoken English matters more than a business degree." onChange={(event) => set("screening")({ ...(form.screening || {}), focus: event.target.value })} />
     </Panel>
   );
 }
@@ -629,6 +641,63 @@ function SearchFields({ form, set, disabled, invalid, media, onMedia, roleId }) 
         </div>
       </div>
       {picking && <MediaPicker title="Choose a share image" selectedId={seo.ogImageId} people={false} onClose={() => setPicking(false)} onPick={(item) => { onMedia({ [item.id]: item }); update({ ogImageId: item.id }); setPicking(false); }} />}
+    </Panel>
+  );
+}
+
+/** How long this role's internship runs and which schedules it offers; the shared settings otherwise. */
+function RoleTerms({ role, canChange, sharedDuration, onSaved }) {
+  const { commands, notify } = useDashboard();
+  const terms = role.terms || {};
+  const initial = () => ({ own: Boolean(terms.durationSpec), quantity: terms.durationSpec?.quantity || 2, unit: terms.durationSpec?.unit || "months", schedules: terms.schedules?.length ? terms.schedules : ["part_time", "full_time"] });
+  const [form, setForm] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  // Follow saves made here or elsewhere.
+  useEffect(() => { setForm(initial()); }, [role.terms]);
+  const toggle = (id) => setForm((current) => ({ ...current, schedules: current.schedules.includes(id) ? current.schedules.filter((value) => value !== id) : [...current.schedules, id] }));
+  async function save(event) {
+    event.preventDefault();
+    if (!form.schedules.length) { setError("Offer at least one schedule."); return; }
+    if (form.own && (!Number.isSafeInteger(Number(form.quantity)) || Number(form.quantity) < 1)) { setError("Enter a whole number of 1 or more."); return; }
+    setBusy(true); setError("");
+    try {
+      const result = await commands.programCommand("program.setTerms", { id: role.id, duration: form.own ? `${Number(form.quantity)} ${form.unit}` : "", schedules: form.schedules });
+      if (!result.ok) { setError(result.error || "Couldn’t save."); return; }
+      notify(`${role.name}: length and schedules saved. New applications and offers use them.`);
+      await onSaved();
+    } finally { setBusy(false); }
+  }
+  return (
+    <Panel>
+      <form className={styles.form} onSubmit={(event) => void save(event)}>
+        <div>
+          <h2 className={styles.sideTitle}>Internship length and schedule</h2>
+          <p className={styles.muted}>Apply to new applications and offers straight away. Offers already sent keep their dates.</p>
+        </div>
+        <label className={styles.checkRow}>
+          <input type="checkbox" checked={!form.own} disabled={!canChange} onChange={(event) => setForm((current) => ({ ...current, own: !event.target.checked }))} />
+          Use the shared length ({String(sharedDuration || "set in Settings").replace(/\bcalendar\s+/gi, "")})
+        </label>
+        {form.own && (
+          <div className={styles.twoCol}>
+            <label className={styles.field}>Length<input type="number" min="1" step="1" value={form.quantity} disabled={!canChange} onChange={(event) => setForm((current) => ({ ...current, quantity: event.target.value }))} /></label>
+            <label className={styles.field}>Unit
+              <select value={form.unit} disabled={!canChange} onChange={(event) => setForm((current) => ({ ...current, unit: event.target.value }))}>
+                <option value="months">Calendar months</option><option value="weeks">Weeks</option><option value="days">Days</option>
+              </select>
+            </label>
+          </div>
+        )}
+        <fieldset className={`${styles.bare} ${styles.form}`}>
+          <legend className={styles.groupTitle}>Schedules offered</legend>
+          {[["part_time", "Part-time"], ["full_time", "Full-time"]].map(([id, label]) => (
+            <label key={id} className={styles.checkRow}><input type="checkbox" checked={form.schedules.includes(id)} disabled={!canChange} onChange={() => toggle(id)} /> {label}</label>
+          ))}
+        </fieldset>
+        {error && <p className={styles.error} role="alert">{error}</p>}
+        {canChange && <Button type="submit" disabled={busy}>{busy ? "Saving…" : "Save length and schedule"}</Button>}
+      </form>
     </Panel>
   );
 }

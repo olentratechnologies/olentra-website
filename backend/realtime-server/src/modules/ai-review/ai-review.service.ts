@@ -3,7 +3,8 @@ import type { ClientSession, Collection, Document } from "mongodb";
 import { DomainError } from "../../shared/errors";
 import type { Principal } from "../../shared/principal";
 import { TransientAiError } from "./groq";
-import { PROMPT_VERSION, RECOMMENDATIONS, type ApplicantContext, type ReviewOutcome } from "./review";
+import { PROMPT_VERSION, RECOMMENDATIONS, type ApplicantContext, type ReviewOutcome, type ScreeningRole } from "./review";
+import { DEFAULT_ROLE_ID } from "../programs/default-content.mjs";
 
 type Row = Document & { _id: string };
 type Tx = <T>(key: string, actor: Principal | null, input: unknown, fn: (session: ClientSession) => Promise<T>) => Promise<T>;
@@ -35,6 +36,20 @@ export type AiWorkerDeps = {
  * row carries its own lease, so a crashed run is simply picked up again.
  */
 export function createAiReviews({ collection, transact, now = Date.now }: { collection: (name: string) => Collection<Row>; transact: Tx; now?: () => number }) {
+  /**
+   * The role's own screening context (work areas, skills, staff notes), from its published content.
+   * The original role without notes keeps the original prompt, so its scores stay comparable.
+   */
+  async function screeningRole(programId: string): Promise<ScreeningRole | null> {
+    if (!programId) return null;
+    const doc = await collection("program_content").findOne({ _id: programId }, { projection: { published: 1 } });
+    const content = doc?.published;
+    if (!content) return null;
+    const focus = typeof content.screening?.focus === "string" ? content.screening.focus.trim() : "";
+    if (programId === DEFAULT_ROLE_ID && !focus) return null;
+    const strings = (value: unknown) => Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+    return { name: String(content.name || programId), workAreas: strings(content.workAreas), skills: strings(content.skills), focus };
+  }
   const queue = collection("ai_reviews"), applications = collection("applications"), files = collection("files"), events = collection("events");
   const methods = new Set(["application.aiReview", "application.aiReviewRerun", "application.aiReviewBackfill", "application.aiQueue"]);
   // A Groq rate limit applies to the whole account, so the worker pauses as a whole
@@ -109,6 +124,7 @@ export function createAiReviews({ collection, transact, now = Date.now }: { coll
           name: String(application.name || ""), email: String(application.email || ""), program: String(application.program || ""),
           skills: Array.isArray(application.skills) ? application.skills.map(String) : [],
           linkedin: Boolean(application.linkedin), github: Boolean(application.github), video: Boolean(application.hasVideo),
+          role: await screeningRole(String(application.programId || "")),
         }, progress);
         await finish(row, leaseId, outcome);
         if (outcome.status === "manual") deps.onManual?.(row._id, outcome.reason);

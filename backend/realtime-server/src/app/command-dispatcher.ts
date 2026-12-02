@@ -40,7 +40,7 @@ import { HAS_VIDEO_BACKFILL, applicationSort, hasVideoLink, videoFilter } from "
 import { createOutbox, OUTBOX_MAX_ATTEMPTS, PermanentOutboxError, type OutboxRow } from "../modules/outbox/outbox";
 import { emailProgress } from "../modules/outbox/email-progress";
 import { createRejections } from "../modules/applications/rejections";
-import { createAssessments } from "../modules/assessments/assessments";
+import { assignmentHandIn, createAssessments, handedInItems } from "../modules/assessments/assessments";
 import { createHandbooks, HANDBOOK_GATED_METHODS } from "../modules/handbooks/handbooks";
 import { createAttendanceSetup } from "../modules/attendance/attendance-setup";
 import { applicationScope, createTestDirectory, dataScope } from "../shared/test-scope";
@@ -53,7 +53,7 @@ import { statusPath } from "../modules/applications/status-path";
 import { createEmailLog } from "../modules/email-log/email-log";
 import { mentorScope } from "../modules/access/mentor-scope";
 import { migrateLegacyPrograms, PROGRAM_ID, PROGRAM_NAME } from "../modules/programs/legacy-program-migration";
-import { createPrograms, roleStatus, type RoleStatus } from "../modules/programs/programs.service";
+import { createPrograms, roleStatus, roleTerms, type RoleStatus } from "../modules/programs/programs.service";
 import { createMedia } from "../modules/media/media.service";
 import { DEFAULT_ONBOARDING_LEAD_DAYS, normalizeLeadDays } from "../modules/programs/offer-policy.mjs";
 import { backfillBatches, INITIAL_BATCH } from "../modules/programs/batch-backfill";
@@ -199,16 +199,16 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   type PublicData = {
     opportunities: typeof INTERNSHIP_OPPORTUNITIES;
     organization: { name: string; legalName: string; website: string };
-    programs: { id: string; name: string; fee: number | null; stipend: number | null; enabled: boolean; status: RoleStatus; order: number; accent: string }[];
+    programs: { id: string; name: string; fee: number | null; stipend: number | null; enabled: boolean; status: RoleStatus; order: number; accent: string; duration: string | null; durationSpec: { quantity: number; unit: string } | null; schedules: string[] }[];
     settings: { programEnabled: boolean; compensationMode: CompensationMode; maxStipend: number; defaultBatch: string; onboardingLeadDays: number; programName: string; applicationAlerts: boolean; weeklyDigest: boolean; reviewReminder: boolean; rejectionEmails: boolean; retentionDays: number | null; rubric: Criterion[]; onboardingDocuments: { id: string; label: string; required: boolean }[]; emailNotifications: boolean; integrations: Record<string, unknown>; applicationDeadline: string | null; deadlineExtension: PublicDeadlineExtension | null; duration: string; durationSpec: any; scheduleRevision: string };
   };
   let cachedPublicData: PublicData | null = null;
   function invalidatePublicData() { cachedPublicData = null; internshipRoles.invalidate(); }
   async function fetchPublicData(): Promise<PublicData> {
     // Only the operational fields: role content lives in its own collection and is read through the role catalog.
-    const [rows, config] = await Promise.all([programs.find({}, { projection: { name: 1, fee: 1, stipend: 1, enabled: 1, status: 1, order: 1, accent: 1 } }).sort({ order: 1, _id: 1 }).toArray(), settings.findOne({ _id: "program" })]);
+    const [rows, config] = await Promise.all([programs.find({}, { projection: { name: 1, fee: 1, stipend: 1, enabled: 1, status: 1, order: 1, accent: 1, terms: 1 } }).sort({ order: 1, _id: 1 }).toArray(), settings.findOne({ _id: "program" })]);
     const duration = normalizeInternshipDuration(config?.duration);
-    return { opportunities: { ...INTERNSHIP_OPPORTUNITIES, duration }, organization: { name: "Olentra", legalName: "Olentra Technologies Pvt. Ltd.", website: "/" }, programs: rows.map(row => ({ id: row._id, name: String(row.name || row._id), fee: row.fee ?? null, stipend: row.stipend ?? null, enabled: row.enabled === true, status: roleStatus(row), order: Number(row.order ?? 0), accent: typeof row.accent === "string" ? row.accent : "#2583ff" })), settings: { programEnabled: !!config?.programEnabled, compensationMode: normalizeCompensationMode(config?.compensationMode), maxStipend: config?.maxStipend ?? 0, defaultBatch: config?.defaultBatch || "", onboardingLeadDays: normalizeLeadDays(config?.onboardingLeadDays), programName: config?.programName || "Olentra Internship Program", applicationAlerts: config?.applicationAlerts !== false, weeklyDigest: !!config?.weeklyDigest, reviewReminder: !!config?.reviewReminder, rejectionEmails: config?.rejectionEmails === true, retentionDays: typeof config?.retentionDays === "number" ? config.retentionDays : null, rubric: Array.isArray(config?.rubric) && config.rubric.length ? config.rubric : DEFAULT_RUBRIC, onboardingDocuments: Array.isArray(config?.onboardingDocuments) ? config.onboardingDocuments : [], durationSpec:parseDuration(config?.durationSpec||config?.duration), scheduleRevision:String(config?.scheduleRevision||config?.duration||""), emailNotifications: false, integrations: {}, applicationDeadline: normalizeDeadline(config?.applicationDeadline), deadlineExtension: activeDeadlineExtension(config), duration } };
+    return { opportunities: { ...INTERNSHIP_OPPORTUNITIES, duration }, organization: { name: "Olentra", legalName: "Olentra Technologies Pvt. Ltd.", website: "/" }, programs: rows.map(row => ({ id: row._id, name: String(row.name || row._id), fee: row.fee ?? null, stipend: row.stipend ?? null, enabled: row.enabled === true, status: roleStatus(row), order: Number(row.order ?? 0), accent: typeof row.accent === "string" ? row.accent : "#2583ff", duration: roleTerms(row).duration, durationSpec: roleTerms(row).durationSpec, schedules: roleTerms(row).schedules })), settings: { programEnabled: !!config?.programEnabled, compensationMode: normalizeCompensationMode(config?.compensationMode), maxStipend: config?.maxStipend ?? 0, defaultBatch: config?.defaultBatch || "", onboardingLeadDays: normalizeLeadDays(config?.onboardingLeadDays), programName: config?.programName || "Olentra Internship Program", applicationAlerts: config?.applicationAlerts !== false, weeklyDigest: !!config?.weeklyDigest, reviewReminder: !!config?.reviewReminder, rejectionEmails: config?.rejectionEmails === true, retentionDays: typeof config?.retentionDays === "number" ? config.retentionDays : null, rubric: Array.isArray(config?.rubric) && config.rubric.length ? config.rubric : DEFAULT_RUBRIC, onboardingDocuments: Array.isArray(config?.onboardingDocuments) ? config.onboardingDocuments : [], durationSpec:parseDuration(config?.durationSpec||config?.duration), scheduleRevision:String(config?.scheduleRevision||config?.duration||""), emailNotifications: false, integrations: {}, applicationDeadline: normalizeDeadline(config?.applicationDeadline), deadlineExtension: activeDeadlineExtension(config), duration } };
   }
   /**
    * What anonymous visitors and interns may see: tracks and whether they are
@@ -327,7 +327,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         if (status === "assessment-reminder" && Date.parse(row.dueAt) <= Date.now()) return { suppressed: true };
         // Only the latest extension is announced, and only while that deadline still stands.
         if (status === "assessment-extended" && (str(payload.dueAt) !== str(row.dueAt) || Date.parse(row.dueAt) <= Date.now())) return { suppressed: true };
-        assessment = { title: str(row.title), dueAt: str(row.dueAt), ...(row.previousDueAt ? { previousDueAt: str(row.previousDueAt) } : {}), ...(row.submission?.submittedAt ? { submitted: true } : {}), ...(row.submission ? { videoUrl: str(row.submission.videoUrl), liveUrl: str(row.submission.liveUrl), repoUrl: str(row.submission.repoUrl), late: Boolean(row.submission.late) } : {}) };
+        assessment = { title: str(row.title), dueAt: str(row.dueAt), handIn: assignmentHandIn(row), ...(row.previousDueAt ? { previousDueAt: str(row.previousDueAt) } : {}), ...(row.submission?.submittedAt ? { submitted: true } : {}), ...(row.submission ? { videoUrl: str(row.submission.videoUrl), liveUrl: str(row.submission.liveUrl), repoUrl: str(row.submission.repoUrl), late: Boolean(row.submission.late), items: handedInItems(row) } : {}) };
       }
       // Handbook emails name the handbook and are dropped once it's acknowledged, archived or no longer aimed at them.
       let handbook: ApplicantStatusNotice["handbook"];
@@ -646,13 +646,16 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         if (!program) throw test ? new DomainError("INVALID_REQUEST", "Choose an internship track.") : new DomainError("CLOSED", "This internship track is not accepting applications.");
         // An admin's test application may try out a draft role before it is published; nobody can apply to an archived one.
         if (roleStatus(program) === "archived" || (!test && roleStatus(program) === "draft")) throw new DomainError("CLOSED", "This internship track is not accepting applications.");
+        // A role can offer only one schedule.
+        const terms = roleTerms(program);
+        if (terms.schedules.length && !terms.schedules.includes(schedule)) throw new DomainError("INVALID_REQUEST", `${program.name} is offered ${terms.schedules.map((id: string) => id === "full_time" ? "full-time" : "part-time").join(" or ")} only. Choose that schedule.`);
         // An invite skips the program switch and the deadline, but the fee and stipend setup must still be complete.
         if (!test && ((!invite && (!program.enabled || !config?.programEnabled)) || program.fee == null || !acceptsCompensationMode(program.stipend, config?.compensationMode))) throw new DomainError("CLOSED", "This internship track is not accepting applications.");
         const deadline = normalizeDeadline(config?.applicationDeadline);
         if (!test && !invite && deadline && Date.parse(deadline) <= Date.now()) throw new DomainError("CLOSED", "The application deadline for this internship cycle has passed.");
         if (!file) throw new DomainError("INVALID_REQUEST", "Upload your resume before applying.");
         const applicationId = id("OL"), now = new Date();
-        const row: Row = { _id: applicationId, name, email, programId, schedule, workMode: INTERNSHIP_OPPORTUNITIES.workMode, duration: normalizeInternshipDuration(config?.duration), program: program.name, appliedOn: now.toISOString().slice(0, 10), status: "Applied", batch: config?.defaultBatch || INITIAL_BATCH, initials: name.split(/\s+/).slice(0, 2).map(x => x[0]).join(""), avatarColor: "#d9e5fb", college: "", phone: "", location: "", skills: normalizeSkills(params.skills), linkedin, videoUrl, hasVideo: hasVideoLink(videoUrl), github, bio: "", resumeAttachmentId: fileId, history: [{ id: id("HST"), title: "Application received", date: now.toISOString(), detail: invite ? `Applied to ${program.name} with a personal invite link.` : `Applied to ${program.name}.` }], notes: [], projectIds: [], source: invite ? "Invite" : "Website", version: 1 };
+        const row: Row = { _id: applicationId, name, email, programId, schedule, workMode: INTERNSHIP_OPPORTUNITIES.workMode, duration: terms.duration || normalizeInternshipDuration(config?.duration), program: program.name, appliedOn: now.toISOString().slice(0, 10), status: "Applied", batch: config?.defaultBatch || INITIAL_BATCH, initials: name.split(/\s+/).slice(0, 2).map(x => x[0]).join(""), avatarColor: "#d9e5fb", college: "", phone: "", location: "", skills: normalizeSkills(params.skills), linkedin, videoUrl, hasVideo: hasVideoLink(videoUrl), github, bio: "", resumeAttachmentId: fileId, history: [{ id: id("HST"), title: "Application received", date: now.toISOString(), detail: invite ? `Applied to ${program.name} with a personal invite link.` : `Applied to ${program.name}.` }], notes: [], projectIds: [], source: invite ? "Invite" : "Website", version: 1 };
         // Flag likely duplicates: a different email with the same LinkedIn profile.
         const profileKey = linkedinKey(linkedin);
         if (profileKey) {

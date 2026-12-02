@@ -53,6 +53,7 @@ export const SOFTWARE_ENGINEER_CONTENT = Object.freeze({
     ogImageId: "",
   },
   form: { linkedin: "required", github: "optional", videoUrl: "optional" },
+  screening: { focus: "" },
 });
 
 /** A deep, mutable copy of the default content. */

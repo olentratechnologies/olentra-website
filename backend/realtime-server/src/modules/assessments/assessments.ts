@@ -5,6 +5,7 @@ import { DomainError } from "../../shared/errors";
 import type { Principal } from "../../shared/principal";
 import { isAdmin } from "../access/policy";
 import { auditDecision } from "../audit/decision-audit";
+import { AssessmentConfigError, DEFAULT_CHECKLIST, DEFAULT_CRITERIA, DEFAULT_DELIVERABLES, handInSentence, normalizeAssessmentConfig } from "./assessment-config.mjs";
 
 /**
  * The Day-1 assignment for interns who accepted an offer: one brief, sent per intern with their own
@@ -16,14 +17,10 @@ export const ASSESSMENT_HOURS = 24;
 export const ASSESSMENT_REMINDER_HOURS = 4;
 export const MAX_ASSESSMENT_SENDS = 500;
 export const EXTEND_HOURS = [12, 24, 48];
-export const ASSESSMENT_CRITERIA = [
-  { id: "frontend", label: "3D & frontend quality" },
-  { id: "backend", label: "Backend (Bun + Elysia)" },
-  { id: "email", label: "Working SMTP contact email" },
-  { id: "deployment", label: "Deployment" },
-  { id: "code", label: "Code quality & GitHub" },
-  { id: "communication", label: "Communication in the video" },
-] as const;
+/** The original (Software Engineer) scoring criteria, used when an assignment doesn't set its own. */
+export const ASSESSMENT_CRITERIA = DEFAULT_CRITERIA;
+type Deliverable = { id: string; label: string; type: string; required: boolean; hint?: string };
+type Criterion = { id: string; label: string };
 export const ASSESSMENT_DECISIONS = ["Qualified", "Not qualified", "On hold"] as const;
 /** The email log names entries after the automated email. */
 const ASSIGNED_LABEL = "Day-1 assignment";
@@ -91,19 +88,43 @@ function httpsUrl(value: unknown, label: string) {
   return url;
 }
 
-/** Validates the three hand-in links. Exported for tests. */
-export function validateDeliverables(input: Record<string, unknown>) {
-  const video = httpsUrl(input.videoUrl, "video link");
-  const live = httpsUrl(input.liveUrl, "live website link");
-  const repo = httpsUrl(input.repoUrl, "GitHub repository link");
-  if (repo.hostname.replace(/^www\./, "") !== "github.com" || !/^\/[\w.-]+\/[\w.-]+\/?$/.test(repo.pathname.replace(/\.git$/, ""))) {
-    throw new DomainError("INVALID_REQUEST", "Your GitHub link must point to a repository, like https://github.com/your-name/your-repo.");
+/** How the original hand-in items are named in messages. */
+const MESSAGE_LABELS: Record<string, string> = { videoUrl: "video link", liveUrl: "live website link", repoUrl: "GitHub repository link" };
+
+/**
+ * Validates a hand-in against what the assignment asked for (by default the original three links:
+ * video, live site, public GitHub repository). Exported for tests.
+ */
+export function validateDeliverables(input: Record<string, unknown>, deliverables: readonly Deliverable[] = DEFAULT_DELIVERABLES) {
+  const values: Record<string, string> & { videoUrl?: string; liveUrl?: string; repoUrl?: string } = {};
+  for (const item of deliverables) {
+    const label = MESSAGE_LABELS[item.id] || item.label.toLowerCase();
+    const raw = text(input[item.id]);
+    if (!raw) {
+      if (item.required) throw new DomainError("INVALID_REQUEST", `Add your ${label}.`);
+      values[item.id] = "";
+      continue;
+    }
+    if (item.type === "text") {
+      if (raw.length > 3000) throw new DomainError("INVALID_REQUEST", `Keep your ${label} to 3,000 characters.`);
+      values[item.id] = raw;
+      continue;
+    }
+    const url = httpsUrl(raw, label);
+    if (item.type === "github" && (url.hostname.replace(/^www\./, "") !== "github.com" || !/^\/[\w.-]+\/[\w.-]+\/?$/.test(url.pathname.replace(/\.git$/, "")))) {
+      throw new DomainError("INVALID_REQUEST", "Your GitHub link must point to a repository, like https://github.com/your-name/your-repo.");
+    }
+    if (item.type === "website" && ["github.com", "www.github.com"].includes(url.hostname)) throw new DomainError("INVALID_REQUEST", `Your ${label} should be the deployed site (for example on Vercel), not the GitHub repository.`);
+    values[item.id] = item.type === "github" ? url.toString().replace(/\/$/, "") : url.toString();
   }
-  if (["github.com", "www.github.com"].includes(live.hostname)) throw new DomainError("INVALID_REQUEST", "Your live website link should be the deployed site (for example on Vercel), not the GitHub repository.");
   const notes = text(input.notes);
   if (notes.length > 3000) throw new DomainError("INVALID_REQUEST", "Keep your notes to 3,000 characters.");
-  return { videoUrl: video.toString(), liveUrl: live.toString(), repoUrl: repo.toString().replace(/\/$/, ""), notes };
+  return { ...values, notes };
 }
+/** What an assignment that was sent asked for (older ones asked for the original three links). */
+const deliverablesOf = (row: Document): Deliverable[] => Array.isArray(row?.deliverables) && row.deliverables.length ? row.deliverables : [...DEFAULT_DELIVERABLES];
+const criteriaOf = (row: Document): Criterion[] => Array.isArray(row?.criteria) && row.criteria.length ? row.criteria : [...DEFAULT_CRITERIA];
+const checklistOf = (row: Document): string[] => Array.isArray(row?.checklist) ? row.checklist : [...DEFAULT_CHECKLIST];
 
 /** More time counts from the later of the current deadline and now, so a missed deadline still gets real time. */
 export function extendedDueAt(dueAt: string, hours: number, now = Date.now()) {
@@ -127,9 +148,16 @@ export function createAssessments({ collection, transact, enqueue }: {
   const assessments = collection("assessments"), offers = collection("offers"), applications = collection("applications"), interns = collection("interns"), settings = collection("settings");
   const audit = collection("staff_audit");
 
-  async function brief(session?: ClientSession) {
-    const row = await settings.findOne({ _id: "assessment" }, session ? { session } : {});
-    return { title: text(row?.title) || DEFAULT_ASSESSMENT_TITLE, brief: text(row?.brief) || DEFAULT_ASSESSMENT_BRIEF, customized: Boolean(row?.brief) };
+  /**
+   * The brief new assignments are sent with: a role's own, if it has one, otherwise the default
+   * (`settings/assessment`, the original Software Engineer assignment unless edited).
+   */
+  async function brief(programId = "", session?: ClientSession) {
+    const opts = session ? { session } : {};
+    const own = programId ? await settings.findOne({ _id: `assessment:${programId}` }, opts) : null;
+    const row = own || await settings.findOne({ _id: "assessment" }, opts);
+    const config = { deliverables: deliverablesOf(row || {}), criteria: criteriaOf(row || {}), checklist: checklistOf(row || {}) };
+    return { title: text(row?.title) || DEFAULT_ASSESSMENT_TITLE, brief: text(row?.brief) || DEFAULT_ASSESSMENT_BRIEF, customized: Boolean(row?.brief), ...config, programId: own ? programId : null, inherited: Boolean(programId) && !own };
   }
 
   async function deliveries(ids: string[], status = "assessment-assigned", label = ASSIGNED_LABEL) {
@@ -153,7 +181,7 @@ export function createAssessments({ collection, transact, enqueue }: {
     const accepted = await offers.find({ status: "Accepted", ...(params.ids ? { applicationId: { $in: params.ids } } : {}) }, { ...opts, projection: { applicationId: 1, startOn: 1 } }).limit(20_000).toArray();
     const ids = accepted.map(row => String(row.applicationId));
     const [apps, internRows, sent] = await Promise.all([
-      applications.find({ _id: { $in: ids } }, { ...opts, projection: { name: 1, email: 1, schedule: 1, status: 1, program: 1, test: 1 } }).toArray(),
+      applications.find({ _id: { $in: ids } }, { ...opts, projection: { name: 1, email: 1, schedule: 1, status: 1, program: 1, programId: 1, test: 1 } }).toArray(),
       interns.find({ applicationId: { $in: ids } }, { ...opts, projection: { applicationId: 1, status: 1 } }).toArray(),
       assessments.find({ applicationId: { $in: ids } }, { ...opts, projection: { applicationId: 1, sentAt: 1, dueAt: 1 } }).toArray(),
     ]);
@@ -166,7 +194,7 @@ export function createAssessments({ collection, transact, enqueue }: {
       if (!rowInScope(app, params.scope || "real")) return [];
       if (intern && intern.status !== "Active") return [];
       if (schedule && app.schedule !== schedule) return [];
-      return [{ applicationId, name: String(app.name || ""), email: String(app.email), scheduleId: String(app.schedule || ""), program: String(app.program || ""), startOn: typeof offer.startOn === "string" ? offer.startOn : null, sentAt: already ? iso(already.sentAt) : null, dueAt: already ? iso(already.dueAt) : null }];
+      return [{ applicationId, name: String(app.name || ""), email: String(app.email), scheduleId: String(app.schedule || ""), program: String(app.program || ""), programId: String(app.programId || ""), startOn: typeof offer.startOn === "string" ? offer.startOn : null, sentAt: already ? iso(already.sentAt) : null, dueAt: already ? iso(already.dueAt) : null }];
     }).sort((a, b) => a.name.localeCompare(b.name));
   }
 
@@ -196,13 +224,14 @@ export function createAssessments({ collection, transact, enqueue }: {
       id: row._id, applicationId: row.applicationId, name: String(app?.name || row.name || ""), email: String(app?.email || row.email || ""), scheduleId: String(app?.schedule || ""), program: String(app?.program || ""),
       sentAt: iso(row.sentAt), dueAt: iso(row.dueAt), openedAt: iso(row.openedAt) || null, extendedAt: iso(row.extendedAt) || null,
       status: assessmentStatus(row, now), submission: row.submission || null, review: row.review || null, delivery,
+      deliverables: deliverablesOf(row), criteria: criteriaOf(row),
     };
   }
 
   /** What the intern sees: the brief they were sent, the deadline and their hand-in. */
   function internView(row: Row) {
     // The review itself stays with the company; the intern only sees that it was reviewed.
-    return { id: row._id, title: row.title, brief: row.brief, sentAt: iso(row.sentAt), dueAt: iso(row.dueAt), extendedAt: iso(row.extendedAt) || null, previousDueAt: iso(row.previousDueAt) || null, status: assessmentStatus(row), submission: row.submission || null, reviewed: Boolean(row.review?.decision) };
+    return { id: row._id, title: row.title, brief: row.brief, deliverables: deliverablesOf(row), checklist: checklistOf(row), sentAt: iso(row.sentAt), dueAt: iso(row.dueAt), extendedAt: iso(row.extendedAt) || null, previousDueAt: iso(row.previousDueAt) || null, status: assessmentStatus(row), submission: row.submission || null, reviewed: Boolean(row.review?.decision) };
   }
 
   async function execute(method: string, p: Record<string, any>, actor: Principal | null, key: string) {
@@ -220,7 +249,9 @@ export function createAssessments({ collection, transact, enqueue }: {
         if (!row.openedAt) await assessments.updateOne({ _id: row._id, openedAt: { $exists: false } }, { $set: { openedAt: nowIso } });
         return { assessment: internView({ ...row, openedAt: row.openedAt || nowIso }) };
       }
-      const deliverables = validateDeliverables(p);
+      const sent = await assessments.findOne({ applicationId }, { projection: { deliverables: 1 } });
+      // Checked against what this intern's assignment asked for.
+      const deliverables = validateDeliverables(p, deliverablesOf(sent || {}));
       return transact(key, actor, { method, params: p }, async session => {
         const row = await assessments.findOne({ applicationId }, { session });
         if (!row) throw new DomainError("NOT_FOUND", "You don't have an assignment yet.");
@@ -250,15 +281,27 @@ export function createAssessments({ collection, transact, enqueue }: {
       await auditDecision(audit, session, actor, "assessment.extended", applicationId, { from: row.dueAt, to: dueAt, hours, notify, ...(bulk ? { bulk: true } : {}), ...(handedIn ? { handedIn: true } : {}) });
       return { applicationId, dueAt, handedIn: Boolean(handedIn) };
     };
-    if (method === "assessment.brief.get") return { ...(await brief()), defaultTitle: DEFAULT_ASSESSMENT_TITLE, defaultBrief: DEFAULT_ASSESSMENT_BRIEF, criteria: ASSESSMENT_CRITERIA, hours: ASSESSMENT_HOURS };
+    const programId = typeof p.programId === "string" && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(p.programId) ? p.programId : "";
+    if (method === "assessment.brief.get") {
+      return { ...(await brief(programId)), defaultTitle: DEFAULT_ASSESSMENT_TITLE, defaultBrief: DEFAULT_ASSESSMENT_BRIEF, defaults: { deliverables: DEFAULT_DELIVERABLES, criteria: DEFAULT_CRITERIA, checklist: DEFAULT_CHECKLIST }, hours: ASSESSMENT_HOURS };
+    }
     if (method === "assessment.brief.save") {
       const reset = p.reset === true;
       const title = text(p.title), body = text(p.brief);
       if (!reset && (!title || title.length > 160 || !body || body.length > 20_000)) throw new DomainError("INVALID_REQUEST", "Enter a title of up to 160 characters and a brief of up to 20,000 characters.");
+      let config: ReturnType<typeof normalizeAssessmentConfig> | null = null;
+      if (!reset) {
+        try { config = normalizeAssessmentConfig(p); }
+        catch (error) { if (error instanceof AssessmentConfigError) throw new DomainError("INVALID_REQUEST", error.message); throw error; }
+      }
+      if (programId && !(await collection("programs").findOne({ _id: programId }, { projection: { _id: 1 } }))) throw new DomainError("NOT_FOUND", "That internship role doesn't exist.");
+      // A role's own assignment lives beside the default; resetting a role makes it use the default again.
+      const docId = programId ? `assessment:${programId}` : "assessment";
       return transact(key, actor, { method, params: p }, async session => {
-        await settings.updateOne({ _id: "assessment" }, reset ? { $unset: { title: "", brief: "" } } : { $set: { title, brief: body, updatedAt: nowIso } }, { session, upsert: true });
-        await auditDecision(audit, session, actor, "assessment.briefSaved", "assessment", { reset });
-        return brief(session);
+        if (reset && programId) await settings.deleteOne({ _id: docId }, { session });
+        else await settings.updateOne({ _id: docId }, reset ? { $unset: { title: "", brief: "", deliverables: "", criteria: "", checklist: "" } } : { $set: { title, brief: body, ...config, updatedAt: nowIso } }, { session, upsert: true });
+        await auditDecision(audit, session, actor, "assessment.briefSaved", docId, { reset, ...(programId ? { programId } : {}) });
+        return brief(programId, session);
       });
     }
     if (method === "assessment.eligible") {
@@ -345,7 +388,9 @@ export function createAssessments({ collection, transact, enqueue }: {
       const chosen = Array.isArray(p.applicationIds) ? [...new Set(p.applicationIds.filter((id: unknown) => typeof id === "string" && id).map(String))] as string[] : [];
       if (!chosen.length || chosen.length > MAX_ASSESSMENT_SENDS) throw new DomainError("INVALID_REQUEST", "Choose who should get the assignment.");
       return transact(key, actor, { method, params: p }, async session => {
-        const { title, brief: body } = await brief(session);
+        // Each intern gets their role's assignment (or the default); read each brief once.
+        const briefs = new Map<string, Awaited<ReturnType<typeof brief>>>();
+        const briefFor = async (role: string) => { if (!briefs.has(role)) briefs.set(role, await brief(role, session)); return briefs.get(role)!; };
         const items = await eligible({ ids: chosen, scope: dataScope(p, actor) }, session);
         const found = new Set(items.map(item => item.applicationId));
         const skipped: { applicationId: string; reason: string }[] = chosen.filter(id => !found.has(id)).map(applicationId => ({ applicationId, reason: "No accepted offer, or no longer on track." }));
@@ -353,7 +398,9 @@ export function createAssessments({ collection, transact, enqueue }: {
         const dueAt = new Date(now.getTime() + ASSESSMENT_HOURS * 3600_000).toISOString();
         for (const item of items) {
           if (item.sentAt) { skipped.push({ applicationId: item.applicationId, reason: "Already has the assignment." }); continue; }
-          const row: Row = { _id: `ASM-${randomUUID()}`, applicationId: item.applicationId, name: item.name, email: item.email, title, brief: body, sentAt: nowIso, dueAt, sentBy: actor.id };
+          const chosenBrief = await briefFor(item.programId);
+          // A copy of what was asked, so later edits to the brief never change an assignment already sent.
+          const row: Row = { _id: `ASM-${randomUUID()}`, applicationId: item.applicationId, programId: item.programId, name: item.name, email: item.email, title: chosenBrief.title, brief: chosenBrief.brief, deliverables: chosenBrief.deliverables, criteria: chosenBrief.criteria, checklist: chosenBrief.checklist, sentAt: nowIso, dueAt, sentBy: actor.id };
           // The unique index on applicationId stops a double send racing past the check above.
           await assessments.insertOne(row, { session });
           await enqueue({ applicationId: item.applicationId, status: "assessment-assigned" }, session);
@@ -367,20 +414,22 @@ export function createAssessments({ collection, transact, enqueue }: {
       const id = text(p.id);
       const decision = text(p.decision);
       if (!ASSESSMENT_DECISIONS.includes(decision as any)) throw new DomainError("INVALID_REQUEST", "Choose Qualified, Not qualified or On hold.");
-      const scores: Record<string, number> = {};
-      for (const criterion of ASSESSMENT_CRITERIA) {
-        const value = Number(p.scores?.[criterion.id]);
-        if (!Number.isInteger(value) || value < 1 || value > 5) throw new DomainError("INVALID_REQUEST", `Score “${criterion.label}” from 1 to 5.`);
-        scores[criterion.id] = value;
-      }
       const notes = text(p.notes);
       if (notes.length > 5000) throw new DomainError("INVALID_REQUEST", "Keep review notes to 5,000 characters.");
       return transact(key, actor, { method, params: p }, async session => {
         const row = await assessments.findOne({ _id: id }, { session });
         if (!row) throw new DomainError("NOT_FOUND", "Assignment not found.");
+        // Scored on the criteria this assignment was sent with.
+        const criteria = criteriaOf(row);
+        const scores: Record<string, number> = {};
+        for (const criterion of criteria) {
+          const value = Number(p.scores?.[criterion.id]);
+          if (!Number.isInteger(value) || value < 1 || value > 5) throw new DomainError("INVALID_REQUEST", `Score “${criterion.label}” from 1 to 5.`);
+          scores[criterion.id] = value;
+        }
         if (!row.submission?.submittedAt && decision !== "Not qualified") throw new DomainError("CONFLICT", "Nothing was handed in. Only “Not qualified” can be recorded without a submission.");
         const total = Object.values(scores).reduce((sum, value) => sum + value, 0);
-        const review = { scores, total, max: ASSESSMENT_CRITERIA.length * 5, notes, decision, reviewerId: actor.id, reviewerName: actor.name, reviewedAt: nowIso };
+        const review = { scores, total, max: criteria.length * 5, notes, decision, reviewerId: actor.id, reviewerName: actor.name, reviewedAt: nowIso };
         await assessments.updateOne({ _id: row._id }, { $set: { review } }, { session });
         await auditDecision(audit, session, actor, "assessment.reviewed", String(row.applicationId), { decision, total });
         return adminRow({ ...row, review }, undefined, null, now.getTime());
@@ -415,4 +464,17 @@ export function createAssessments({ collection, transact, enqueue }: {
     supports: (method: string) => method.startsWith("assessment."),
     execute,
   };
+}
+
+/** The required hand-in items in a sentence, for the assignment emails. */
+export const assignmentHandIn = (row: Document | null | undefined) => handInSentence(deliverablesOf(row || {}) as any);
+
+/** What an intern handed in, as "label: value" lines for the receipt email (the original items keep their short names). */
+const SHORT_LABELS: Record<string, string> = { videoUrl: "Video", liveUrl: "Live website", repoUrl: "GitHub repository" };
+export function handedInItems(row: Document) {
+  return deliverablesOf(row).flatMap(item => {
+    const value = text(row.submission?.[item.id]);
+    if (!value) return [];
+    return [{ label: SHORT_LABELS[item.id] || item.label, value: item.type === "text" && value.length > 300 ? `${value.slice(0, 300)}…` : value }];
+  });
 }

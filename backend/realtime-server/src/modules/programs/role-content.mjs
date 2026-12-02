@@ -26,7 +26,7 @@ export const ROLE_LIMITS = {
   name: 80, subtitle: 80, summary: 280, description: 20000, ctaLabel: 40, coverAlt: 200, label: 60,
   listItems: 20, listItem: 160, prerequisites: 12, prerequisiteTitle: 80, prerequisiteText: 240,
   faq: 30, question: 200, answer: 2000, gallery: 24, caption: 200,
-  seoTitle: 70, seoDescription: 160, keywords: 15, keyword: 40, mediaId: 80, bytes: 200_000,
+  seoTitle: 70, seoDescription: 160, keywords: 15, keyword: 40, mediaId: 80, bytes: 200_000, screeningFocus: 1000,
 };
 
 export class RoleContentError extends Error {
@@ -78,6 +78,7 @@ export function emptyRoleContent(name = "") {
     benefits: [], paidBenefits: [], workAreas: [], skills: [], prerequisites: [], faq: [], gallery: [],
     seo: { title: "", description: "", keywords: [], ogImageId: "" },
     form: { linkedin: "required", github: "optional", videoUrl: "optional" },
+    screening: { focus: "" },
   };
 }
 
@@ -87,7 +88,7 @@ export function emptyRoleContent(name = "") {
  */
 export function normalizeRoleContent(input) {
   const source = object(input);
-  const labels = object(source.labels), seo = object(source.seo), form = object(source.form);
+  const labels = object(source.labels), seo = object(source.seo), form = object(source.form), screening = object(source.screening);
   const accent = plain(source.accent) || DEFAULT_ACCENT;
   if (!/^#[0-9a-fA-F]{6}$/.test(accent)) throw new RoleContentError("Choose an accent colour such as #2583ff.", "accent");
   const art = plain(source.art);
@@ -160,6 +161,8 @@ export function normalizeRoleContent(input) {
       ogImageId: mediaRef(seo.ogImageId, "seo.ogImageId"),
     },
     form: formModes,
+    // Notes for the AI resume screening: what the team looks for in this role.
+    screening: { focus: limited(screening.focus, ROLE_LIMITS.screeningFocus, "screening.focus", "the screening notes", { multiline: true }) },
   };
   if (JSON.stringify(content).length > ROLE_LIMITS.bytes) throw new RoleContentError("This role has too much content. Shorten the description or lists.", "description");
   return content;
