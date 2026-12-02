@@ -6,16 +6,19 @@ import { changedRoleFields, emptyRoleContent, normalizeRoleContent, roleSlugProb
 import { isTrackEnabled } from "../../src/modules/insights/insights.service";
 import { DomainError, createInternshipDomain, type Principal } from "./domain";
 import { createMemoryDb } from "./memory-mongo";
+import { LAUNCHPAD_SEED_ID, launchpadRoles } from "../../src/modules/programs/launchpad-roles.mjs";
+import { normalizeAssessmentConfig } from "../../src/modules/assessments/assessment-config.mjs";
 
 const admin: Principal = { id: "admin", role: "company", staffRole: "admin", name: "Admin", email: "admin@example.test", applicationId: null, sessionVersion: 1 };
 const staff = (id: string, permissions: string[]): Principal => ({ id, role: "company", staffRole: `ROLE-${id}`, permissions, name: id, email: `${id}@example.test`, applicationId: null, sessionVersion: 1 } as any);
 let seq = 0;
 const key = () => `program-key-${String(++seq).padStart(6, "0")}`;
 
-function setup() {
+/** `launchpad: true` leaves the one-time Launchpad role import to run, as on a first boot. */
+function setup({ launchpad = false } = {}) {
   const store = createMemoryDb();
   store.seed("test_programs", [{ _id: "software-engineer", name: "Software Engineer Intern", fee: 0, stipend: 5000, enabled: true }]);
-  store.seed("test_settings", [{ _id: "program", programEnabled: true, compensationMode: "both" }]);
+  store.seed("test_settings", [{ _id: "program", programEnabled: true, compensationMode: "both" }, ...(launchpad ? [] : [{ _id: LAUNCHPAD_SEED_ID }])]);
   const editor = staff("editor", ["programs.view", "programs.edit"]), viewer = staff("viewer", ["programs.view"]), publisher = staff("publisher", ["programs.view", "programs.edit", "programs.publish"]);
   store.seed("test_accounts", [admin, editor, viewer, publisher].map(p => ({ _id: p.id, role: "company", staffRole: p.staffRole, sessionVersion: 1, email: p.email, name: p.name })));
   const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null });
@@ -245,4 +248,58 @@ test("a role lists where remote applicants can be: India by default, names only,
   expect(normalizeRoleContent({ ...emptyRoleContent("Sales Intern"), seo: { applicantCountries: [" India ", "Sri Lanka", "India", "Côte d'Ivoire"] } }).seo.applicantCountries).toEqual(["India", "Sri Lanka", "Côte d'Ivoire"]);
   expect(() => normalizeRoleContent({ ...emptyRoleContent("Sales Intern"), seo: { applicantCountries: ["<b>India</b>"] } })).toThrow("country");
   expect(() => normalizeRoleContent({ ...emptyRoleContent("Sales Intern"), seo: { applicantCountries: Array.from({ length: 11 }, (_, i) => `Country${"x".repeat(i)}`) } })).toThrow("10");
+});
+
+test("the Launchpad roles are valid, publishable and say what the plan says", () => {
+  const roles = launchpadRoles();
+  expect(roles.map((role: any) => role.id)).toEqual(["business-development", "social-media-creative-content", "seo-organic-growth"]);
+  for (const role of roles as any[]) {
+    expect(roleSlugProblem(role.id)).toBeNull();
+    const content = normalizeRoleContent(role.content);
+    expect(rolePublishProblem(content)).toBeNull();
+    expect(content.paidBenefits).toEqual([]);
+    expect(content.faq.map((row: any) => row.id)).toContain("work");
+    expect(content.screening.focus.length).toBeGreaterThan(100);
+    expect(role.terms).toEqual({ durationSpec: { quantity: 1, unit: "months" }, schedules: ["part_time"] });
+    expect(role.assignment.title.length).toBeLessThanOrEqual(160);
+    const config = normalizeAssessmentConfig(role.assignment);
+    expect(config.deliverables.some((item: any) => item.type === "github")).toBe(false);
+    expect(config.deliverables.map((item: any) => item.id)).toEqual(role.assignment.deliverables.map((item: any) => item.id));
+  }
+  expect(normalizeRoleContent(roles[0].content).form).toEqual({ linkedin: "required", github: "hidden", videoUrl: "optional" });
+  expect(normalizeRoleContent(roles[1].content).form).toEqual({ linkedin: "optional", github: "required", videoUrl: "optional", githubLabel: "Portfolio or work samples" });
+});
+
+test("a role can rename its link field; an empty name is dropped", () => {
+  expect(normalizeRoleContent({ name: "x", form: { githubLabel: "  Portfolio   link " } }).form.githubLabel).toBe("Portfolio link");
+  expect("githubLabel" in normalizeRoleContent({ name: "x", form: { githubLabel: "  " } }).form).toBe(false);
+  expect(() => normalizeRoleContent({ name: "x", form: { githubLabel: "p".repeat(61) } })).toThrow("60");
+});
+
+test("seeding adds the Launchpad roles once, as closed drafts with their own assignment", async () => {
+  const { store, seedRoles } = setup({ launchpad: true });
+  // A role staff already made at one of the addresses is kept as it is.
+  store.seed("test_programs", [{ _id: "seo-organic-growth", name: "Our SEO role", status: "draft", order: 4 }]);
+  await seedRoles();
+  await seedRoles();
+  const programs = store.collection("test_programs").rows;
+  expect(programs.map((row: any) => row._id).sort()).toEqual(["business-development", "seo-organic-growth", "social-media-creative-content", "software-engineer"]);
+  const added: any = programs.find((row: any) => row._id === "business-development");
+  expect(added).toMatchObject({ name: "Business Development Intern", status: "draft", enabled: false, fee: 0, stipend: 0, publishedRevision: 0, draftDirty: true, terms: { durationSpec: { quantity: 1, unit: "months" }, schedules: ["part_time"] } });
+  expect(added.order).toBeGreaterThan(4);
+  expect((programs.find((row: any) => row._id === "seo-organic-growth") as any).name).toBe("Our SEO role");
+  const content = store.collection("test_program_content").rows;
+  expect(content.find((row: any) => row._id === "social-media-creative-content")).toMatchObject({ published: null, draft: { name: "Social Media & Creative Content Intern" } });
+  expect(content.some((row: any) => row._id === "seo-organic-growth")).toBe(false);
+  const settings = store.collection("test_settings").rows;
+  expect(settings.find((row: any) => row._id === "assessment:business-development")).toMatchObject({ title: "Day-1 Assignment: Business Research Exercise" });
+  expect(settings.some((row: any) => row._id === "assessment:seo-organic-growth")).toBe(false);
+  expect(settings.some((row: any) => row._id === LAUNCHPAD_SEED_ID)).toBe(true);
+  // Nothing new is public.
+  expect(programs.filter((row: any) => isPublicRole(row)).map((row: any) => row._id)).toEqual(["software-engineer"]);
+  // A role deleted later stays deleted.
+  const rows = store.collection("test_programs").rows;
+  rows.splice(rows.findIndex((row: any) => row._id === "business-development"), 1);
+  await seedRoles();
+  expect(store.collection("test_programs").rows.some((row: any) => row._id === "business-development")).toBe(false);
 });

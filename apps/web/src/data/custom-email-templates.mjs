@@ -10,13 +10,13 @@ export { DEFAULT_INVITE_DAYS, INVITE_EXPIRY_DAYS, formatInviteExpiry, inviteExpi
 export const LINKEDIN_FOLLOWUP_TEMPLATE = Object.freeze({
   id: "linkedin-application-follow-up",
   name: "LinkedIn applicant follow-up",
-  subject: "Thank you for applying — Software Engineer Intern | Olentra Technologies",
+  subject: "Thank you for applying — Olentra Launchpad internship | Olentra Technologies",
   format: "html",
   body: renderInternshipEmail({
     title: "Olentra Technologies — Internship Application",
     content: `
           ${emailParagraph(CUSTOM_EMAIL_GREETING)}
-          ${emailParagraph("Thank you for your interest in the <strong>Software Engineer Intern</strong> opportunity at <strong>Olentra Technologies</strong> and for submitting your application through LinkedIn.")}
+          ${emailParagraph("Thank you for your interest in an internship at <strong>Olentra Technologies</strong> and for submitting your application through LinkedIn.")}
           <p style="margin:0 0 24px;font-size:16px;line-height:26px;">To help us review your profile, please complete your application through our official internship portal.</p>
           ${emailAction("Complete Your Application", "https://www.olentratechnologies.com/careers/intern")}
           ${emailParagraph("We appreciate your interest in joining our team and look forward to reviewing your application.")}
@@ -45,7 +45,7 @@ export const SAMPLE_INVITE_URL = "https://www.olentratechnologies.com/careers/in
 export function inviteShareMessage({ name, url, expiresAt }) {
   const first = String(name || "").trim().split(/\s+/)[0];
   const expiry = formatInviteExpiry(expiresAt);
-  return `Hi${first ? ` ${first}` : ""}, you're invited to apply for the Software Engineer Intern program at Olentra Technologies.\n\nYour personal link (works once${expiry ? `, expires ${expiry}` : ""}):\n${url}`;
+  return `Hi${first ? ` ${first}` : ""}, you're invited to apply for an internship at Olentra Technologies.\n\nYour personal link (works once${expiry ? `, expires ${expiry}` : ""}):\n${url}`;
 }
 
 /** Opens WhatsApp with the invite message ready to send; the admin picks the chat. */

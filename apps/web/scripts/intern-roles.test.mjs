@@ -89,3 +89,20 @@ test("the careers page text: today's text when the catalog lacks it, staff wordi
   assert.deepEqual(emphasize("No name here", "Olentra Technologies"), [{ text: "No name here", strong: false }]);
   for (const method of ["program.careers.saveDraft", "program.careers.publish"]) assert.equal(canRefreshInternWriteInBackground(method), true);
 });
+
+test("FAQ answers follow the listed roles' own lengths and forms", async () => {
+  const { applyAnswer, durationAnswer, durationSummary } = await import("../src/lib/intern/faq-answers.mjs");
+  const engineer = { name: "Software Engineer Intern", duration: null, schedules: [], form: { linkedin: "required" } };
+  const creative = { name: "Social Media & Creative Content Intern", duration: "1 calendar month", schedules: ["part_time"], form: { linkedin: "optional" } };
+  assert.equal(durationSummary([engineer], "2 calendar months"), "2 months");
+  assert.equal(durationSummary([engineer, creative], "2 months"), "2 months or 1 month");
+  assert.equal(durationSummary([], "2 months"), "2 months");
+  assert.match(durationAnswer([engineer], "2 months"), /^Each internship runs for 2 months\. It combines/);
+  assert.match(durationAnswer([engineer, creative], "2 months"), /^It depends on the role: Software Engineer Intern runs for 2 months and Social Media & Creative Content Intern runs for 1 month\. Each one combines/);
+  assert.match(applyAnswer([engineer]), /^Apply to the Software Engineer Intern program and select a part-time or full-time schedule\. Complete the application form with your resume and LinkedIn profile\. An introduction/);
+  assert.match(applyAnswer([creative]), /program\. Complete the application form with your resume\. An introduction/);
+  const mixed = applyAnswer([engineer, creative]);
+  assert.match(mixed, /^Choose the internship role that suits you and select/);
+  assert.doesNotMatch(mixed, /LinkedIn/);
+  assert.match(mixed, /portfolio or work samples/);
+});

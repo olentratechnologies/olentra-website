@@ -30,7 +30,7 @@ export function AssignmentExtensionBanner({ assessment, onOpen }) {
       <p>
         <strong>Good news: your Day-1 assignment deadline was extended.</strong>{" "}
         New deadline: <b>{when(assessment.dueAt)}</b>{assessment.previousDueAt ? ` (was ${when(assessment.previousDueAt)})` : ""}.{" "}
-        {assessment.submitted ? "You’ve already handed in, and you can update your links until then." : "Hand in your three links before then."}
+        {assessment.submitted ? "You’ve already handed in, and you can update your hand-in until then." : "Hand in your work before then."}
       </p>
       <Link href={href} onNavigate={onOpen ? (event) => { event.preventDefault(); onOpen(href); } : undefined}>
         {assessment.submitted ? "Update my hand-in" : "Open my assignment"} <ArrowRight size={14} />

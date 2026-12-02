@@ -51,7 +51,16 @@ active when they applied, while historical applications retain their original
 data and display “Not provided” for missing choices. The choices appear in the
 live internship dashboard, candidate portal and application CSV exports.
 
-The service initializes only the Software Engineer Intern program and keeps it closed with
+On first start the service also adds three Olentra Launchpad roles as closed drafts:
+Business Development Intern, Social Media & Creative Content Intern and SEO & Organic
+Growth Intern (`launchpad-roles.mjs`). Each comes with its content, a one-month part-time
+length, fee and stipend of ₹0 and its own Day-1 assignment. They stay hidden until staff
+review and publish them under Roles, then switch them open. This import runs once; a role
+edited or deleted afterwards is never overwritten or re-created. On a role's Application
+form tab, "Name of the link field" renames the GitHub/portfolio link for roles that want
+something else (for example "Portfolio or work samples").
+
+The service initializes only the Software Engineer Intern program as a published role and keeps it closed with
 no fees or stipends configured. Staff must set the real amounts and enable the
 track in `/intern/dashboard/settings` before applicants can submit. Website
 feature switches must also allow internships and applications. No demo accounts

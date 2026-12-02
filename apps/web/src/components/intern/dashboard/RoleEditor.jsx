@@ -608,6 +608,7 @@ function FormFields({ form, set, disabled }) {
           </div>
         </div>
       ))}
+      {modes.github !== "hidden" && <Field label="Name of the link field (optional)" hint="Leave empty for “GitHub profile or portfolio”. Rename it for roles that want something else, such as “Portfolio or work samples”." value={modes.githubLabel || ""} max={ROLE_LIMITS.formLabel} disabled={disabled} placeholder="GitHub profile or portfolio" onChange={(event) => set("form")({ ...modes, githubLabel: event.target.value })} />}
       <h3 className={styles.groupTitle}>AI resume screening</h3>
       <p className={styles.groupHint}>Resumes are scored against this role’s work areas and skills (Benefits & skills tab). Add what your team looks for; it’s used once you publish. The original Software Engineer role keeps its established scoring unless you add notes here.</p>
       <Field label="What we look for" multiline rows={4} value={focus} max={1000} disabled={disabled} placeholder="e.g. Any selling experience counts, even at college events. Confident spoken English matters more than a business degree." onChange={(event) => set("screening")({ ...(form.screening || {}), focus: event.target.value })} />

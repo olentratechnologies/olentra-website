@@ -277,7 +277,7 @@ export function createAssessments({ collection, transact, enqueue }: {
       const onTime = Boolean(handedIn) && Boolean(row.submission?.late) && Date.parse(handedIn) <= Date.parse(dueAt);
       await assessments.updateOne({ _id: row._id }, { $set: { dueAt, extendedAt: nowIso, previousDueAt: row.dueAt, ...(onTime ? { "submission.late": false } : {}) }, $unset: { reminderSentAt: "" } }, { session });
       if (notify) await enqueue({ applicationId, status: "assessment-extended", dueAt }, session);
-      await collection("notifications").insertOne({ _id: `NTF-${randomUUID()}`, recipientRole: "intern", applicationId, title: "Your Day-1 assignment deadline was extended", body: handedIn ? "You can update your hand-in until the new deadline." : "Hand in your three links before the new deadline.", href: "/intern/portal/assignment", createdOn: nowIso }, { session });
+      await collection("notifications").insertOne({ _id: `NTF-${randomUUID()}`, recipientRole: "intern", applicationId, title: "Your Day-1 assignment deadline was extended", body: handedIn ? "You can update your hand-in until the new deadline." : "Hand in your work before the new deadline.", href: "/intern/portal/assignment", createdOn: nowIso }, { session });
       await auditDecision(audit, session, actor, "assessment.extended", applicationId, { from: row.dueAt, to: dueAt, hours, notify, ...(bulk ? { bulk: true } : {}), ...(handedIn ? { handedIn: true } : {}) });
       return { applicationId, dueAt, handedIn: Boolean(handedIn) };
     };

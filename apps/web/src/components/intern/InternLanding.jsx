@@ -35,6 +35,7 @@ import ExtendedWindowBanner from "./ExtendedWindowBanner";
 import InternInsights from "./InternInsights";
 import SuccessStories from "./SuccessStories";
 import InternFaq from "./InternFaq";
+import { durationSummary } from "@/lib/intern/faq-answers.mjs";
 import InternPrerequisites from "./InternPrerequisites";
 import ApplicationCountdown, { useDeadlineClosed } from "./ApplicationCountdown";
 import { REVIEW_DAYS, deadlineTime, formatDay, resultsBy } from "@/lib/intern/application-deadline.mjs";
@@ -519,14 +520,14 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
   function validateGitHub(input) {
     const value = input.value.trim();
     let message = "";
-    if (!value && formModes.github === "required") message = "Please enter your GitHub profile or portfolio link.";
+    if (!value && formModes.github === "required") message = formModes.githubLabel ? `Please add a link for: ${formModes.githubLabel}.` : "Please enter your GitHub profile or portfolio link.";
     if (value) {
       try {
         const url = new URL(value);
         if (!["http:", "https:"].includes(url.protocol)) throw new Error();
       } catch {
         message =
-          "Enter a valid profile URL, starting with https:// (e.g. https://github.com/your-name).";
+          formModes.githubLabel ? "Enter a valid link, starting with https://." : "Enter a valid profile URL, starting with https:// (e.g. https://github.com/your-name).";
       }
     }
     input.setCustomValidity(message);
@@ -610,7 +611,7 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
               </div>
               <ul className={styles.programFacts} aria-label="Internship details">
                 {page.hero.workMode && <li><Globe2 size={15} aria-hidden="true" /><span>{page.hero.workMode}</span></li>}
-                <li><CalendarDays size={15} aria-hidden="true" /><span>{internshipDuration}</span></li>
+                <li><CalendarDays size={15} aria-hidden="true" /><span>{durationSummary(visibleRoles.map((role) => role.program), internshipDuration)}</span></li>
                 {page.hero.schedule && <li><Clock3 size={15} aria-hidden="true" /><span>{page.hero.schedule}</span></li>}
               </ul>
             </div>
@@ -703,7 +704,7 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
               hideDeadline={inviteMode}
               items={page.faq.items}
               contactEmail={page.contactEmail}
-              tracks={visibleRoles.map((role) => ({ id: role.id, name: role.content.name, stipend: role.program.stipend, fee: role.program.fee, faq: role.content.faq }))}
+              tracks={visibleRoles.map((role) => ({ id: role.id, name: role.content.name, stipend: role.program.stipend, fee: role.program.fee, faq: role.content.faq, duration: role.program.duration, schedules: role.program.schedules, form: role.content.form }))}
             />
           </Feature>
 
@@ -837,14 +838,14 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
                     </div>}
                     {formModes.github !== "hidden" && <div className={styles.profileField}>
                       <label htmlFor="intern-github">
-                        GitHub profile or portfolio {formModes.github === "required" ? <span className={styles.requiredMark}>*</span> : "(optional)"}
+                        {formModes.githubLabel || "GitHub profile or portfolio"} {formModes.github === "required" ? <span className={styles.requiredMark}>*</span> : "(optional)"}
                       </label>
                       <input
                         ref={githubInput}
                         id="intern-github"
                         name="github"
                         type="url"
-                        placeholder="https://github.com/your-username"
+                        placeholder={formModes.githubLabel ? "https://" : "https://github.com/your-username"}
                         autoComplete="url"
                         required={formModes.github === "required"}
                         maxLength={500}

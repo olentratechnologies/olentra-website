@@ -4,7 +4,9 @@ import { digest, id, stringValue as str, token } from "../../shared/ids";
 import type { Principal } from "../../shared/principal";
 import { auditDecision } from "../audit/decision-audit";
 import { DEFAULT_ROLE_ID, softwareEngineerContent } from "./default-content.mjs";
+import { LAUNCHPAD_SEED_ID, launchpadRoles } from "./launchpad-roles.mjs";
 import { PROGRAM_ID, PROGRAM_NAME } from "./legacy-program-migration";
+import { normalizeAssessmentConfig } from "../assessments/assessment-config.mjs";
 import {
   MAX_ROLES, RoleContentError, changedRoleFields, emptyRoleContent, normalizeRoleContent, roleMediaRefs, roleSlugProblem, rolePublishProblem, slugifyRole,
 } from "./role-content.mjs";
@@ -99,8 +101,36 @@ export function createPrograms({ collection, transact, publicSettings, onChange,
     await contents.updateOne({ _id: PROGRAM_ID }, { $setOnInsert: { draft: seeded, published: seeded, createdAt: now, updatedAt: now } }, { upsert: true });
     await revisions.updateOne({ _id: `${PROGRAM_ID}:1` }, { $setOnInsert: { programId: PROGRAM_ID, revision: 1, content: seeded, note: "Imported from the original careers page.", publishedAt: now, publishedBy: "system", publishedByName: "System" } }, { upsert: true });
     await programs.updateOne({ _id: PROGRAM_ID, status: { $exists: false } }, { $set: { status: "published", order: 0, version: 1, publishedRevision: 1, publishedAt: now, publishedByName: "System", draftDirty: false, updatedAt: now, updatedByName: "System" } });
+    await seedLaunchpadRoles(now);
     await backfillRoleRefs();
     await careers.seed();
+  }
+
+  /**
+   * Adds the Business Development, Social Media & Creative Content and SEO & Organic Growth roles
+   * once, as closed drafts with their own length, schedule and Day-1 assignment. Staff review and
+   * publish them from the dashboard. A role that already exists is left alone, and after the first
+   * run nothing is re-created (so deleting one of them sticks).
+   */
+  async function seedLaunchpadRoles(now: Date) {
+    const settings = collection("settings");
+    if (await settings.findOne({ _id: LAUNCHPAD_SEED_ID }, { projection: { _id: 1 } })) return;
+    const [last] = await programs.find({}, { projection: { order: 1 } }).sort({ order: -1 }).limit(1).toArray();
+    let order = Number(last?.order ?? -1);
+    for (const role of launchpadRoles()) {
+      order += 1;
+      const draft = normalizeRoleContent(role.content);
+      const created = await programs.updateOne({ _id: role.id }, { $setOnInsert: {
+        name: draft.name, status: "draft", enabled: false, fee: 0, stipend: 0, order, version: 1, publishedRevision: 0, draftDirty: true,
+        terms: { ...role.terms, scheduleRevision: randomUUID() }, createdAt: now, createdBy: "system", createdByName: "System", updatedAt: now, updatedByName: "System",
+      } }, { upsert: true });
+      // Someone already made a role at this address: keep theirs, content and assignment included.
+      if (!created.upsertedCount) continue;
+      await contents.updateOne({ _id: role.id }, { $setOnInsert: { draft, published: null, createdAt: now, updatedAt: now } }, { upsert: true });
+      const { title, brief } = role.assignment;
+      await settings.updateOne({ _id: `assessment:${role.id}` }, { $setOnInsert: { title, brief, ...normalizeAssessmentConfig(role.assignment), updatedAt: now.toISOString() } }, { upsert: true });
+    }
+    await settings.updateOne({ _id: LAUNCHPAD_SEED_ID }, { $setOnInsert: { seededAt: now } }, { upsert: true });
   }
 
   /**

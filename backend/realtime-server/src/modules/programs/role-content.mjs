@@ -24,7 +24,7 @@ export const DEFAULT_ACCENT = "#2583ff";
 
 export const ROLE_LIMITS = {
   name: 80, subtitle: 80, summary: 280, description: 20000, ctaLabel: 40, coverAlt: 200, label: 60,
-  listItems: 20, listItem: 160, prerequisites: 12, prerequisiteTitle: 80, prerequisiteText: 240,
+  formLabel: 60, listItems: 20, listItem: 160, prerequisites: 12, prerequisiteTitle: 80, prerequisiteText: 240,
   faq: 30, question: 200, answer: 2000, gallery: 24, caption: 200,
   seoTitle: 70, seoDescription: 160, keywords: 15, keyword: 40, countries: 10, country: 56, mediaId: 80, bytes: 200_000, screeningFocus: 1000,
 };
@@ -124,12 +124,16 @@ export function normalizeRoleContent(input) {
   const galleryRows = (Array.isArray(source.gallery) ? source.gallery : []).map(object).filter(row => plain(row.mediaId));
   if (galleryRows.length > ROLE_LIMITS.gallery) throw new RoleContentError(`Keep the gallery to ${ROLE_LIMITS.gallery} images.`, "gallery");
 
+  /** @type {Record<string, string>} */
   const formModes = {};
   for (const { id, label } of ROLE_FORM_FIELDS) {
     const mode = plain(form[id]) || "optional";
     if (!ROLE_FORM_MODES.includes(mode)) throw new RoleContentError(`Choose whether ${label} is required, optional or hidden.`, `form.${id}`);
     formModes[id] = mode;
   }
+  // A role can rename the "GitHub or portfolio" link field, e.g. "Portfolio or work samples".
+  const githubLabel = limited(form.githubLabel, ROLE_LIMITS.formLabel, "form.githubLabel", "the link field's name");
+  if (githubLabel) formModes.githubLabel = githubLabel;
 
   const content = {
     name: limited(source.name, ROLE_LIMITS.name, "name", "the role name", { required: true }),

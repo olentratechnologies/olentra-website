@@ -424,7 +424,7 @@ export function ProjectsPage() {
               >
                 <span className={styles.coverEyebrow}>
                   <FolderKanban size={13} />{" "}
-                  SOFTWARE ENGINEER PROJECT
+                  {(project.program ? `${project.program.replace(/\s+Intern$/i, "")} project` : "Project").toUpperCase()}
                 </span>
                 {project.art === "planet" ? (
                   <PlanetArtwork className={styles.planetArt} />

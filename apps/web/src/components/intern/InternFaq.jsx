@@ -5,6 +5,7 @@ import { Mail, Plus } from "lucide-react";
 import JsonLd from "@/components/JsonLd";
 import { deadlineTime, formatDeadline } from "@/lib/intern/application-deadline.mjs";
 import { DEFAULT_CAREERS_CONTENT, mergeFaq } from "@/lib/intern/careers-content.mjs";
+import { applyAnswer, durationAnswer } from "@/lib/intern/faq-answers.mjs";
 import styles from "./intern-faq.module.css";
 
 const formatMoney = (amount) => `₹${amount.toLocaleString("en-IN")}`;
@@ -33,11 +34,6 @@ function workAnswer(tracks) {
   return tracks[0]?.faq?.find((item) => item.id === "work")?.answer || DEFAULT_WORK;
 }
 
-function applyAnswer(tracks) {
-  const intro = tracks.length === 1 ? `Apply to the ${tracks[0].name} program` : "Choose the internship role that suits you";
-  return `${intro} and select a part-time or full-time schedule. Complete the application form with your resume and LinkedIn profile. An introduction video is optional and helps us get to know you.`;
-}
-
 /**
  * Every question in its place. Ones with only an id ("remote", "schedule", …) are general questions
  * whose wording comes from the careers page content (edited in the dashboard); the rest are
@@ -48,7 +44,7 @@ function buildQuestions({ duration, tracks }) {
     {
       id: "duration",
       question: "How long is the internship?",
-      answer: `Each internship runs for ${duration}. It combines structured learning, regular mentor check-ins and a real project you complete by the end.`,
+      answer: durationAnswer(tracks, duration),
     },
     { id: "remote" },
     { id: "schedule" },

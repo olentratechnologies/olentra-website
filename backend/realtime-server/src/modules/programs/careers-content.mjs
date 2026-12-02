@@ -37,9 +37,9 @@ export const DEFAULT_CAREERS_CONTENT = Object.freeze({
   prerequisites: {
     eyebrow: "Prerequisites",
     title: "What you need to get started",
-    intro: "No prior industry experience is required. We value curiosity, software fundamentals, and consistent follow-through.",
+    intro: "No prior industry experience is required. We value curiosity, solid fundamentals in your chosen role, and consistent follow-through.",
     items: [
-      { icon: "laptop", title: "Access to a computer", text: "A laptop or desktop computer you can use for development and daily work." },
+      { icon: "laptop", title: "Access to a computer", text: "A laptop or desktop computer you can use for daily work." },
       { icon: "wifi", title: "Reliable internet", text: "A stable connection for remote collaboration, video calls and online tools." },
       { icon: "calendar-check", title: "Program commitment", text: "Consistent availability throughout the program, aligned with your selected schedule." },
       { icon: "messages-square", title: "Clear communication", text: "Good written and spoken English for working with a remote team." },
@@ -49,10 +49,10 @@ export const DEFAULT_CAREERS_CONTENT = Object.freeze({
   faq: {
     items: [
       { id: "remote", question: "Is the internship remote?", answer: "Yes. Every Olentra internship is fully remote, so you can join from anywhere with a laptop and a reliable internet connection." },
-      { id: "schedule", question: "What scheduling options are available?", answer: "The program offers both part-time and full-time options to accommodate academic and professional commitments. Select a schedule that allows you to participate consistently throughout the program." },
-      { id: "eligibility", question: "Who can apply, and what are the prerequisites?", answer: "Students, recent graduates and early-career learners can apply. Prior industry experience is not required. You need your own laptop, a reliable internet connection, availability for the full program and good communication skills. Web fundamentals, JavaScript or Python, and familiarity with APIs are helpful but optional." },
+      { id: "schedule", question: "What scheduling options are available?", answer: "The program offers part-time and full-time options to accommodate academic and professional commitments; some roles offer only one. Select a schedule that allows you to participate consistently throughout the program." },
+      { id: "eligibility", question: "Who can apply, and what are the prerequisites?", answer: "Students, recent graduates and early-career learners can apply. Prior industry experience is not required. You need your own laptop, a reliable internet connection, availability for the full program and good communication skills. Each role lists its own prerequisites and helpful skills on its card and page." },
       { id: "certificate", question: "Will I receive a certificate?", answer: "Yes. Interns who complete the program receive a free certificate with a unique number, which anyone, including future employers, can verify on the Olentra website." },
-      { id: "process", question: "What happens after I apply?", answer: "You receive an email with a secure link to your candidate portal, where you can follow your application at every stage. Our team checks eligibility and assesses your software fundamentals, experience, problem-solving, and interest in AI-powered products. There is no interview. Selected candidates receive an offer, followed by onboarding." },
+      { id: "process", question: "What happens after I apply?", answer: "You receive an email with a secure link to your candidate portal, where you can follow your application at every stage. Our team checks eligibility and assesses your fundamentals for the role you chose, your experience, problem-solving and interest in the work. There is no interview. Selected candidates receive an offer, followed by onboarding." },
     ],
   },
   contactEmail: "intern.support@olentratechnologies.com",
