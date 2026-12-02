@@ -10,6 +10,15 @@ export function isDeadlinePassed(value, now = Date.now()) {
   return time !== null && time <= now;
 }
 
+/**
+ * Whether the public application window is open: the program is switched on and its
+ * deadline, if any, hasn't passed. `window` is what /intern/public/window (or the
+ * dashboard's settings) returns. A role also needs its own switch on to take applications.
+ */
+export function isApplicationWindowOpen(window, now = Date.now()) {
+  return Boolean(window?.programEnabled) && !isDeadlinePassed(window.applicationDeadline, now);
+}
+
 /** Whole days, hours, minutes and seconds left until `time` (all zero once it has passed). */
 export function timeRemaining(time, now = Date.now()) {
   const total = Math.max(0, time - now);

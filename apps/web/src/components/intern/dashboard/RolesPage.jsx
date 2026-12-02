@@ -13,6 +13,7 @@ import MediaLibrary from "./MediaLibrary";
 import { hasStaffPermission } from "./staffAccess";
 import ReferenceArt from "../ReferenceArt";
 import { DEFAULT_ACCENT, roleSlugProblem, slugifyRole } from "@/lib/intern/roles.mjs";
+import { isApplicationWindowOpen } from "@/lib/intern/application-deadline.mjs";
 import common from "./pages.module.css";
 import styles from "./roles.module.css";
 
@@ -23,14 +24,26 @@ const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "
 const money = (amount) => `₹${Number(amount).toLocaleString("en-IN")}`;
 const plural = (count, one, many = `${one}s`) => `${count.toLocaleString("en-IN")} ${count === 1 ? one : many}`;
 
+/** Why a switched-on role still isn't taking applications: the program is off or the deadline passed. */
+function windowClosedReason(settings) {
+  if (!settings) return null;
+  if (!settings.programEnabled) return { label: "Switched on · program off", title: "This role is switched on, but the internship program is switched off in Settings, so the careers page shows it as closed." };
+  if (!isApplicationWindowOpen(settings)) return { label: "Switched on · deadline passed", title: "This role is switched on, but the application deadline has passed, so the careers page shows it as closed. Extend applications in Settings to reopen." };
+  return null;
+}
+
 export function RoleStatusChips({ role }) {
+  const { data } = useDashboard();
+  const closed = role.enabled ? windowClosedReason(data?.settings) : null;
   return (
     <span className={styles.chips}>
       {role.status === "draft" && <span className={styles.chip}>Draft</span>}
       {role.status === "published" && <span className={styles.chip} data-tone="blue">Published · revision {role.publishedRevision}</span>}
       {role.status === "archived" && <span className={styles.chip}>Archived</span>}
       {role.hasUnpublishedChanges && role.status === "published" && <span className={styles.chip} data-tone="warning">Unpublished changes</span>}
-      {role.status !== "archived" && (role.enabled ? <span className={styles.chip} data-tone="success">Accepting applications</span> : <span className={styles.chip}>Not accepting applications</span>)}
+      {role.status !== "archived" && (!role.enabled ? <span className={styles.chip}>Not accepting applications</span>
+        : closed ? <span className={styles.chip} data-tone="warning" title={closed.title}>{closed.label}</span>
+        : <span className={styles.chip} data-tone="success">Accepting applications</span>)}
     </span>
   );
 }

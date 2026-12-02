@@ -21,6 +21,7 @@ import {
 import Navbar from "@/components/Navbar";
 import styles from "./futuristic-login.module.css";
 import { useSiteFeatures } from "@olentra/site-features/react";
+import { showsApplyShortcut, useApplicationWindow } from "../useApplicationWindow";
 
 function BenefitArtwork({ kind }) {
   const gradient = `login-benefit-${useId().replaceAll(":", "")}`;
@@ -126,7 +127,10 @@ export default function FuturisticLogin({
   onRequestMagicLink,
 }) {
   const { features, ready: featuresReady } = useSiteFeatures();
-  const canApply = Boolean(featuresReady && features.internships && features.applications);
+  const applicationsOn = Boolean(featuresReady && features.internships && features.applications);
+  // The "New to Olentra? Apply Now" banner only while applications are actually open.
+  const applicationWindow = useApplicationWindow(applicationsOn);
+  const canApply = applicationsOn && showsApplyShortcut(applicationWindow);
   const [visible, setVisible] = useState(false);
   const [remember, setRemember] = useState(false);
   const [demoProvider, setDemoProvider] = useState(null);

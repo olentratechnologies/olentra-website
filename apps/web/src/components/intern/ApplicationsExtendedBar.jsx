@@ -7,17 +7,12 @@ import { ArrowRight, TimerReset, X } from "lucide-react";
 import { useSiteFeatures } from "@olentra/site-features/react";
 import { deadlineTime, formatDeadline } from "@/lib/intern/application-deadline.mjs";
 import { leftLabel } from "./ExtendedWindowBanner";
+import { loadApplicationWindow } from "./useApplicationWindow";
 import styles from "./extended-window.module.css";
 
 const DISMISSED_KEY = "olentra.applicationsExtendedBar.dismissed";
 // The careers page has its own large banner; dashboards and the portal are for staff and interns.
 const HIDDEN_ON = ["/careers/intern", "/intern", "/dashboard"];
-
-function backend() {
-  const configured = process.env.NEXT_PUBLIC_INTERNSHIP_BACKEND_URL || process.env.NEXT_PUBLIC_INTERN_BACKEND_URL;
-  const host = typeof window !== "undefined" && ["localhost", "127.0.0.1"].includes(window.location.hostname) ? window.location.hostname : "localhost";
-  return (configured || `http://${host}:3003`).replace(/\/$/, "");
-}
 
 /**
  * A slim notice on every page of the website while an extended application
@@ -34,10 +29,7 @@ export default function ApplicationsExtendedBar() {
   useEffect(() => {
     if (hidden) return undefined;
     let live = true;
-    fetch(`${backend()}/intern/public/window`, { credentials: "omit" })
-      .then((response) => (response.ok ? response.json() : null))
-      .then((body) => { if (live && body?.ok) setWindow(body.data); })
-      .catch(() => {});
+    void loadApplicationWindow().then((data) => { if (live && data) setWindow(data); });
     try { setDismissed(localStorage.getItem(DISMISSED_KEY)); } catch { /* storage unavailable */ }
     const timer = setInterval(() => setNow(Date.now()), 60_000);
     return () => { live = false; clearInterval(timer); };

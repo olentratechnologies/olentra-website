@@ -2,10 +2,12 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useLenis } from "lenis/react";
 import { ArrowRight, LogIn } from "lucide-react";
 import styles from "./mobile-dock.module.css";
 import { useSiteFeatures } from "@olentra/site-features/react";
+import { showsApplyShortcut, useApplicationWindow, useInviteLink } from "./useApplicationWindow";
 
 const SHOW_NEAR_TOP = 80; // always visible at the top of the page
 const MIN_DELTA = 8; // ignore tiny jitters before switching direction
@@ -37,7 +39,10 @@ export default function InternMobileDock({ onNavigate }) {
   const [hidden, setHidden] = useHideOnScrollDown();
   const { features, ready } = useSiteFeatures();
   const showLogin = ready && features.portal;
-  const showApply = ready && features.internships && features.applications;
+  const applicationsOn = ready && features.internships && features.applications;
+  const applicationWindow = useApplicationWindow(applicationsOn);
+  const inviteLink = useInviteLink(usePathname());
+  const showApply = applicationsOn && showsApplyShortcut(applicationWindow, { invite: inviteLink });
 
   function openApplication(event) {
     onNavigate?.();

@@ -1,6 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { deadlineTime, fromLocalInputValue, isDeadlinePassed, timeRemaining, toLocalInputValue } from "../src/lib/intern/application-deadline.mjs";
+import { deadlineTime, fromLocalInputValue, isApplicationWindowOpen, isDeadlinePassed, timeRemaining, toLocalInputValue } from "../src/lib/intern/application-deadline.mjs";
+
+test("the application window is open only while the program is on and the deadline hasn't passed", () => {
+  const at = "2026-11-26T07:35:00.000Z", time = Date.parse(at);
+  assert.equal(isApplicationWindowOpen({ programEnabled: true, applicationDeadline: at }, time - 1), true);
+  assert.equal(isApplicationWindowOpen({ programEnabled: true, applicationDeadline: at }, time), false);
+  assert.equal(isApplicationWindowOpen({ programEnabled: true, applicationDeadline: null }, time), true);
+  assert.equal(isApplicationWindowOpen({ programEnabled: false, applicationDeadline: null }, time), false);
+  assert.equal(isApplicationWindowOpen(null, time), false);
+});
 
 test("no deadline is never passed", () => {
   assert.equal(deadlineTime(null), null);

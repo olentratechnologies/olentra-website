@@ -12,6 +12,7 @@ import { products } from '../data/products-data';
 import { contactInfo } from '../data/contact';
 import { servicePages } from '../data/service-pages';
 import InternMobileDock from './intern/InternMobileDock';
+import { showsApplyShortcut, useApplicationWindow, useInviteLink } from './intern/useApplicationWindow';
 import ProductLogo from './products/ProductLogo';
 import { useSiteFeatures } from '@olentra/site-features/react';
 
@@ -367,8 +368,11 @@ export default function Navbar() {
   const primaryLinks = useMemo(() => navLinks.filter((link) => link.id === "nav-careers" ? ready && features.internships : isVisibleHref(link.href)), [ready, features.services, features.products, features.internships, features.blog, features.portal, features.applications, features.maintenance, isVisibleHref]);
   const visibleProducts = useMemo(() => products.filter((product) => isVisibleHref(product.href)), [isVisibleHref]);
   const showInternLogin = ready && features.portal;
-  const showInternApply = ready && features.internships && features.applications;
   const isInternPage = pathname === "/careers/intern" || pathname.startsWith("/careers/intern/") || pathname === "/intern/login";
+  // "Apply Now" only while applications are actually open (not just switched on site-wide).
+  const applicationWindow = useApplicationWindow(isInternPage && ready && features.internships && features.applications);
+  const inviteLink = useInviteLink(pathname);
+  const showInternApply = ready && features.internships && features.applications && showsApplyShortcut(applicationWindow, { invite: inviteLink });
   const isInternLanding = pathname === "/careers/intern";
   const hasInternDock = pathname === "/careers/intern";
   // On the careers page, scroll to the form in place so the query (e.g. a personal ?invite= link) is kept.
