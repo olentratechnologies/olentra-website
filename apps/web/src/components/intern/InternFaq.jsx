@@ -10,13 +10,19 @@ import styles from "./intern-faq.module.css";
 
 const formatMoney = (amount) => `₹${amount.toLocaleString("en-IN")}`;
 
-/** "Software Engineer Intern is unpaid" / "Software Engineer Intern with stipend". */
+/**
+ * One sentence per outcome rather than per role: "Every role is unpaid…", or the paid roles with
+ * their stipends followed by the unpaid roles named together.
+ */
 function stipendAnswer(tracks) {
   const priced = tracks.filter((track) => Number.isSafeInteger(track.stipend));
   if (!priced.length) return "Stipend details for the program will be announced with the next intake.";
-  const parts = priced.map((track) => (track.stipend > 0 ? `${track.name} pays a stipend of ${formatMoney(track.stipend)} a month` : `${track.name} is unpaid and learning-focused`));
-  const allUnpaid = priced.every((track) => track.stipend === 0);
-  return `${parts.join(", while ")}. ${allUnpaid ? "The program includes practical project experience, mentorship, and a certificate on completion." : "The program includes real project experience, mentor guidance and a certificate on completion."}`;
+  const paid = priced.filter((track) => track.stipend > 0), unpaid = priced.filter((track) => track.stipend === 0);
+  const included = "The program includes practical project experience, mentorship, and a certificate on completion.";
+  if (!paid.length) return `No. ${unpaid.length > 1 ? "Every internship role is" : `${unpaid[0].name} is`} unpaid and learning-focused. ${included}`;
+  const sentences = paid.map((track) => `${track.name} pays a stipend of ${formatMoney(track.stipend)} a month.`);
+  if (unpaid.length) sentences.push(`${roleNames(unpaid)} ${unpaid.length > 1 ? "are" : "is"} unpaid and learning-focused.`);
+  return `${sentences.join(" ")} ${included}`;
 }
 
 function feeAnswer(tracks) {
