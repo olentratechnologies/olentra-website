@@ -9,8 +9,12 @@ export const MAX_ROLES = 50;
 /** Words a role URL may not use, because they name pages or are likely to in future. */
 export const RESERVED_ROLE_SLUGS = ["admin", "api", "apply", "careers", "dashboard", "edit", "intern", "login", "new", "portal", "preview", "register", "roles", "verify"];
 
-/** Illustrations available from the careers page sprite sheet. */
-export const ROLE_ART = ["book", "trophy", "bulb", "rocket", "star", "chip", "growth", "plane", "diamond"];
+/**
+ * A role's artwork. `book` and `trophy` are the two large 3D illustrations on the careers page art
+ * sheet; every other name is drawn as an icon on a glass tile in the role's colour, sharp at any size.
+ */
+export const ROLE_ILLUSTRATIONS = ["book", "trophy"];
+export const ROLE_ART = [...ROLE_ILLUSTRATIONS, "code", "handshake", "megaphone", "search", "chart", "growth", "palette", "camera", "briefcase", "bulb", "rocket", "star", "chip", "plane", "diamond"];
 /** Icons a prerequisite can show (lucide icon names). */
 export const PREREQUISITE_ICONS = ["laptop", "wifi", "calendar-check", "messages-square", "rocket", "graduation-cap", "briefcase", "phone", "languages", "target", "users", "clock", "handshake", "presentation", "line-chart", "lightbulb", "shield-check", "book-open", "code", "megaphone"];
 /** Application form fields a role can require, make optional or hide. Name, email and resume are always required. */

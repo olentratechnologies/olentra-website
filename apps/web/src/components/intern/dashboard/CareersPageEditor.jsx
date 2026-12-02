@@ -12,7 +12,7 @@ import { Field, ICON_LABELS, RoleHistory, RowList } from "./RoleEditor";
 import ReferenceArt from "../ReferenceArt";
 import { mediaImage } from "@/lib/intern/media-upload.mjs";
 import { PREREQUISITE_ICONS } from "@/lib/intern/roles.mjs";
-import { CareersContentError, WHY_ART, normalizeCareersContent } from "@/lib/intern/careers-content.mjs";
+import { CareersContentError, DEFAULT_CAREERS_CONTENT, WHY_ART, normalizeCareersContent } from "@/lib/intern/careers-content.mjs";
 import common from "./pages.module.css";
 import styles from "./roles.module.css";
 
@@ -39,8 +39,8 @@ const AUTOMATIC_QUESTIONS = [
 ];
 
 /**
- * The careers page's own text: the top of the page, "Why choose Olentra", the general prerequisites,
- * the general FAQ and the contact email. Drafted, previewed and published like a role.
+ * The careers page's own text: the top of the page, the heading above the role cards, "Why choose
+ * Olentra", the general prerequisites, the general FAQ and the contact email. Drafted, previewed and published like a role.
  */
 export default function CareersPageEditor() {
   const query = useInternQuery("program.careers.get");
@@ -78,6 +78,9 @@ function CareersWorkspace({ page, refresh }) {
   }, [dirty]);
 
   const setSection = (section) => (field) => (value) => { setForm((current) => ({ ...current, [section]: { ...current[section], [field]: value } })); setProblem(null); };
+  // A page saved before the roles heading existed has none: start from the built-in wording.
+  const rolesHeading = { ...DEFAULT_CAREERS_CONTENT.roles, ...(form.roles || {}) };
+  const setRolesHeading = (field) => (value) => { setForm((current) => ({ ...current, roles: { ...DEFAULT_CAREERS_CONTENT.roles, ...(current.roles || {}), [field]: value } })); setProblem(null); };
   const adopt = (saved) => { setBase({ version: saved.version, draft: saved.draft }); setForm(saved.draft); if (saved.media) addMedia(saved.media); };
   const fail = (result, fallback) => {
     const message = result.error || fallback;
@@ -180,7 +183,18 @@ function CareersWorkspace({ page, refresh }) {
       {tab === "history" ? (
         <RoleHistory role={page} canRestore={canEdit} busy={busy} onRestore={(revision) => void restore(revision)} />
       ) : tab === "hero" ? (
-        <HeroFields hero={form.hero} set={setSection("hero")} disabled={!canEdit} invalid={invalid} media={mediaMap} onMedia={addMedia} />
+        <>
+          <HeroFields hero={form.hero} set={setSection("hero")} disabled={!canEdit} invalid={invalid} media={mediaMap} onMedia={addMedia} />
+          <Panel className={styles.form}>
+            <h3 className={styles.groupTitle}>Heading above the roles</h3>
+            <p className={styles.groupHint}>Shown above the role cards once the page lists more than one role. Leave the title and the introduction empty to hide the heading.</p>
+            <div className={styles.twoCol}>
+              <Field label="Label above the title" value={rolesHeading.eyebrow} max={60} invalid={invalid === "roles.eyebrow"} disabled={!canEdit} placeholder="Open roles" onChange={(event) => setRolesHeading("eyebrow")(event.target.value)} />
+              <Field label="Title" value={rolesHeading.title} max={100} invalid={invalid === "roles.title"} disabled={!canEdit} placeholder="Our internship roles" onChange={(event) => setRolesHeading("title")(event.target.value)} />
+            </div>
+            <Field label="Introduction" value={rolesHeading.intro} max={300} invalid={invalid === "roles.intro"} disabled={!canEdit} placeholder="Choose the path that fits your journey." onChange={(event) => setRolesHeading("intro")(event.target.value)} />
+          </Panel>
+        </>
       ) : tab === "why" ? (
         <Panel className={styles.form}>
           <p className={styles.groupHint}>The short highlights near the bottom of the page. Leave the list empty to hide the section.</p>

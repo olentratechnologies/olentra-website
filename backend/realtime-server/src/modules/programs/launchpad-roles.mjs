@@ -34,8 +34,7 @@ const BUSINESS_DEVELOPMENT = {
     name: "Business Development Intern",
     subtitle: "Business Development & Growth",
     summary: "Help Olentra grow through market research, lead generation and client outreach, and learn how a technology company finds and wins customers.",
-    description: `## About the role
-You'll support company growth through market research, B2B lead generation, client acquisition and new business opportunities, working on supervised company initiatives with a mentor.
+    description: `You'll support company growth through market research, B2B lead generation, client acquisition and new business opportunities, working on supervised company initiatives with a mentor.
 
 ## Who can apply
 - MBA, BBA, B.Com, B.Tech and other relevant backgrounds
@@ -44,10 +43,10 @@ You'll support company growth through market research, B2B lead generation, clie
 - Professional experience is optional
 
 ## The four weeks
-1. **Week 1:** company onboarding, business fundamentals and AI tools
-2. **Week 2:** market research, lead generation and prospect identification
-3. **Week 3:** supervised outreach, client research and proposal development
-4. **Week 4:** business growth project, reporting and final assessment
+- **Week 1:** company onboarding, business fundamentals and AI tools
+- **Week 2:** market research, lead generation and prospect identification
+- **Week 3:** supervised outreach, client research and proposal development
+- **Week 4:** business growth project, reporting and final assessment
 
 ## How your work is reviewed
 Research quality, lead research accuracy, communication, professionalism, completing assignments, initiative and problem-solving, and how much you learn along the way. There are no compulsory sales or revenue targets.
@@ -55,7 +54,7 @@ Research quality, lead research accuracy, communication, professionalism, comple
 ${POLICIES}`,
     ctaLabel: "Apply now",
     accent: "#16a34a",
-    art: "growth",
+    art: "handshake",
     labels: LABELS,
     benefits: [
       "Real-world business development experience",
@@ -163,8 +162,7 @@ const SOCIAL_MEDIA = {
     name: "Social Media & Creative Content Intern",
     subtitle: "Marketing & Creative Media",
     summary: "Create videos, graphics and social media content that grow Olentra's digital presence, and build a portfolio of real campaign work.",
-    description: `## About the role
-You'll strengthen the company's digital presence through creative content, video production, branding and social media marketing, working on supervised company campaigns with a mentor.
+    description: `You'll strengthen the company's digital presence through creative content, video production, branding and social media marketing, working on supervised company campaigns with a mentor.
 
 ## Who can apply
 - Candidates from any educational background
@@ -173,10 +171,10 @@ You'll strengthen the company's digital presence through creative content, video
 - Professional experience is optional, but please share existing creative work, personal projects or a portfolio
 
 ## The four weeks
-1. **Week 1:** brand guidelines, creative fundamentals and AI tools
-2. **Week 2:** graphic design, video editing and content creation
-3. **Week 3:** supervised social media campaigns and content publishing
-4. **Week 4:** creative portfolio, content analytics and final assessment
+- **Week 1:** brand guidelines, creative fundamentals and AI tools
+- **Week 2:** graphic design, video editing and content creation
+- **Week 3:** supervised social media campaigns and content publishing
+- **Week 4:** creative portfolio, content analytics and final assessment
 
 ## How your work is reviewed
 Content quality, creativity and originality, video editing and design skills, brand consistency, completing assignments, initiative and creative thinking, and how much you learn along the way. Quality matters more than volume; there are no excessive content targets.
@@ -184,7 +182,7 @@ Content quality, creativity and originality, video editing and design skills, br
 ${POLICIES}`,
     ctaLabel: "Apply now",
     accent: "#db2777",
-    art: "star",
+    art: "megaphone",
     labels: LABELS,
     benefits: [
       "Real-world creative and marketing experience",
@@ -297,8 +295,7 @@ const SEO = {
     name: "SEO & Organic Growth Intern",
     subtitle: "SEO & Organic Growth",
     summary: "Improve search visibility, organic traffic and AI search presence on a live company website, with hands-on audits, keyword research and technical SEO.",
-    description: `## About the role
-You'll help improve search engine visibility, organic traffic, website performance and AI search visibility, working on a live company website with a mentor.
+    description: `You'll help improve search engine visibility, organic traffic, website performance and AI search visibility, working on a live company website with a mentor.
 
 ## Who can apply
 - Candidates from any educational background
@@ -307,10 +304,10 @@ You'll help improve search engine visibility, organic traffic, website performan
 - Professional experience is optional, **but SEO knowledge is required**: personal websites, blogs, courses or independent SEO projects all count
 
 ## The four weeks
-1. **Week 1:** website audit, SEO analysis and competitor research
-2. **Week 2:** keyword research, on-page SEO and content strategy
-3. **Week 3:** technical SEO, indexing and supervised optimization
-4. **Week 4:** organic growth strategy, SEO reporting and final assessment
+- **Week 1:** website audit, SEO analysis and competitor research
+- **Week 2:** keyword research, on-page SEO and content strategy
+- **Week 3:** technical SEO, indexing and supervised optimization
+- **Week 4:** organic growth strategy, SEO reporting and final assessment
 
 ## How your work is reviewed
 SEO audit quality, keyword research quality, technical SEO understanding, the quality of your optimization recommendations, completing assignments, analytical and problem-solving skills, and how much you learn along the way. Nobody is asked to guarantee rankings or traffic.
@@ -318,7 +315,7 @@ SEO audit quality, keyword research quality, technical SEO understanding, the qu
 ${POLICIES}`,
     ctaLabel: "Apply now",
     accent: "#d97706",
-    art: "chip",
+    art: "search",
     labels: LABELS,
     benefits: [
       "Real-world SEO and organic growth experience",

@@ -1,5 +1,5 @@
-// The careers page's own text (everything that isn't a role): hero, "Why choose Olentra",
-// prerequisites, the general FAQ and the contact email. Drafted and published like a role.
+// The careers page's own text (everything that isn't a role): hero, the heading above the role
+// cards, "Why choose Olentra", prerequisites, the general FAQ and the contact email. Drafted and published like a role.
 // Shared by the realtime service (validation) and the website/dashboard, so keep it dependency-free.
 import { PREREQUISITE_ICONS } from "./role-content.mjs";
 
@@ -23,6 +23,12 @@ export const DEFAULT_CAREERS_CONTENT = Object.freeze({
     schedule: "Part-time/full-time",
     imageId: "",
     imageAlt: "",
+  },
+  // Shown above the role cards once the page lists more than one role.
+  roles: {
+    eyebrow: "Open roles",
+    title: "Our internship roles",
+    intro: "Choose the path that fits your journey.",
   },
   why: {
     title: "Why choose Olentra?",
@@ -76,7 +82,7 @@ const slug = (value) => plain(value).toLowerCase().replace(/[^a-z0-9]+/g, "-").r
 /** Cleans and checks the careers page content; missing sections fall back to today's text. */
 export function normalizeCareersContent(input) {
   const source = object(input), defaults = DEFAULT_CAREERS_CONTENT;
-  const hero = object(source.hero ?? defaults.hero), why = object(source.why ?? defaults.why), pre = object(source.prerequisites ?? defaults.prerequisites), faq = object(source.faq ?? defaults.faq);
+  const hero = object(source.hero ?? defaults.hero), roles = object(source.roles ?? defaults.roles), why = object(source.why ?? defaults.why), pre = object(source.prerequisites ?? defaults.prerequisites), faq = object(source.faq ?? defaults.faq);
   const imageId = plain(hero.imageId);
   if (imageId && !/^[A-Za-z0-9_-]{1,80}$/.test(imageId)) throw new CareersContentError("Choose an image from the media library.", "hero.imageId");
 
@@ -99,6 +105,11 @@ export function normalizeCareersContent(input) {
       schedule: text(hero.schedule, 60, "hero.schedule", "the schedule"),
       imageId,
       imageAlt: text(hero.imageAlt, 200, "hero.imageAlt", "the image description"),
+    },
+    roles: {
+      eyebrow: text(roles.eyebrow, 60, "roles.eyebrow", "the label above the roles title"),
+      title: text(roles.title, 100, "roles.title", "the roles title"),
+      intro: text(roles.intro, 300, "roles.intro", "the roles introduction"),
     },
     why: {
       title: text(why.title, 80, "why.title", "the section title"),

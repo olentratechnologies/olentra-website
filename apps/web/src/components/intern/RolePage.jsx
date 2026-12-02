@@ -2,11 +2,11 @@ import Link from "next/link";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { ArrowRight, Rocket } from "lucide-react";
-import { DEFAULT_ACCENT } from "@/lib/intern/roles.mjs";
+import { DEFAULT_ACCENT, roleAccentStyle } from "@/lib/intern/roles.mjs";
 import { mediaImage } from "@/lib/intern/media-upload.mjs";
 import { applicantCountries, isRemoteRole, listNames } from "@/lib/intern/job-posting.mjs";
 import RoleCard from "./RoleCard";
-import ReferenceArt from "./ReferenceArt";
+import RoleArt from "./RoleArt";
 import { PREREQUISITE_ICONS as ICONS } from "./InternPrerequisites";
 import styles from "./role-page.module.css";
 
@@ -14,6 +14,13 @@ import styles from "./role-page.module.css";
 const markdownComponents = {
   a: ({ href, children }) => <a href={href} rel="noopener noreferrer nofollow" target={/^https?:/.test(href || "") ? "_blank" : undefined}>{children}</a>,
   img: () => null,
+};
+/** The description sits under the page's own "About the role" heading, so its headings start one level down. */
+const descriptionComponents = {
+  ...markdownComponents,
+  h1: ({ children }) => <h3>{children}</h3>,
+  h2: ({ children }) => <h3>{children}</h3>,
+  h3: ({ children }) => <h4>{children}</h4>,
 };
 
 function Picture({ image, alt, sizes, className, priority = false }) {
@@ -26,7 +33,7 @@ function Picture({ image, alt, sizes, className, priority = false }) {
  * One internship role's public page. Server-rendered from the role catalog; `open` says whether
  * the Apply button shows. A preview renders a draft the same way, marked as a preview.
  */
-export default function RolePage({ role, media = {}, duration, open, preview = false, mediaBase }) {
+export default function RolePage({ role, media = {}, duration, open, preview = false, mediaBase, otherRoles = [] }) {
   const content = role.content;
   const accent = content.accent && content.accent !== DEFAULT_ACCENT ? `color-mix(in srgb, ${content.accent} 72%, #0b1530)` : undefined;
   const cover = content.coverImageId ? mediaImage(media[content.coverImageId], mediaBase) : null;
@@ -39,7 +46,7 @@ export default function RolePage({ role, media = {}, duration, open, preview = f
     : <span className={styles.closed}>Not accepting applications right now</span>;
 
   return (
-    <main className={styles.page} style={accent ? { "--accent": accent } : undefined} id="main-content" data-theme="light">
+    <main className={styles.page} style={{ ...roleAccentStyle(content.accent), ...(accent ? { "--accent": accent } : {}) }} id="main-content" data-theme="light">
       {preview && <p className={styles.previewBanner} role="status">Preview of unpublished changes. Only people with this link can see it, and it expires 15 minutes after it was opened from the dashboard.</p>}
       <div className={styles.container}>
         <nav aria-label="Breadcrumb">
@@ -60,7 +67,7 @@ export default function RolePage({ role, media = {}, duration, open, preview = f
             </div>
           </div>
           <div className={styles.heroMedia}>
-            {cover ? <Picture image={cover} alt={content.coverAlt || ""} sizes="(max-width: 860px) 92vw, 45vw" priority /> : content.art ? <ReferenceArt name={content.art} className={styles.heroArt} /> : null}
+            {cover ? <Picture image={cover} alt={content.coverAlt || ""} sizes="(max-width: 860px) 92vw, 45vw" priority /> : content.art ? <RoleArt name={content.art} className={styles.heroArt} /> : null}
           </div>
         </section>
 
@@ -71,7 +78,7 @@ export default function RolePage({ role, media = {}, duration, open, preview = f
         {content.description && (
           <section className={styles.section} aria-labelledby="role-about">
             <h2 id="role-about">About the role</h2>
-            <div className={styles.prose}><Markdown remarkPlugins={[remarkGfm]} components={markdownComponents} skipHtml>{content.description}</Markdown></div>
+            <div className={styles.prose}><Markdown remarkPlugins={[remarkGfm]} components={descriptionComponents} skipHtml>{content.description}</Markdown></div>
           </section>
         )}
 
@@ -112,6 +119,26 @@ export default function RolePage({ role, media = {}, duration, open, preview = f
                 </details>
               ))}
             </div>
+          </section>
+        )}
+
+        {otherRoles.length > 0 && (
+          <section className={styles.section} aria-labelledby="role-others">
+            <h2 id="role-others">Explore other roles</h2>
+            <ul className={styles.others}>
+              {otherRoles.map((other) => (
+                <li key={other.id} style={roleAccentStyle(other.content.accent)}>
+                  <Link href={`/careers/intern/${other.id}`}>
+                    <RoleArt name={other.content.art} className={styles.otherArt} />
+                    <span className={styles.otherText}>
+                      <strong>{other.content.name}</strong>
+                      {other.content.subtitle && <small>{other.content.subtitle}</small>}
+                    </span>
+                    <ArrowRight size={17} aria-hidden="true" />
+                  </Link>
+                </li>
+              ))}
+            </ul>
           </section>
         )}
 

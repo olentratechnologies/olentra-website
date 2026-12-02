@@ -106,3 +106,23 @@ test("FAQ answers follow the listed roles' own lengths and forms", async () => {
   assert.doesNotMatch(mixed, /LinkedIn/);
   assert.match(mixed, /portfolio or work samples/);
 });
+
+test("several roles: the heading above the cards falls back to the built-in wording, and a role's colour is always a safe one", async () => {
+  const { DEFAULT_CAREERS_CONTENT, careersPage } = await import("../src/lib/intern/careers-content.mjs");
+  const { ROLE_ART, ROLE_ILLUSTRATIONS, roleAccentStyle } = await import("../src/lib/intern/roles.mjs");
+  assert.deepEqual(careersPage({ page: { hero: { title: "Careers" } } }).roles, DEFAULT_CAREERS_CONTENT.roles);
+  assert.deepEqual(careersPage({ page: { roles: { eyebrow: "", title: "Pick a role", intro: "" } } }).roles, { eyebrow: "", title: "Pick a role", intro: "" });
+  assert.deepEqual(roleAccentStyle("#DB2777"), { "--role-accent": "#DB2777" });
+  assert.deepEqual(roleAccentStyle("red;background:url(x)"), { "--role-accent": "#2583ff" });
+  assert.deepEqual(roleAccentStyle(undefined), { "--role-accent": "#2583ff" });
+  assert.ok(ROLE_ILLUSTRATIONS.every((name) => ROLE_ART.includes(name)));
+});
+
+test("every artwork name staff can pick is drawn: an illustration on the art sheet or an emblem icon", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { ROLE_ART, ROLE_ILLUSTRATIONS } = await import("../src/lib/intern/roles.mjs");
+  const source = await readFile(new URL("../src/components/intern/RoleArt.jsx", import.meta.url), "utf8");
+  const emblems = new Set([...source.slice(source.indexOf("ROLE_EMBLEMS = {"), source.indexOf("};", source.indexOf("ROLE_EMBLEMS = {"))).matchAll(/([a-z]+):/g)].map((match) => match[1]));
+  const sheet = await readFile(new URL("../src/components/intern/ReferenceArt.jsx", import.meta.url), "utf8");
+  for (const name of ROLE_ART) assert.ok(ROLE_ILLUSTRATIONS.includes(name) ? sheet.includes(`${name}: [`) : emblems.has(name), `no artwork for "${name}"`);
+});

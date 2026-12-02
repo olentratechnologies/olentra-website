@@ -18,7 +18,7 @@ export const CAREERS_METHODS = [
   "program.careers.get", "program.careers.previewToken",
   "program.careers.saveDraft", "program.careers.discardDraft", "program.careers.restore", "program.careers.publish",
 ] as const;
-const SECTIONS = ["hero", "why", "prerequisites", "faq", "contactEmail"] as const;
+const SECTIONS = ["hero", "roles", "why", "prerequisites", "faq", "contactEmail"] as const;
 const PREVIEW_SECONDS = 15 * 60;
 const MAX_NOTE = 500;
 const MAX_REVISIONS_LISTED = 100;
@@ -40,8 +40,8 @@ const versionOf = (params: Record<string, any>) => {
 const iso = (value: unknown) => value instanceof Date ? value.toISOString() : typeof value === "string" ? value : null;
 
 /**
- * The careers page's own text (hero, "Why choose Olentra", prerequisites, general FAQ, contact
- * email), drafted and published like a role: one document, immutable published revisions, an
+ * The careers page's own text (hero, roles heading, "Why choose Olentra", prerequisites, general
+ * FAQ, contact email), drafted and published like a role: one document, immutable published revisions, an
  * audit trail and 15-minute preview links.
  */
 export function createCareersPage({ collection, transact, media, changed, after }: {

@@ -10,6 +10,7 @@ import { getRoleCatalog, getRolePreview } from "@/lib/intern/role-catalog.server
 import { DEFAULT_ROLE_ID, SOFTWARE_ENGINEER_CONTENT } from "@/lib/intern/roles.mjs";
 import { jobPostingSchema, roleAcceptsApplications, roleFaqSchema } from "@/lib/intern/job-posting.mjs";
 import { mediaImage } from "@/lib/intern/media-upload.mjs";
+import { matchesCompensationMode } from "@/lib/intern/program-availability.mjs";
 import dockStyles from "@/components/intern/mobile-dock.module.css";
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -26,7 +27,11 @@ async function loadRole(params, searchParams) {
   }
   const catalog = await getRoleCatalog();
   const role = catalog?.roles.find((entry) => entry.id === roleSlug);
-  if (role) return { role, media: catalog.media || {}, settings: catalog.settings || {}, preview: false };
+  if (role) {
+    // The other roles shown on the careers page, for "Explore other roles".
+    const others = catalog.roles.filter((entry) => entry.id !== role.id && matchesCompensationMode(entry, catalog.settings?.compensationMode)).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    return { role, media: catalog.media || {}, settings: catalog.settings || {}, preview: false, others };
+  }
   // While the internship service can't be reached, the original role still has a page (without live terms).
   if (!catalog && roleSlug === DEFAULT_ROLE_ID) return { role: { id: DEFAULT_ROLE_ID, content: SOFTWARE_ENGINEER_CONTENT, fee: null, stipend: null, enabled: false }, media: {}, settings: {}, preview: false };
   return null;
@@ -54,7 +59,7 @@ export async function generateMetadata({ params, searchParams }) {
 export default async function RoleRoute({ params, searchParams }) {
   const loaded = await loadRole(params, searchParams);
   if (!loaded) notFound();
-  const { role, media, settings, preview } = loaded;
+  const { role, media, settings, preview, others = [] } = loaded;
   const open = roleAcceptsApplications(role, settings);
   const posting = preview ? null : jobPostingSchema(role, settings, { origin: siteConfig.url, organization: { name: companyInfo.name, logo: absoluteUrl(companyInfo.logo) } });
   const faq = roleFaqSchema(role.content);
@@ -64,7 +69,7 @@ export default async function RoleRoute({ params, searchParams }) {
       {!preview && <JsonLd data={breadcrumbSchema([{ name: "Internships", path: "/careers/intern" }, { name: role.content.name, path: `/careers/intern/${role.id}` }])} />}
       {posting && <JsonLd data={posting} />}
       {faq && !preview && <JsonLd data={faq} />}
-      <RolePage role={role} media={media} duration={durationOf({ duration: role.duration || settings?.duration })} open={open} preview={preview} />
+      <RolePage role={role} media={media} duration={durationOf({ duration: role.duration || settings?.duration })} open={open} preview={preview} otherRoles={others.map(({ id, content }) => ({ id, content: { name: content.name, subtitle: content.subtitle, art: content.art, accent: content.accent } }))} />
       <Footer />
     </div>
   );

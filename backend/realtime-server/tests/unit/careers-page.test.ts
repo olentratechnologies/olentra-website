@@ -159,3 +159,12 @@ test("story photos: admins only, consented photos of people only, public once th
   expect([...objects.keys()].some(name => name.startsWith(`media/${photo.id}/`))).toBe(false);
   expect(store.collection("test_media").rows.find(row => row._id === photo.id)?.purgePending).toBeUndefined();
 });
+
+test("the heading above the role cards: built-in wording for pages saved before it existed, and editing it counts as a change", () => {
+  const { roles: _roles, ...older } = defaultCareersContent();
+  expect(normalizeCareersContent(older).roles).toEqual(DEFAULT_CAREERS_CONTENT.roles);
+  const edited = normalizeCareersContent({ ...defaultCareersContent(), roles: { eyebrow: "", title: "  Pick a   role ", intro: "" } });
+  expect(edited.roles).toEqual({ eyebrow: "", title: "Pick a role", intro: "" });
+  expect(() => normalizeCareersContent({ ...defaultCareersContent(), roles: { title: "t".repeat(101) } })).toThrow("100");
+  expect(changedCareersSections(defaultCareersContent(), edited)).toEqual(["roles"]);
+});

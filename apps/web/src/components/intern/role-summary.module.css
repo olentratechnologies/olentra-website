@@ -1,0 +1,355 @@
+/*
+ * Compact role cards for the careers page when it lists several roles, and the heading above
+ * them. Each card is tinted by its role's colour (`--role-accent`).
+ */
+.heading {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 680px;
+  margin-bottom: 28px;
+  color: var(--ink, #080e48);
+}
+.eyebrow {
+  align-self: flex-start;
+  padding: 5px 12px;
+  border-radius: 999px;
+  color: #003bc9;
+  background: #c1d5ffb3;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.heading h2 {
+  font-size: 34px;
+  line-height: 1.15;
+  font-weight: 750;
+  letter-spacing: -1px;
+  text-wrap: balance;
+}
+.heading p {
+  color: var(--muted, #46567c);
+  font-size: 15px;
+  line-height: 25px;
+  text-wrap: pretty;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+@media (min-width: 720px) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+  }
+}
+@media (min-width: 1080px) {
+  .grid[data-cols="3"] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.card {
+  --accent: var(--role-accent, #2583ff);
+  --accent-ink: color-mix(in srgb, var(--accent) 72%, #0b1530);
+  --accent-wash: color-mix(in srgb, var(--accent) 11%, white);
+  --accent-line: color-mix(in srgb, var(--accent) 22%, #dfe7f3);
+  container: role-summary / inline-size;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 26px;
+  scroll-margin-top: 110px;
+  border: 1px solid var(--accent-line);
+  border-radius: 24px;
+  color: var(--ink, #080e48);
+  background:
+    radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, var(--accent) 13%, white), transparent 58%),
+    linear-gradient(180deg, #ffffff, #fbfcff);
+  box-shadow: 0 18px 44px -26px #263f7270, inset 0 0 0 1px #ffffffb3;
+  transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+}
+@media (hover: hover) {
+  .card:hover {
+    transform: translateY(-3px);
+    border-color: color-mix(in srgb, var(--accent) 42%, #dfe7f3);
+    box-shadow: 0 28px 52px -28px color-mix(in srgb, var(--accent) 50%, #263f72), inset 0 0 0 1px #ffffffb3;
+  }
+}
+
+.head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.titles {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+.tag {
+  max-width: 100%;
+  padding: 4px 10px;
+  border: 1px solid var(--accent-line);
+  /* A pill on one line; a neat label if a long department name wraps to two. */
+  border-radius: 12px;
+  color: var(--accent-ink);
+  background: var(--accent-wash);
+  font-size: 11px;
+  line-height: 1.35;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.titles h3 {
+  color: var(--ink, #080e48);
+  font-size: 28px;
+  line-height: 1.12;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+}
+.art {
+  width: 104px;
+  margin: -6px -4px 0 0;
+}
+/* The 3D illustrations carry their own backdrop: fade it out, as the full card does. */
+.art:not([data-kind="emblem"]) {
+  width: 122px;
+  margin: -14px -12px -8px 0;
+  mask-image: radial-gradient(ellipse, black 52%, transparent 74%);
+}
+.cover {
+  flex: none;
+  width: 104px;
+  height: 104px;
+  border-radius: 22px;
+  object-fit: cover;
+  box-shadow: 0 14px 26px -16px #1b2f5c80;
+}
+
+.summary {
+  color: var(--muted, #46567c);
+  font-size: 14.5px;
+  line-height: 1.62;
+  text-wrap: pretty;
+}
+
+.facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.facts li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border: 1px solid #e0e8f4;
+  border-radius: 999px;
+  color: #22355b;
+  background: #f6f9fd;
+  font-size: 12.5px;
+  line-height: 1.3;
+  font-weight: 600;
+}
+.facts svg {
+  flex: none;
+  color: var(--accent-ink);
+}
+
+.work h4 {
+  margin-bottom: 10px;
+  color: #182d51;
+  font-size: 13px;
+  line-height: 1.3;
+  font-weight: 700;
+  letter-spacing: -0.005em;
+}
+.work ul {
+  display: grid;
+  gap: 8px 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.work li {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: start;
+  gap: 8px;
+  color: #2b3d63;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+.work li svg {
+  width: 20px;
+  height: 20px;
+  padding: 4px;
+  border-radius: 50%;
+  color: var(--accent-ink);
+  background: var(--accent-wash);
+}
+.more {
+  margin-top: 10px;
+  padding-left: 28px;
+  color: #5b6b86;
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 18px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+.apply {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 11px 22px;
+  border-radius: 999px;
+  color: #ffffff;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent) 84%, #0b1530), var(--accent-ink));
+  box-shadow: 0 12px 22px -12px color-mix(in srgb, var(--accent) 80%, #0b1530), inset 0 1px 0 #ffffff40;
+  font-size: 14px;
+  line-height: 1.2;
+  font-weight: 650;
+  text-decoration: none;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+}
+.apply svg {
+  transition: transform 0.18s ease;
+}
+@media (hover: hover) {
+  .apply:hover {
+    filter: brightness(1.06);
+    transform: translateY(-1px);
+  }
+  .apply:hover svg {
+    transform: translateX(3px);
+  }
+}
+.details {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 44px;
+  padding: 0 2px;
+  color: var(--accent-ink);
+  font-size: 14px;
+  font-weight: 650;
+  text-decoration: none;
+}
+.details:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.apply:focus-visible,
+.details:focus-visible {
+  outline: 2px solid var(--accent-ink);
+  outline-offset: 3px;
+}
+.closed {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  color: #51607c;
+  background: #eef2f8;
+  font-size: 13px;
+  line-height: 1.3;
+  font-weight: 600;
+}
+
+/* Wide cards (desktop two-up): the highlights sit in two columns. */
+@container role-summary (min-width: 500px) {
+  .work ul {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+/* Narrow cards (phones, three-up): smaller type and artwork so long names keep their room. */
+@container role-summary (max-width: 420px) {
+  .titles h3 {
+    font-size: 23px;
+  }
+  .tag {
+    font-size: 10.5px;
+    letter-spacing: 0.04em;
+  }
+  .head {
+    gap: 12px;
+  }
+  .art {
+    width: 68px;
+    margin: -4px -4px 0 0;
+  }
+  .art:not([data-kind="emblem"]) {
+    width: 84px;
+    margin: -10px -10px -6px 0;
+  }
+  .cover {
+    width: 76px;
+    height: 76px;
+    border-radius: 18px;
+  }
+  .summary {
+    font-size: 14px;
+  }
+}
+@media (max-width: 767px) {
+  .heading {
+    margin-bottom: 22px;
+  }
+  .heading h2 {
+    font-size: 27px;
+    letter-spacing: -0.7px;
+  }
+  .heading p {
+    font-size: 14px;
+    line-height: 23px;
+  }
+  .card {
+    gap: 14px;
+    padding: 20px;
+    border-radius: 22px;
+  }
+}
+@media (max-width: 359px) {
+  .card {
+    padding: 18px 16px;
+  }
+  .apply {
+    flex: 1 1 100%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .apply,
+  .apply svg {
+    transition: none;
+  }
+  .card:hover,
+  .apply:hover,
+  .apply:hover svg {
+    transform: none;
+  }
+}

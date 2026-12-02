@@ -14,6 +14,20 @@
       "runtimeArgs": ["-u", "PORT", "npm", "run", "dev"],
       "port": 3000,
       "autoPort": false
+    },
+    {
+      "name": "olentra-mock-backend",
+      "runtimeExecutable": "bun",
+      "runtimeArgs": ["scripts/dev/mock-intern-backend.mjs"],
+      "port": 3103,
+      "autoPort": false
+    },
+    {
+      "name": "olentra-web-preview",
+      "runtimeExecutable": "env",
+      "runtimeArgs": ["-u", "PORT", "INTERNSHIP_BACKEND_URL=http://127.0.0.1:3103", "NEXT_PUBLIC_INTERNSHIP_BACKEND_URL=http://127.0.0.1:3103", "NEXT_PUBLIC_REALTIME_WS_URL=ws://127.0.0.1:3103/ws", "npm", "run", "dev"],
+      "port": 3000,
+      "autoPort": false
     }
   ]
 }

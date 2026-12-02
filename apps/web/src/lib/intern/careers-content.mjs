@@ -1,4 +1,4 @@
-// The careers page's own text (hero, "Why choose Olentra", prerequisites, general FAQ, contact):
+// The careers page's own text (hero, roles heading, "Why choose Olentra", prerequisites, general FAQ, contact):
 // the schema shared with the realtime service, plus helpers the page uses to read it.
 export {
   AUTOMATIC_FAQ_IDS, CareersContentError, DEFAULT_CAREERS_CONTENT, WHY_ART, careersMediaRefs, defaultCareersContent, normalizeCareersContent,
@@ -16,6 +16,7 @@ export function careersPage(catalog) {
   const section = (name) => object(page[name]) || DEFAULT_CAREERS_CONTENT[name];
   return {
     hero: { ...DEFAULT_CAREERS_CONTENT.hero, ...section("hero") },
+    roles: section("roles"),
     why: section("why"),
     prerequisites: section("prerequisites"),
     faq: section("faq"),

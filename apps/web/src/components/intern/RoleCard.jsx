@@ -1,19 +1,22 @@
 import { ArrowRight, Check } from "lucide-react";
 import { DEFAULT_ACCENT } from "@/lib/intern/roles.mjs";
 import { mediaImage } from "@/lib/intern/media-upload.mjs";
-import ReferenceArt from "./ReferenceArt";
+import RoleArt from "./RoleArt";
 import styles from "./intern.module.css";
 
 const money = (amount) => `₹${amount.toLocaleString("en-IN")}`;
 
 /**
- * A custom accent tints the card header and colours its button, darkened so white text stays
- * readable. The default accent keeps the careers page's standard card colours.
+ * A custom accent tints the card header, the ticks and the emblem, and colours the button,
+ * darkened so white text stays readable. The default accent keeps the careers page's standard
+ * card colours.
  */
 function accentStyle(accent) {
   if (!accent || accent.toLowerCase() === DEFAULT_ACCENT) return undefined;
   return {
+    "--role-accent": accent,
     "--track-accent": `color-mix(in srgb, ${accent} 72%, #0b1530)`,
+    "--track-wash": `color-mix(in srgb, ${accent} 12%, white)`,
     "--track-header": `linear-gradient(115deg, #f5f9ff, color-mix(in srgb, ${accent} 20%, white))`,
   };
 }
@@ -34,7 +37,7 @@ export default function RoleCard({ content, program, duration, media, mediaBase,
         {cover ? (
           // eslint-disable-next-line @next/next/no-img-element -- served at fixed widths by the internship service
           <img className={styles.trackCover} src={cover.src} srcSet={cover.srcSet} sizes="(max-width: 640px) 90vw, 45vw" width={cover.width} height={cover.height} alt={content.coverAlt || coverRef.alt || ""} loading="lazy" decoding="async" />
-        ) : content.art && <ReferenceArt name={content.art} className={styles.trackArt} />}
+        ) : content.art && <RoleArt name={content.art} className={styles.trackArt} />}
         <div className={styles.trackIntro}>
           <h2>{content.name}</h2>
           {content.summary && <p>{content.summary}</p>}

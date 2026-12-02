@@ -1,0 +1,58 @@
+/*
+ * A role's emblem: an icon on a tilted glass tile, like the two tiles that float beside the
+ * astronaut in the careers hero. Tinted by `--role-accent`; square, and sized by its width.
+ */
+.emblem {
+  --emblem-color: var(--role-accent, #2583ff);
+  position: relative;
+  display: block;
+  flex: none;
+  width: 96px;
+  aspect-ratio: 1;
+  isolation: isolate;
+  pointer-events: none;
+  user-select: none;
+}
+/* A soft glow behind the tile. */
+.emblem::before {
+  content: "";
+  position: absolute;
+  inset: -4%;
+  z-index: -1;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--emblem-color) 24%, transparent), transparent 68%);
+}
+/* A small glass bead, top right. */
+.emblem::after {
+  content: "";
+  position: absolute;
+  top: 3%;
+  right: 5%;
+  width: 17%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 30%, #ffffff, color-mix(in srgb, var(--emblem-color) 46%, white) 72%);
+  box-shadow: 0 3px 8px -3px color-mix(in srgb, var(--emblem-color) 75%, #1b2f5c);
+}
+.tile {
+  position: absolute;
+  inset: 11%;
+  display: grid;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--emblem-color) 26%, white);
+  border-radius: 27%;
+  color: color-mix(in srgb, var(--emblem-color) 78%, #0b1530);
+  background:
+    linear-gradient(150deg, #ffffffe6 0%, #ffffff59 34%, transparent 58%),
+    linear-gradient(165deg, color-mix(in srgb, var(--emblem-color) 16%, white), color-mix(in srgb, var(--emblem-color) 46%, white));
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    inset 0 -10px 16px -10px color-mix(in srgb, var(--emblem-color) 60%, transparent),
+    0 16px 26px -16px color-mix(in srgb, var(--emblem-color) 78%, #1b2f5c);
+  transform: rotate(-7deg);
+}
+.tile svg {
+  width: 48%;
+  height: 48%;
+  filter: drop-shadow(0 2px 2px color-mix(in srgb, var(--emblem-color) 28%, transparent));
+}

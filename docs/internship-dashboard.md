@@ -131,11 +131,20 @@ The original Software Engineer Intern content is seeded once from
 - Drafts and archived roles never reach visitors, insights or public intake. An
   admin's test application may target a draft role.
 - Staff manage roles at `/intern/dashboard/roles`: a draft is edited and
-  previewed with the same card component the careers page uses
-  (`components/intern/RoleCard.jsx`), then published. Fee, stipend and the
-  applications switch save immediately. The careers page reads each published
-  role's card from the catalog and falls back to the built-in Software Engineer
-  content while it loads.
+  previewed with the same card components the careers page uses, then
+  published. Fee, stipend and the applications switch save immediately. The
+  careers page reads each published role's card from the catalog and falls back
+  to the built-in Software Engineer content while it loads.
+- **One role or several.** With one visible role the careers page shows its
+  full card (`components/intern/RoleCard.jsx`: every detail and list). With two
+  or more (and role pages switched on) it shows a heading and a grid of compact
+  cards (`RoleSummaryCard.jsx`: name, summary, terms and the first four "what
+  you'll work on" lines), each linking to the role's own page for the rest. The
+  application form then offers the open roles as cards (up to six; a longer
+  list uses a menu). The editor's Preview tab shows both cards.
+- **Artwork.** A role's illustration is one of the two 3D pictures on the art
+  sheet (Book, Trophy) or an icon on a glass tile in the role's colour
+  (`RoleArt.jsx`; names in `ROLE_ART`). An uploaded cover image replaces it.
 - Each published role has its own page, `/careers/intern/<id>`, rendered on
   the server from the catalog and refreshed at most once a minute. It shows:
   - the card details, the description (Markdown), prerequisites, the photo
@@ -254,6 +263,8 @@ published like a role (`program.careers.*`), with revisions and an audit trail
   - the top of the page: label, title and highlighted word, tagline,
     description, work mode, schedule, and an optional picture that replaces
     the illustration;
+  - the heading above the role cards (label, title, introduction), shown once
+    the page lists more than one role;
   - "Why choose Olentra" (up to 6 highlights);
   - the general prerequisites (each role's page keeps its own);
   - the general FAQ questions;
@@ -410,3 +421,16 @@ audience topics are needed before sending to very large audiences.
 The browser keeps a command's retry key in memory after an ambiguous network
 failure, including a manual retry of the same action. Reloading the tab clears
 that retry cache; persisted retries across browser restarts are not implemented.
+
+## Previewing the careers pages without a database
+
+`.env` points at the production database, so the internship service should not
+be started locally just to look at a page. `scripts/dev/mock-intern-backend.mjs`
+(Bun) stands in for it: it serves the role catalog and the anonymous snapshot
+from the repo's own role content, stores nothing and reaches nothing. Start
+`olentra-mock-backend` and `olentra-web-preview` from `.claude/launch.json`
+(or run the script, then `npm run dev` with `INTERNSHIP_BACKEND_URL`,
+`NEXT_PUBLIC_INTERNSHIP_BACKEND_URL` and `NEXT_PUBLIC_REALTIME_WS_URL` pointing
+at it) and open `/careers/intern`. `http://127.0.0.1:3103/__mock?roles=1&open=0`
+switches between one and four roles and between open and closed applications.
+Signing in, applying and the dashboard are not available against the mock.

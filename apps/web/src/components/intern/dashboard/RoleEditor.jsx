@@ -13,9 +13,10 @@ import { RoleStatusChips } from "./RolesPage";
 import { MediaPicker } from "./MediaLibrary";
 import AssignmentBriefEditor from "./AssignmentBriefEditor";
 import { mediaImage } from "@/lib/intern/media-upload.mjs";
-import ReferenceArt from "../ReferenceArt";
+import RoleArt from "../RoleArt";
 import RoleCard from "../RoleCard";
-import { DEFAULT_ACCENT, DEFAULT_APPLICANT_COUNTRIES, PREREQUISITE_ICONS, ROLE_ART, ROLE_FORM_FIELDS, ROLE_FORM_MODES, ROLE_LIMITS, RoleContentError, normalizeRoleContent, rolePublishProblem } from "@/lib/intern/roles.mjs";
+import RoleSummaryCard from "../RoleSummaryCard";
+import { DEFAULT_ACCENT, DEFAULT_APPLICANT_COUNTRIES, PREREQUISITE_ICONS, ROLE_ART, roleAccentStyle, ROLE_FORM_FIELDS, ROLE_FORM_MODES, ROLE_LIMITS, RoleContentError, normalizeRoleContent, rolePublishProblem } from "@/lib/intern/roles.mjs";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import internStyles from "../intern.module.css";
@@ -32,7 +33,7 @@ const ACCENTS = [
   { value: "#15803d", label: "Green" },
   { value: "#334155", label: "Slate" },
 ];
-const ART_LABELS = { book: "Book", trophy: "Trophy", bulb: "Idea", rocket: "Rocket", star: "Star", chip: "Chip", growth: "Growth", plane: "Plane", diamond: "Diamond" };
+const ART_LABELS = { book: "Book", trophy: "Trophy", code: "Code", handshake: "Handshake", megaphone: "Megaphone", search: "Search", chart: "Chart", growth: "Growth", palette: "Palette", camera: "Camera", briefcase: "Briefcase", bulb: "Idea", rocket: "Rocket", star: "Star", chip: "Chip", plane: "Plane", diamond: "Diamond" };
 const TABS = [
   { id: "card", label: "Card" },
   { id: "lists", label: "Benefits & skills" },
@@ -182,7 +183,9 @@ function RoleWorkspace({ role, refresh }) {
   }
 
   const program = { fee: role.fee, stipend: role.stipend, enabled: role.enabled };
-  const duration = (data.settings.duration || "2 months").replace(/\bcalendar\s+/gi, "").trim();
+  // The role's own length when it has one, otherwise the shared length from Settings.
+  const ownLength = role.terms?.durationSpec;
+  const duration = (ownLength ? `${ownLength.quantity} ${ownLength.quantity === 1 ? String(ownLength.unit).replace(/s$/, "") : ownLength.unit}` : data.settings.duration || "2 months").replace(/\bcalendar\s+/gi, "").trim();
   const description = role.status === "draft" ? "Draft: only staff can see this role. Publish it to add it to the careers page."
     : archived ? "Archived: not on the careers page and not accepting applications."
       : `On the careers page since ${when(role.publishedAt)}${role.publishedBy ? ` (published by ${role.publishedBy})` : ""}.`;
@@ -227,7 +230,17 @@ function RoleWorkspace({ role, refresh }) {
             </Panel>
           ) : mode === "preview" ? (
             <Panel>
-              <p className={styles.muted}>How this card looks on the careers page{role.status === "published" ? " once you publish these changes" : " after you publish it"}. Stipend and fee are the live values.</p>
+              <p className={styles.muted}>How this role looks on the careers page{role.status === "published" ? " once you publish these changes" : " after you publish it"}. Stipend and fee are the live values.</p>
+              <h3 className={styles.groupTitle}>Among other roles</h3>
+              <p className={styles.groupHint}>The compact card shown when the careers page lists more than one role.</p>
+              <div className={`${internStyles.previewScope} ${styles.previewFrame}`}>
+                {/* A picture of the card: its buttons lead nowhere from here. */}
+                <div className={styles.previewSummary} inert>
+                  <RoleSummaryCard content={form} program={program} duration={duration} media={mediaMap} status="open" detailsHref="#" />
+                </div>
+              </div>
+              <h3 className={styles.groupTitle}>In full</h3>
+              <p className={styles.groupHint}>The full card: on the careers page when this is the only role, and on the role’s own page.</p>
               <div className={`${internStyles.previewScope} ${styles.previewFrame}`}>
                 <RoleCard content={form} program={program} duration={duration} media={mediaMap} showApply onApply={(event) => event.preventDefault()} />
               </div>
@@ -305,15 +318,15 @@ function CardFields({ form, set, setLabel, disabled, invalid, media, onMedia }) 
       <h3 className={styles.groupTitle}>Look</h3>
       <div className={styles.field}>
         Illustration
-        <div className={styles.artChoices} role="group" aria-label="Illustration">
+        <div className={styles.artChoices} role="group" aria-label="Illustration" style={roleAccentStyle(form.accent)}>
           {ROLE_ART.map((name) => (
             <button key={name} type="button" aria-pressed={form.art === name} disabled={disabled} onClick={() => set("art")(name)}>
-              <ReferenceArt name={name} />
+              <RoleArt name={name} className={styles.artEmblem} />
               {ART_LABELS[name] || name}
             </button>
           ))}
         </div>
-        <small>Shown when the role has no cover image.</small>
+        <small>Shown when the role has no cover image. Book and Trophy are 3D illustrations; the others are icons on a glass tile in the role’s colour.</small>
       </div>
       <div className={styles.field}>
         Cover image <small>(optional, replaces the illustration)</small>

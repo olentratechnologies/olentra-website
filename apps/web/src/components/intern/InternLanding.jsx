@@ -6,6 +6,7 @@ import { useLenis } from "lenis/react";
 import {
   AlertCircle,
   ArrowRight,
+  BriefcaseBusiness,
   CalendarDays,
   Check,
   CheckCircle2,
@@ -19,8 +20,10 @@ import {
 import ApplicationLaunch from "./ApplicationLaunch";
 import ReferenceArt from "./ReferenceArt";
 import RoleCard from "./RoleCard";
+import RoleSummaryCard from "./RoleSummaryCard";
+import summaryStyles from "./role-summary.module.css";
 import useRoleCatalog from "./useRoleCatalog";
-import { rolesForPrograms } from "@/lib/intern/roles.mjs";
+import { roleAccentStyle, rolesForPrograms } from "@/lib/intern/roles.mjs";
 import { careersPage, emphasize } from "@/lib/intern/careers-content.mjs";
 import { mediaImage } from "@/lib/intern/media-upload.mjs";
 import LaunchAnimation from "./LaunchAnimation";
@@ -45,6 +48,8 @@ import { INTERNSHIP_OPPORTUNITIES } from "@/lib/intern/opportunities.mjs";
 
 const MAX_RESUME_BYTES = 5 * 1024 * 1024;
 
+/** Up to this many open roles are offered as cards in the application form; a longer list uses a menu. */
+const ROLE_PICKER_CARDS = 6;
 const DEFAULT_FORM_MODES = { linkedin: "required", github: "optional", videoUrl: "optional" };
 const COMPANY_NAME = "Olentra Technologies";
 
@@ -133,6 +138,9 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
   const cardPrograms = useMemo(() => data.programs.length ? data.programs : (catalog?.roles || []).map(({ id, name, fee, stipend, enabled, order, duration, schedules }) => ({ id, name, fee, stipend, enabled, order, duration, schedules, status: "published" })), [data.programs, catalog]);
   const roles = useMemo(() => rolesForPrograms(cardPrograms, catalog?.roles), [cardPrograms, catalog]);
   const visibleRoles = roles.filter((role) => matchesCompensationMode(role.program, data.programs.length ? data.settings.compensationMode : catalog?.settings?.compensationMode));
+  // Several roles show as compact cards that open each role's own page; one role keeps its full card.
+  const compactRoles = visibleRoles.length > 1 && Boolean(features["careers.roles"]);
+  const roleDuration = (role) => (role.program.duration || internshipDuration).replace(/\bcalendar\s+/gi, "");
   const availablePrograms = useMemo(() => data.programs.filter((program) => inviteMode ? isProgramOpenToInvite(program, data.settings) : isProgramAvailable(program, data.settings)), [data.programs, data.settings, inviteMode]);
   const availableTrackIds = useMemo(() => availablePrograms.map((program) => program.id), [availablePrograms]);
   const soleAvailableProgram = availablePrograms.length === 1 ? availablePrograms[0] : null;
@@ -148,6 +156,8 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
   const reviewing = !inviteMode && Boolean(connected && data.opportunities && (deadlineClosed || !features.applications || !availablePrograms.length));
   // An admin extended the window and it's still open: show the "extended window" banner.
   const extendedWindow = !inviteMode && Boolean(canApply && data.settings.deadlineExtension && data.settings.deadlineExtension.deadline === data.settings.applicationDeadline);
+  // Until the live snapshot arrives the page can't say whether a role is open, so cards say nothing yet.
+  const applyKnown = Boolean(connected && data.opportunities);
   const canApplyRef = useRef(canApply);
   canApplyRef.current = canApply;
   const [trackChoice, setTrackChoice] = useState("");
@@ -156,6 +166,7 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
   const selectedTrack = resolveProgramSelection(trackChoice, availableTrackIds);
   // The chosen role decides which profile links are required, optional or hidden.
   const selectedRole = roles.find((role) => role.id === selectedTrack);
+  const availableRoles = roles.filter((role) => availableTrackIds.includes(role.id));
   const formModes = selectedRole?.content.form || DEFAULT_FORM_MODES;
   // A role can offer only one schedule; the choices follow the chosen role.
   const roleSchedules = selectedRole?.program.schedules?.length ? selectedRole.program.schedules : null;
@@ -610,6 +621,7 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
                 </a>
               </div>
               <ul className={styles.programFacts} aria-label="Internship details">
+                {visibleRoles.length > 1 && <li><BriefcaseBusiness size={15} aria-hidden="true" /><span>{visibleRoles.length} roles</span></li>}
                 {page.hero.workMode && <li><Globe2 size={15} aria-hidden="true" /><span>{page.hero.workMode}</span></li>}
                 <li><CalendarDays size={15} aria-hidden="true" /><span>{durationSummary(visibleRoles.map((role) => role.program), internshipDuration)}</span></li>
                 {page.hero.schedule && <li><Clock3 size={15} aria-hidden="true" /><span>{page.hero.schedule}</span></li>}
@@ -623,19 +635,40 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
         </section></Feature>
 
         <Feature name="careers.tracks"><section
-          className={`${styles.container} ${styles.tracks}`}
+          className={`${styles.container} ${styles.tracks} ${compactRoles ? styles.tracksListed : ""}`}
           id="internship-tracks"
           data-theme="light"
           aria-label="Internship opportunities"
         >
-          {visibleRoles.length ? <div className={styles.trackGrid}>
+          {visibleRoles.length ? compactRoles ? <>
+            {(page.roles?.title || page.roles?.intro) && <div className={summaryStyles.heading}>
+              {page.roles.eyebrow && <span className={summaryStyles.eyebrow}>{page.roles.eyebrow}</span>}
+              {page.roles.title && <h2>{page.roles.title}</h2>}
+              {page.roles.intro && <p>{page.roles.intro}</p>}
+            </div>}
+            <div className={summaryStyles.grid} data-cols={visibleRoles.length === 3 || visibleRoles.length > 4 ? 3 : 2}>
+              {visibleRoles.map((role) => (
+                <RoleSummaryCard
+                  key={role.id}
+                  id={role.id}
+                  content={role.content}
+                  program={role.program}
+                  media={catalog?.media}
+                  duration={roleDuration(role)}
+                  status={canApply && availableTrackIds.includes(role.id) ? "open" : applyKnown ? "closed" : "unknown"}
+                  detailsHref={`/careers/intern/${role.id}`}
+                  onApply={(event) => applyForTrack(event, role.id)}
+                />
+              ))}
+            </div>
+          </> : <div className={styles.trackGrid}>
             {visibleRoles.map((role) => (
               <RoleCard
                 key={role.id}
                 content={role.content}
                 program={role.program}
                 media={catalog?.media}
-                duration={(role.program.duration || internshipDuration).replace(/\bcalendar\s+/gi, "")}
+                duration={roleDuration(role)}
                 showApply={canApply && availableTrackIds.includes(role.id)}
                 detailsHref={features["careers.roles"] ? `/careers/intern/${role.id}` : undefined}
                 onApply={(event) => applyForTrack(event, role.id)}
@@ -773,7 +806,22 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
                       />
                       {inviteValid && <span id="intern-email-invite" className={styles.inviteEmailHint}>Your invitation is linked to this email address.</span>}
                     </label>
-                    {!soleAvailableProgram ? (
+                    {!soleAvailableProgram ? availableRoles.length <= ROLE_PICKER_CARDS ? (
+                      <fieldset className={`${styles.scheduleField} ${styles.roleField}`}>
+                        <legend>Internship role <span>*</span></legend>
+                        <div className={styles.roleOptions}>
+                          {availableRoles.map((role) => (
+                            <label className={`${styles.scheduleOption} ${styles.roleOption}`} key={role.id} style={roleAccentStyle(role.content.accent)}>
+                              <input type="radio" name="track" value={role.id} checked={selectedTrack === role.id} onChange={() => setTrackChoice(role.id)} required />
+                              <span className={styles.roleOptionText}>
+                                <strong>{role.content.name}</strong>
+                                <small>{[roleDuration(role), role.content.labels?.schedule].filter(Boolean).join(" · ")}</small>
+                              </span>
+                            </label>
+                          ))}
+                        </div>
+                      </fieldset>
+                    ) : (
                       <label htmlFor="intern-track">
                         Internship program <span>*</span>
                         <select
@@ -800,7 +848,7 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
                     ) : (
                       <input type="hidden" name="track" value={selectedTrack} />
                     )}
-                    {formModes.linkedin !== "hidden" && <div className={styles.profileField}>
+                    {formModes.linkedin !== "hidden" && <div className={`${styles.profileField} ${formModes.github === "hidden" ? styles.profileFieldWide : ""}`}>
                       <label htmlFor="intern-linkedin">
                         LinkedIn profile {formModes.linkedin === "required" ? <span className={styles.requiredMark}>*</span> : "(optional)"}
                       </label>
@@ -836,7 +884,7 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
                         </p>
                       )}
                     </div>}
-                    {formModes.github !== "hidden" && <div className={styles.profileField}>
+                    {formModes.github !== "hidden" && <div className={`${styles.profileField} ${formModes.linkedin === "hidden" ? styles.profileFieldWide : ""}`}>
                       <label htmlFor="intern-github">
                         {formModes.githubLabel || "GitHub profile or portfolio"} {formModes.github === "required" ? <span className={styles.requiredMark}>*</span> : "(optional)"}
                       </label>
