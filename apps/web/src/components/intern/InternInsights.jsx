@@ -345,8 +345,8 @@ export default function InternInsights() {
     <div className={styles.panel}>
       <div className={styles.header}>
         <div className={styles.intro}>
-          <span className={styles.eyebrow}>The program in numbers</span>
-          <h2 id="insights-title">Internship insights<span>.</span></h2>
+          <span className={styles.eyebrow}>Live insights</span>
+          <h2 id="insights-title">Internship insights</h2>
           <p>A closer look at the people, progress, and possibilities at Olentra.</p>
         </div>
         <div className={styles.status} aria-live="polite">

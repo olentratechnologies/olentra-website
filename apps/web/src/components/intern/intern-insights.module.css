@@ -40,7 +40,6 @@
   letter-spacing: -1px;
   color: var(--ink, #080e48);
 }
-.intro h2 span { color: #3b5fcc; }
 .intro p {
   color: var(--muted, #46567c);
   font-size: 15px;
