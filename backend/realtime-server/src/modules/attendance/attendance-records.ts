@@ -221,7 +221,8 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
   async function processEvents(limit = 300) {
     const pending = await events.find({ status: "received" }).sort({ receivedAt: 1 }).limit(limit).toArray();
     if (!pending.length) return { processed: 0, ignored: 0, failed: 0 };
-    const all = await series.find({}).sort({ active: -1, createdAt: 1 }).toArray();
+    // A paused meeting records nothing: joins while it's paused are kept as events but ignored.
+    const all = await series.find({ active: true }).sort({ createdAt: 1 }).toArray();
     const byMeeting = new Map<string, Row>();
     for (const row of all) if (!byMeeting.has(String(row.zoomMeetingId))) byMeeting.set(String(row.zoomMeetingId), row);
     const result = { processed: 0, ignored: 0, failed: 0 };
@@ -701,7 +702,8 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
         next, registration, canJoin: Boolean(zoom && box) && registration !== "Failed" && next.status !== "Cancelled",
       };
     }))).filter(<T,>(item: T | null): item is T => item !== null);
-    if (p.peek === true) return { meetings, hasAttendance: meetings.length > 0 || Boolean(await records.findOne({ applicationId }, { projection: { _id: 1 } })) };
+    // The Attendance menu shows while a meeting is on, or once there's real history (not just cancelled days).
+    if (p.peek === true) return { meetings, hasAttendance: meetings.length > 0 || Boolean(await records.findOne({ applicationId, effectiveStatus: { $ne: "Cancelled" } }, { projection: { _id: 1 } })) };
     const all = await records.find({ applicationId }).sort({ date: -1 }).limit(5000).toArray();
     const from = isDate(p.from) ? p.from : null, to = isDate(p.to) ? p.to : null;
     const statusFilter = typeof p.status === "string" && p.status && p.status !== "all" ? p.status : null;

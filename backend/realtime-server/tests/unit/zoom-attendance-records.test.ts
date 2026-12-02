@@ -415,3 +415,21 @@ test("a meeting started hours away from its time doesn't count; one near its tim
   const next = w.store.collection("test_attendance_sessions").rows.find(row => row.date === "2026-12-08")!;
   expect(next).toMatchObject({ scheduled: true, policy: { required: true } });
 });
+
+test("a paused meeting disappears from the portal and records nothing", async () => {
+  const w = world();
+  const series = await w.createSeries();
+  await w.tick("2026-12-07T03:00:00Z");
+  // Cancel the day: only cancelled history, so once paused the Attendance menu goes too.
+  await w.domain.execute("attendance.session.cancel", { sessionId: w.session()._id, reason: "No meeting today" }, admin, key());
+  const row = w.store.collection("test_attendance_series").rows.find(item => item._id === series.id)!;
+  row.active = false;
+  const peek = await w.domain.execute("attendance.mine", { peek: true }, internOf("ana"), "");
+  expect(peek).toEqual({ meetings: [], hasAttendance: false });
+  // Someone joins the paused meeting in Zoom: nothing is created.
+  await w.send("meeting.started", { uuid: "PAUSED==", start_time: "2026-12-08T04:30:00Z" });
+  await w.send("meeting.participant_joined", { uuid: "PAUSED==", ...person("Ana", { participant_uuid: "p1", registrant_id: "R-ana", join_time: "2026-12-08T04:30:00Z" }) });
+  await w.tick("2026-12-08T04:35:00Z");
+  expect(w.store.collection("test_attendance_sessions").rows.map(item => item.date)).toEqual(["2026-12-07"]);
+  expect(w.store.collection("test_zoom_webhook_events").rows.every(item => item.status === "ignored")).toBe(true);
+});
