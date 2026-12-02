@@ -74,7 +74,7 @@ test("new applications join the current batch, which staff can filter by and app
 
 test("an intern keeps the batch they applied in even after the next batch opens", async () => {
   await domain.collection("applications").insertOne({ _id: "late", email: "late@example.test", name: "Late Joiner", ...base, status: "Selected", appliedOn: "2026-11-10", batch: "Batch 1", version: 1, history: [] });
-  await domain.collection("offers").insertOne({ _id: "offer-late", applicationId: "late", status: "Accepted", startOn: "2026-12-01", endOn: "2027-02-28", currentVersion: 1 });
+  await domain.collection("offers").insertOne({ _id: "offer-late", applicationId: "late", status: "Accepted", startOn: "2030-12-02", endOn: "2031-02-28", currentVersion: 1 });
   await domain.collection("onboarding").insertOne({ _id: "onboarding-late", applicationId: "late", status: "Submitted", documents: {} });
   await domain.execute("settings.update", { patch: { defaultBatch: "Batch 2" } }, staff, "batch-next-default-0001");
   const intern = await domain.execute("onboarding.approve", { applicationId: "late" }, staff, "batch-approve-late");

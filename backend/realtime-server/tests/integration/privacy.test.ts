@@ -152,7 +152,7 @@ test("active interns check in once a week and mentors can reply", async () => {
 test("onboarding can't be approved until every required document is approved", async () => {
   await domain.execute("settings.update", { patch: { onboardingDocuments: [{ label: "ID proof" }, { label: "Bank form", required: false }] } }, admin, key());
   const { applicationId, account } = await applicant("Selected");
-  await domain.collection("offers").insertOne({ _id: `OFFER-${randomUUID()}`, applicationId, status: "Accepted", startOn: "2026-12-01", endOn: "2027-03-01", stipend: 0 });
+  await domain.collection("offers").insertOne({ _id: `OFFER-${randomUUID()}`, applicationId, status: "Accepted", startOn: "2030-12-02", endOn: "2031-03-01", stipend: 0 });
   await domain.collection("onboarding").insertOne({ _id: `ONB-${randomUUID()}`, applicationId, status: "Submitted", acknowledged: true });
   const fileId = `FILE-${randomUUID()}`, strangerFile = `FILE-${randomUUID()}`;
   await domain.collection("files").insertMany([{ _id: fileId, kind: "work", name: "id.pdf", status: "ready", ownerApplicationId: applicationId }, { _id: strangerFile, kind: "work", name: "x.pdf", status: "ready", ownerApplicationId: "someone-else" }]);
