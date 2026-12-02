@@ -694,7 +694,7 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
           <SuccessStories
             heading={
               <div className={styles.sectionHeading}>
-                <ReferenceArt name="star" />
+                <span className={styles.sectionEyebrow}>Intern stories</span>
                 <div>
                   <h2 id="stories-title">Stories from our interns</h2>
                   <p>Experiences shared by interns who completed the program</p>
@@ -711,7 +711,7 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
         >
           {page.why.items?.length > 0 && <Feature name="careers.why"><div className={styles.whyChoose}>
             <div className={styles.sectionHeading}>
-              <ReferenceArt name="diamond" />
+              <span className={styles.sectionEyebrow}>Why Olentra</span>
               <div>
                 <h2>{page.why.title || "Why choose Olentra?"}</h2>
                 {page.why.intro && <p>{page.why.intro}</p>}

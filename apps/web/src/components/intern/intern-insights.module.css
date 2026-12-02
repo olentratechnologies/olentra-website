@@ -9,39 +9,34 @@
   gap: 16px;
   margin-bottom: 22px;
 }
+/* Matches every other section heading on the careers page: pill label, 34px title, 15px intro. */
 .eyebrow {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  color: #3b5fcc;
-  font-size: 9px;
+  margin-bottom: 12px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  color: #003bc9;
+  background: #c1d5ffb3;
+  font-size: 11.5px;
   font-weight: 700;
-  letter-spacing: 2px;
-  margin-bottom: 8px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
-.eyebrow::before {
-  content: "";
-  display: inline-block;
-  width: 14px;
-  height: 1.5px;
-  background: linear-gradient(90deg, #3b5fcc, #7ba2ff);
-  border-radius: 2px;
-}
 .intro h2 {
-  font-size: clamp(20px, 2.4vw, 28px);
-  font-weight: 700;
+  font-size: 34px;
+  font-weight: 750;
   line-height: 1.15;
   letter-spacing: -1px;
-  color: #0a1628;
+  color: var(--ink, #080e48);
 }
 .intro h2 span { color: #3b5fcc; }
 .intro p {
-  color: #4a5b78;
-  font-size: 12px;
-  line-height: 1.6;
-  margin-top: 6px;
-  max-width: 380px;
+  color: var(--muted, #46567c);
+  font-size: 15px;
+  line-height: 25px;
+  margin-top: 12px;
+  max-width: 560px;
 }
 
 /* ─── Status pills ──────────────────────────────────────────────────── */
@@ -613,6 +608,8 @@
 }
 @media (max-width: 767px) {
   .header { flex-direction: column; gap: 12px; margin-bottom: 18px; }
+  .intro h2 { font-size: 27px; letter-spacing: -0.7px; }
+  .intro p { font-size: 14px; line-height: 23px; }
   .overview, .grid { grid-template-columns: 1fr; gap: 14px; }
   .spotlight { padding: 18px 20px; }
   .heroNumber { font-size: 42px; margin: 10px 0 6px; }

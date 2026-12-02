@@ -253,10 +253,21 @@
 .tracks {
   padding-top: 24px;
 }
-/* Several roles: the section carries its own heading, so it gets a section's breathing room. */
+/*
+ * Several roles: the section carries its own heading. The hero already ends with 72px of padding,
+ * so 8px more makes the usual 80px between sections.
+ */
 .tracksListed {
-  padding-top: 56px;
-  scroll-margin-top: 60px;
+  padding-top: 8px;
+  scroll-margin-top: 100px;
+}
+/* Tablets: the hero ends with 56px, so 24px more makes 80px. */
+@media (max-width: 1023px) {
+  .tracksListed { padding-top: 24px; }
+}
+/* Phones: the hero ends with 24px and sections sit 56px apart. */
+@media (max-width: 767px) {
+  .tracksListed { padding-top: 32px; }
 }
 .trackGrid {
   display: grid;
@@ -273,28 +284,37 @@
 .insights {
   margin-top: 80px;
 }
+/* Every section heading on the page: a pill label, the title and a line of introduction. */
 .sectionHeading {
   display: flex;
-  align-items: flex-start;
-  gap: 14px;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 680px;
 }
-.sectionHeading > .referenceArt {
-  width: 34px;
-  height: 35px;
-  margin-top: 2px;
-  mix-blend-mode: multiply;
+.sectionEyebrow {
+  align-self: flex-start;
+  padding: 5px 12px;
+  border-radius: 999px;
+  color: #003bc9;
+  background: #c1d5ffb3;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 .sectionHeading h2 {
-  font-size: 28px;
-  line-height: 36px;
-  font-weight: 700;
-  letter-spacing: -0.8px;
+  color: var(--ink);
+  font-size: 34px;
+  line-height: 1.15;
+  font-weight: 750;
+  letter-spacing: -1px;
+  text-wrap: balance;
 }
 .sectionHeading p {
-  margin-top: 8px;
+  margin-top: 12px;
   color: var(--muted);
-  font-size: 14px;
-  line-height: 23px;
+  font-size: 15px;
+  line-height: 25px;
   text-wrap: pretty;
 }
 
@@ -993,22 +1013,13 @@
   .bottomGrid {
     margin-top: 56px;
   }
-  .sectionHeading {
-    gap: 12px;
-  }
-  .sectionHeading > .referenceArt {
-    width: 30px;
-    height: 31px;
-  }
   .sectionHeading h2 {
-    font-size: 24px;
-    line-height: 31px;
-    letter-spacing: -0.6px;
+    font-size: 27px;
+    letter-spacing: -0.7px;
   }
   .sectionHeading p {
-    margin-top: 8px;
-    font-size: 13px;
-    line-height: 21px;
+    font-size: 14px;
+    line-height: 23px;
   }
   .benefitsGrid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
