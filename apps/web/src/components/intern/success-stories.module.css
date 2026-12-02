@@ -90,6 +90,10 @@
   font-size: 13px;
   font-weight: 700;
 }
+img.avatar {
+  object-fit: cover;
+  background: #e8eefb;
+}
 @keyframes rise {
   from { opacity: 0; transform: translateY(14px); }
 }

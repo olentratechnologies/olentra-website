@@ -273,7 +273,7 @@ function RoleWorkspace({ role, refresh }) {
   );
 }
 
-function Field({ label, hint, value, max, invalid, multiline = false, ...props }) {
+export function Field({ label, hint, value, max, invalid, multiline = false, ...props }) {
   const Input = multiline ? "textarea" : "input";
   return (
     <label className={styles.field} data-invalid={invalid || undefined}>
@@ -387,7 +387,8 @@ function TextList({ label, hint, items = [], onChange, disabled, invalid, field,
   );
 }
 
-function RoleHistory({ role, canRestore, busy, onRestore }) {
+/** Published revisions (of a role, or of the careers page), newest first, each copyable into the draft. */
+export function RoleHistory({ role, canRestore, busy, onRestore }) {
   if (!role.revisions.length) {
     return <Panel><p className={styles.muted}>Nothing published yet. Each time you publish, the version that went live is kept here, and you can copy any of them back into the draft.</p></Panel>;
   }
@@ -492,10 +493,10 @@ function PublishDialog({ role, version, onClose, onPublished }) {
   );
 }
 
-const ICON_LABELS = { laptop: "Laptop", wifi: "Internet", "calendar-check": "Calendar", "messages-square": "Conversation", rocket: "Rocket", "graduation-cap": "Graduation", briefcase: "Briefcase", phone: "Phone", languages: "Languages", target: "Target", users: "People", clock: "Clock", handshake: "Handshake", presentation: "Presentation", "line-chart": "Chart", lightbulb: "Idea", "shield-check": "Shield", "book-open": "Book", code: "Code", megaphone: "Megaphone" };
+export const ICON_LABELS = { laptop: "Laptop", wifi: "Internet", "calendar-check": "Calendar", "messages-square": "Conversation", rocket: "Rocket", "graduation-cap": "Graduation", briefcase: "Briefcase", phone: "Phone", languages: "Languages", target: "Target", users: "People", clock: "Clock", handshake: "Handshake", presentation: "Presentation", "line-chart": "Chart", lightbulb: "Idea", "shield-check": "Shield", "book-open": "Book", code: "Code", megaphone: "Megaphone" };
 
 /** Rows of several fields (prerequisites, FAQ, gallery): add, reorder, remove. */
-function RowList({ label, hint, items = [], max, onChange, disabled, addLabel = "Add", blank, render }) {
+export function RowList({ label, hint, items = [], max, onChange, disabled, addLabel = "Add", blank, render }) {
   const move = (index, delta) => { const next = [...items]; const [item] = next.splice(index, 1); next.splice(index + delta, 0, item); onChange(next); };
   const update = (index, patch) => onChange(items.map((item, at) => (at === index ? { ...item, ...patch } : item)));
   return (

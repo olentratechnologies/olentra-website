@@ -21,6 +21,8 @@ import ReferenceArt from "./ReferenceArt";
 import RoleCard from "./RoleCard";
 import useRoleCatalog from "./useRoleCatalog";
 import { rolesForPrograms } from "@/lib/intern/roles.mjs";
+import { careersPage, emphasize } from "@/lib/intern/careers-content.mjs";
+import { mediaImage } from "@/lib/intern/media-upload.mjs";
 import LaunchAnimation from "./LaunchAnimation";
 import LoadingIndicator from "@olentra/ui/LoadingIndicator";
 import { useInternship } from "./InternshipProvider";
@@ -43,15 +45,7 @@ import { INTERNSHIP_OPPORTUNITIES } from "@/lib/intern/opportunities.mjs";
 const MAX_RESUME_BYTES = 5 * 1024 * 1024;
 
 const DEFAULT_FORM_MODES = { linkedin: "required", github: "optional", videoUrl: "optional" };
-const WORK_MODE = "100% remote";
-const SCHEDULE = "Part-time/full-time";
-
-const benefits = [
-  { art: "benefitRocket", lines: ["Real-world", "projects"] },
-  { art: "benefitUsers", lines: ["Expert", "mentorship"] },
-  { art: "chip", lines: ["AI-powered", "tools"] },
-  { art: "growth", lines: ["Career", "development"] },
-];
+const COMPANY_NAME = "Olentra Technologies";
 
 function BackgroundWaves() {
   return (
@@ -119,7 +113,7 @@ function BackgroundWaves() {
 
 const INVITE_ERRORS = { INVITE_USED: "used", INVITE_EXPIRED: "expired", INVITE_INVALID: "invalid" };
 
-export default function InternLanding({ inviteToken = "", initialCatalog = null }) {
+export default function InternLanding({ inviteToken = "", initialCatalog = null, preview = false }) {
   const { commands, ready, sessionReady, connected, data } = useInternship();
   const { features, ready: featuresReady } = useSiteFeatures();
   // A personal invite link shows only the program and the form: no countdown, closed or extended-window notices.
@@ -130,6 +124,10 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null 
   // Published roles, with their text from the role catalog and live fee, stipend and switch from the snapshot.
   // The server renders the cards from the catalog; the live snapshot then takes over fee, stipend and the switch.
   const catalog = useRoleCatalog(initialCatalog);
+  // The page's own text (hero, why, prerequisites, FAQ, contact), edited under Roles → Careers page.
+  const page = careersPage(catalog);
+  const heroImageRef = page.hero.imageId ? catalog?.media?.[page.hero.imageId] : null;
+  const heroImage = heroImageRef ? mediaImage(heroImageRef) : null;
   const internshipDuration = (data.settings.duration || catalog?.settings?.duration || opportunities.duration || INTERNSHIP_OPPORTUNITIES.duration).replace(/\bcalendar\s+/gi, "").trim();
   const cardPrograms = useMemo(() => data.programs.length ? data.programs : (catalog?.roles || []).map(({ id, name, fee, stipend, enabled, order, duration, schedules }) => ({ id, name, fee, stipend, enabled, order, duration, schedules, status: "published" })), [data.programs, catalog]);
   const roles = useMemo(() => rolesForPrograms(cardPrograms, catalog?.roles), [cardPrograms, catalog]);
@@ -569,6 +567,7 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null 
     <div className={styles.page}>
       <BackgroundWaves />
       <main className={styles.main}>
+        {preview && <p className={styles.previewBanner} role="status">Preview of unpublished careers page changes. Only people with this link can see it, and it expires 15 minutes after it was opened from the dashboard.</p>}
         {extendedWindow && <ExtendedWindowBanner extension={data.settings.deadlineExtension} deadline={data.settings.applicationDeadline} />}
         <Feature name="careers.hero"><section
           className={`${styles.hero} ${extendedWindow ? styles.heroAfterNotice : ""}`}
@@ -577,19 +576,17 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null 
         >
           <div className={`${styles.container} ${styles.heroInner}`}>
             <div className={styles.heroCopy}>
-              <div className={styles.eyebrow}>
+              {page.hero.eyebrow && <div className={styles.eyebrow}>
                 <ReferenceArt name="rocket" />
-                <span>Olentra Launchpad</span>
-              </div>
+                <span>{page.hero.eyebrow}</span>
+              </div>}
               <h1 id="intern-title">
-                Internship <span>Program</span>
+                {page.hero.title}{page.hero.titleAccent && <> <span>{page.hero.titleAccent}</span></>}
               </h1>
-              <p className={styles.heroTagline}>Learn. Build. Grow.</p>
-              <p className={styles.heroDescription}>
-                Join <strong>Olentra Technologies</strong> and kickstart your
-                career through practical experience, mentorship, and real-world
-                projects.
-              </p>
+              {page.hero.tagline && <p className={styles.heroTagline}>{page.hero.tagline}</p>}
+              {page.hero.description && <p className={styles.heroDescription}>
+                {emphasize(page.hero.description, COMPANY_NAME).map((part, index) => (part.strong ? <strong key={index}>{part.text}</strong> : part.text))}
+              </p>}
               <div className={styles.heroActions}>
                 <a
                   className={styles.primaryButton}
@@ -612,12 +609,15 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null 
                 </a>
               </div>
               <ul className={styles.programFacts} aria-label="Internship details">
-                <li><Globe2 size={15} aria-hidden="true" /><span>{WORK_MODE}</span></li>
+                {page.hero.workMode && <li><Globe2 size={15} aria-hidden="true" /><span>{page.hero.workMode}</span></li>}
                 <li><CalendarDays size={15} aria-hidden="true" /><span>{internshipDuration}</span></li>
-                <li><Clock3 size={15} aria-hidden="true" /><span>{SCHEDULE}</span></li>
+                {page.hero.schedule && <li><Clock3 size={15} aria-hidden="true" /><span>{page.hero.schedule}</span></li>}
               </ul>
             </div>
-            <ReferenceArt name="hero" className={styles.heroArt} />
+            {heroImage
+              // eslint-disable-next-line @next/next/no-img-element -- served at fixed widths by the internship service
+              ? <img className={styles.heroPhoto} src={heroImage.src} srcSet={heroImage.srcSet} sizes="(max-width: 1023px) 90vw, 560px" width={heroImage.width} height={heroImage.height} alt={page.hero.imageAlt || heroImageRef.alt || ""} fetchPriority="high" decoding="async" />
+              : <ReferenceArt name="hero" className={styles.heroArt} />}
           </div>
         </section></Feature>
 
@@ -644,7 +644,7 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null 
         </section></Feature>
 
         <Feature name="careers.prerequisites"><div className={styles.container}>
-          <InternPrerequisites />
+          <InternPrerequisites content={page.prerequisites} />
         </div></Feature>
 
         <Feature name="careers.insights"><section
@@ -675,35 +675,34 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null 
           data-theme="light"
           aria-label="Internship benefits and application"
         >
-          <Feature name="careers.why"><div className={styles.whyChoose}>
+          {page.why.items?.length > 0 && <Feature name="careers.why"><div className={styles.whyChoose}>
             <div className={styles.sectionHeading}>
               <ReferenceArt name="diamond" />
               <div>
-                <h2>Why choose Olentra?</h2>
-                <p>
-                  Build practical skills with projects, mentorship, and collaboration.
-                </p>
+                <h2>{page.why.title || "Why choose Olentra?"}</h2>
+                {page.why.intro && <p>{page.why.intro}</p>}
               </div>
             </div>
             <div className={styles.benefitsGrid}>
-              {benefits.map((benefit) => (
-                <div className={styles.benefit} key={benefit.art}>
+              {page.why.items.map((benefit, index) => (
+                <div className={styles.benefit} key={`${index}-${benefit.line1}`}>
                   <ReferenceArt name={benefit.art} />
                   <p>
-                    {benefit.lines[0]}
-                    <br />
-                    {benefit.lines[1]}
+                    {benefit.line1}
+                    {benefit.line2 && <><br />{benefit.line2}</>}
                   </p>
                 </div>
               ))}
             </div>
-          </div></Feature>
+          </div></Feature>}
 
           <Feature name="careers.faq">
             <InternFaq
               duration={internshipDuration}
               deadline={data.settings.applicationDeadline}
               hideDeadline={inviteMode}
+              items={page.faq.items}
+              contactEmail={page.contactEmail}
               tracks={visibleRoles.map((role) => ({ id: role.id, name: role.content.name, stipend: role.program.stipend, fee: role.program.fee, faq: role.content.faq }))}
             />
           </Feature>
@@ -1113,7 +1112,7 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null 
           </div> : inviteMode ? featuresReady && <div className={styles.applicationClosed} id="internship-application" role="status">
             <h2>The application form isn't available right now</h2>
             <p>{!connected ? "The internship service is unavailable. Please try again shortly. Your invite link still works." : "The application form is being updated. Please try again shortly. Your invite link still works."}</p>
-          </div> : featuresReady && reviewing ? <ApplicationsUnderReview deadline={deadlineClosed ? deadlineTime(data.settings.applicationDeadline) : null} portal={features.portal} /> : featuresReady && <div className={styles.applicationClosed} id="internship-application" role="status">
+          </div> : featuresReady && reviewing ? <ApplicationsUnderReview deadline={deadlineClosed ? deadlineTime(data.settings.applicationDeadline) : null} portal={features.portal} contactEmail={page.contactEmail} /> : featuresReady && <div className={styles.applicationClosed} id="internship-application" role="status">
             <h2>Applications are currently closed</h2>
             <p>{deadlineClosed && connected ? "The application deadline for this internship cycle has passed. Follow Olentra for the next intake." : !connected ? "The internship service is unavailable. Please try again shortly." : !data.opportunities ? "The application form is being updated. Please try again shortly." : "Please check back for the next internship intake."}</p>
             {features.portal && <Link href="/intern/login?role=intern" className={styles.secondaryButton}>Existing intern? Sign in <ArrowRight size={15} /></Link>}
@@ -1142,7 +1141,7 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null 
  * Closed by a switch there's no closing date, so no dates are shown.
  * Dates use the viewer's own time zone, so they're filled in after the page loads.
  */
-export function ApplicationsUnderReview({ deadline, portal }) {
+export function ApplicationsUnderReview({ deadline, portal, contactEmail = "intern.support@olentratechnologies.com" }) {
   const [now, setNow] = useState(null);
   useEffect(() => {
     setNow(Date.now());
@@ -1159,7 +1158,7 @@ export function ApplicationsUnderReview({ deadline, portal }) {
     <span className={styles.closedBadge}><Lock size={13} aria-hidden="true" /> Applications closed</span>
     <h2>{shared ? "Results have been shared" : "We’re reviewing applications"}</h2>
     <p>{shared
-      ? "Thank you to everyone who applied for this internship cycle. Results were shared by email. If you applied and haven’t heard from us, check your spam folder or write to intern.support@olentratechnologies.com."
+      ? `Thank you to everyone who applied for this internship cycle. Results were shared by email. If you applied and haven’t heard from us, check your spam folder or write to ${contactEmail}.`
       : `Thank you to everyone who applied for this internship cycle. Our team is now reviewing every application, and results will be shared by email within ${REVIEW_DAYS} days.`}</p>
     <ol className={styles.reviewSteps} aria-label="What happens next">
       <li data-state="done">

@@ -1,12 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { Check, MessageSquareQuote, X } from "lucide-react";
+import { Check, ImagePlus, MessageSquareQuote, Trash2, X } from "lucide-react";
 import { useInternship } from "@/components/intern/InternshipProvider";
 import { useInternQuery } from "../useInternQuery";
 import { burstFrom } from "@/lib/confetti.mjs";
+import { mediaImage } from "@/lib/intern/media-upload.mjs";
 import QueryStatus from "./QueryStatus";
 import { EmptyState, Panel, TrackBadge, formatDate } from "./DashboardUI";
+import { MediaPicker } from "./MediaLibrary";
 import styles from "./stories-review.module.css";
 
 const LABEL = { Pending: "Waiting for review", Approved: "Live", Rejected: "Not approved" };
@@ -16,6 +18,7 @@ export default function StoriesReview({ isAdmin }) {
   const { commands, notify } = useInternship();
   const list = useInternQuery("story.list", {});
   const [busyId, setBusyId] = useState(null);
+  const [picking, setPicking] = useState(null);
   const stories = list.data || [];
   const pending = stories.filter((story) => story.status === "Pending").length;
 
@@ -32,13 +35,26 @@ export default function StoriesReview({ isAdmin }) {
     }
   }
 
+  async function setPhoto(story, photoId) {
+    setPicking(null);
+    setBusyId(story.id);
+    try {
+      const result = await commands.setStoryPhoto(story.id, photoId);
+      if (!result.ok) { notify(result.error || "The photo could not be changed."); return; }
+      notify(photoId ? (story.status === "Approved" ? `${story.displayName}’s photo is now on the careers page.` : `Photo added. It shows once ${story.displayName}’s story is approved.`) : "Photo removed.");
+      await list.refresh();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
     <Panel className={styles.panel}>
       <div className={styles.head}>
         <span className={styles.icon}><MessageSquareQuote size={20} /></span>
         <div>
           <h2>Success stories {pending > 0 && <b className={styles.count}>{pending} waiting</b>}</h2>
-          <p>Certified interns share these with consent. Approved stories appear on the public careers page.</p>
+          <p>Certified interns share these with consent. Approved stories appear on the public careers page{isAdmin ? ", with a photo if you add one (photos of people need their consent recorded in the media library)" : ""}.</p>
         </div>
       </div>
       <QueryStatus query={list} label="success stories" compact />
@@ -48,6 +64,7 @@ export default function StoriesReview({ isAdmin }) {
         <ul className={styles.list}>
           {stories.map((story) => (
             <li key={story.id} className={styles.item} data-status={story.status}>
+              <StoryPhoto story={story} />
               <blockquote>“{story.quote}”</blockquote>
               <div className={styles.meta}>
                 <strong>{story.displayName}</strong>
@@ -55,6 +72,18 @@ export default function StoriesReview({ isAdmin }) {
                 <span>{formatDate(story.submittedOn)}</span>
                 <span className={styles.status}>{LABEL[story.status] || story.status}</span>
               </div>
+              {isAdmin && (
+                <div className={styles.photoActions}>
+                  <button type="button" className={styles.photoButton} disabled={busyId === story.id} onClick={() => setPicking(story)}>
+                    <ImagePlus size={14} /> {story.photoId ? "Change photo" : "Add photo"}
+                  </button>
+                  {story.photoId && (
+                    <button type="button" className={styles.photoButton} disabled={busyId === story.id} onClick={() => void setPhoto(story, null)}>
+                      <Trash2 size={14} /> Remove photo
+                    </button>
+                  )}
+                </div>
+              )}
               {isAdmin && story.status !== "Approved" && (
                 <div className={styles.actions}>
                   <button type="button" className={styles.approve} disabled={busyId === story.id} onClick={(event) => review(story, "Approved", event.currentTarget)}>
@@ -78,6 +107,23 @@ export default function StoriesReview({ isAdmin }) {
           ))}
         </ul>
       )}
+      {picking && (
+        <MediaPicker
+          title={`Photo for ${picking.displayName}’s story`}
+          description="Only photos of people with their consent recorded. The photo becomes public when the story is live."
+          onlyPeople
+          selectedId={picking.photoId}
+          onPick={(item) => void setPhoto(picking, item.id)}
+          onClose={() => setPicking(null)}
+        />
+      )}
     </Panel>
   );
+}
+
+function StoryPhoto({ story }) {
+  const photo = mediaImage(story.photo);
+  if (!photo) return null;
+  // eslint-disable-next-line @next/next/no-img-element -- served at fixed widths by the internship service
+  return <img className={styles.photo} src={photo.src} srcSet={photo.srcSet} sizes="48px" width={48} height={48} alt={`Photo of ${story.displayName}`} loading="lazy" decoding="async" />;
 }

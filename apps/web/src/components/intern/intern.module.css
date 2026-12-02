@@ -94,6 +94,36 @@
   z-index: 2;
   min-width: 0;
 }
+/* A photo chosen under Roles → Careers page, in place of the illustration. */
+.heroPhoto {
+  position: relative;
+  z-index: 1;
+  justify-self: end;
+  width: 100%;
+  max-width: 560px;
+  height: auto;
+  max-height: 440px;
+  object-fit: cover;
+  border-radius: 24px;
+  box-shadow: 0 24px 60px rgb(15 23 42 / 16%);
+}
+.previewBanner {
+  position: fixed;
+  top: 84px;
+  left: 50%;
+  z-index: 40;
+  width: min(760px, calc(100% - 32px));
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 10px 16px;
+  border: 1px solid #f5c98f;
+  border-radius: 12px;
+  background: #fff6ea;
+  color: #6b3d00;
+  font-size: 13.5px;
+  line-height: 1.5;
+  box-shadow: 0 8px 24px rgb(15 23 42 / 10%);
+}
 .eyebrow {
   display: inline-flex;
   align-items: center;
@@ -895,6 +925,10 @@
     justify-self: center;
     width: min(570px, calc(100% + 28px));
     margin: 0;
+  }
+  .heroPhoto {
+    justify-self: center;
+    max-width: min(560px, 100%);
   }
   .tracks {
     padding-top: 24px;

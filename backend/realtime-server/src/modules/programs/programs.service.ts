@@ -12,6 +12,7 @@ import type { MediaRef } from "../media/media.service";
 import { durationLabel, parseDuration } from "./schedule.mjs";
 import { INTERN_SCHEDULES } from "./opportunities.mjs";
 import { randomUUID } from "node:crypto";
+import { CAREERS_METHODS, createCareersPage } from "./careers-page";
 
 /** The media library, as roles need it: image details for pages, and making images public on publish. */
 type MediaAccess = {
@@ -25,7 +26,8 @@ export type RoleStatus = "draft" | "published" | "archived";
 type PublicSettings = () => Promise<Record<string, unknown>>;
 /** One published role as the careers pages receive it. */
 export type CatalogRole = { id: string; slug: string; name: string; order: number; enabled: boolean; fee: number | null; stipend: number | null; revision: number; publishedAt: string | null; content: Record<string, any>; duration: string | null; schedules: string[] };
-export type RoleCatalog = { roles: CatalogRole[]; media: Record<string, MediaRef>; settings: Record<string, unknown>; generatedAt: string };
+/** `page` is the careers page's own published text (hero, why, prerequisites, general FAQ, contact). */
+export type RoleCatalog = { roles: CatalogRole[]; page: Record<string, any>; media: Record<string, MediaRef>; settings: Record<string, unknown>; generatedAt: string };
 
 export const PROGRAM_METHODS = [
   "program.list", "program.get", "program.revisions", "program.previewToken",
@@ -73,7 +75,7 @@ export function createPrograms({ collection, transact, publicSettings, onChange,
   const mediaFor = async (contents: unknown[], publicOnly = false) => media ? media.refs(contents.flatMap(content => roleMediaRefs(content)), { publicOnly }) : {};
   const programs = collection("programs"), contents = collection("program_content"), revisions = collection("program_revisions"), previews = collection("program_previews");
   const applications = collection("applications"), interns = collection("interns"), audit = collection("staff_audit"), events = collection("events");
-  const methods = new Set<string>(PROGRAM_METHODS);
+  const methods = new Set<string>([...PROGRAM_METHODS, ...CAREERS_METHODS]);
   let catalogCache: { data: RoleCatalog; etag: string } | null = null;
 
   async function initialize() {
@@ -81,6 +83,7 @@ export function createPrograms({ collection, transact, publicSettings, onChange,
       programs.createIndex({ order: 1, _id: 1 }),
       revisions.createIndex({ programId: 1, revision: -1 }),
       previews.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+      careers.initialize(),
     ]);
   }
 
@@ -97,6 +100,7 @@ export function createPrograms({ collection, transact, publicSettings, onChange,
     await revisions.updateOne({ _id: `${PROGRAM_ID}:1` }, { $setOnInsert: { programId: PROGRAM_ID, revision: 1, content: seeded, note: "Imported from the original careers page.", publishedAt: now, publishedBy: "system", publishedByName: "System" } }, { upsert: true });
     await programs.updateOne({ _id: PROGRAM_ID, status: { $exists: false } }, { $set: { status: "published", order: 0, version: 1, publishedRevision: 1, publishedAt: now, publishedByName: "System", draftDirty: false, updatedAt: now, updatedByName: "System" } });
     await backfillRoleRefs();
+    await careers.seed();
   }
 
   /**
@@ -152,6 +156,7 @@ export function createPrograms({ collection, transact, publicSettings, onChange,
   }
   const stamp = (actor: Principal) => ({ updatedAt: new Date(), updatedBy: actor.id, updatedByName: actor.name });
   const after = <T>(result: T) => { invalidate(); onChange(); return result; };
+  const careers = createCareersPage({ collection, transact, media, changed, after });
 
   async function detail(programId: string) {
     const [row, doc, history, [counts]] = await Promise.all([
@@ -181,9 +186,10 @@ export function createPrograms({ collection, transact, publicSettings, onChange,
   /** The published roles and the public intake window, for the careers pages. Cached until a role changes. */
   async function catalog() {
     if (catalogCache) return catalogCache;
-    const [rows, settings] = await Promise.all([
+    const [rows, settings, page] = await Promise.all([
       programs.find({ status: { $nin: ["draft", "archived"] } }).sort({ order: 1, _id: 1 }).toArray(),
       publicSettings(),
+      careers.published(),
     ]);
     const docs = rows.length ? await contents.find({ _id: { $in: rows.map(row => row._id) } }, { projection: { published: 1 } }).toArray() : [];
     const byId = new Map(docs.map(doc => [doc._id, doc.published]));
@@ -194,8 +200,9 @@ export function createPrograms({ collection, transact, publicSettings, onChange,
       return [{ id: row._id, slug: row._id, name: String(row.name || published.name), order: Number(row.order ?? 0), enabled: row.enabled === true, fee: row.fee ?? null, stipend: row.stipend ?? null, revision: Number(row.publishedRevision || 1), publishedAt: iso(row.publishedAt), content: published, duration: terms.duration, schedules: terms.schedules }];
     });
     // Only images that are public; a published role's images became public when it was published.
-    const data: RoleCatalog = { roles, media: await mediaFor(roles.map(role => role.content), true), settings, generatedAt: new Date().toISOString() };
-    catalogCache = { data, etag: `"${digest(JSON.stringify({ roles, settings, media: data.media })).slice(0, 32)}"` };
+    const [roleMedia, pageMedia] = await Promise.all([mediaFor(roles.map(role => role.content), true), careers.publishedMedia(page)]);
+    const data: RoleCatalog = { roles, page, media: { ...roleMedia, ...pageMedia }, settings, generatedAt: new Date().toISOString() };
+    catalogCache = { data, etag: `"${digest(JSON.stringify({ roles, page, settings, media: data.media })).slice(0, 32)}"` };
     return catalogCache;
   }
 
@@ -204,12 +211,15 @@ export function createPrograms({ collection, transact, publicSettings, onChange,
     const grant = previewToken ? await previews.findOne({ _id: digest(previewToken) }) : null;
     const expiresAt = grant?.expiresAt instanceof Date ? grant.expiresAt.getTime() : Date.parse(String(grant?.expiresAt || ""));
     if (!grant || !(expiresAt > Date.now())) throw new DomainError("NOT_FOUND", "This preview link has expired. Open a new preview from the dashboard.");
+    const page = await careers.preview(grant);
+    if (page) return { ...page, settings: await publicSettings() };
     const [row, doc, settings] = await Promise.all([find(String(grant.programId)), contentOf(String(grant.programId)), publicSettings()]);
     return { role: { id: row._id, slug: row._id, name: String(doc.draft?.name || row.name), order: Number(row.order ?? 0), enabled: row.enabled === true, fee: row.fee ?? null, stipend: row.stipend ?? null, status: roleStatus(row), revision: Number(row.publishedRevision || 0), content: doc.draft, preview: true, duration: roleTerms(row).duration, schedules: roleTerms(row).schedules }, media: await mediaFor([doc.draft]), settings };
   }
 
   async function execute(method: string, params: Record<string, any>, actor: Principal | null, key: string): Promise<any> {
     if (actor?.role !== "company") throw new DomainError("FORBIDDEN", "Staff access is required.");
+    if (careers.supports(method)) return careers.execute(method, params, actor, key);
     const programId = str(params.id);
 
     if (method === "program.list") {

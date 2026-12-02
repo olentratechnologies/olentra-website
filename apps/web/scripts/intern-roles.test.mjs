@@ -64,3 +64,28 @@ test("an intern's cached results are kept apart per application they're working 
   assert.notEqual(internQueryScope({ ...intern, applicationId: "OL-sales" }), internQueryScope({ ...intern, applicationId: "OL-engineering" }));
   assert.equal(internQueryScope({ ...intern, applicationId: "OL-sales" }), internQueryScope({ ...intern, applicationId: "OL-sales" }));
 });
+
+test("the careers page text: today's text when the catalog lacks it, staff wording in the FAQ, automatic answers kept", async () => {
+  const { DEFAULT_CAREERS_CONTENT, careersPage, emphasize, mergeFaq } = await import("../src/lib/intern/careers-content.mjs");
+  assert.deepEqual(careersPage(null), { ...DEFAULT_CAREERS_CONTENT, hero: { ...DEFAULT_CAREERS_CONTENT.hero } });
+  const page = careersPage({ page: { hero: { title: "Careers" }, contactEmail: "" } });
+  assert.equal(page.hero.title, "Careers");
+  assert.equal(page.hero.tagline, DEFAULT_CAREERS_CONTENT.hero.tagline);
+  assert.equal(page.contactEmail, DEFAULT_CAREERS_CONTENT.contactEmail);
+  assert.equal(page.why, DEFAULT_CAREERS_CONTENT.why);
+
+  const computed = [{ id: "duration", question: "How long?", answer: "2 months." }, { id: "remote" }, { id: "schedule" }, { id: "eligibility" }, { id: "stipend", question: "Paid?", answer: "No." }, { id: "certificate" }, { id: "process" }];
+  // The built-in wording gives exactly today's questions, in today's order.
+  const today = mergeFaq(computed, DEFAULT_CAREERS_CONTENT.faq.items);
+  assert.deepEqual(today.map((item) => item.id), ["duration", "remote", "schedule", "eligibility", "stipend", "certificate", "process"]);
+  assert.ok(today.every((item) => item.question && item.answer));
+  // Staff reword one, remove one and add one: automatic answers stay put, new ones go last.
+  const merged = mergeFaq(computed, [{ id: "remote", question: "Remote?", answer: "Always." }, { id: "process", question: "Next?", answer: "We email you." }, { id: "visa", question: "Visa?", answer: "Not needed." }, { id: "stipend", question: "Hijack", answer: "x" }]);
+  assert.deepEqual(merged.map((item) => item.id), ["duration", "remote", "stipend", "process", "visa"]);
+  assert.equal(merged[1].answer, "Always.");
+  assert.equal(merged[2].answer, "No.");
+
+  assert.deepEqual(emphasize("Join Olentra Technologies today", "Olentra Technologies"), [{ text: "Join ", strong: false }, { text: "Olentra Technologies", strong: true }, { text: " today", strong: false }]);
+  assert.deepEqual(emphasize("No name here", "Olentra Technologies"), [{ text: "No name here", strong: false }]);
+  for (const method of ["program.careers.saveDraft", "program.careers.publish"]) assert.equal(canRefreshInternWriteInBackground(method), true);
+});

@@ -3,15 +3,27 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Quote } from "lucide-react";
 import { useInternQuery } from "./useInternQuery";
+import { useInternship } from "./InternshipProvider";
+import { DEFAULT_ACCENT } from "@/lib/intern/roles.mjs";
+import { mediaImage } from "@/lib/intern/media-upload.mjs";
 import styles from "./success-stories.module.css";
 
-const PROGRAM_COLOR = "#2583ff";
 const initials = (name) => String(name || "").split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase();
+
+/** The intern's photo (added by staff, with consent), or their initials in the role's colour. */
+function Avatar({ story, color }) {
+  const photo = mediaImage(story.photo);
+  // eslint-disable-next-line @next/next/no-img-element -- served at fixed widths by the internship service
+  if (photo) return <img className={styles.avatar} src={photo.src} srcSet={photo.srcSet} sizes="40px" width={40} height={40} alt="" loading="lazy" decoding="async" />;
+  return <span className={styles.avatar} style={{ background: color }}>{initials(story.displayName)}</span>;
+}
 
 /** Approved intern stories (shared with consent) as a gently auto-advancing carousel. */
 export default function SuccessStories({ heading }) {
   const query = useInternQuery("story.public", {});
   const stories = query.data || [];
+  const { data } = useInternship();
+  const accentOf = (story) => data.programs.find((program) => program.id === story.programId)?.accent || DEFAULT_ACCENT;
   const railRef = useRef(null);
   const [paused, setPaused] = useState(false);
 
@@ -49,7 +61,7 @@ export default function SuccessStories({ heading }) {
             <Quote size={26} className={styles.quoteMark} aria-hidden="true" />
             <p className={styles.quote}>{story.quote}</p>
             <footer className={styles.person}>
-              <span className={styles.avatar} style={{ background: PROGRAM_COLOR }}>{initials(story.displayName)}</span>
+              <Avatar story={story} color={accentOf(story)} />
               <span>
                 <strong>{story.displayName}</strong>
                 <small>{story.program} intern · Certified</small>

@@ -1,6 +1,8 @@
 import { GridFSBucket, type ClientSession, type Collection, type Db, type MongoClient } from "mongodb";
 import { accountApplicationIds } from "../../shared/account-applications";
 import { DomainError } from "../../shared/errors";
+import { careersMediaRefs } from "../programs/careers-content.mjs";
+import { roleMediaRefs } from "../programs/role-content.mjs";
 
 type Row = Record<string, any> & { _id: any };
 
@@ -8,7 +10,9 @@ type Row = Record<string, any> & { _id: any };
  * Permanently removes one applicant: their application, account, sign-in data,
  * internship records, messages, uploads and queued emails. Projects are kept
  * but no longer list them. Database rows go in one transaction; stored file
- * bytes are deleted after it commits. Returns how many rows each area lost.
+ * bytes are deleted after it commits. A photo of them that only their success
+ * story used is deleted too (its bytes are purged by the media service, see
+ * `purgePending`). Returns how many rows each area lost.
  */
 export async function eraseApplicant({ db, client, prefix, applicationId, beforeCommit, testAccount = false }: {
   db: Db; client: MongoClient; prefix: string; applicationId: string;
@@ -55,6 +59,21 @@ export async function eraseApplicant({ db, client, prefix, applicationId, before
       await wipe("test_credentials", { userId: { $in: accountIds } });
       await wipe("sessions", { userId: { $in: accountIds } });
       await wipe("notification_reads", { accountId: { $in: accountIds } });
+      // Their story's photo goes with the story, unless a role, the careers page or another story also uses it.
+      const storyPhotos = (await c("stories").find({ applicationId, photoId: { $type: "string" } }, { ...opts, projection: { photoId: 1 } }).toArray()).map(row => String(row.photoId));
+      if (storyPhotos.length) {
+        const [roleDocs, page, sharedStories] = await Promise.all([
+          c("program_content").find({}, { ...opts, projection: { draft: 1, published: 1 } }).toArray(),
+          c("site_content").findOne({ _id: "careers" }, { ...opts, projection: { draft: 1, published: 1 } }),
+          c("stories").find({ applicationId: { $ne: applicationId }, photoId: { $in: storyPhotos } }, { ...opts, projection: { photoId: 1 } }).toArray(),
+        ]);
+        const elsewhere = new Set<string>([
+          ...roleDocs.flatMap(doc => [...roleMediaRefs(doc.draft), ...roleMediaRefs(doc.published)]),
+          ...careersMediaRefs(page?.draft), ...careersMediaRefs(page?.published), ...sharedStories.map(row => String(row.photoId)),
+        ]);
+        const only = storyPhotos.filter(id => !elsewhere.has(id));
+        if (only.length) removed.media = (await c("media").updateMany({ _id: { $in: only }, deletedAt: { $exists: false } }, { $set: { deletedAt: new Date(), deletedBy: "erasure", visibility: "private", alt: "", caption: "", purgePending: true }, $unset: { consent: "" } }, opts)).modifiedCount;
+      }
       for (const name of ["offers", "offer_versions", "onboarding", "interns", "tasks", "submissions", "messages", "notifications", "stories", "interviews", "activity", "reviews", "checkins", "feedback", "resource_progress", "email_log"]) await wipe(name, { applicationId });
       await wipe("certificates", { $or: [{ applicationId }, { internId: { $in: internIds } }] });
       // OCI bytes are deleted by the durable cleanup worker after commit.

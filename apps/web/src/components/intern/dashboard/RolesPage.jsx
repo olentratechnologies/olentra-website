@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import { ArrowDown, ArrowUp, Layers, Plus } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { useInternQuery } from "../useInternQuery";
@@ -14,6 +15,9 @@ import ReferenceArt from "../ReferenceArt";
 import { DEFAULT_ACCENT, roleSlugProblem, slugifyRole } from "@/lib/intern/roles.mjs";
 import common from "./pages.module.css";
 import styles from "./roles.module.css";
+
+// Loaded when its tab opens (it also reuses the role editor's fields).
+const CareersPageEditor = dynamic(() => import("./CareersPageEditor"), { ssr: false });
 
 const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) : "—");
 const money = (amount) => `₹${Number(amount).toLocaleString("en-IN")}`;
@@ -58,15 +62,15 @@ export default function RolesPage() {
 
   return (
     <div className={common.page}>
-      <PageHeader title="Internship roles" description="Every role on the careers page: its text, details and whether it accepts applications. Edit a draft, preview it, then publish when it’s ready.">
-        {can("programs.edit") && (
+      <PageHeader title="Internship roles" description="Every role on the careers page, the page’s own text and its images. Edit a draft, preview it, then publish when it’s ready.">
+        {can("programs.edit") && view === "roles" && (
           <Button onClick={() => setCreating(true)} disabled={!list.data || full} title={full ? "You’ve reached the limit of roles. Archive or delete one first." : undefined}>
             <Plus size={16} /> New role
           </Button>
         )}
       </PageHeader>
-      <Tabs items={[{ id: "roles", label: "Roles", count: list.data ? items.length : undefined }, { id: "media", label: "Media library" }]} value={view} onChange={setView} label="Internship roles sections" />
-      {view === "media" ? <MediaLibrary /> : <>
+      <Tabs items={[{ id: "roles", label: "Roles", count: list.data ? items.length : undefined }, { id: "careers", label: "Careers page" }, { id: "media", label: "Media library" }]} value={view} onChange={setView} label="Internship roles sections" />
+      {view === "media" ? <MediaLibrary /> : view === "careers" ? <CareersPageEditor /> : <>
       <QueryStatus query={list} label="internship roles" compact />
       {list.data && !items.length && (
         <Panel className={styles.empty}>

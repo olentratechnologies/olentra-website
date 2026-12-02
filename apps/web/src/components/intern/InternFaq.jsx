@@ -4,6 +4,7 @@ import { useEffect, useId, useState } from "react";
 import { Mail, Plus } from "lucide-react";
 import JsonLd from "@/components/JsonLd";
 import { deadlineTime, formatDeadline } from "@/lib/intern/application-deadline.mjs";
+import { DEFAULT_CAREERS_CONTENT, mergeFaq } from "@/lib/intern/careers-content.mjs";
 import styles from "./intern-faq.module.css";
 
 const formatMoney = (amount) => `₹${amount.toLocaleString("en-IN")}`;
@@ -37,6 +38,11 @@ function applyAnswer(tracks) {
   return `${intro} and select a part-time or full-time schedule. Complete the application form with your resume and LinkedIn profile. An introduction video is optional and helps us get to know you.`;
 }
 
+/**
+ * Every question in its place. Ones with only an id ("remote", "schedule", …) are general questions
+ * whose wording comes from the careers page content (edited in the dashboard); the rest are
+ * answered from live data.
+ */
 function buildQuestions({ duration, tracks }) {
   return [
     {
@@ -44,21 +50,9 @@ function buildQuestions({ duration, tracks }) {
       question: "How long is the internship?",
       answer: `Each internship runs for ${duration}. It combines structured learning, regular mentor check-ins and a real project you complete by the end.`,
     },
-    {
-      id: "remote",
-      question: "Is the internship remote?",
-      answer: "Yes. Every Olentra internship is fully remote, so you can join from anywhere with a laptop and a reliable internet connection.",
-    },
-    {
-      id: "schedule",
-      question: "What scheduling options are available?",
-      answer: "The program offers both part-time and full-time options to accommodate academic and professional commitments. Select a schedule that allows you to participate consistently throughout the program.",
-    },
-    {
-      id: "eligibility",
-      question: "Who can apply, and what are the prerequisites?",
-      answer: "Students, recent graduates and early-career learners can apply. Prior industry experience is not required. You need your own laptop, a reliable internet connection, availability for the full program and good communication skills. Web fundamentals, JavaScript or Python, and familiarity with APIs are helpful but optional.",
-    },
+    { id: "remote" },
+    { id: "schedule" },
+    { id: "eligibility" },
     {
       id: "stipend",
       question: "Is the internship paid?",
@@ -69,11 +63,7 @@ function buildQuestions({ duration, tracks }) {
       question: "Is there a fee to apply or take part?",
       answer: feeAnswer(tracks),
     },
-    {
-      id: "certificate",
-      question: "Will I receive a certificate?",
-      answer: "Yes. Interns who complete the program receive a free certificate with a unique number, which anyone, including future employers, can verify on the Olentra website.",
-    },
+    { id: "certificate" },
     {
       id: "work",
       question: "What will I work on?",
@@ -84,11 +74,7 @@ function buildQuestions({ duration, tracks }) {
       question: "How do I apply?",
       answer: applyAnswer(tracks),
     },
-    {
-      id: "process",
-      question: "What happens after I apply?",
-      answer: "You receive an email with a secure link to your candidate portal, where you can follow your application at every stage. Our team checks eligibility and assesses your software fundamentals, experience, problem-solving, and interest in AI-powered products. There is no interview. Selected candidates receive an offer, followed by onboarding.",
-    },
+    { id: "process" },
     {
       id: "deadline",
       question: "Is there an application deadline?",
@@ -133,13 +119,13 @@ function FaqItem({ item, index, open, onToggle }) {
 }
 
 /** Frequently asked questions for the careers page, with answers drawn from the live program settings. */
-export default function InternFaq({ duration, tracks, deadline, hideDeadline = false }) {
+export default function InternFaq({ duration, tracks, deadline, hideDeadline = false, items = DEFAULT_CAREERS_CONTENT.faq.items, contactEmail = DEFAULT_CAREERS_CONTENT.contactEmail }) {
   const [openId, setOpenId] = useState("duration");
   const [deadlineText, setDeadlineText] = useState("");
   useEffect(() => { setDeadlineText(deadlineAnswer(deadline)); }, [deadline]);
 
   // Invite links have no public deadline, and that answer points at the countdown.
-  const questions = buildQuestions({ duration, tracks }).filter((item) => !(hideDeadline && item.id === "deadline")).map((item) => (item.id === "deadline" ? { ...item, answer: deadlineText || "Check the deadline timer on this page for the current closing date." } : item));
+  const questions = mergeFaq(buildQuestions({ duration, tracks }), items).filter((item) => !(hideDeadline && item.id === "deadline")).map((item) => (item.id === "deadline" ? { ...item, answer: deadlineText || "Check the deadline timer on this page for the current closing date." } : item));
   // Search engines get the answers that don't depend on the visitor's clock.
   const structured = {
     "@context": "https://schema.org",
@@ -160,7 +146,7 @@ export default function InternFaq({ duration, tracks, deadline, hideDeadline = f
             <strong>Still have a question?</strong>
             <span>Write to our team and we’ll be glad to help.</span>
           </div>
-          <a href="mailto:intern.support@olentratechnologies.com">intern.support@<wbr />olentratechnologies.com</a>
+          <a href={`mailto:${contactEmail}`}>{contactEmail.split("@")[0]}@<wbr />{contactEmail.split("@").slice(1).join("@")}</a>
         </div>
       </div>
       <ul className={styles.list} role="list">

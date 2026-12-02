@@ -384,7 +384,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   const lifecycle = createLifecycle({ collection, transact, outbox, tests, onResumeChanged: (applicationId, fileId, session) => aiReviews.enqueue(applicationId, fileId, session) });
   const communications = createCommunications({ collection, transact, tests });
   const queries = createInternshipQueries(collection, tests);
-  const stories = createStories({ collection, transact });
+  const media = createMedia({ collection, transact });
+  const stories = createStories({ collection, transact, media });
   const reviews = createReviews({ collection, transact });
   const templates = createTemplates({ collection, transact });
   const invites = createApplicantInvites({ collection, transact });
@@ -394,7 +395,6 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   const checkins = createCheckins({ collection, transact });
   const feedback = createFeedback({ collection, transact });
   const staffManagement = createStaffManagement({ collection, transact, client });
-  const media = createMedia({ collection, transact });
   const internshipRoles = createPrograms({ collection, transact, media, publicSettings: async () => (await anonymousData()).settings, onChange: () => { cachedPublicData = null; } });
   const resumeAccess = createResumeAccess({ applications, files });
   const rejections = createRejections({
@@ -420,7 +420,11 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         return `Quidlo: ${(error as Error).message} Remove them in Quidlo by hand.`;
       }
     },
-    erase: (applicationId, beforeCommit) => eraseApplicant({ db, client, prefix, applicationId, testAccount: true, beforeCommit }),
+    erase: async (applicationId, beforeCommit) => {
+      const removed = await eraseApplicant({ db, client, prefix, applicationId, testAccount: true, beforeCommit });
+      if (removed.media) void media.purgePending().catch(() => undefined);
+      return removed;
+    },
     onChanged: () => {
       invalidatePublicData(); communications.invalidateAnalytics();
       void events.insertOne({ _id: id("EVT"), type: "application.updated", applicationIds: [], createdAt: new Date() });
@@ -759,6 +763,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       if (!application) throw new DomainError("NOT_FOUND", "Application not found.");
       if (!confirmEmail || confirmEmail !== emailOf(application.email)) throw new DomainError("INVALID_REQUEST", "Type the applicant's email address to confirm.");
       const removed = await eraseApplicant({ db, client, prefix, applicationId, beforeCommit: (session) => auditDecision(collection("staff_audit"), session, actor, "applicant.erased", applicationId) });
+      if (removed.media) void media.purgePending().catch(() => undefined);
       invalidatePublicData(); communications.invalidateAnalytics();
       await events.insertOne({ _id: id("EVT"), type: "application.updated", applicationIds: [], createdAt: new Date() });
       return { erased: true, removed };
@@ -1000,7 +1005,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     let erased = 0;
     for (const applicationId of await expiredApplicationIds(applications as any, days, Date.now(), limit)) {
       try {
-        await eraseApplicant({ db, client, prefix, applicationId, beforeCommit: session => auditDecision(collection("staff_audit"), session, system, "applicant.erased", applicationId, { reason: "retention", days }) });
+        const removed = await eraseApplicant({ db, client, prefix, applicationId, beforeCommit: session => auditDecision(collection("staff_audit"), session, system, "applicant.erased", applicationId, { reason: "retention", days }) });
+        if (removed.media) void media.purgePending().catch(() => undefined);
         erased++;
       } catch (error) {
         if (!(error instanceof DomainError)) throw error; // e.g. it changed since the query; try again next run
@@ -1190,5 +1196,5 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     const passwordHash = await Bun.password.hash(nextPassword, { algorithm: "argon2id" });
     return savePassword(user, passwordHash, user.sessionVersion ?? 1, "account.passwordChanged");
   }
-  return { recordEmail: (entry: Parameters<typeof emailLog.recordDirect>[0]) => emailLog.recordDirect(entry), readAutomatedEmailTemplate: templates.readAutomated, aiReviews, db, client, prefix, initialize, login, account, createTestStaff, bootstrapFirstAdmin: staffManagement.bootstrapFirstAdmin, execute, publicData, anonymousData, collection, invalidateAnalytics: communications.invalidateAnalytics, invalidatePublicData, roleCatalog: internshipRoles.catalog, rolePreview: internshipRoles.preview, configureMedia: media.configure, mediaIngest: media.ingest, mediaRead: media.read, resolveRole: staffManagement.resolveRole, resolveRoleSync: staffManagement.resolveRoleSync, setHooks, processOutbox, runGithubAccess: githubAccess.reconcile, githubAccessEnabled: githubAccess.enabled, runQuidloSync: quidloInvites.reconcile, quidloEnabled: quidloInvites.enabled, ingestZoomEvent: attendance.ingest, zoomWebhookSecret: zoomSetup.client ? zoomSetup.webhookSecret : null, runAttendanceSync: attendance.syncAll, runAttendanceTick: (at?: Date) => attendance.tick(at), zoomEnabled: attendance.enabled, runRetention, runReminders: remind, autoProvisionAccount, findApplicationByEmail, findUserByEmail, selfResetPassword, changePassword };
+  return { recordEmail: (entry: Parameters<typeof emailLog.recordDirect>[0]) => emailLog.recordDirect(entry), readAutomatedEmailTemplate: templates.readAutomated, aiReviews, db, client, prefix, initialize, login, account, createTestStaff, bootstrapFirstAdmin: staffManagement.bootstrapFirstAdmin, execute, publicData, anonymousData, collection, invalidateAnalytics: communications.invalidateAnalytics, invalidatePublicData, roleCatalog: internshipRoles.catalog, rolePreview: internshipRoles.preview, configureMedia: media.configure, mediaIngest: media.ingest, mediaRead: media.read, mediaPurgePending: media.purgePending, resolveRole: staffManagement.resolveRole, resolveRoleSync: staffManagement.resolveRoleSync, setHooks, processOutbox, runGithubAccess: githubAccess.reconcile, githubAccessEnabled: githubAccess.enabled, runQuidloSync: quidloInvites.reconcile, quidloEnabled: quidloInvites.enabled, ingestZoomEvent: attendance.ingest, zoomWebhookSecret: zoomSetup.client ? zoomSetup.webhookSecret : null, runAttendanceSync: attendance.syncAll, runAttendanceTick: (at?: Date) => attendance.tick(at), zoomEnabled: attendance.enabled, runRetention, runReminders: remind, autoProvisionAccount, findApplicationByEmail, findUserByEmail, selfResetPassword, changePassword };
 }

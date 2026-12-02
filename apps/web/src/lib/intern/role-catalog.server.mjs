@@ -21,9 +21,18 @@ export async function getRoleCatalog() {
   return Array.isArray(data?.roles) ? data : null;
 }
 
+const readPreview = (token) => typeof token === "string" && /^[A-Za-z0-9_-]{20,100}$/.test(token)
+  ? read(`/intern/public/catalog/preview?token=${encodeURIComponent(token)}`, { cache: "no-store" })
+  : Promise.resolve(null);
+
 /** One draft role for a staff preview link (never cached). */
 export async function getRolePreview(token) {
-  if (typeof token !== "string" || !/^[A-Za-z0-9_-]{20,100}$/.test(token)) return null;
-  const data = await read(`/intern/public/catalog/preview?token=${encodeURIComponent(token)}`, { cache: "no-store" });
+  const data = await readPreview(token);
   return data?.role ? data : null;
+}
+
+/** The careers page's draft text for a staff preview link (never cached). */
+export async function getCareersPreview(token) {
+  const data = await readPreview(token);
+  return data?.page ? data : null;
 }

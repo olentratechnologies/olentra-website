@@ -6,6 +6,7 @@ import type { Principal } from "../../shared/principal";
 import { can } from "../access/policy";
 import { auditDecision } from "../audit/decision-audit";
 import { roleMediaRefs } from "../programs/role-content.mjs";
+import { careersMediaRefs } from "../programs/careers-content.mjs";
 import { inspectImage, type InspectedImage } from "./image-inspect";
 
 type Row = Document & { _id: string };
@@ -75,12 +76,14 @@ export function verifyMediaSignature(key: Buffer, id: string, width: number, exp
 }
 
 /**
- * The careers media library: images (and consented photos of people) that roles use. Bytes are
- * stored per width; the record says who uploaded it, its alt text, and whether it is public yet.
- * An image becomes public only when a role that uses it is published.
+ * The careers media library: images (and consented photos of people) that roles, the careers page
+ * and success stories use. Bytes are stored per width; the record says who uploaded it, its alt
+ * text, and whether it is public yet. An image becomes public only when something using it is
+ * published (a role or the careers page) or approved (a story).
  */
 export function createMedia({ collection, transact }: { collection: (name: string) => Collection<Row>; transact: Tx }) {
   const media = collection("media"), contents = collection("program_content"), programs = collection("programs"), audit = collection("staff_audit"), events = collection("events");
+  const pages = collection("site_content"), stories = collection("stories");
   const methods = new Set<string>(MEDIA_METHODS);
   let store: MediaStore | null = null, signingKey: Buffer | null = null;
 
@@ -88,6 +91,17 @@ export function createMedia({ collection, transact }: { collection: (name: strin
   function configure(options: { store: MediaStore; secret: string | Buffer }) {
     store = options.store;
     signingKey = createHmac("sha256", options.secret).update("olentra-media-links-v1").digest();
+    void purgePending().catch(() => undefined);
+  }
+  /** Removes the stored bytes of photos deleted along with an erased applicant (marked inside the erase transaction). */
+  async function purgePending() {
+    if (!store) return 0;
+    const rows = await media.find({ purgePending: true }, { projection: { variants: 1 } }).limit(100).toArray();
+    for (const row of rows) {
+      await Promise.all(((row.variants || []) as MediaVariant[]).map(variant => store!.remove(variant.key).catch(() => undefined)));
+      await media.updateOne({ _id: row._id }, { $unset: { purgePending: "" } });
+    }
+    return rows.length;
   }
   const ready = () => {
     if (!store || !signingKey) throw new DomainError("SERVICE_UNAVAILABLE", "Image storage isn't available right now.");
@@ -111,19 +125,26 @@ export function createMedia({ collection, transact }: { collection: (name: strin
     const rows = await media.find({ _id: { $in: wanted }, deletedAt: { $exists: false }, ...(publicOnly ? { visibility: "public" } : {}) }).toArray();
     return Object.fromEntries(rows.map(row => [row._id, ref(row)]));
   }
-  /** Which roles use each image, in their draft or published content. */
+  /** Where each image is used: roles and the careers page (draft or published), and story photos. */
   async function usage() {
-    const docs = await contents.find({}, { projection: { draft: 1, published: 1 } }).toArray();
-    const names = new Map((await programs.find({}, { projection: { name: 1 } }).toArray()).map(row => [row._id, String(row.name || row._id)]));
+    const [docs, roleNames, page, storyRows] = await Promise.all([
+      contents.find({}, { projection: { draft: 1, published: 1 } }).toArray(),
+      programs.find({}, { projection: { name: 1 } }).toArray(),
+      pages.findOne({ _id: "careers" }, { projection: { draft: 1, published: 1 } }),
+      stories.find({ photoId: { $type: "string" } }, { projection: { photoId: 1, displayName: 1, status: 1 } }).toArray(),
+    ]);
+    const names = new Map(roleNames.map(row => [row._id, String(row.name || row._id)]));
     const used = new Map<string, { programId: string; name: string; published: boolean }[]>();
+    const add = (id: string, entry: { programId: string; name: string; published: boolean }) => used.set(id, [...(used.get(id) || []), entry]);
     for (const doc of docs) {
       const published = new Set(roleMediaRefs(doc.published));
-      for (const id of new Set([...roleMediaRefs(doc.draft), ...published])) {
-        const list = used.get(id) || [];
-        list.push({ programId: doc._id, name: names.get(doc._id) || doc._id, published: published.has(id) });
-        used.set(id, list);
-      }
+      for (const id of new Set([...roleMediaRefs(doc.draft), ...published])) add(id, { programId: doc._id, name: names.get(doc._id) || doc._id, published: published.has(id) });
     }
+    if (page) {
+      const published = new Set(careersMediaRefs(page.published));
+      for (const id of new Set([...careersMediaRefs(page.draft), ...published])) add(id, { programId: "", name: "Careers page", published: published.has(id) });
+    }
+    for (const story of storyRows) add(String(story.photoId), { programId: "", name: `Story from ${String(story.displayName || "an intern")}`, published: story.status === "Approved" });
     return used;
   }
   const summary = (row: Row, used: { programId: string; name: string; published: boolean }[] = []) => ({
@@ -183,14 +204,14 @@ export function createMedia({ collection, transact }: { collection: (name: strin
     return { stream: await bytesStore.get(variant.key), type: String(row.type), bytes: variant.bytes, isPublic, etag: `"${id}-${width}"` };
   }
 
-  /** Makes the images a role uses public, and checks every photo of a person has consent. Runs in the publish transaction. */
+  /** Makes the images a role, the careers page or a story uses public, and checks every photo of a person has consent. Runs in the publish transaction. */
   async function publishRefs(ids: string[], session: ClientSession) {
     const wanted = [...new Set(ids.filter(isMediaId))];
     if (!wanted.length) return;
     const rows = await media.find({ _id: { $in: wanted }, deletedAt: { $exists: false } }, { session }).toArray();
-    if (rows.length !== wanted.length) throw new DomainError("INVALID_REQUEST", "An image this role uses was deleted. Choose another image, then publish.");
+    if (rows.length !== wanted.length) throw new DomainError("INVALID_REQUEST", "An image used here was deleted. Choose another image, then publish.");
     const missingConsent = rows.find(row => row.kind === "person" && !row.consent?.subjectName);
-    if (missingConsent) throw new DomainError("INVALID_REQUEST", "A photo of a person in this role has no consent recorded. Record their consent in the media library first.");
+    if (missingConsent) throw new DomainError("INVALID_REQUEST", "A photo of a person used here has no consent recorded. Record their consent in the media library first.");
     await media.updateMany({ _id: { $in: wanted }, visibility: { $ne: "public" } }, { $set: { visibility: "public", publishedAt: new Date() } }, { session });
   }
 
@@ -217,7 +238,7 @@ export function createMedia({ collection, transact }: { collection: (name: strin
     }
     if (method === "media.delete") {
       const used = (await usage()).get(id);
-      if (used?.length) throw new DomainError("CONFLICT", `This image is used by ${used.map(entry => entry.name).join(", ")}. Remove it from ${used.length === 1 ? "that role" : "those roles"} (and publish) first.`);
+      if (used?.length) throw new DomainError("CONFLICT", `This image is used by ${used.map(entry => entry.name).join(", ")}. Remove it from ${used.length === 1 ? "there" : "each of them"} (and publish) first.`);
       const removed = await transact(key, actor, { method, params }, async session => {
         const row = await media.findOne({ _id: id, deletedAt: { $exists: false } }, { session });
         if (!row) throw new DomainError("NOT_FOUND", "Image not found.");
@@ -233,5 +254,5 @@ export function createMedia({ collection, transact }: { collection: (name: strin
     throw new DomainError("NOT_IMPLEMENTED", "Unsupported media operation.");
   }
 
-  return { initialize, configure, ingest, read, refs, publishRefs, supports: (method: string) => methods.has(method), execute };
+  return { initialize, configure, ingest, read, refs, publishRefs, purgePending, supports: (method: string) => methods.has(method), execute };
 }

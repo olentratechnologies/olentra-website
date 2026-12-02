@@ -172,7 +172,7 @@ export default function MediaLibrary() {
                 {canManage && (
                   <span className={styles.mediaActions}>
                     <Button variant="ghost" onClick={() => setEditing(item)}><Pencil size={14} /> Edit</Button>
-                    <Button variant="ghost" onClick={() => void remove(item)} disabled={item.usedBy.length > 0} title={item.usedBy.length ? "Remove it from the roles that use it first" : undefined}><Trash2 size={14} /> Delete</Button>
+                    <Button variant="ghost" onClick={() => void remove(item)} disabled={item.usedBy.length > 0} title={item.usedBy.length ? "Remove it from everything that uses it first" : undefined}><Trash2 size={14} /> Delete</Button>
                   </span>
                 )}
               </div>
@@ -218,17 +218,21 @@ function EditMedia({ item, methods, onClose, onSaved }) {
 }
 
 /** Choose an image from the library (or upload one) for a role. */
-export function MediaPicker({ title = "Choose an image", selectedId, onPick, onClose, people = true }) {
+/**
+ * Picks an image from the library (or uploads one). `people: false` leaves out photos of people;
+ * `onlyPeople` shows only photos of people whose consent is recorded (for story photos).
+ */
+export function MediaPicker({ title = "Choose an image", description = "Images stay private until a role that uses them is published.", selectedId, onPick, onClose, people = true, onlyPeople = false }) {
   const { account } = useDashboard();
   const list = useInternQuery("media.list");
-  const items = (list.data?.items || []).filter((item) => people || item.kind !== "person");
+  const items = (list.data?.items || []).filter((item) => (onlyPeople ? item.kind === "person" && item.consent : people || item.kind !== "person"));
   return (
-    <Modal open onOpenChange={(open) => { if (!open) onClose(); }} title={title} description="Images stay private until a role that uses them is published." className={styles.pickerModal}>
+    <Modal open onOpenChange={(open) => { if (!open) onClose(); }} title={title} description={description} className={styles.pickerModal}>
       {hasStaffPermission(account, "media.manage") && (
         <MediaUpload compact methods={list.data?.consentMethods || FALLBACK_METHODS} onUploaded={async (item) => { await list.refresh(); onPick(item); }} />
       )}
       <QueryStatus query={list} label="images" compact />
-      {list.data && !items.length && <p className={styles.muted}>The library is empty. Upload an image above.</p>}
+      {list.data && !items.length && <p className={styles.muted}>{onlyPeople ? "No photos of people with consent recorded yet. Upload one above and mark it as a photo of a person." : "The library is empty. Upload an image above."}</p>}
       <div className={styles.pickerGrid}>
         {items.map((item) => (
           <button key={item.id} type="button" className={styles.pickerItem} aria-pressed={item.id === selectedId} onClick={() => onPick(item)}>

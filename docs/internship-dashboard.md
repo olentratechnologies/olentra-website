@@ -222,10 +222,54 @@ The original Software Engineer Intern content is seeded once from
   start. Drop that index line, or remove the second applications, before
   rolling back.
 
+## Careers page text
+
+The **Careers page** tab under Internship roles edits the text on
+`/careers/intern` that isn't about one role. It is drafted, previewed and
+published like a role (`program.careers.*`), with revisions and an audit trail
+(area `programs`).
+- **What it covers.** Content lives in `modules/programs/careers-content.mjs`,
+  shared by the service and the website:
+  - the top of the page: label, title and highlighted word, tagline,
+    description, work mode, schedule, and an optional picture that replaces
+    the illustration;
+  - "Why choose Olentra" (up to 6 highlights);
+  - the general prerequisites (each role's page keeps its own);
+  - the general FAQ questions;
+  - the contact email beside the FAQ and in the "applications closed" message.
+- **Automatic answers.** FAQ questions answered from live data stay automatic:
+  duration, stipend, fee, what interns work on, how to apply, the deadline and
+  applying more than once. The general questions keep their place among them,
+  and new questions appear at the end.
+- **Storage.** The document is `intern_site_content/careers`; revisions are in
+  `intern_site_content_revisions`. At startup, today's text is imported once as
+  revision 1.
+- **Reading it.** The catalog includes the published text as `page`. Any
+  section it lacks uses the built-in text, so the page never shows blanks.
+- **Preview.** `program.careers.previewToken` gives a 15-minute link,
+  `/careers/intern?preview=<token>`, that shows the draft and is not indexed.
+- **Permissions.** Viewing needs `programs.view`, editing `programs.edit`, and
+  publishing `programs.publish`.
+
+## Success story photos
+
+Admins can add a photo to an intern's success story (Certificates › Success
+stories, `story.setPhoto`).
+- The picker offers only photos of people with consent recorded in the media
+  library.
+- The photo becomes public when the story is approved (or at once, for a story
+  that is already live). The careers page shows it in place of the initials,
+  which now use the role's colour.
+- A reworded story keeps its photo and goes back for review.
+- Erasing the applicant deletes a photo that only their story used. Its record
+  is marked deleted (description and consent cleared), and its stored bytes are
+  removed by the media service (`purgePending`, also run at startup). A photo
+  also used by a role or the careers page is kept.
+
 ## Careers images
 
-The **Media library** tab under Internship roles holds role cover images and
-photos of interns.
+The **Media library** tab under Internship roles holds role cover images,
+the careers page picture and photos of interns.
 - **Upload.** The dashboard resizes each image in the browser to 480, 960 and
   1600 px (never enlarging it) and re-encodes it as WebP, or as JPEG in browsers
   that can't write WebP. This drops camera and GPS metadata before upload.
@@ -236,13 +280,15 @@ photos of interns.
   otherwise the GridFS bucket `intern_media_files`. Records are kept in
   `intern_media`, and every upload, edit and deletion is audited.
 - **Visibility.** An image stays private, served only through signed one-hour
-  links for staff previews, until a role that uses it is published. Publishing
+  links for staff previews, until a role or the careers page that uses it is
+  published, or a story with it is approved. Publishing
   makes it public at `GET /intern/media/<id>/<width>`, cached for a year.
 - **Photos of people.** Each one must record the person's name and how they
-  gave consent before a role using it can be published. While it is public it
+  gave consent before anything using it can be published. While it is public it
   can't be changed into an ordinary image.
-- **Deleting.** An image in use by any role, draft or published, can't be
-  deleted.
+- **Deleting.** An image in use by any role or the careers page (draft or
+  published) or by a story can't be deleted. The library shows where each image
+  is used.
 
 ## Workflow
 

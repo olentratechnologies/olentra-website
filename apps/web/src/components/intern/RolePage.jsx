@@ -1,14 +1,14 @@
 import Link from "next/link";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { ArrowRight, BookOpen, Briefcase, CalendarCheck, Clock, Code, GraduationCap, Handshake, Languages, Laptop, Lightbulb, LineChart, Megaphone, MessagesSquare, Phone, Presentation, Rocket, ShieldCheck, Target, Users, Wifi } from "lucide-react";
+import { ArrowRight, Rocket } from "lucide-react";
 import { DEFAULT_ACCENT } from "@/lib/intern/roles.mjs";
 import { mediaImage } from "@/lib/intern/media-upload.mjs";
 import RoleCard from "./RoleCard";
 import ReferenceArt from "./ReferenceArt";
+import { PREREQUISITE_ICONS as ICONS } from "./InternPrerequisites";
 import styles from "./role-page.module.css";
 
-const ICONS = { laptop: Laptop, wifi: Wifi, "calendar-check": CalendarCheck, "messages-square": MessagesSquare, rocket: Rocket, "graduation-cap": GraduationCap, briefcase: Briefcase, phone: Phone, languages: Languages, target: Target, users: Users, clock: Clock, handshake: Handshake, presentation: Presentation, "line-chart": LineChart, lightbulb: Lightbulb, "shield-check": ShieldCheck, "book-open": BookOpen, code: Code, megaphone: Megaphone };
 /** Links in role text open safely; images in Markdown are not shown (use the gallery). */
 const markdownComponents = {
   a: ({ href, children }) => <a href={href} rel="noopener noreferrer nofollow" target={/^https?:/.test(href || "") ? "_blank" : undefined}>{children}</a>,

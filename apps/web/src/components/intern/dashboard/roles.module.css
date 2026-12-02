@@ -834,3 +834,60 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Careers page editor (Roles → Careers page). */
+.careersHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 16px 0 6px;
+}
+.careersActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.careersHead + .muted {
+  margin: 0 0 14px;
+}
+.artSelect {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.artSelect svg {
+  flex: none;
+  width: 30px;
+  height: 30px;
+}
+.artSelect select {
+  flex: 1;
+  min-width: 0;
+}
+.heroArtThumb {
+  display: block;
+  width: 180px;
+  max-width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: 10px;
+  background: var(--ad-panel-alt, #eef3ff);
+}
+.heroArtThumb svg {
+  width: 100%;
+  height: 100%;
+}
+.automaticList {
+  padding: 14px 16px;
+  border: 1px dashed var(--ad-border, #d4e0ff);
+  border-radius: 12px;
+}
+.automaticList ul {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding-left: 18px;
+  color: var(--ad-subtle, #64789c);
+  font-size: 13px;
+}

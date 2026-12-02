@@ -111,6 +111,38 @@
   opacity: 0.55;
   cursor: progress;
 }
+.photo {
+  grid-column: 1 / -1;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--ad-panel-alt, #eef3ff);
+}
+.photoActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  grid-column: 1 / -1;
+}
+.photoButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--ad-border, #d4e0ff);
+  border-radius: 999px;
+  color: var(--ad-text, #173763);
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.photoButton:disabled {
+  opacity: 0.55;
+  cursor: progress;
+}
 @media (max-width: 640px) {
   .item { grid-template-columns: 1fr; }
 }

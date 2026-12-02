@@ -31,7 +31,7 @@ test("only approved stories are public, with no private fields", async () => {
     { _id: "S2", status: "Pending", displayName: "Ravi K.", program: "Software Engineer Intern", programId: "software-engineer", quote: "Pending one", applicationId: "OL-2" },
   ]);
   const result = await stories.execute("story.public", {}, null, "");
-  expect(result).toEqual([{ id: "S1", displayName: "Priya S.", program: "Software Engineer Intern", programId: "software-engineer", quote: "Loved it" }]);
+  expect(result).toEqual([{ id: "S1", displayName: "Priya S.", program: "Software Engineer Intern", programId: "software-engineer", quote: "Loved it", photo: null }]);
 });
 
 test("story permissions: interns submit, only admins review, staff need certificates.read to list", async () => {

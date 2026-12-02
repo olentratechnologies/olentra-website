@@ -194,6 +194,7 @@
   font-size: 14.5px;
   line-height: 24px;
   text-wrap: pretty;
+  white-space: pre-line;
 }
 
 @media (max-width: 1023px) {
