@@ -10,11 +10,14 @@ export const MAX_ROLES = 50;
 export const RESERVED_ROLE_SLUGS = ["admin", "api", "apply", "careers", "dashboard", "edit", "intern", "login", "new", "portal", "preview", "register", "roles", "verify"];
 
 /**
- * A role's artwork. `book` and `trophy` are the two large 3D illustrations on the careers page art
- * sheet; every other name is drawn as an icon on a glass tile in the role's colour, sharp at any size.
+ * A role's artwork. The `-3d` names are 3D glass pictures made for the internship roles (files in
+ * the website's `public/images/intern/roles/`); `book` and `trophy` are the two large 3D
+ * illustrations on the careers page art sheet; every other name is drawn as an icon on a glass tile
+ * in the role's colour, sharp at any size.
  */
+export const ROLE_PICTURES = ["laptop-3d", "handshake-3d", "megaphone-3d", "search-3d"];
 export const ROLE_ILLUSTRATIONS = ["book", "trophy"];
-export const ROLE_ART = [...ROLE_ILLUSTRATIONS, "code", "handshake", "megaphone", "search", "chart", "growth", "palette", "camera", "briefcase", "bulb", "rocket", "star", "chip", "plane", "diamond"];
+export const ROLE_ART = [...ROLE_PICTURES, ...ROLE_ILLUSTRATIONS, "code", "handshake", "megaphone", "search", "chart", "growth", "palette", "camera", "briefcase", "bulb", "rocket", "star", "chip", "plane", "diamond"];
 /** Icons a prerequisite can show (lucide icon names). */
 export const PREREQUISITE_ICONS = ["laptop", "wifi", "calendar-check", "messages-square", "rocket", "graduation-cap", "briefcase", "phone", "languages", "target", "users", "clock", "handshake", "presentation", "line-chart", "lightbulb", "shield-check", "book-open", "code", "megaphone"];
 /** Application form fields a role can require, make optional or hide. Name, email and resume are always required. */

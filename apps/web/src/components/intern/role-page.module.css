@@ -170,6 +170,15 @@
   mask-image: radial-gradient(ellipse, black 55%, transparent 76%);
 }
 /* An emblem is drawn in the role's colour: no fade, and a little smaller than a 3D illustration. */
+.heroMedia .heroArt[data-kind="picture"] {
+  width: min(100%, 300px);
+  height: auto;
+  max-height: none;
+  border-radius: 0;
+  box-shadow: none;
+  object-fit: contain;
+  mask-image: none;
+}
 .heroArt[data-kind="emblem"] {
   width: min(72%, 216px);
   mask-image: none;
@@ -346,7 +355,11 @@
   flex: none;
   width: 56px;
 }
-.otherArt:not([data-kind="emblem"]) {
+.otherArt[data-kind="picture"] {
+  width: 60px;
+  margin: -4px -2px;
+}
+.otherArt:not([data-kind]) {
   width: 64px;
   margin: -6px -4px;
   mask-image: radial-gradient(ellipse, black 52%, transparent 74%);
@@ -407,6 +420,9 @@
   .heroMedia:has(> [data-kind="emblem"]) {
     order: -1;
     justify-items: start;
+  }
+  .heroMedia .heroArt[data-kind="picture"] {
+    width: min(100%, 200px);
   }
   .heroArt[data-kind="emblem"] {
     width: 104px;

@@ -54,7 +54,7 @@ Research quality, lead research accuracy, communication, professionalism, comple
 ${POLICIES}`,
     ctaLabel: "Apply now",
     accent: "#16a34a",
-    art: "handshake",
+    art: "handshake-3d",
     labels: LABELS,
     benefits: [
       "Real-world business development experience",
@@ -182,7 +182,7 @@ Content quality, creativity and originality, video editing and design skills, br
 ${POLICIES}`,
     ctaLabel: "Apply now",
     accent: "#db2777",
-    art: "megaphone",
+    art: "megaphone-3d",
     labels: LABELS,
     benefits: [
       "Real-world creative and marketing experience",
@@ -315,7 +315,7 @@ SEO audit quality, keyword research quality, technical SEO understanding, the qu
 ${POLICIES}`,
     ctaLabel: "Apply now",
     accent: "#d97706",
-    art: "search",
+    art: "search-3d",
     labels: LABELS,
     benefits: [
       "Real-world SEO and organic growth experience",

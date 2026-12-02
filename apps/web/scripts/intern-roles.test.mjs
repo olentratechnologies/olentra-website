@@ -120,9 +120,11 @@ test("several roles: the heading above the cards falls back to the built-in word
 
 test("every artwork name staff can pick is drawn: an illustration on the art sheet or an emblem icon", async () => {
   const { readFile } = await import("node:fs/promises");
-  const { ROLE_ART, ROLE_ILLUSTRATIONS } = await import("../src/lib/intern/roles.mjs");
+  const { ROLE_ART, ROLE_ILLUSTRATIONS, ROLE_PICTURES } = await import("../src/lib/intern/roles.mjs");
+  const { existsSync } = await import("node:fs");
   const source = await readFile(new URL("../src/components/intern/RoleArt.jsx", import.meta.url), "utf8");
   const emblems = new Set([...source.slice(source.indexOf("ROLE_EMBLEMS = {"), source.indexOf("};", source.indexOf("ROLE_EMBLEMS = {"))).matchAll(/([a-z]+):/g)].map((match) => match[1]));
   const sheet = await readFile(new URL("../src/components/intern/ReferenceArt.jsx", import.meta.url), "utf8");
-  for (const name of ROLE_ART) assert.ok(ROLE_ILLUSTRATIONS.includes(name) ? sheet.includes(`${name}: [`) : emblems.has(name), `no artwork for "${name}"`);
+  const picture = (name) => existsSync(new URL(`../public/images/intern/roles/${name.replace(/-3d$/, "")}.webp`, import.meta.url));
+  for (const name of ROLE_ART) assert.ok(ROLE_PICTURES.includes(name) ? picture(name) : ROLE_ILLUSTRATIONS.includes(name) ? sheet.includes(`${name}: [`) : emblems.has(name), `no artwork for "${name}"`);
 });

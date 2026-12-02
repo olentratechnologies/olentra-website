@@ -12,7 +12,7 @@ export const SOFTWARE_ENGINEER_CONTENT = Object.freeze({
   description: "",
   ctaLabel: "Apply now",
   accent: "#2583ff",
-  art: "book",
+  art: "laptop-3d",
   coverImageId: "",
   coverAlt: "",
   labels: { workMode: "100% remote", schedule: "Part-time/full-time", certificate: "Free" },

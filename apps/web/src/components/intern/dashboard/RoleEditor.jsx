@@ -33,7 +33,7 @@ const ACCENTS = [
   { value: "#15803d", label: "Green" },
   { value: "#334155", label: "Slate" },
 ];
-const ART_LABELS = { book: "Book", trophy: "Trophy", code: "Code", handshake: "Handshake", megaphone: "Megaphone", search: "Search", chart: "Chart", growth: "Growth", palette: "Palette", camera: "Camera", briefcase: "Briefcase", bulb: "Idea", rocket: "Rocket", star: "Star", chip: "Chip", plane: "Plane", diamond: "Diamond" };
+const ART_LABELS = { "laptop-3d": "Laptop (3D)", "handshake-3d": "Handshake (3D)", "megaphone-3d": "Megaphone (3D)", "search-3d": "Search (3D)", book: "Book", trophy: "Trophy", code: "Code", handshake: "Handshake", megaphone: "Megaphone", search: "Search", chart: "Chart", growth: "Growth", palette: "Palette", camera: "Camera", briefcase: "Briefcase", bulb: "Idea", rocket: "Rocket", star: "Star", chip: "Chip", plane: "Plane", diamond: "Diamond" };
 const TABS = [
   { id: "card", label: "Card" },
   { id: "lists", label: "Benefits & skills" },
@@ -326,7 +326,7 @@ function CardFields({ form, set, setLabel, disabled, invalid, media, onMedia }) 
             </button>
           ))}
         </div>
-        <small>Shown when the role has no cover image. Book and Trophy are 3D illustrations; the others are icons on a glass tile in the role’s colour.</small>
+        <small>Shown when the role has no cover image. The 3D ones are pictures; the others are icons on a glass tile in the role’s colour.</small>
       </div>
       <div className={styles.field}>
         Cover image <small>(optional, replaces the illustration)</small>

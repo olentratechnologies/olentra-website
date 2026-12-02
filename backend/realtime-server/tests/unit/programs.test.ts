@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { AUDIT_AREAS } from "../../src/modules/audit/decision-audit";
 import { SOFTWARE_ENGINEER_CONTENT, softwareEngineerContent } from "../../src/modules/programs/default-content.mjs";
 import { createPrograms, isPublicRole, roleStatus } from "../../src/modules/programs/programs.service";
-import { ROLE_ART, ROLE_ILLUSTRATIONS, changedRoleFields, emptyRoleContent, normalizeRoleContent, roleSlugProblem, rolePublishProblem, slugifyRole } from "../../src/modules/programs/role-content.mjs";
+import { ROLE_ART, ROLE_ILLUSTRATIONS, ROLE_PICTURES, changedRoleFields, emptyRoleContent, normalizeRoleContent, roleSlugProblem, rolePublishProblem, slugifyRole } from "../../src/modules/programs/role-content.mjs";
 import { isTrackEnabled } from "../../src/modules/insights/insights.service";
 import { DomainError, createInternshipDomain, type Principal } from "./domain";
 import { createMemoryDb } from "./memory-mongo";
@@ -310,7 +310,9 @@ test("role artwork: two 3D illustrations plus icon emblems, and the Launchpad ro
   for (const name of ["code", "handshake", "megaphone", "search", "growth"]) expect(normalizeRoleContent({ name: "x", art: name }).art).toBe(name);
   expect(() => normalizeRoleContent({ name: "x", art: "skull" })).toThrow("illustrations");
   const roles = launchpadRoles() as any[];
-  expect(roles.map(role => role.content.art)).toEqual(["handshake", "megaphone", "search"]);
+  expect(roles.map(role => role.content.art)).toEqual(["handshake-3d", "megaphone-3d", "search-3d"]);
+  expect(ROLE_PICTURES.every(name => ROLE_ART.includes(name))).toBe(true);
+  expect(softwareEngineerContent().art).toBe("laptop-3d");
   // The role page prints "About the role" itself, so a description starts with text, not a heading.
   for (const role of roles) expect(role.content.description.startsWith("#")).toBe(false);
 });

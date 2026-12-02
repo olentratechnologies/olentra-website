@@ -56,3 +56,16 @@
   height: 48%;
   filter: drop-shadow(0 2px 2px color-mix(in srgb, var(--emblem-color) 28%, transparent));
 }
+
+/* A 3D picture made for a role: transparent, square, scaled by its width like an emblem. */
+.picture {
+  display: block;
+  flex: none;
+  width: 96px;
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
+  filter: drop-shadow(0 14px 22px #1b2f5c1f);
+}

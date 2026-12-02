@@ -1391,3 +1391,54 @@
     display: none;
   }
 }
+
+/*
+ * The same narrow desktop panels when they are tall enough: bring back the headline, the benefits
+ * row and the company line, sized down so the sign-in card still fits on one screen.
+ */
+@media (pointer: fine) and (min-width: 480px) and (max-width: 1023px) and (min-height: 780px) {
+  .intro {
+    display: block;
+    max-width: 520px;
+    margin: 0 auto 14px;
+  }
+  .intro h1 {
+    font-size: 30px;
+    letter-spacing: -1px;
+  }
+  .intro h1 span {
+    font-size: 38px;
+    letter-spacing: -1.4px;
+  }
+  .intro > p {
+    max-width: 440px;
+    margin: 8px auto 12px;
+    font-size: 15px;
+  }
+  .benefits {
+    width: min(520px, 100%);
+    min-height: 0;
+    padding: 10px 0;
+  }
+  .benefits > div {
+    gap: 5px;
+    font-size: 11.5px;
+  }
+  .benefitIcon svg {
+    width: 24px;
+    height: 24px;
+  }
+  .companyFooter {
+    text-align: center;
+    text-shadow: 0 1px 8px #071c56a6;
+  }
+  .companyFooter p,
+  .companyFooter > div > span {
+    display: block;
+    font-size: 13px;
+  }
+  /* While applications are open the card also carries "Apply Now": make room by dropping the intro line. */
+  .page:has(.applyBanner) .intro > p {
+    display: none;
+  }
+}

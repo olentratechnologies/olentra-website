@@ -1153,6 +1153,11 @@
   mask-image: radial-gradient(ellipse, black 53%, transparent 75%);
 }
 /* An emblem is drawn, not cut from the art sheet: it needs no fade and sits a little smaller. */
+.trackArt[data-kind="picture"] {
+  right: 5%;
+  width: min(30%, 200px);
+  mask-image: none;
+}
 .trackArt[data-kind="emblem"] {
   right: 8%;
   width: min(24%, 150px);
@@ -1291,6 +1296,7 @@
   .trackHeader { min-height: auto; padding: 22px; }
   .trackArt { top: 14px; right: 12px; width: 92px; }
   .trackArt[data-kind="emblem"] { top: 18px; right: 16px; width: 78px; }
+  .trackArt[data-kind="picture"] { top: 12px; right: 10px; width: 92px; }
   .trackIntro { width: 100%; }
   .trackIntro h2 { padding-right: 94px; font-size: clamp(26px, 8cqi, 36px); }
   .trackIntro p { margin-top: 18px; }

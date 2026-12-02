@@ -128,6 +128,12 @@
   margin: -14px -12px -8px 0;
   mask-image: radial-gradient(ellipse, black 52%, transparent 74%);
 }
+/* The role pictures carry their own glow: no fade, a touch larger than an emblem. */
+.art[data-kind="picture"] {
+  width: 144px;
+  margin: -22px -14px -14px 0;
+  mask-image: none;
+}
 .cover {
   flex: none;
   width: 104px;
@@ -305,6 +311,10 @@
   .art:not([data-kind="emblem"]) {
     width: 84px;
     margin: -10px -10px -6px 0;
+  }
+  .art[data-kind="picture"] {
+    width: 96px;
+    margin: -12px -8px -8px 0;
   }
   .cover {
     width: 76px;

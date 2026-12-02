@@ -445,6 +445,10 @@
 .artChoices .artEmblem {
   width: 44px;
 }
+.artChoices img.artEmblem {
+  width: 48px;
+  height: 44px;
+}
 /* The compact card previews at about the width it has on the careers page. */
 .previewSummary {
   max-width: 560px;
