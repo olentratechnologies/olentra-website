@@ -8,7 +8,7 @@ type Row = Record<string, any> & { _id: any };
 
 /**
  * Permanently removes one applicant: their application, account, sign-in data,
- * internship records, messages, uploads and queued emails. Projects are kept
+ * internship records, portal activity, messages, uploads and queued emails. Projects are kept
  * but no longer list them. Database rows go in one transaction; stored file
  * bytes are deleted after it commits. A photo of them that only their success
  * story used is deleted too (its bytes are purged by the media service, see
@@ -74,7 +74,9 @@ export async function eraseApplicant({ db, client, prefix, applicationId, before
         const only = storyPhotos.filter(id => !elsewhere.has(id));
         if (only.length) removed.media = (await c("media").updateMany({ _id: { $in: only }, deletedAt: { $exists: false } }, { $set: { deletedAt: new Date(), deletedBy: "erasure", visibility: "private", alt: "", caption: "", purgePending: true }, $unset: { consent: "" } }, opts)).modifiedCount;
       }
-      for (const name of ["offers", "offer_versions", "onboarding", "interns", "tasks", "submissions", "messages", "notifications", "stories", "interviews", "activity", "reviews", "checkins", "feedback", "resource_progress", "email_log"]) await wipe(name, { applicationId });
+      for (const name of ["offers", "offer_versions", "onboarding", "interns", "tasks", "submissions", "messages", "notifications", "stories", "interviews", "activity", "reviews", "checkins", "feedback", "resource_progress", "email_log", "activity_events", "activity_sessions", "activity_days"]) await wipe(name, { applicationId });
+      // Their acknowledgement of the portal activity notice goes with their account.
+      await wipe("activity_notices", { _id: { $in: accountIds } });
       await wipe("certificates", { $or: [{ applicationId }, { internId: { $in: internIds } }] });
       // OCI bytes are deleted by the durable cleanup worker after commit.
       await c("files").updateMany({ _id: { $in: uploads.filter(row => row.storage === "oci").map(row => row._id) } }, { $set: { status: "deleting" }, $unset: { applicationId: "", ownerApplicationId: "", accessTokenHash: "", name: "", type: "", size: "" } }, opts);

@@ -38,7 +38,7 @@ import { parseConnectionQuery } from "../interfaces/websocket/presence-protocol"
 import { PRESENCE_TOPIC, type PresenceSocketData } from "../interfaces/websocket/presence-topics";
 import { clearSubscriptions, subscribeForPrincipal } from "../interfaces/websocket/router";
 import { StaffSocketRegistry } from "../interfaces/websocket/session";
-import { parseInternRpcFrame, readyMessage, rpcErrorResponse, rpcResponse, type InternSocketData } from "../interfaces/websocket/protocol";
+import { isPresenceFrame, parseInternRpcFrame, readyMessage, rpcErrorResponse, rpcResponse, type InternSocketData } from "../interfaces/websocket/protocol";
 import { INTERN_TOPICS } from "../interfaces/websocket/topics";
 import { createPresenceTracker } from "../modules/presence/presence-tracker";
 import { affectsInsights, createPublicInsights, throttle } from "../modules/insights/insights.service";
@@ -378,6 +378,11 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
     const stopUploadCleanup = runLeasedJob(jobLeases, "orphaned-upload-cleanup", 60 * 60_000, () => removeOrphanedUploads(files as any, bucket), error => logger.error("Orphaned upload cleanup failed", { error }));
     const stopRetention = runLeasedJob(jobLeases, "applicant-retention", 6 * 60 * 60_000, () => domain.runRetention(), error => logger.error("Applicant retention run failed", { error }));
     const stopReminders = runLeasedJob(jobLeases, "reminders", 60 * 60_000, () => domain.runReminders(), error => logger.error("Reminder run failed", { error }));
+    // Intern portal activity: delete what is older than the retention period, and close sessions a stopped server left open.
+    const stopActivityRetention = runLeasedJob(jobLeases, "activity-retention", 60 * 60_000, () => domain.runActivityRetention(), error => logger.error("Intern activity retention run failed", { error }));
+    const stopActivitySessions = runLeasedJob(jobLeases, "activity-sessions", 2 * 60_000, () => domain.closeStaleActivitySessions(), error => logger.error("Closing stale intern portal sessions failed", { error }));
+    // Presence timers run on every server: each one owns its own sockets.
+    domain.activity.start();
     const stopOutbox = runLeasedJob(jobLeases, "email-outbox", 2000, () => domain.processOutbox(), error => logger.error("Email outbox run failed", { error }));
     if (!domain.githubAccessEnabled) logger.warn("Automatic GitHub repository access is off: GITHUB_APP_* settings are not set");
     const stopGithubAccess = domain.githubAccessEnabled ? runLeasedJob(jobLeases, "github-access", 2 * 60_000, () => domain.runGithubAccess(), error => logger.error("GitHub access run failed", { error })) : () => {};
@@ -414,7 +419,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
     const limiter = createRateLimiter(mongoAttemptStore(domain.collection("rate_limits")));
     await domain.collection("rate_limits").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
     const signinEmailTemplates = createSigninEmailTemplateSettings(domain.collection("email_template_settings"));
-    const authRoutes = createAuthRoutes({ auth, domain, mailer, siteOrigin, workspaceOrigin, sendJson, limiter, signinEmailTemplates });
+    const authRoutes = createAuthRoutes({ auth, domain, mailer, siteOrigin, workspaceOrigin, sendJson, limiter, signinEmailTemplates, onSignIn: (account, how) => domain.activity.recordSignIn(account, how) });
     const turnstileSecret = process.env.INTERNSHIP_TURNSTILE_SECRET_KEY;
     const resumeGrants = turnstileSecret ? createResumeGrants(secret, turnstileSecret) : undefined;
     const fileRoutes = createFilesRoutes({ auth, bucket, files, withCors, sendJson, limiter, resumeGrants, direct: directUploads, directEnabled, objectStore });
@@ -443,7 +448,8 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
       broadcastViewers,
       async close() {
         localStopped = true;
-        stopDirectWorker(); stopDirectCleanup(); stopOutbox(); stopGithubAccess(); stopQuidloSync(); stopAttendance(); stopAiReview(); stopUploadCleanup(); stopRetention(); stopReminders();
+        stopDirectWorker(); stopDirectCleanup(); stopOutbox(); stopGithubAccess(); stopQuidloSync(); stopAttendance(); stopAiReview(); stopUploadCleanup(); stopRetention(); stopReminders(); stopActivityRetention(); stopActivitySessions();
+        await domain.activity.stop().catch(error => logger.warn("Intern activity could not be saved on shutdown", { error }));
         broadcastInsights.cancel(); broadcastViewers.cancel();
         await changes.close().catch(() => {});
         if (runtime === nextRuntime) runtime = null;
@@ -468,7 +474,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
         if (url.pathname === "/intern/health") return runtime ? sendJson(internshipHealthResponse(), origin) : unavailable(origin, sendJson);
         if (url.pathname === "/ws/intern") {
           if (!runtime) return unavailable(origin, sendJson);
-          if (instance.upgrade(request, { data: { kind: "intern", token: null, principal: null, address: clientAddress(request, instance.requestIP(request)?.address, /^(true|1)$/i.test(process.env.REALTIME_TRUST_PROXY || "")) } })) return;
+          if (instance.upgrade(request, { data: { kind: "intern", id: crypto.randomUUID(), token: null, principal: null, address: clientAddress(request, instance.requestIP(request)?.address, /^(true|1)$/i.test(process.env.REALTIME_TRUST_PROXY || "")) } })) return;
           return sendJson({ ok: false, error: { code: "BAD_UPGRADE", message: "WebSocket upgrade failed." } }, origin, 400);
         }
         if (!runtime) return unavailable(origin, sendJson);
@@ -563,6 +569,12 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
         }
         if (!runtime) { socket.close(1013, "Internship service unavailable"); return; }
         const request = parseInternRpcFrame(frame);
+        if (isPresenceFrame(request)) {
+          // A portal tab's presence report (fire and forget). Only intern sockets are counted.
+          const data = socket.data as InternSocketData;
+          if (data.principal?.role === "intern") runtime.domain.activity?.report(data.id, data.principal, request);
+          return;
+        }
         if (!request || request.type !== "request" || typeof request.id !== "string" || typeof request.method !== "string") return;
         try {
           if (largeFrame && !LARGE_FRAME_METHODS.has(request.method)) throw new DomainError("INVALID_REQUEST", "Message too large.");
@@ -575,12 +587,21 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
             result = await runtime.directUploads.status(id, token);
             socket.subscribe(uploadTopic(id)); subscriptions.add(id);
           } else if (request.method === "auth.authenticate") {
+            const data = socket.data as InternSocketData;
+            const previousAccount = data.principal?.id ?? null;
             runtime.staffSockets.remove(socket as ServerWebSocket<InternSocketData>);
             clearSubscriptions(socket as ServerWebSocket<InternSocketData>);
             socket.data.token = null;
             socket.data.principal = null;
             const token = typeof request.params?.token === "string" ? request.params.token : null;
-            const principal = token ? (await runtime.auth.verify(token)).account : null;
+            let principal: InternSocketData["principal"] = null;
+            try { principal = token ? (await runtime.auth.verify(token)).account : null; }
+            finally {
+              // An activity dashboard keeps watching across token refreshes, but not for another account or without the permission.
+              if (data.activity && (principal?.id !== previousAccount || !can(principal, "activity.read"))) { runtime.domain.activity?.unwatch(data.id); data.activity = false; }
+              // Interns join the portal presence; anyone else (including a sign-out) leaves it.
+              void runtime.domain.activity?.connect(data.id, principal);
+            }
             socket.data.token = token;
             socket.data.principal = principal;
             if (principal?.role === "company") runtime.staffSockets.add(principal.id, socket as ServerWebSocket<InternSocketData>);
@@ -591,6 +612,17 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
             (socket.data as InternSocketData).insights = true;
             result = { ...(await runtime.insights.get()), viewers: runtime.insightsViewers() };
             runtime.broadcastViewers();
+          } else if (request.method === "activity.subscribe") {
+            // Live intern presence and activity for a staff dashboard; scoped and audited by the activity service.
+            const data = socket.data as InternSocketData;
+            const principal = data.token ? (await runtime.auth.verify(data.token)).account : null;
+            result = await runtime.domain.activity.watch(data.id, principal, request.params || {}, payload => { socket.send(payload); });
+            data.activity = true;
+          } else if (request.method === "activity.unsubscribe") {
+            const data = socket.data as InternSocketData;
+            runtime.domain.activity?.unwatch(data.id);
+            data.activity = false;
+            result = null;
           } else if (request.method === "insights.unsubscribe") {
             socket.unsubscribe(INTERN_TOPICS.insights);
             (socket.data as InternSocketData).insights = false;
@@ -613,6 +645,8 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
             const principal = socket.data.token ? (await runtime.auth.verify(socket.data.token)).account : null;
             result = await runtime.domain.execute(request.method, request.params || {}, principal, request.idempotencyKey);
             if (principal?.role === "company" && socket.data.token) await runtime.auth.verify(socket.data.token);
+            // Portal actions on the allow-list go into the intern activity log; logging never fails the request.
+            if (principal?.role === "intern") void runtime.domain.activity?.recordAction(principal, request.method, request.params || {}).catch(error => logger.warn("Intern activity could not be saved", { error }));
           }
           socket.send(JSON.stringify(rpcResponse(request.id, result)));
         } catch (error) { socket.send(JSON.stringify(rpcErrorResponse(request.id, errorResult(error)))); }
@@ -620,8 +654,11 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
       close(socket) {
         if (socket.data.kind === "presence") presenceHandlers.close(socket as ServerWebSocket<PresenceSocketData>);
         else {
+          const data = socket.data as InternSocketData;
           runtime?.staffSockets.remove(socket as ServerWebSocket<InternSocketData>);
-          if ((socket.data as InternSocketData).insights) runtime?.broadcastViewers();
+          runtime?.domain.activity?.disconnect(data.id, "closed");
+          if (data.activity) runtime?.domain.activity?.unwatch(data.id);
+          if (data.insights) runtime?.broadcastViewers();
         }
       },
       error(error) { logger.error("Realtime WebSocket handler error", { error }); },

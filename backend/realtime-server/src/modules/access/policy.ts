@@ -37,6 +37,8 @@ export function authorizeStaff(method: string, params: Record<string, any>, acto
     "program.careers.publish": ["programs.view", "programs.edit", "programs.publish"],
     // Careers images (uploads go through HTTP and check media.manage there).
     "media.list": ["programs.view"], "media.update": ["programs.view", "media.manage"], "media.delete": ["programs.view", "media.manage"],
+    // Intern portal activity. Changing how long it is kept (activity.settings.save) stays admin-only.
+    "activity.live": ["activity.read"], "activity.feed": ["activity.read"], "activity.history": ["activity.read"], "activity.timeline": ["activity.read"], "activity.export": ["activity.read"], "activity.settings.get": ["activity.read"],
   };
   if (method === "project.list") {
     if (!can(actor, "projects.read") && !can(actor, "projects.summary")) throw new DomainError("FORBIDDEN", "Your internship staff role does not allow this action.");

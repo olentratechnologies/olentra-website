@@ -1,7 +1,15 @@
 import type { Principal } from "../../shared/principal";
 
-export type InternSocketData = { kind: "intern"; token: string | null; principal: Principal | null; uploadSubscriptions?: Set<string>; insights?: boolean; verifyWindow?: { start: number; count: number }; address?: string };
+/** `id` names the socket for intern presence; `activity` is set while a staff dashboard watches intern activity. */
+export type InternSocketData = { kind: "intern"; id: string; token: string | null; principal: Principal | null; uploadSubscriptions?: Set<string>; insights?: boolean; activity?: boolean; verifyWindow?: { start: number; count: number }; address?: string };
 export type InternRpcRequest = { id?: string; type?: string; method?: string; params?: Record<string, any>; idempotencyKey?: string };
+/**
+ * A portal tab's presence report, sent by intern sockets without an id and never answered:
+ * `{ "type": "presence", "state": "active" | "idle", "path": "/intern/portal/…" }`.
+ */
+export type InternPresenceFrame = { type: "presence"; state?: unknown; path?: unknown };
+
+export const isPresenceFrame = (frame: InternRpcRequest | null): frame is InternRpcRequest & InternPresenceFrame => frame?.type === "presence";
 
 export function parseInternRpcFrame(frame: string | Buffer): InternRpcRequest | null {
   try {

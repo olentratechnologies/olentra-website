@@ -1,0 +1,69 @@
+/* The portal activity notice (acknowledged once) and its text on the Profile page. */
+.notice {
+  width: 560px;
+  color-scheme: var(--ad-scheme, light);
+}
+.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  margin-bottom: 12px;
+  border-radius: 13px;
+  color: var(--ad-blue, #0045f8);
+  background: var(--ad-icon-bg, linear-gradient(150deg, #e6f0ff, #cfe1ff));
+  border: 1px solid var(--ad-icon-border, #ffffff);
+}
+.text {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+  color: var(--ad-muted, #46567c);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.text section {
+  padding: 11px 14px;
+  border: 1px solid color-mix(in srgb, var(--ad-border, #c7daf6) 70%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--ad-panel-alt, #f2f7ff) 60%, transparent);
+}
+.text section h3 {
+  margin: 0 0 5px;
+  color: var(--ad-text, #080e48);
+  font-size: 13px;
+  font-weight: 700;
+}
+.text p {
+  margin: 0;
+}
+.text ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  list-style: disc;
+}
+.text li::marker {
+  color: var(--ad-blue, #0045f8);
+}
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+.error {
+  margin: 12px 0 0;
+  color: var(--ad-danger, #a22746);
+  font-size: 12px;
+}
+.details {
+  margin: 0 0 16px;
+}
+.details summary {
+  color: var(--ad-link, #003bc9);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}

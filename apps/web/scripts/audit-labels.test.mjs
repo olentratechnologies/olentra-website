@@ -18,3 +18,13 @@ test("repository access changes and the GitHub sync read as sentences", () => {
   assert.equal(describeAudit({ action: "github.revoked", detail: { login: "asha", reason: "ended" } }), "Removed access for @asha: end date passed");
   assert.equal(describeAudit({ action: "github.invited", detail: { login: "asha", role: "triage" } }), "Invited @asha with Triage access");
 });
+
+test("staff opening, exporting or configuring intern activity reads as sentences", () => {
+  assert.equal(describeAudit({ action: "activity.viewed", detail: {} }), "Opened live intern activity");
+  assert.equal(describeAudit({ action: "activity.viewed", detail: { testMode: true } }), "Opened live intern activity (Test mode)");
+  assert.equal(describeAudit({ action: "activity.timelineViewed", detail: { name: "Asha Rao" } }), "Viewed Asha Rao’s portal activity");
+  assert.equal(describeAudit({ action: "activity.timelineViewed", detail: {} }), "Viewed an intern’s portal activity");
+  assert.equal(describeAudit({ action: "activity.exported", detail: { kind: "events", from: "2026-11-26", to: "2026-12-02", rows: 314 } }), "Exported intern activity (activity log, 2026-11-26 to 2026-12-02, 314 rows)");
+  assert.equal(describeAudit({ action: "activity.exported", detail: { kind: "summary", from: "2026-12-01", to: "2026-12-02", rows: 1, truncated: true } }), "Exported intern activity (per-intern summary, 2026-12-01 to 2026-12-02, 1 row, cut at 10,000)");
+  assert.equal(describeAudit({ action: "activity.settingsChanged", detail: { from: 90, to: 30 } }), "Changed how long intern activity is kept from 90 to 30 days");
+});

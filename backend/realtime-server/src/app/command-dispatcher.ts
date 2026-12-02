@@ -60,6 +60,7 @@ import { DEFAULT_ONBOARDING_LEAD_DAYS, normalizeLeadDays } from "../modules/prog
 import { backfillBatches, INITIAL_BATCH } from "../modules/programs/batch-backfill";
 import { runReminders } from "../modules/reminders/reminders";
 import { FINAL_STATUSES, eraseApplicant, expiredApplicationIds } from "../modules/privacy/erase";
+import { createInternActivity } from "../modules/activity/activity.service";
 
 type Row = InternshipRow;
 const SNAPSHOT_APPLICATIONS = 100;
@@ -120,6 +121,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       staffManagement.initialize(),
       internshipRoles.initialize(),
       media.initialize(),
+      activity.initialize(),
       users.createIndex({ email: 1 }, { unique: true }),
       applications.createIndex({ appliedOn: -1, _id: -1 }),
       applications.createIndex({ programId: 1, status: 1, appliedOn: -1 }),
@@ -400,6 +402,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   const staffManagement = createStaffManagement({ collection, transact, client });
   const internshipRoles = createPrograms({ collection, transact, media, publicSettings: async () => (await anonymousData()).settings, onChange: () => { cachedPublicData = null; } });
   const resumeAccess = createResumeAccess({ applications, files });
+  // Who is in the intern portal now, and the activity record staff audit later (see docs/intern-activity.md).
+  const activity = createInternActivity({ collection, tests });
   const rejections = createRejections({
     collection,
     transact,
@@ -446,6 +450,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     if (handbooks.supports(method)) return handbooks.execute(method, params, actor, key);
     if (attendance.supports(method)) return attendance.execute(method, params, actor, key);
     if (testAccounts.supports(method)) return testAccounts.execute(method, params, actor, key);
+    if (activity.supports(method)) return activity.execute(method, params, actor);
     if (actor?.role === "company" && !isAdmin(actor) && (method === "message.list" || method === "message.send")) {
       const application = await applications.findOne({ _id: str(params.applicationId) }, { projection: { status: 1 } });
       if (!application || !can(actor, application.status === "Joined" ? "messages.interns" : "messages.applicants")) throw new DomainError("FORBIDDEN", "Your role cannot access this conversation.");
@@ -1200,5 +1205,5 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     const passwordHash = await Bun.password.hash(nextPassword, { algorithm: "argon2id" });
     return savePassword(user, passwordHash, user.sessionVersion ?? 1, "account.passwordChanged");
   }
-  return { recordEmail: (entry: Parameters<typeof emailLog.recordDirect>[0]) => emailLog.recordDirect(entry), readAutomatedEmailTemplate: templates.readAutomated, aiReviews, db, client, prefix, initialize, login, account, createTestStaff, bootstrapFirstAdmin: staffManagement.bootstrapFirstAdmin, execute, publicData, anonymousData, collection, invalidateAnalytics: communications.invalidateAnalytics, invalidatePublicData, roleCatalog: internshipRoles.catalog, rolePreview: internshipRoles.preview, configureMedia: media.configure, mediaIngest: media.ingest, mediaRead: media.read, mediaPurgePending: media.purgePending, resolveRole: staffManagement.resolveRole, resolveRoleSync: staffManagement.resolveRoleSync, setHooks, processOutbox, runGithubAccess: githubAccess.reconcile, githubAccessEnabled: githubAccess.enabled, runQuidloSync: quidloInvites.reconcile, quidloEnabled: quidloInvites.enabled, ingestZoomEvent: attendance.ingest, zoomWebhookSecret: zoomSetup.client ? zoomSetup.webhookSecret : null, runAttendanceSync: attendance.syncAll, runAttendanceTick: (at?: Date) => attendance.tick(at), zoomEnabled: attendance.enabled, runRetention, runReminders: remind, autoProvisionAccount, findApplicationByEmail, findUserByEmail, selfResetPassword, changePassword };
+  return { recordEmail: (entry: Parameters<typeof emailLog.recordDirect>[0]) => emailLog.recordDirect(entry), readAutomatedEmailTemplate: templates.readAutomated, aiReviews, db, client, prefix, initialize, login, account, createTestStaff, bootstrapFirstAdmin: staffManagement.bootstrapFirstAdmin, execute, publicData, anonymousData, collection, invalidateAnalytics: communications.invalidateAnalytics, invalidatePublicData, roleCatalog: internshipRoles.catalog, rolePreview: internshipRoles.preview, configureMedia: media.configure, mediaIngest: media.ingest, mediaRead: media.read, mediaPurgePending: media.purgePending, resolveRole: staffManagement.resolveRole, resolveRoleSync: staffManagement.resolveRoleSync, setHooks, processOutbox, runGithubAccess: githubAccess.reconcile, githubAccessEnabled: githubAccess.enabled, runQuidloSync: quidloInvites.reconcile, quidloEnabled: quidloInvites.enabled, ingestZoomEvent: attendance.ingest, zoomWebhookSecret: zoomSetup.client ? zoomSetup.webhookSecret : null, runAttendanceSync: attendance.syncAll, runAttendanceTick: (at?: Date) => attendance.tick(at), zoomEnabled: attendance.enabled, runRetention, runReminders: remind, activity: activity.live, runActivityRetention: activity.runRetention, closeStaleActivitySessions: activity.closeStaleSessions, autoProvisionAccount, findApplicationByEmail, findUserByEmail, selfResetPassword, changePassword };
 }

@@ -8,6 +8,7 @@ import type { RateLimiter } from "../../modules/auth/rate-limit";
 import { cookieName } from "./router";
 import { parseCookies, refreshCookie, safeContext } from "./cookies";
 import type { createSigninEmailTemplateSettings } from "../../modules/email-templates/signin-template-settings";
+import type { Principal } from "../../shared/principal";
 
 export const AUTH_PATHS = {
   login: "/intern/auth/login",
@@ -30,7 +31,7 @@ type Mailer = ReturnType<typeof createInternshipMailer>;
 type SendJson = (body: unknown, origin: string | null, status?: number, extra?: Record<string, string>) => Response;
 
 /** HTTP authentication adapter. Domain authorization and token claims stay in their modules. */
-export function createAuthRoutes({ auth, domain, mailer, siteOrigin, workspaceOrigin = "http://localhost:3002", sendJson, limiter, signinEmailTemplates }: {
+export function createAuthRoutes({ auth, domain, mailer, siteOrigin, workspaceOrigin = "http://localhost:3002", sendJson, limiter, signinEmailTemplates, onSignIn }: {
   auth: Auth;
   domain: Domain;
   mailer: Mailer;
@@ -41,7 +42,13 @@ export function createAuthRoutes({ auth, domain, mailer, siteOrigin, workspaceOr
   /** Limits anonymous requests that send email; omitted in unit tests. */
   limiter?: RateLimiter;
   signinEmailTemplates?: ReturnType<typeof createSigninEmailTemplateSettings>;
+  /** Told about each successful sign-in (the intern activity log). It can never fail or slow a sign-in. */
+  onSignIn?: (account: Principal, how: "password" | "link") => unknown;
 }) {
+  const signedIn = (account: Principal, how: "password" | "link") => {
+    if (!onSignIn) return;
+    void Promise.resolve().then(() => onSignIn(account, how)).catch(() => undefined);
+  };
   const trustProxy = () => /^(true|1)$/i.test(process.env.REALTIME_TRUST_PROXY || "");
   const requireBearer = async (request: Request) => {
     const token = bearerToken(request);
@@ -73,6 +80,7 @@ export function createAuthRoutes({ auth, domain, mailer, siteOrigin, workspaceOr
       if (!context) throw new DomainError("INVALID_REQUEST", "A browser session is required.");
       const input = await request.json() as { email?: string; password?: string };
       const result = await auth.login(String(input.email || ""), String(input.password || ""), clientAddress(request, peerAddress, /^(true|1)$/i.test(process.env.REALTIME_TRUST_PROXY || "")));
+      signedIn(result.account, "password");
       return sendJson({ ok: true, data: { account: result.account, token: result.token, expiresAt: result.expiresAt } }, origin, 200, { "Set-Cookie": refreshCookie(request, context, result.refreshToken, 604800) });
     },
 
@@ -96,6 +104,7 @@ export function createAuthRoutes({ auth, domain, mailer, siteOrigin, workspaceOr
       const { email, applicationId } = await auth.redeemMagicLinkToken(rawToken);
       const account = await domain.autoProvisionAccount(applicationId, email);
       const result = await auth.createSessionForAccount(account);
+      signedIn(result.account, "link");
       return sendJson({ ok: true, data: { account: result.account, token: result.token, expiresAt: result.expiresAt } }, origin, 200, { "Set-Cookie": refreshCookie(request, context, result.refreshToken, 604800) });
     },
 

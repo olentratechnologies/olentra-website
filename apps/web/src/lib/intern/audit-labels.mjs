@@ -110,6 +110,10 @@ const LABELS = {
   "github.revoked": (detail) => `Removed access for ${who(detail)}${REVOKE_REASONS[detail?.reason] ? `: ${REVOKE_REASONS[detail.reason]}` : ""}`,
   "github.adopted": () => "Took over access that was added by hand on GitHub",
   "github.repositoryMoved": (detail) => `Followed the repository’s move from ${detail?.from || "?"} to ${detail?.to || "?"}`,
+  "activity.viewed": (detail) => `Opened live intern activity${detail?.testMode ? " (Test mode)" : ""}`,
+  "activity.timelineViewed": (detail) => `Viewed ${detail?.name ? `${detail.name}’s` : "an intern’s"} portal activity`,
+  "activity.exported": (detail) => `Exported intern activity (${detail?.kind === "summary" ? "per-intern summary" : "activity log"}, ${detail?.from || "?"} to ${detail?.to || "?"}, ${Number(detail?.rows) || 0} ${Number(detail?.rows) === 1 ? "row" : "rows"}${detail?.truncated ? ", cut at 10,000" : ""})`,
+  "activity.settingsChanged": (detail) => `Changed how long intern activity is kept from ${detail?.from ?? "?"} to ${detail?.to ?? "?"} days`,
 };
 
 export function describeAudit(entry) {
@@ -124,4 +128,5 @@ export const AUDIT_FILTERS = [
   { id: "attendance", label: "Attendance" },
   { id: "testAccounts", label: "Test accounts" },
   { id: "projects", label: "Projects & repositories" },
+  { id: "activity", label: "Intern activity access" },
 ];

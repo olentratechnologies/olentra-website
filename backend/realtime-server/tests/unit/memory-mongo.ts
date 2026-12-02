@@ -57,6 +57,8 @@ function applyUpdate(doc: Doc, update: Doc, { inserting = false, arrayFilters = 
   if (inserting) for (const [path, value] of Object.entries(update.$setOnInsert || {})) setPath(doc, path, clone(value));
   for (const path of Object.keys(update.$unset || {})) unsetPath(doc, path);
   for (const [path, value] of Object.entries(update.$inc || {})) setPath(doc, path, (Number(read(doc, path)) || 0) + Number(value));
+  for (const [path, value] of Object.entries(update.$max || {})) { const current = read(doc, path); if (current == null || (comparable(value) as any) > (comparable(current) as any)) setPath(doc, path, clone(value)); }
+  for (const [path, value] of Object.entries(update.$min || {})) { const current = read(doc, path); if (current == null || (comparable(value) as any) < (comparable(current) as any)) setPath(doc, path, clone(value)); }
   for (const [path, value] of Object.entries(update.$pull || {})) {
     const list = read(doc, path);
     if (Array.isArray(list)) setPath(doc, path, list.filter(item => !equal(item, value)));

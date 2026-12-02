@@ -49,6 +49,8 @@ import dashboardStyles from "../dashboard/dashboard.module.css";
 import { useSiteFeatures } from "@olentra/site-features/react";
 import Celebration from "@/components/intern/Celebration";
 import useMilestoneCelebrations from "./useMilestoneCelebrations";
+import usePortalPresence from "./usePortalPresence";
+import ActivityNotice, { useActivityNotice } from "./ActivityNotice";
 
 /** Copy and destination for each full-page milestone celebration. */
 function milestoneContent(item, firstName) {
@@ -135,6 +137,9 @@ export default function PortalShell({ children }) {
   // The Handbook link shows once one is aimed at this intern, flagged until they acknowledge it.
   const handbook = useHandbookStatus();
   const hasHandbook = handbook.handbooks.length > 0;
+  // Portal presence (active/idle and page) for the staff activity view, after the intern acknowledges the notice.
+  usePortalPresence();
+  const activityNotice = useActivityNotice();
   const { navigate, pendingPathname } = useWorkspaceNavigation(pathname);
   const visiblePathname = pendingPathname || pathname;
   const contentState = workspaceState || (!ready ? "loading" : null);
@@ -423,8 +428,9 @@ export default function PortalShell({ children }) {
           )}
         </div>
       </main>
+      <ActivityNotice notice={activityNotice} />
       <Celebration
-        open={Boolean(milestoneView)}
+        open={Boolean(milestoneView) && !activityNotice.pending}
         replayKey={milestone.current?.key}
         icon={milestoneView?.icon}
         title={milestoneView?.title}

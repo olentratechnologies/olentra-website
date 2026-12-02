@@ -15,10 +15,18 @@ export const AUDIT_AREAS = {
   testAccounts: /^testAccount\./,
   programs: /^(program|media)\./,
   projects: /^(project|github)\./,
+  /** Staff opening, exporting or configuring the intern activity dashboard. */
+  activity: /^activity\./,
 } as const;
 export type AuditArea = keyof typeof AUDIT_AREAS;
 
 export async function auditDecision(audit: Collection<any>, session: ClientSession, actor: Principal | null, action: string, targetId: string, detail: Document = {}) {
   if (actor?.role !== "company") return;
   await audit.insertOne({ _id: id("AUD"), action, actorId: actor.id, actorName: actor.name, targetId, detail, createdAt: new Date() }, { session });
+}
+
+/** An audit row with no transaction around it, e.g. a staff member viewing or exporting personal data. */
+export async function auditEvent(audit: Collection<any>, actor: Principal | null, action: string, targetId: string, detail: Document = {}, at = new Date()) {
+  if (actor?.role !== "company") return;
+  await audit.insertOne({ _id: id("AUD"), action, actorId: actor.id, actorName: actor.name, targetId, detail, createdAt: at });
 }

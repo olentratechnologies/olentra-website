@@ -46,6 +46,7 @@ import ResumeViewer from "./ResumeViewer";
 import { ApplicantNextAction, ApplicantSubmissions, ApplicantWorkflow } from "./CompanyWorkflow";
 import StaffAccountControls from "./StaffAccountControls";
 import EraseApplicantPanel from "./EraseApplicantPanel";
+import InternActivityPanel from "./InternActivityPanel";
 import ApplicantScorePanel from "./ApplicantScorePanel";
 import { ScheduleBadge } from "./ScheduleSplit";
 import { scheduleLabel } from "@/lib/intern/schedule-split.mjs";
@@ -136,6 +137,7 @@ export default function ApplicantDetailPage({ applicationId }) {
   const [resumeOpen, setResumeOpen] = useState(false);
   const canTasks = hasStaffPermission(account, "tasks.read");
   const canProjects = hasStaffPermission(account, "projects.read");
+  const canActivity = hasStaffPermission(account, "activity.read");
   const [recoveryPassword, setRecoveryPassword] = useState("");
   const [recoveryBusy, setRecoveryBusy] = useState(false);
   const application = (data.applications || []).find((item) => item.id === applicationId);
@@ -930,6 +932,7 @@ export default function ApplicantDetailPage({ applicationId }) {
       {editor?.action === "assign" && <AssignExistingProject application={application} onClose={() => setEditor(null)} />}
       {editor && editor.action !== "assign" && <AssignmentEditor editor={editor} application={application} onClose={() => setEditor(null)} />}
 
+      {tab === "activity" && canActivity && application.accountId && <InternActivityPanel applicationId={applicationId} name={application.name} />}
       {tab === "activity" && (
         <Panel>
           <h2 className={styles.panelHeading}>Applicant Activity</h2>

@@ -252,3 +252,46 @@ test("application errors keep their code and a fresh key follows a rejection", a
   const unavailable = await submitApplication({ email: "x@example.test" }, { fetchImpl: async () => ({ ok: false, status: 502, json: async () => { throw new Error("html"); } }) }).catch(caught => caught);
   assert.equal(unavailable.code, "SERVICE_UNAVAILABLE");
 });
+
+test("an intern's tab sends presence frames once signed in, and again after reconnecting", async () => {
+  globalThis.fetch = async () => ({ ok: true, async json() { return { ok: true, data: { token: "intern-token" } }; } });
+  await internAuth("login", { email: "intern@example.test", password: "test" });
+  const frames = [];
+  let role = "intern";
+  handler = (socket, request) => { if (request.type === "presence") { frames.push(request); return; } socket.reply(request, { ok: true, data: request.method === "auth.authenticate" ? { id: "U-1", role } : {} }); };
+  const client = new InternClient({});
+  assert.equal(client.reportPresence({ state: "active", path: "/intern/portal" }), false, "not connected yet");
+  await client.connect();
+  assert.deepEqual(frames, [{ type: "presence", state: "active", path: "/intern/portal" }], "sent as soon as the socket signed in");
+  assert.equal(client.reportPresence({ state: "idle", path: "/intern/portal/handbook" }), true);
+  client.socket.close();
+  await client.connect();
+  assert.deepEqual(frames.at(-1), { type: "presence", state: "idle", path: "/intern/portal/handbook" }, "the latest state is sent again after a reconnect");
+  client.reportPresence(null);
+  client.socket.close();
+  await client.connect();
+  assert.equal(frames.length, 3, "stopped presence is not sent again");
+  client.close();
+  // Staff sockets never send presence.
+  role = "company";
+  const staff = new InternClient({});
+  staff.reportPresence({ state: "active", path: "/intern/portal" });
+  await staff.connect();
+  assert.equal(frames.length, 3);
+  staff.close(); forgetInternToken();
+});
+
+test("live activity events reach activity listeners only", async () => {
+  forgetInternToken();
+  handler = (socket, request) => socket.reply(request, { ok: true, data: {} });
+  const seen = [], staffSeen = [];
+  const client = new InternClient({});
+  client.addActivityListener(message => seen.push(message.event));
+  client.addStaffListener(message => staffSeen.push(message.event));
+  await client.connect();
+  client.socket.onmessage({ data: JSON.stringify({ type: "event", event: "intern.presence", data: { online: [] } }) });
+  client.socket.onmessage({ data: JSON.stringify({ type: "event", event: "intern.activity", data: { items: [] } }) });
+  assert.deepEqual(seen, ["intern.presence", "intern.activity"]);
+  assert.deepEqual(staffSeen, []);
+  client.close();
+});

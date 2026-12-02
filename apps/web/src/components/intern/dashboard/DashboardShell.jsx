@@ -10,6 +10,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { InternThemeToggle } from "../InternTheme";
 import * as Popover from "@radix-ui/react-popover";
 import {
+  Activity,
   ArrowDown,
   ArrowRight,
   ArrowUp,
@@ -79,6 +80,7 @@ const icons = {
   attendance: CalendarCheck,
   test: FlaskConical,
   roles: Layers,
+  activity: Activity,
 };
 
 function BackgroundWaves() {

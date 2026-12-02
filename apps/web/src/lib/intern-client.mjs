@@ -166,12 +166,26 @@ export async function submitApplication(payload, { fetchImpl = globalThis.fetch,
 }
 
 export class InternClient {
-  constructor({ onChange, onConnection, onSessionChanged, publicOnly = false }) { this.publicOnly = publicOnly; this.onChange = onChange; this.onConnection = onConnection; this.onSessionChanged = onSessionChanged; this.pending = new Map(); this.retryKeys = new Map(); this.closed = false; this.socket = null; this.opening = null; this.authenticatedToken = null; this.authenticatedAccount = null; this.fileListeners = new Set(); this.insightsListeners = new Set(); this.staffListeners = new Set(); }
+  constructor({ onChange, onConnection, onSessionChanged, publicOnly = false }) { this.publicOnly = publicOnly; this.onChange = onChange; this.onConnection = onConnection; this.onSessionChanged = onSessionChanged; this.pending = new Map(); this.retryKeys = new Map(); this.closed = false; this.socket = null; this.opening = null; this.authenticatedToken = null; this.authenticatedAccount = null; this.fileListeners = new Set(); this.insightsListeners = new Set(); this.staffListeners = new Set(); this.activityListeners = new Set(); this.presence = null; }
   addFileListener(listener) { this.fileListeners.add(listener); return () => this.fileListeners.delete(listener); }
   /** Staff-only live events, e.g. `intern.application_created` with the applicant's name and track. */
   addStaffListener(listener) { this.staffListeners.add(listener); return () => this.staffListeners.delete(listener); }
   /** Receives pushed public insights (`intern.insights`) and viewer-count (`intern.insights.viewers`) events. */
   addInsightsListener(listener) { this.insightsListeners.add(listener); return () => this.insightsListeners.delete(listener); }
+  /** Live intern presence (`intern.presence`) and activity log entries (`intern.activity`) for a staff dashboard that subscribed. */
+  addActivityListener(listener) { this.activityListeners.add(listener); return () => this.activityListeners.delete(listener); }
+  /**
+   * A portal tab's presence, `{ state: "active" | "idle", path }`, or null to stop. Sent only while
+   * this socket is signed in as an intern, and sent again after every reconnect or new sign-in.
+   */
+  reportPresence(frame) {
+    this.presence = frame && typeof frame.path === "string" ? { state: frame.state === "idle" ? "idle" : "active", path: frame.path } : null;
+    return this.sendPresence();
+  }
+  sendPresence() {
+    if (!this.presence || this.authenticatedAccount?.role !== "intern" || this.socket?.readyState !== WebSocket.OPEN) return false;
+    try { this.socket.send(JSON.stringify({ type: "presence", ...this.presence })); return true; } catch { return false; }
+  }
   connect() {
     if (this.closed) return Promise.reject(new Error("The internship service is unavailable."));
     if (this.socket?.readyState === WebSocket.OPEN) return Promise.resolve();
@@ -181,7 +195,7 @@ export class InternClient {
       const socket = new WebSocket(url); this.socket = socket;
       let settled = false;
       socket.onopen = async () => {
-        try { if (!this.publicOnly && accessToken) { try { const token=accessToken; this.authenticatedAccount=await this.send("auth.authenticate", { token }); this.authenticatedToken=token; } catch (error) { if (error.code !== "UNAUTHENTICATED") throw error; try { await refreshInternSession(); const token=accessToken; this.authenticatedAccount=await this.send("auth.authenticate", { token }); this.authenticatedToken=token; } catch (refreshError) { if (refreshError.code !== "UNAUTHENTICATED") throw refreshError; forgetInternToken(); await this.send("auth.authenticate", { token: null }); this.authenticatedToken=null; this.authenticatedAccount=null; } } } settled = true; this.onConnection?.(true); resolve(); this.onChange?.("connected"); }
+        try { if (!this.publicOnly && accessToken) { try { const token=accessToken; this.authenticatedAccount=await this.send("auth.authenticate", { token }); this.authenticatedToken=token; } catch (error) { if (error.code !== "UNAUTHENTICATED") throw error; try { await refreshInternSession(); const token=accessToken; this.authenticatedAccount=await this.send("auth.authenticate", { token }); this.authenticatedToken=token; } catch (refreshError) { if (refreshError.code !== "UNAUTHENTICATED") throw refreshError; forgetInternToken(); await this.send("auth.authenticate", { token: null }); this.authenticatedToken=null; this.authenticatedAccount=null; } } } settled = true; this.onConnection?.(true); resolve(); this.sendPresence(); this.onChange?.("connected"); }
         catch (error) { settled = true; reject(error); socket.close(); }
       };
       socket.onmessage = (event) => {
@@ -191,6 +205,7 @@ export class InternClient {
         if (message.type === "event" && message.event === "intern.changed") this.onChange?.("changed");
         if (message.type === "event" && (message.event === "intern.insights" || message.event === "intern.insights.viewers")) { for (const listener of this.insightsListeners) listener(message); return; }
         if (message.type === "event" && (message.event === "intern.application_created" || message.event === "intern.assigned")) { for (const listener of this.staffListeners) listener(message); return; }
+        if (message.type === "event" && (message.event === "intern.presence" || message.event === "intern.activity")) { for (const listener of this.activityListeners) listener(message); return; }
         if (message.type !== "response") return;
         const pending = this.pending.get(message.id); if (!pending) return;
         this.pending.delete(message.id); clearTimeout(pending.timer);
@@ -249,6 +264,6 @@ export class InternClient {
     }
   }
   /** `force`: authenticate again with the same token, e.g. after the sign-in moved to another application. */
-  async authenticate(force = false) { if (this.publicOnly) return null; await this.connect(); const token=accessToken; if(!force&&this.authenticatedToken===token)return this.authenticatedAccount; const account=await this.send("auth.authenticate", { token }); this.authenticatedToken=token; this.authenticatedAccount=account; return account; }
+  async authenticate(force = false) { if (this.publicOnly) return null; await this.connect(); const token=accessToken; if(!force&&this.authenticatedToken===token)return this.authenticatedAccount; const account=await this.send("auth.authenticate", { token }); this.authenticatedToken=token; this.authenticatedAccount=account; this.sendPresence(); return account; }
   close() { this.closed = true; this.retryKeys.clear(); clearTimeout(this.retryTimer); this.socket?.close(); }
 }

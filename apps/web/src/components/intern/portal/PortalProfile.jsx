@@ -17,6 +17,7 @@ import {
 } from "./PortalUI";
 import styles from "./portal.module.css";
 import { GithubConnectionPanel } from "./GithubConnection";
+import MyActivity from "./MyActivity";
 
 function PasswordInput({ id, label, value, onChange, autoComplete = "current-password", hint }) {
   const [visible, setVisible] = useState(false);
@@ -321,6 +322,7 @@ export default function PortalProfile() {
           />
           <GithubConnectionPanel />
           <ChangePasswordForm key={`${account.id}-pw`} />
+          <MyActivity />
         </>
       ) : (
         <Panel>
