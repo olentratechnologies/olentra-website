@@ -1,4 +1,5 @@
 import { createPrivateKey, createSign } from "node:crypto";
+import { DEFAULT_ROLE, invitationPermission, roleFromGithub } from "./repository-roles.mjs";
 
 /**
  * Minimal GitHub App client. The app only needs the repository "Administration"
@@ -12,6 +13,8 @@ export type GithubConfig = {
   privateKey: string;
   /** Where GitHub sends interns back after "Connect GitHub". */
   callbackUrl: string;
+  /** Other accounts whose repositories count as the company's, such as an organization the repositories are moving to. */
+  companyAccounts?: string[];
 };
 
 export type GithubFetch = (url: string, init?: RequestInit) => Promise<Response>;
@@ -22,7 +25,8 @@ export function readGithubConfig(env: NodeJS.ProcessEnv = process.env): GithubCo
   const privateKey = env.GITHUB_APP_PRIVATE_KEY?.replace(/\\n/g, "\n").trim();
   if (!appId || !slug || !clientId || !clientSecret || !privateKey) return null;
   const site = (env.INTERNSHIP_SITE_ORIGIN || env.INTERN_SITE_ORIGIN || env.SITE_ORIGIN || "http://localhost:3000").replace(/\/$/, "");
-  return { appId, slug, clientId, clientSecret, privateKey, callbackUrl: `${site}/intern/portal/github/callback` };
+  const companyAccounts = (env.GITHUB_COMPANY_ACCOUNTS || "").split(",").map(login => login.trim().toLowerCase()).filter(login => /^[a-z0-9-]{1,39}$/.test(login));
+  return { appId, slug, clientId, clientSecret, privateKey, callbackUrl: `${site}/intern/portal/github/callback`, companyAccounts };
 }
 
 /** `https://github.com/owner/repo` (with optional .git or sub-path) → lower-case owner and repo. */
@@ -103,17 +107,22 @@ export function createGithubApp(config: GithubConfig, fetcher: GithubFetch = fet
     if (!ownerLogin) throw new GithubError("GitHub didn't return the app owner.", 502);
     return ownerLogin;
   }
+  /** The app owner plus any configured company accounts. */
+  async function companyAccounts() {
+    return new Set([await owner(), ...(config.companyAccounts || [])]);
+  }
+  const repositories = new Map<string, { fullName: string; ownerType: string }>();
 
   return {
     config,
     /** Repositories the app can manage in the company account, newest activity first. */
     async companyRepositories(maxPages = 10) {
-      const company = await owner();
+      const company = await companyAccounts();
       const response = await call("/app/installations?per_page=100", appJwt());
       if (!response.ok) await failure(response, "Listing GitHub App installations");
       const list = await response.json() as { id: number; account?: { login?: string } }[];
-      const ours = list.filter(item => String(item.account?.login || "").toLowerCase() === company);
-      const repositories: GithubRepository[] = [];
+      const ours = list.filter(item => company.has(String(item.account?.login || "").toLowerCase()));
+      const found: GithubRepository[] = [];
       for (const item of ours) {
         const token = await installationToken(item.id);
         for (let page = 1; page <= maxPages; page++) {
@@ -121,16 +130,16 @@ export function createGithubApp(config: GithubConfig, fetcher: GithubFetch = fet
           if (!result.ok) await failure(result, "Listing repositories");
           const body = await result.json() as { total_count?: number; repositories?: any[] };
           for (const repo of body.repositories || []) {
-            if (String(repo.owner?.login || "").toLowerCase() !== company) continue;
-            repositories.push({ fullName: repo.full_name, name: repo.name, owner: repo.owner.login, url: repo.html_url, private: Boolean(repo.private), archived: Boolean(repo.archived), description: typeof repo.description === "string" ? repo.description.slice(0, 500) : "", updatedAt: repo.pushed_at || repo.updated_at || null });
+            if (!company.has(String(repo.owner?.login || "").toLowerCase())) continue;
+            found.push({ fullName: repo.full_name, name: repo.name, owner: repo.owner.login, ownerType: repo.owner?.type === "Organization" ? "Organization" : "User", url: repo.html_url, private: Boolean(repo.private), archived: Boolean(repo.archived), description: typeof repo.description === "string" ? repo.description.slice(0, 500) : "", updatedAt: repo.pushed_at || repo.updated_at || null });
           }
           if ((body.repositories || []).length < 100) break;
         }
       }
-      return repositories.sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
+      return found.sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
     },
-    /** Forget cached installations so newly installed repositories are picked up. */
-    resetCache() { installations.clear(); },
+    /** Forget cached installations and repository details so changes on GitHub are picked up. */
+    resetCache() { installations.clear(); repositories.clear(); },
     installed: async (owner: string, repo: string) => Boolean(await installation(owner, repo)),
     async isCollaborator(owner: string, repo: string, login: string) {
       const response = await call(`/repos/${owner}/${repo}/collaborators/${encodeURIComponent(login)}`, await repoToken(owner, repo));
@@ -138,12 +147,45 @@ export function createGithubApp(config: GithubConfig, fetcher: GithubFetch = fet
       if (response.status === 404) return false;
       return failure(response, "Checking repository access");
     },
-    /** Returns the invitation id, or null when the user already had access. */
-    async invite(owner: string, repo: string, login: string) {
-      const response = await call(`/repos/${owner}/${repo}/collaborators/${encodeURIComponent(login)}`, await repoToken(owner, repo), { method: "PUT", body: JSON.stringify({ permission: "push" }) });
+    /**
+     * The repository's current name and whether an organization owns it. Follows GitHub's
+     * redirect, so a transferred or renamed repository reports its new name.
+     */
+    async repository(owner: string, repo: string) {
+      const cacheKey = `${owner}/${repo}`;
+      const cached = repositories.get(cacheKey);
+      if (cached) return cached;
+      const response = await call(`/repos/${owner}/${repo}`, await repoToken(owner, repo));
+      if (!response.ok) await failure(response, "Reading the repository");
+      const body = await response.json() as { full_name?: string; owner?: { type?: string } };
+      if (!body.full_name) throw new GithubError("GitHub didn't return the repository name.", 502);
+      const details = { fullName: body.full_name, ownerType: body.owner?.type === "Organization" ? "Organization" : "User" };
+      repositories.set(cacheKey, details);
+      return details;
+    },
+    /**
+     * Invites someone with a role, or changes the role of an existing collaborator (GitHub answers
+     * 204 either way for people who already have access). Returns the invitation id, or null when
+     * the user already had access.
+     */
+    async invite(owner: string, repo: string, login: string, role: string = DEFAULT_ROLE) {
+      const response = await call(`/repos/${owner}/${repo}/collaborators/${encodeURIComponent(login)}`, await repoToken(owner, repo), { method: "PUT", body: JSON.stringify({ permission: role }) });
       if (response.status === 201) return Number(((await response.json()) as { id?: number }).id) || 0;
       if (response.status === 204) return null;
       return failure(response, "Sending the GitHub invite");
+    },
+    /** Changes the role on an invitation that hasn't been accepted yet. */
+    async updateInvite(owner: string, repo: string, invitationId: number, role: string) {
+      const response = await call(`/repos/${owner}/${repo}/invitations/${invitationId}`, await repoToken(owner, repo), { method: "PATCH", body: JSON.stringify({ permissions: invitationPermission(role) }) });
+      if (!response.ok) await failure(response, "Changing the GitHub invite");
+    },
+    /** The role GitHub reports for a collaborator, or null when they have no access. */
+    async collaboratorRole(owner: string, repo: string, login: string) {
+      const response = await call(`/repos/${owner}/${repo}/collaborators/${encodeURIComponent(login)}/permission`, await repoToken(owner, repo));
+      if (response.status === 404) return null;
+      if (!response.ok) return failure(response, "Reading repository access");
+      const body = await response.json() as { role_name?: string; permission?: string };
+      return roleFromGithub(body.role_name) || roleFromGithub(body.permission);
     },
     async cancelInvite(owner: string, repo: string, invitationId: number) {
       const response = await call(`/repos/${owner}/${repo}/invitations/${invitationId}`, await repoToken(owner, repo), { method: "DELETE" });
@@ -184,5 +226,5 @@ export function createGithubApp(config: GithubConfig, fetcher: GithubFetch = fet
   };
 }
 
-export type GithubRepository = { fullName: string; name: string; owner: string; url: string; private: boolean; archived: boolean; description: string; updatedAt: string | null };
+export type GithubRepository = { fullName: string; name: string; owner: string; ownerType: "Organization" | "User"; url: string; private: boolean; archived: boolean; description: string; updatedAt: string | null };
 export type GithubApp = ReturnType<typeof createGithubApp>;

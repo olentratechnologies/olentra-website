@@ -14,6 +14,7 @@ export const AUDIT_AREAS = {
   attendance: /^attendance\./,
   testAccounts: /^testAccount\./,
   programs: /^(program|media)\./,
+  projects: /^(project|github)\./,
 } as const;
 export type AuditArea = keyof typeof AUDIT_AREAS;
 

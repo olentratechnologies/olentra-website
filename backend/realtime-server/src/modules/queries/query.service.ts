@@ -97,7 +97,7 @@ export function createInternshipQueries(collection: CollectionOf, tests: TestDir
       // One project by id, for the project page.
       if (str(params.id)) initialFilters.push({ _id: str(params.id) });
       if (initialFilters.length) pipeline.push({ $match: { $and: initialFilters } });
-      pipeline.push({ $lookup: { from: name("applications"), localField: "team", foreignField: "_id", pipeline: [{ $project: { ...personProjection, github: 1, githubAccount: { login: 1 } } }], as: "members" } }, { $lookup: { from: name("interns"), localField: "team", foreignField: "applicationId", pipeline: [{ $project: { _id: 1, applicationId: 1, status: 1, batch: 1 } }], as: "teamInterns" } });
+      pipeline.push({ $lookup: { from: name("applications"), localField: "team", foreignField: "_id", pipeline: [{ $project: { ...personProjection, github: 1, githubAccount: { login: 1 } } }], as: "members" } }, { $lookup: { from: name("interns"), localField: "team", foreignField: "applicationId", pipeline: [{ $project: { _id: 1, applicationId: 1, status: 1, batch: 1, endOn: 1 } }], as: "teamInterns" } });
       searchFields = ["name", "description", "program", "status", "members.name", "members.email"];
       sortFields = { name: "name", status: "status", program: "program", dueOn: "dueOn", createdOn: "createdOn", progress: "progress" };
       programField = "program";

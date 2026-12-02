@@ -14,6 +14,8 @@ const text = (v: unknown) => typeof v === "string" ? v.trim() : "";
 const newId = (p: string) => `${p}-${randomUUID()}`;
 import { auditDecision } from "../audit/decision-audit";
 import { linkIsFor, linksWithout } from "./link-audience";
+import { DEFAULT_ROLE, MAX_ACCESS_DAYS, addDays, effectiveAccess, isElevated, isRole, rolesSupported, validAccessDate } from "../github/repository-roles.mjs";
+import { parseGithubRepo } from "../github/github-app";
 import { civilToday } from "../programs/schedule.mjs";
 import { decisionDeadline, extendedDeadline, formatDeadline, normalizeLeadDays, offerWindowProblem } from "../programs/offer-policy.mjs";
 import { mentorScope } from "../access/mentor-scope";
@@ -66,7 +68,12 @@ export function validateLink(value: any) {
   if (note.length > 500) throw new DomainError("INVALID_REQUEST", "Keep link notes to 500 characters.");
   if (value.visibleToInterns !== undefined && typeof value.visibleToInterns !== "boolean") throw new DomainError("INVALID_REQUEST", "Choose whether interns can see the link.");
   const visibleToInterns = value.visibleToInterns !== false;
-  const link: { kind: string; label: string; url: string; note: string; visibleToInterns: boolean; members?: string[] } = { kind, label, url, note, visibleToInterns };
+  const link: { kind: string; label: string; url: string; note: string; visibleToInterns: boolean; members?: string[]; role?: string } = { kind, label, url, note, visibleToInterns };
+  // The access level interns get on a repository; omitted means Write.
+  if (kind === "repository" && value.role !== undefined && value.role !== null) {
+    if (!isRole(value.role)) throw new DomainError("INVALID_REQUEST", "Choose an access level: Read, Triage, Write, Maintain or Admin.");
+    link.role = value.role;
+  }
   // `members` limits the link to chosen interns; omitted means everyone on the team.
   if (visibleToInterns && value.members !== undefined && value.members !== null) {
     if (!Array.isArray(value.members) || value.members.length > 100 || value.members.some((id: unknown) => typeof id !== "string" || !/^[\w-]{1,80}$/.test(id))) throw new DomainError("INVALID_REQUEST", "Choose valid interns for this link.");
@@ -82,13 +89,29 @@ function requireTeamMembers(link: { members?: string[] }, team: string[]) {
 function validateTaskLinks(value: unknown) {
   if (value === undefined) return undefined;
   if (!Array.isArray(value) || value.length > MAX_TASK_LINKS) throw new DomainError("INVALID_REQUEST", `Add up to ${MAX_TASK_LINKS} links to a task.`);
-  return value.map((link: any) => ({ id: typeof link?.id === "string" && /^LNK-[\w-]{1,64}$/.test(link.id) ? link.id : newId("LNK"), ...validateLink({ ...link, members: undefined }) }));
+  return value.map((link: any) => ({ id: typeof link?.id === "string" && /^LNK-[\w-]{1,64}$/.test(link.id) ? link.id : newId("LNK"), ...validateLink({ ...link, members: undefined, role: undefined }) }));
 }
-/** What an intern may see of a link list: no staff-only links, and only their own repository access. */
-export function internLinks(links: unknown, applicationId: string) {
+const ELEVATED_ROLE_MESSAGE = "Only an internship admin can give Maintain or Admin access.";
+const PERSONAL_REPOSITORY_MESSAGE = "GitHub gives every collaborator Write access on repositories owned by a personal account. Move the repository to an organization to choose another level.";
+/**
+ * What an intern may see of a link list: no staff-only links, and only their own repository
+ * access: its state, their role, and the last day of access.
+ */
+export function internLinks(links: unknown, applicationId: string, today = civilToday()) {
   if (!Array.isArray(links)) return [];
-  return links.filter((link: any) => linkIsFor(link, applicationId)).map(({ access, members, ...link }: any) =>
-    link.kind === "repository" ? { ...link, myAccess: ["granted", "invited"].includes(access?.[applicationId]?.status) ? access[applicationId].status : "pending", automatic: link.github?.installed === true } : link);
+  return links.filter((link: any) => linkIsFor(link, applicationId)).map(({ access, members, overrides, role, ...link }: any) => {
+    if (link.kind !== "repository") return link;
+    const mine = effectiveAccess({ ...link, members, overrides, role }, applicationId, today);
+    const status = access?.[applicationId]?.status;
+    const myAccess = mine.paused ? "paused" : mine.ended ? "ended" : ["granted", "invited"].includes(status) ? status : "pending";
+    return { ...link, myAccess, myRole: mine.githubRole, ...(mine.until ? { myUntil: mine.until } : {}), automatic: link.github?.installed === true };
+  });
+}
+/** A role change that needs more than `projects.manage`, or that GitHub can't apply. */
+function checkRoleChange(actor: Principal | null, role: unknown, before: unknown, link: any) {
+  if (!isRole(role) || role === before) return;
+  if (isElevated(role) && !isAdmin(actor)) throw new DomainError("FORBIDDEN", ELEVATED_ROLE_MESSAGE);
+  if (role !== DEFAULT_ROLE && !rolesSupported(link)) throw new DomainError("INVALID_REQUEST", PERSONAL_REPOSITORY_MESSAGE);
 }
 
 /** One onboarding reminder per intern per day; one click reminds at most this many. */
@@ -121,7 +144,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
   const events = collection("events"), notifications = collection("notifications"), activity = collection("activity"), offers = collection("offers"), onboarding = collection("onboarding"), interns = collection("interns"), projects = collection("projects"), tasks = collection("tasks"), submissions = collection("submissions"), certificates = collection("certificates"), interviews = collection("interviews");
   const plans = collection("project_plans");
   const schedules = createOfferSchedules(collection);
-  const names = new Set(["offer.list", "task.createMany", "project.link.save", "project.link.delete", "project.link.access", "offer.enrollDirect", "offer.preview", "offer.versions", "offer.revise", "offer.revision.accept", "offer.revision.decline", "offer.revision.withdraw","intern.assignMentor", "onboarding.document", "onboarding.reviewDocument", "offer.remind", "onboarding.pending", "onboarding.remind", "onboarding.remindAll", "onboarding.reviewQueue", "onboarding.approveMany", "offer.extendable", "offer.extendMany", "offer.expiredNotices", "offer.notifyExpired", "offer.extend", "application.withdraw", "interview.cancel", "offer.send", "offer.accept", "offer.decline", "onboarding.save", "onboarding.submit", "onboarding.approve", "profile.update", "project.plan.get", "project.plan.save", "project.create", "project.assign", "project.update", "project.delete", "task.remind", "task.create", "task.update", "task.delete", "task.start", "submission.create", "submission.review", "intern.update", "certificate.generate", "interview.schedule"]);
+  const names = new Set(["offer.list", "task.createMany", "project.link.save", "project.link.delete", "project.link.access", "project.link.overrides", "project.link.history", "offer.enrollDirect", "offer.preview", "offer.versions", "offer.revise", "offer.revision.accept", "offer.revision.decline", "offer.revision.withdraw","intern.assignMentor", "onboarding.document", "onboarding.reviewDocument", "offer.remind", "onboarding.pending", "onboarding.remind", "onboarding.remindAll", "onboarding.reviewQueue", "onboarding.approveMany", "offer.extendable", "offer.extendMany", "offer.expiredNotices", "offer.notifyExpired", "offer.extend", "application.withdraw", "interview.cancel", "offer.send", "offer.accept", "offer.decline", "onboarding.save", "onboarding.submit", "onboarding.approve", "profile.update", "project.plan.get", "project.plan.save", "project.create", "project.assign", "project.update", "project.delete", "task.remind", "task.create", "task.update", "task.delete", "task.start", "submission.create", "submission.review", "intern.update", "certificate.generate", "interview.schedule"]);
   async function initialize() {
     await Promise.all([
       schedules.initialize(),
@@ -324,6 +347,26 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
     return ids;
   }
   async function execute(method: string, p: Record<string, any>, actor: Principal | null, key: string) {
+    if (method === "project.link.history") {
+      // Who changed access to one repository link, and what the GitHub sync did about it.
+      staff(actor);
+      if (!can(actor, "projects.read")) throw new DomainError("FORBIDDEN", "Project access is required.");
+      const projectId = required(p.projectId, "project"), linkId = required(p.linkId, "link", 100);
+      const project = await projects.findOne({ _id: projectId }, { projection: { links: 1, team: 1 } });
+      const link = (project?.links || []).find((item: any) => item.id === linkId);
+      if (!project || !link) throw new DomainError("NOT_FOUND", "This link was removed. Reopen the project to see the latest links.");
+      const repo = link.kind === "repository" ? parseGithubRepo(link.url) : null;
+      const team: string[] = project.team || [];
+      const [own, synced] = await Promise.all([
+        audit.find({ targetId: projectId, "detail.linkId": linkId }).sort({ createdAt: -1 }).limit(50).toArray(),
+        repo ? audit.find({ targetId: `${repo.owner}/${repo.repo}`, action: { $regex: "^github\\." } }).sort({ createdAt: -1 }).limit(100).toArray() : [],
+      ]);
+      // A repository shared by several projects: show only this team's interns.
+      const relevant = synced.filter((row: any) => !row.detail?.applicationId || team.includes(row.detail.applicationId));
+      const items = [...own, ...relevant].sort((a: any, b: any) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).slice(0, 50)
+        .map((row: any) => ({ id: row._id, action: row.action, actorName: row.actorName || "", detail: row.detail || {}, createdAt: new Date(row.createdAt).toISOString() }));
+      return { items };
+    }
     if (method === "project.plan.get") {
       if (!actor || (actor.role === "company" ? !can(actor, "projects.read") : actor.role !== "intern" || !actor.applicationId)) throw new DomainError("FORBIDDEN", "Project access is required.");
       const [project] = await projects.aggregate([
@@ -605,13 +648,13 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         if (input.planVisibleToInterns === false) project.planHidden = true;
         if (input.links !== undefined) {
           if (!Array.isArray(input.links) || input.links.length > MAX_PROJECT_LINKS) throw new DomainError("INVALID_REQUEST", `Add up to ${MAX_PROJECT_LINKS} links to a project.`);
-          project.links = input.links.map((link: any) => { const values = validateLink(link); requireTeamMembers(values, team); return { ...values, id: newId("LNK"), access: {}, createdOn: now }; });
+          project.links = input.links.map((link: any) => { const values = validateLink(link); requireTeamMembers(values, team); if (values.kind === "repository") checkRoleChange(actor, values.role ?? DEFAULT_ROLE, DEFAULT_ROLE, values); return { ...values, id: newId("LNK"), access: {}, createdOn: now }; });
         }
         await projects.insertOne(project, opts);
         if (markdown) await plans.insertOne({ _id: project._id, markdown, revision: 1 }, opts);
         return plain(project);
       }
-      if (method === "project.link.save" || method === "project.link.delete" || method === "project.link.access") {
+      if (method === "project.link.save" || method === "project.link.delete" || method === "project.link.access" || method === "project.link.overrides") {
         staff(actor);
         const projectId = required(p.projectId, "project");
         const project = await projects.findOne({ _id: projectId }, opts);
@@ -636,18 +679,63 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
           await auditDecision(audit, session, actor, "project.link.access", projectId, { linkId, applicationId, status: p.status });
           return { id: projectId, linkId, applicationId, status: p.status, affectedApplications: [applicationId] };
         }
+        if (method === "project.link.overrides") {
+          // Per-intern access on one repository: role, pause and last day. One call can cover everyone.
+          if (!current) throw new DomainError("INVALID_REQUEST", "Choose a link.");
+          if (current.kind !== "repository") throw new DomainError("INVALID_REQUEST", "Access levels apply only to repository links.");
+          const ids: string[] = Array.isArray(p.applicationIds) ? [...new Set(p.applicationIds as unknown[])] as string[] : [];
+          if (!ids.length || ids.length > 100 || ids.some(id => typeof id !== "string" || !/^[\w-]{1,80}$/.test(id))) throw new DomainError("INVALID_REQUEST", "Choose up to 100 interns.");
+          if (ids.some(id => !team.includes(id) || !linkIsFor(current, id))) throw new DomainError("CONFLICT", "Choose interns who can use this repository.");
+          const reset = p.reset === true, change = p.change && typeof p.change === "object" ? p.change : {};
+          const role = change.role, paused = change.paused, until = change.until;
+          if (role !== undefined && role !== null && !isRole(role)) throw new DomainError("INVALID_REQUEST", "Choose an access level: Read, Triage, Write, Maintain or Admin.");
+          if (paused !== undefined && typeof paused !== "boolean") throw new DomainError("INVALID_REQUEST", "Choose whether access is paused.");
+          const today = day();
+          if (until !== undefined && until !== null && (!validAccessDate(until) || until < today || until > addDays(today, MAX_ACCESS_DAYS))) throw new DomainError("INVALID_REQUEST", "Choose an end date between today and two years from now.");
+          if (!reset && role === undefined && paused === undefined && until === undefined) throw new DomainError("INVALID_REQUEST", "Choose what to change.");
+          if (isRole(role)) for (const id of ids) checkRoleChange(actor, role, effectiveAccess(current, id, today).role, current);
+          const overrides: Record<string, any> = { ...(current.overrides || {}) };
+          const set: Record<string, unknown> = {}, unset: Record<string, ""> = {};
+          for (const id of ids) {
+            const next: Record<string, unknown> = reset ? {} : { ...(overrides[id] || {}) };
+            delete next.updatedOn; delete next.updatedBy;
+            if (!reset) {
+              if (role !== undefined) { if (role === null) delete next.role; else next.role = role; }
+              if (paused !== undefined) { if (paused) next.paused = true; else delete next.paused; }
+              if (until !== undefined) { if (until === null) delete next.until; else next.until = until; }
+            }
+            if (Object.keys(next).length) {
+              overrides[id] = { ...next, updatedOn: now, updatedBy: actor!.id };
+              set[`links.$.overrides.${id}`] = overrides[id];
+            } else {
+              delete overrides[id];
+              unset[`links.$.overrides.${id}`] = "";
+            }
+          }
+          await projects.updateOne({ _id: projectId, "links.id": linkId }, { ...(Object.keys(set).length ? { $set: set } : {}), ...(Object.keys(unset).length ? { $unset: unset } : {}) } as any, opts);
+          await auditDecision(audit, session, actor, "project.link.overrides", projectId, { linkId, label: current.label, applicationIds: ids, change: reset ? { reset: true } : { ...(role !== undefined ? { role } : {}), ...(paused !== undefined ? { paused } : {}), ...(until !== undefined ? { until } : {}) } });
+          return { id: projectId, link: { ...current, overrides }, affectedApplications: ids };
+        }
         const values = validateLink(p.link);
         requireTeamMembers(values, team);
+        const repositoryLink = values.kind === "repository";
+        // A client that doesn't send a role keeps the one already chosen.
+        if (repositoryLink && p.link?.role === undefined && current?.kind === "repository" && isRole(current.role)) values.role = current.role;
         if (current) {
-          const saved = { ...values, id: linkId, access: values.kind === "repository" ? current.access || {} : {}, createdOn: current.createdOn, updatedOn: now };
+          // Staff settings and GitHub state stay with a repository link while it remains one.
+          const keep = repositoryLink && current.kind === "repository";
+          const sameRepository = keep && parseGithubRepo(current.url) && JSON.stringify(parseGithubRepo(current.url)) === JSON.stringify(parseGithubRepo(values.url));
+          checkRoleChange(actor, values.role ?? DEFAULT_ROLE, current.role ?? DEFAULT_ROLE, sameRepository ? current : values);
+          const saved = { ...values, id: linkId, access: keep ? current.access || {} : {}, ...(keep && current.overrides ? { overrides: current.overrides } : {}), ...(sameRepository && current.github ? { github: current.github } : {}), createdOn: current.createdOn, updatedOn: now };
           await projects.updateOne({ _id: projectId, "links.id": linkId }, { $set: { "links.$": saved } }, opts);
-          await auditDecision(audit, session, actor, "project.link.updated", projectId, { linkId, kind: saved.kind, label: saved.label, url: saved.url });
+          await auditDecision(audit, session, actor, "project.link.updated", projectId, { linkId, kind: saved.kind, label: saved.label, url: saved.url, ...(repositoryLink ? { role: saved.role ?? DEFAULT_ROLE } : {}) });
           return { id: projectId, link: saved, affectedApplications: team };
         }
+        if (repositoryLink) checkRoleChange(actor, values.role ?? DEFAULT_ROLE, DEFAULT_ROLE, values);
         const saved = { ...values, id: newId("LNK"), access: {}, createdOn: now };
         const added = await projects.updateOne({ _id: projectId, [`links.${MAX_PROJECT_LINKS - 1}`]: { $exists: false } }, { $push: { links: saved } } as any, opts);
         if (!added.modifiedCount) throw new DomainError("INVALID_REQUEST", `Keep at most ${MAX_PROJECT_LINKS} links on a project.`);
-        await auditDecision(audit, session, actor, "project.link.added", projectId, { linkId: saved.id, kind: saved.kind, label: saved.label, url: saved.url });
+        await auditDecision(audit, session, actor, "project.link.added", projectId, { linkId: saved.id, kind: saved.kind, label: saved.label, url: saved.url, ...(repositoryLink ? { role: saved.role ?? DEFAULT_ROLE } : {}) });
         return { id: projectId, link: saved, affectedApplications: team };
       }
       if (method === "project.plan.save") {

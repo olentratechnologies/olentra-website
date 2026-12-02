@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, BookOpen, Check, Clock, ExternalLink, Github, Link2, Lock, Mail, Palette, Pencil, Plus, RefreshCw, Server, SquareKanban, Trash2, Users } from "lucide-react";
+import { BookOpen, Building2, CalendarClock, Check, Clock, ExternalLink, Github, Link2, Lock, Mail, Palette, Pause, Pencil, Plus, RefreshCw, Server, ShieldAlert, SquareKanban, Trash2, Users } from "lucide-react";
 import { useInternship } from "./InternshipProvider";
+import { RepositoryAccessPanel } from "./RepositoryAccessPanel";
 import { GITHUB_RETURN_KEY, repositoryAccess, safeReturnPath } from "@/lib/intern/repository-access.mjs";
+import { DEFAULT_ROLE, REPOSITORY_ROLES, formatAccessDate, roleOf } from "@/lib/intern/repository-roles.mjs";
 import styles from "./project-links.module.css";
 
 export const LINK_KINDS = [
@@ -69,7 +71,19 @@ function LinkRow({ link, children, access, locked }) {
 function AccessBadge({ status }) {
   if (status === "granted") return <span className={styles.badge} data-tone="green"><Check size={11} aria-hidden="true" /> Access granted</span>;
   if (status === "invited") return <span className={styles.badge} data-tone="blue"><Mail size={11} aria-hidden="true" /> Invite sent</span>;
+  if (status === "paused") return <span className={styles.badge} data-tone="muted"><Pause size={11} aria-hidden="true" /> Access paused</span>;
+  if (status === "ended") return <span className={styles.badge} data-tone="muted"><CalendarClock size={11} aria-hidden="true" /> Access ended</span>;
   return <span className={styles.badge} data-tone="amber"><Clock size={11} aria-hidden="true" /> Access pending</span>;
+}
+
+/** The intern's own access level and last day, beside the access badge. */
+function MyAccessDetails({ link }) {
+  if (link.myAccess === "paused" || link.myAccess === "ended") return null;
+  const role = roleOf(link.myRole || DEFAULT_ROLE);
+  return <>
+    <span className={styles.badge} data-tone="role" title={role.summary}><span className={styles.roleDot} data-role={role.key} aria-hidden="true" />{role.label}</span>
+    {link.myUntil && <span className={styles.badge} data-tone="muted"><CalendarClock size={11} aria-hidden="true" /> Until {formatAccessDate(link.myUntil)}</span>}
+  </>;
 }
 
 /** `https://github.com/owner/repo/...` → the page where the intern accepts a repository invite. */
@@ -150,7 +164,9 @@ export function RepositoryAccessSteps({ access }) {
 }
 
 /** What a locked repository link says when clicked. */
-function lockedMessage(access) {
+function lockedMessage(access, link) {
+  if (link?.myAccess === "paused") return "Your access to this repository is paused. Ask your mentor if you need it back.";
+  if (link?.myAccess === "ended") return `Your access to this repository ended${link.myUntil ? ` after ${formatAccessDate(link.myUntil)}` : ""}. Ask your mentor if you still need it.`;
   if (access.stage === "connect") return <>Connect your GitHub account first. <ConnectGithubButton className={styles.inlineAction}>Connect GitHub</ConnectGithubButton></>;
   if (access.stage === "accept") return <>Accept your invite first. <a href={access.invite.acceptUrl} target="_blank" rel="noopener noreferrer">Accept invite on GitHub</a></>;
   return access.automatic ? "Your invite is on its way. You can open the repository once you’ve accepted it." : "Your mentor will invite you. You can open the repository once you’ve accepted the invite.";
@@ -166,8 +182,8 @@ export function InternProjectLinks({ links = [], githubAccount, githubEnabled = 
     <ul className={styles.list}>
       {links.map(link => {
         const repository = link.kind === "repository";
-        const locked = repository && link.myAccess !== "granted" ? lockedMessage(access) : null;
-        return <LinkRow key={link.id} link={link} locked={locked} access={repository ? <AccessBadge status={link.myAccess} /> : null} />;
+        const locked = repository && link.myAccess !== "granted" ? lockedMessage(access, link) : null;
+        return <LinkRow key={link.id} link={link} locked={locked} access={repository ? <><AccessBadge status={link.myAccess} /><MyAccessDetails link={link} /></> : null} />;
       })}
     </ul>
   </section>;
@@ -225,7 +241,32 @@ function AudienceField({ value, onChange, disabled, idPrefix, team }) {
   </fieldset>;
 }
 
-function LinkFields({ value, onChange, disabled, idPrefix, team }) {
+/** The GitHub role interns get on a repository unless staff choose another for one of them. */
+function DefaultRoleField({ value, onChange, disabled, idPrefix, ownerType, isAdmin, initialRole }) {
+  const personal = ownerType === "User";
+  const current = personal ? DEFAULT_ROLE : value.role || DEFAULT_ROLE;
+  return <fieldset className={`${styles.audience} ${styles.wide}`} disabled={disabled}>
+    <legend>Access level for interns</legend>
+    {personal && <p className={styles.roleNote}><Building2 size={13} aria-hidden="true" /> This repository belongs to a personal GitHub account, so GitHub gives everyone Write. Move it to an organization to choose another level.</p>}
+    <div className={styles.roleOptions}>
+      {REPOSITORY_ROLES.map(role => {
+        // Maintain and Admin can change or delete the repository; only admins give them (an existing choice stays).
+        const locked = personal ? role.key !== DEFAULT_ROLE : role.elevated && !isAdmin && initialRole !== role.key;
+        return <label key={role.key} className={styles.roleOption} data-checked={current === role.key} data-role={role.key} data-locked={locked || undefined}>
+          <input type="radio" name={`${idPrefix}-role`} value={role.key} checked={current === role.key} disabled={locked} onChange={() => onChange({ ...value, role: role.key })} />
+          <span>
+            <strong><span className={styles.roleDot} data-role={role.key} aria-hidden="true" />{role.name}{role.elevated && <ShieldAlert size={12} aria-label="Sensitive role" />}</strong>
+            <small>{role.summary}</small>
+            {locked && !personal && <em><Lock size={10} aria-hidden="true" /> Admins only</em>}
+          </span>
+        </label>;
+      })}
+    </div>
+    <p className={styles.optional}>You can give individual interns a different level, pause their access or set an end date from the repository’s access panel.</p>
+  </fieldset>;
+}
+
+function LinkFields({ value, onChange, disabled, idPrefix, team, ownerType, isAdmin, initialRole }) {
   const set = (name, next) => onChange({ ...value, [name]: next });
   return <div className={styles.fields}>
     <label className={styles.field}>Type
@@ -242,6 +283,7 @@ function LinkFields({ value, onChange, disabled, idPrefix, team }) {
     <label className={`${styles.field} ${styles.wide}`}><span>Note <span className={styles.optional}>(optional)</span></span>
       <input value={value.note || ""} maxLength={500} disabled={disabled} placeholder="Use the dev branch. Ask your mentor for environment access." onChange={event => set("note", event.target.value)} />
     </label>
+    {team && value.kind === "repository" && <DefaultRoleField value={value} onChange={onChange} disabled={disabled} idPrefix={idPrefix} ownerType={ownerType} isAdmin={isAdmin} initialRole={initialRole} />}
     {team ? <AudienceField value={value} onChange={onChange} disabled={disabled} idPrefix={idPrefix} team={team} /> : <label className={`${styles.toggle} ${styles.wide}`} htmlFor={`${idPrefix}-visible`}>
       <input id={`${idPrefix}-visible`} type="checkbox" checked={value.visibleToInterns !== false} disabled={disabled} onChange={event => set("visibleToInterns", event.target.checked)} />
       <span><strong>Visible to interns</strong> Turn off for staff-only links, such as admin consoles.</span>
@@ -250,7 +292,7 @@ function LinkFields({ value, onChange, disabled, idPrefix, team }) {
   </div>;
 }
 
-function LinkForm({ initial, onCancel, onSave, busy, idPrefix, team }) {
+function LinkForm({ initial, onCancel, onSave, busy, idPrefix, team, ownerType, isAdmin }) {
   const [draft, setDraft] = useState(initial);
   const [error, setError] = useState("");
   async function submit(event) {
@@ -259,11 +301,12 @@ function LinkForm({ initial, onCancel, onSave, busy, idPrefix, team }) {
     const problem = linkProblem(draft);
     if (problem) { setError(problem); return; }
     setError("");
-    const message = await onSave({ ...draft, label: draft.label.trim(), url: draft.url.trim(), note: (draft.note || "").trim() });
+    const { ownerType: _ownerType, access: _access, overrides: _overrides, github: _github, ...fields } = draft;
+    const message = await onSave({ ...fields, label: draft.label.trim(), url: draft.url.trim(), note: (draft.note || "").trim() });
     if (message) setError(message);
   }
   return <form className={styles.form} onSubmit={submit} noValidate>
-    <LinkFields value={draft} onChange={setDraft} disabled={busy} idPrefix={idPrefix} team={team} />
+    <LinkFields value={draft} onChange={setDraft} disabled={busy} idPrefix={idPrefix} team={team} ownerType={ownerType || draft.ownerType} isAdmin={isAdmin} initialRole={initial.role} />
     {error && <p role="alert" className={styles.error}>{error}</p>}
     <div className={styles.actions}>
       <button type="button" className={styles.ghost} disabled={busy} onClick={onCancel}>Cancel</button>
@@ -311,7 +354,7 @@ export function RepositoryPicker({ existing, onChoose, onCancel, fetchRepositori
           const added = existing.some(link => sameRepo(link.url, repo.url));
           return <li key={repo.fullName}>
             <button type="button" disabled={added} onClick={() => onChoose(repo)}>
-              <span className={styles.repoTitle}><Github size={14} aria-hidden="true" /> <strong>{repo.name}</strong><span className={styles.badge} data-tone="muted">{repo.private ? "Private" : "Public"}</span>{added && <span className={styles.badge} data-tone="green"><Check size={11} aria-hidden="true" /> Already added</span>}</span>
+              <span className={styles.repoTitle}><Github size={14} aria-hidden="true" /> <strong>{repo.name}</strong><span className={styles.badge} data-tone="muted">{repo.private ? "Private" : "Public"}</span>{repo.ownerType && <span className={styles.badge} data-tone={repo.ownerType === "Organization" ? "blue" : "muted"} title={repo.ownerType === "Organization" ? "All access levels available" : "GitHub gives collaborators Write only"}>{repo.ownerType === "Organization" ? "Organization" : "Personal account"}</span>}{added && <span className={styles.badge} data-tone="green"><Check size={11} aria-hidden="true" /> Already added</span>}</span>
               {repo.description && <span className={styles.repoDescription}>{repo.description}</span>}
               {repo.updatedAt && <span className={styles.optional}>{timeAgo(repo.updatedAt)}</span>}
             </button>
@@ -330,8 +373,9 @@ export function RepositoryPicker({ existing, onChoose, onCancel, fetchRepositori
  * repository access; other staff with project access read them.
  */
 export function StaffProjectLinks({ project, members = [], canEdit = false, onNotify, githubIntegration }) {
-  const { commands, data } = useInternship();
+  const { commands, data, account } = useInternship();
   const github = githubIntegration || data?.githubIntegration || {};
+  const isAdmin = account?.role === "company" && account?.staffRole === "admin";
   const [links, setLinks] = useState(project.links || []);
   const [editing, setEditing] = useState(null);
   const [draftLink, setDraftLink] = useState(EMPTY);
@@ -362,25 +406,6 @@ export function StaffProjectLinks({ project, members = [], canEdit = false, onNo
       onNotify?.("Link deleted.");
     } finally { setBusy(""); }
   }
-  async function resend(member) {
-    const key = `resend:${member.id}`;
-    setBusy(key); setError("");
-    try {
-      const result = await commands.githubResend(project.id, member.id);
-      if (!result.ok) { setError(result.error || "The invite could not be resent."); return; }
-      onNotify?.(`A new invite will be sent to ${member.name} within a few minutes.`);
-    } finally { setBusy(""); }
-  }
-  async function setAccess(link, applicationId, status) {
-    const key = `${link.id}:${applicationId}`;
-    setBusy(key); setError("");
-    try {
-      const result = await commands.setRepositoryAccess(project.id, link.id, applicationId, status);
-      if (!result.ok) { setError(result.error || "Access could not be updated."); return; }
-      setLinks(current => current.map(item => item.id === link.id ? { ...item, access: { ...(item.access || {}), [applicationId]: { status } } } : item));
-    } finally { setBusy(""); }
-  }
-
   if (!canEdit && !links.length) return null;
   return <section className={styles.section} aria-labelledby={`resources-${project.id}`}>
     <div className={styles.header}>
@@ -393,42 +418,25 @@ export function StaffProjectLinks({ project, members = [], canEdit = false, onNo
     {!links.length && editing === null && <p className={styles.empty}>Share the repository, docs, designs and environments interns need for this project.</p>}
     {error && <p role="alert" className={styles.error}>{error}</p>}
     {editing === "pick" && <RepositoryPicker existing={links} onCancel={() => setEditing(null)} onChoose={repo => {
-      setDraftLink(repo ? { ...EMPTY, kind: "repository", label: repo.name, url: repo.url, note: repo.description || "" } : EMPTY);
+      setDraftLink(repo ? { ...EMPTY, kind: "repository", label: repo.name, url: repo.url, note: repo.description || "", ownerType: repo.ownerType } : EMPTY);
       setEditing("new");
     }} />}
-    {editing === "new" && <LinkForm key={draftLink.url || "blank"} idPrefix={`${project.id}-new`} initial={draftLink} team={members} busy={busy === "save"} onCancel={() => setEditing(null)} onSave={save} />}
+    {editing === "new" && <LinkForm key={draftLink.url || "blank"} idPrefix={`${project.id}-new`} initial={draftLink} team={members} isAdmin={isAdmin} busy={busy === "save"} onCancel={() => setEditing(null)} onSave={save} />}
     {links.length > 0 && <ul className={styles.list}>
       {links.map(link => editing === link.id
-        ? <li key={link.id} className={styles.row}><LinkForm idPrefix={link.id} initial={{ ...EMPTY, ...link, members: Array.isArray(link.members) ? link.members.filter(id => members.some(member => member.id === id)) : undefined }} team={members} busy={busy === "save"} onCancel={() => setEditing(null)} onSave={value => save({ ...value, id: link.id })} /></li>
+        ? <li key={link.id} className={styles.row}><LinkForm idPrefix={link.id} initial={{ ...EMPTY, ...link, members: Array.isArray(link.members) ? link.members.filter(id => members.some(member => member.id === id)) : undefined }} team={members} ownerType={link.github?.ownerType} isAdmin={isAdmin} busy={busy === "save"} onCancel={() => setEditing(null)} onSave={value => save({ ...value, id: link.id })} /></li>
         : <LinkRow key={link.id} link={link}>
-          {link.kind === "repository" && <div className={styles.access}>
-            <strong>Repository access</strong>
-            {github.enabled && invitationUrl(link.url) && link.github?.installed === false && <p className={styles.warningLine}>
-              <AlertTriangle size={13} aria-hidden="true" /><span>The Olentra GitHub app isn’t installed on this repository, so invites aren’t automatic.{github.installUrl && canEdit ? <> <a href={github.installUrl} target="_blank" rel="noopener noreferrer">Install the app</a></> : null}</span>
-            </p>}
-            {github.enabled && link.github?.installed && <p className={styles.optional}>Invites are sent automatically once an intern connects GitHub. Access is removed when they leave the project.</p>}
-            {link.visibleToInterns === false ? <p className={styles.optional}>Staff only: interns don’t see this repository and get no access.</p> : linkAudience(link, members).length ? <ul>
-              {linkAudience(link, members).map(member => {
-                const entry = link.access?.[member.id] || {};
-                const status = ["granted", "invited"].includes(entry.status) ? entry.status : "pending";
-                const automatic = github.enabled && link.github?.installed;
-                const profileUrl = safeLink(member.github);
-                return <li key={member.id}>
-                  <span className={styles.member}>{member.name}{automatic
-                    ? (member.githubAccount?.login || entry.login ? <span className={styles.optional}>@{member.githubAccount?.login || entry.login}</span> : <span className={styles.optional}>GitHub not connected</span>)
-                    : profileUrl ? <a href={profileUrl} target="_blank" rel="noopener noreferrer"><Github size={12} aria-hidden="true" /> GitHub<span className={styles.srOnly}> profile of {member.name} (opens in a new tab)</span></a> : <span className={styles.optional}>No GitHub profile</span>}</span>
-                  {automatic
-                    ? <span className={styles.member}>
-                      {entry.error ? <span className={styles.badge} data-tone="red" title={entry.error}><AlertTriangle size={11} aria-hidden="true" /> Invite failed</span> : <AccessBadge status={status} />}
-                      {canEdit && (status === "invited" || entry.error) && <button type="button" className={styles.ghost} disabled={busy === `resend:${member.id}`} onClick={() => resend(member)}><RefreshCw size={12} aria-hidden="true" /> Resend<span className={styles.srOnly}> invite to {member.name}</span></button>}
-                    </span>
-                    : canEdit
-                      ? <label className={styles.switch}><input type="checkbox" checked={status === "granted"} disabled={busy === `${link.id}:${member.id}`} onChange={event => setAccess(link, member.id, event.target.checked ? "granted" : "pending")} /> {status === "granted" ? "Granted" : "Pending"}<span className={styles.srOnly}> for {member.name}</span></label>
-                      : <AccessBadge status={status} />}
-                </li>;
-              })}
-            </ul> : <p className={styles.optional}>Assign interns to the project to track their access.</p>}
-          </div>}
+          {link.kind === "repository" && <RepositoryAccessPanel
+            project={project}
+            link={link}
+            members={linkAudience(link, members)}
+            canEdit={canEdit}
+            automatic={Boolean(github.enabled && link.github?.installed)}
+            githubEnabled={Boolean(github.enabled && invitationUrl(link.url))}
+            installUrl={github.installUrl}
+            onLinkChange={next => setLinks(current => current.map(item => item.id === next.id ? next : item))}
+            onNotify={onNotify}
+          />}
           {canEdit && (confirmDelete === link.id
             ? <div className={styles.confirm} role="alert">
               <span>Delete “{link.label}”? Interns will lose this link.</span>

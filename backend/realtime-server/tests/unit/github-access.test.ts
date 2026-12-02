@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { generateKeyPairSync, createVerify } from "node:crypto";
-import { createGithubAccess, MAX_REVOCATIONS_PER_RUN } from "../../src/modules/github/github-access";
+import { createGithubAccess, MAX_REVOCATIONS_PER_RUN, ROLE_CHECK_MS } from "../../src/modules/github/github-access";
 import { createGithubApp, parseGithubRepo, readGithubConfig } from "../../src/modules/github/github-app";
 import { internLinks } from "../../src/modules/lifecycle/lifecycle.service";
 
@@ -72,20 +72,43 @@ function fakeDb() {
 }
 
 // ---- A fake GitHub that records what it was asked to do. ----
-function fakeGithub({ installed = ["olentra/api"], collaborators = [] as string[] } = {}) {
-  const members = new Set(collaborators), invites = new Map<number, string>();
+// Collaborators are "owner/repo:login", optionally "=role" (Write by default).
+function fakeGithub({ installed = ["olentra/api"], collaborators = [] as string[], ownerType = "Organization" } = {}) {
+  const members = new Map<string, string>(collaborators.map(item => { const [who, role] = item.split("="); return [who!, role || "push"]; }));
+  const invites = new Map<number, { key: string; role: string }>();
+  /** Roles GitHub reports no matter what is set, like an organization member's base role. */
+  const sticky = new Map<string, string>();
+  const moved: Record<string, string> = {};
   const calls: string[] = [];
   let next = 100;
   const key = (owner: string, repo: string, login: string) => `${owner}/${repo}:${login.toLowerCase()}`;
   return {
-    calls, members, invites,
-    accept(owner: string, repo: string, login: string) { members.add(key(owner, repo, login)); },
+    calls, members, invites, sticky,
+    accept(owner: string, repo: string, login: string) {
+      const k = key(owner, repo, login), invite = [...invites.entries()].find(([, item]) => item.key === k);
+      members.set(k, invite?.[1].role || "push");
+      if (invite) invites.delete(invite[0]);
+    },
+    /** Transfers a repository: GitHub then reports the new name, and collaborators move with it. */
+    move(from: string, to: string) {
+      moved[from] = to;
+      installed.push(to.toLowerCase());
+      for (const [k, role] of [...members]) if (k.startsWith(`${from}:`)) { members.delete(k); members.set(`${to.toLowerCase()}${k.slice(from.length)}`, role); }
+    },
     app: {
       config: { slug: "olentra-intern-access" } as any,
       resetCache() {},
       installed: async (owner: string, repo: string) => installed.includes(`${owner}/${repo}`),
+      repository: async (owner: string, repo: string) => ({ fullName: moved[`${owner}/${repo}`] || `${owner}/${repo}`, ownerType }),
       isCollaborator: async (owner: string, repo: string, login: string) => members.has(key(owner, repo, login)),
-      invite: async (owner: string, repo: string, login: string) => { calls.push(`invite ${owner}/${repo} ${login}`); const id = next++; invites.set(id, key(owner, repo, login)); return id; },
+      collaboratorRole: async (owner: string, repo: string, login: string) => { const k = key(owner, repo, login); return members.has(k) ? sticky.get(k) || members.get(k)! : null; },
+      invite: async (owner: string, repo: string, login: string, role = "push") => {
+        calls.push(`invite ${owner}/${repo} ${login} ${role}`);
+        const k = key(owner, repo, login);
+        if (members.has(k)) { members.set(k, role); return null; }
+        const id = next++; invites.set(id, { key: k, role }); return id;
+      },
+      updateInvite: async (owner: string, repo: string, id: number, role: string) => { calls.push(`update-invite ${owner}/${repo} ${id} ${role}`); const invite = invites.get(id); if (!invite) throw new Error("Changing the GitHub invite failed (404)"); invite.role = role; },
       cancelInvite: async (owner: string, repo: string, id: number) => { calls.push(`cancel ${owner}/${repo} ${id}`); invites.delete(id); },
       removeCollaborator: async (owner: string, repo: string, login: string) => { calls.push(`remove ${owner}/${repo} ${login}`); members.delete(key(owner, repo, login)); },
       authorizeUrl: (state: string) => `https://github.com/login/oauth/authorize?state=${state}`,
@@ -96,6 +119,7 @@ function fakeGithub({ installed = ["olentra/api"], collaborators = [] as string[
 
 const intern = (applicationId: string) => ({ id: `acct-${applicationId}`, role: "intern" as const, name: "Intern", email: "i@example.test", applicationId, sessionVersion: 1 });
 const manager = { id: "m1", role: "company" as const, staffRole: "manager", permissions: ["projects.read", "projects.manage"], name: "M", email: "m@example.test", applicationId: null, sessionVersion: 1 };
+const admin = { ...manager, id: "admin1", staffRole: "admin", name: "Admin" };
 
 function setup({ github = fakeGithub(), team = ["a1"], repoUrl = "https://github.com/Olentra/API" } = {}) {
   const db = fakeDb();
@@ -109,7 +133,10 @@ function setup({ github = fakeGithub(), team = ["a1"], repoUrl = "https://github
     void interns.insertOne({ _id: `INT-${id}`, applicationId: id, status: "Active" });
   }
   const connect = (id: string, login: string, githubId: number) => applications.updateOne({ _id: id }, { $set: { githubAccount: { id: githubId, login } } });
-  return { db, access, github, logs, connect, advance: (ms: number) => { clock += ms; }, project: () => db.rows("projects").get("p1") };
+  /** Sets a field on the repository link, for example "role" or "overrides". */
+  const setLink = (field: string, value: unknown) => projects.updateOne({ _id: "p1" }, { $set: { [`links.0.${field}`]: value } });
+  const audits = () => [...db.rows("staff_audit").values()].map((row: any) => row.action);
+  return { db, access, github, logs, connect, setLink, audits, advance: (ms: number) => { clock += ms; }, project: () => db.rows("projects").get("p1") };
 }
 
 test("parses only github.com repository URLs", () => {
@@ -130,9 +157,9 @@ test("invites a connected team member, then marks access granted once they accep
   expect(github.calls).toEqual([]);
   await connect("a1", "asha-dev", 42);
   expect(await access.reconcile()).toMatchObject({ invited: 1 });
-  expect(github.calls).toEqual(["invite olentra/api asha-dev"]);
-  expect(project().links[0].access.a1).toMatchObject({ status: "invited", source: "github", login: "asha-dev" });
-  expect(project().links[0].github).toEqual({ installed: true });
+  expect(github.calls).toEqual(["invite olentra/api asha-dev push"]);
+  expect(project().links[0].access.a1).toMatchObject({ status: "invited", source: "github", login: "asha-dev", role: "push" });
+  expect(project().links[0].github).toEqual({ installed: true, ownerType: "Organization" });
   expect(project().links[1].access).toBeUndefined();
 
   await access.reconcile();
@@ -171,7 +198,7 @@ test("removing an intern from the team, finishing, or disconnecting takes access
   await second.access.reconcile();
   await second.db.collection("interns").updateOne({ _id: "INT-a1" }, { $set: { status: "Completed" } });
   await second.access.reconcile();
-  expect(second.github.calls).toEqual(["invite olentra/api asha-dev", "cancel olentra/api 100"]);
+  expect(second.github.calls).toEqual(["invite olentra/api asha-dev push", "cancel olentra/api 100"]);
   expect(second.project().links[0].access.a1).toMatchObject({ status: "pending" });
 });
 
@@ -285,10 +312,10 @@ test("only interns chosen for a repository link are invited", async () => {
   await db.collection("projects").updateOne({ _id: "p1" }, { $set: { "links.0.members": ["a2"] } });
   await connect("a1", "asha-dev", 42); await connect("a2", "dev-p", 7);
   await access.reconcile();
-  expect(github.calls).toEqual(["invite olentra/api dev-p"]);
+  expect(github.calls).toEqual(["invite olentra/api dev-p push"]);
   await db.collection("projects").updateOne({ _id: "p1" }, { $set: { "links.0.visibleToInterns": false } });
   await access.reconcile();
-  expect(github.calls).toEqual(["invite olentra/api dev-p", "cancel olentra/api 100"]);
+  expect(github.calls).toEqual(["invite olentra/api dev-p push", "cancel olentra/api 100"]);
 });
 
 test("staff can list company repositories; results are cached until refreshed", async () => {
@@ -323,4 +350,225 @@ test("the repository list only includes the company account's repositories", asy
   expect(repositories.map(item => item.fullName)).toEqual(["olentratech/new", "olentratech/old"]);
   expect(repositories[0]).toMatchObject({ url: "https://github.com/olentratech/new", private: true, description: "Fresh" });
   expect(repositories[1]!.description).toBe("");
+});
+
+// ---- Access levels, pause, end dates, repository moves and hand-added access. ----
+
+test("invites with the chosen role and keeps it in line while the invite is open and after it's accepted", async () => {
+  const { access, github, connect, setLink, project, db, audits } = setup();
+  await setLink("role", "pull");
+  await connect("a1", "asha-dev", 42);
+  await access.reconcile();
+  expect(github.calls).toEqual(["invite olentra/api asha-dev pull"]);
+  expect(project().links[0].access.a1).toMatchObject({ status: "invited", role: "pull" });
+
+  // A per-intern role changes the open invite instead of sending another.
+  await setLink("overrides", { a1: { role: "triage" } });
+  expect(await access.reconcile()).toMatchObject({ roleChanged: 1 });
+  expect(github.calls.at(-1)).toBe("update-invite olentra/api 100 triage");
+  expect(db.rows("github_grants").get("olentra/api#a1")).toMatchObject({ status: "invited", role: "triage" });
+
+  github.accept("olentra", "api", "asha-dev");
+  await access.reconcile();
+  expect(project().links[0].access.a1).toMatchObject({ status: "granted", role: "triage" });
+  expect([...db.rows("notifications").values()].at(-1)).toMatchObject({ title: "Repository access granted", body: expect.stringContaining("Triage access") });
+
+  // Once they have access, a new role is applied to the collaborator.
+  await setLink("overrides", { a1: { role: "push" } });
+  expect(await access.reconcile()).toMatchObject({ roleChanged: 1 });
+  expect(github.calls.at(-1)).toBe("invite olentra/api asha-dev push");
+  expect(github.members.get("olentra/api:asha-dev")).toBe("push");
+  expect(project().links[0].access.a1).toMatchObject({ status: "granted", role: "push" });
+  expect([...db.rows("notifications").values()].at(-1)).toMatchObject({ title: "Repository access changed", body: "Your access to olentra/api is now Write." });
+  expect(audits()).toEqual(expect.arrayContaining(["github.invited", "github.roleChanged", "github.granted"]));
+});
+
+test("two links to one repository give the higher role", async () => {
+  const { access, github, connect, db } = setup();
+  await db.collection("projects").updateOne({ _id: "p1" }, { $set: { links: [
+    { id: "LNK-1", kind: "repository", label: "API", url: "https://github.com/olentra/api", role: "pull", access: {} },
+    { id: "LNK-3", kind: "repository", label: "API (dev)", url: "https://github.com/olentra/api/tree/dev", role: "maintain", access: {} },
+  ] } });
+  await connect("a1", "asha-dev", 42);
+  await access.reconcile();
+  expect(github.calls).toEqual(["invite olentra/api asha-dev maintain"]);
+});
+
+test("repositories owned by a personal account always get Write, whatever the dashboard says", async () => {
+  const github = fakeGithub({ ownerType: "User" });
+  const { access, connect, setLink, project } = setup({ github });
+  await setLink("role", "pull");
+  await connect("a1", "asha-dev", 42);
+  await access.reconcile();
+  expect(github.calls).toEqual(["invite olentra/api asha-dev push"]);
+  expect(project().links[0].github).toEqual({ installed: true, ownerType: "User" });
+  expect(internLinks(project().links, "a1")[0]).toMatchObject({ myRole: "push", myAccess: "invited" });
+});
+
+test("pausing or ending access removes it, and resuming invites again", async () => {
+  const { access, github, connect, setLink, project, db, audits } = setup();
+  await connect("a1", "asha-dev", 42);
+  await access.reconcile();
+  github.accept("olentra", "api", "asha-dev");
+  await access.reconcile();
+
+  await setLink("overrides", { a1: { paused: true } });
+  await access.reconcile();
+  expect(github.calls.at(-1)).toBe("remove olentra/api asha-dev");
+  expect(db.rows("github_grants").size).toBe(0);
+  expect(project().links[0].access.a1).toMatchObject({ status: "pending" });
+  expect(internLinks(project().links, "a1")[0]).toMatchObject({ myAccess: "paused" });
+  expect([...db.rows("notifications").values()].at(-1)).toMatchObject({ title: "Repository access paused" });
+  const revoked: any = [...db.rows("staff_audit").values()].find((row: any) => row.action === "github.revoked");
+  expect(revoked).toMatchObject({ actorName: "GitHub sync", targetId: "olentra/api", detail: { applicationId: "a1", reason: "paused" } });
+
+  await setLink("overrides", {});
+  await access.reconcile();
+  expect(github.calls.at(-1)).toBe("invite olentra/api asha-dev push");
+
+  // The clock reads 24 Nov 2026; access that ended on the 23rd is removed.
+  await setLink("overrides", { a1: { until: "2026-11-23" } });
+  await access.reconcile();
+  expect(github.calls.at(-1)).toBe("cancel olentra/api 101");
+  expect(internLinks(project().links, "a1", "2026-11-24")[0]).toMatchObject({ myAccess: "ended", myUntil: "2026-11-23" });
+  expect([...db.rows("notifications").values()].at(-1)).toMatchObject({ title: "Repository access ended" });
+  expect(audits().filter(action => action === "github.revoked")).toHaveLength(2);
+
+  // The last day itself still has access.
+  await setLink("overrides", { a1: { until: "2026-11-24" } });
+  await access.reconcile();
+  expect(github.calls.at(-1)).toBe("invite olentra/api asha-dev push");
+});
+
+test("pausing a whole cohort isn't blocked by the safety limit on removals", async () => {
+  const github = fakeGithub();
+  const team = Array.from({ length: MAX_REVOCATIONS_PER_RUN + 3 }, (_, i) => `x${i}`);
+  const { access, db, setLink, logs } = setup({ github, team });
+  for (const [i, id] of team.entries()) {
+    await db.collection("applications").insertOne({ _id: id, githubAccount: { id: 1000 + i, login: `u${i}` } });
+    await db.collection("interns").insertOne({ _id: `INT-${id}`, applicationId: id, status: "Active" });
+    await db.collection("github_grants").insertOne({ _id: `olentra/api#${id}`, owner: "olentra", repo: "api", applicationId: id, login: `u${i}`, githubUserId: 1000 + i, status: "granted", role: "push", checkedAt: new Date("2026-11-24T10:00:00Z") });
+    github.members.set(`olentra/api:u${i}`, "push");
+  }
+  await setLink("overrides", Object.fromEntries(team.map(id => [id, { paused: true }])));
+  expect(await access.reconcile()).toMatchObject({ revoked: team.length });
+  expect(db.rows("github_grants").size).toBe(0);
+  expect(logs.some(line => line.includes("too many removals"))).toBe(false);
+});
+
+test("a role changed on GitHub by hand is put back once a day, then reported", async () => {
+  const { access, github, connect, project, advance, audits } = setup();
+  await connect("a1", "asha-dev", 42);
+  await access.reconcile();
+  github.accept("olentra", "api", "asha-dev");
+  await access.reconcile();
+  const calls = github.calls.length;
+
+  github.members.set("olentra/api:asha-dev", "admin");
+  advance(ROLE_CHECK_MS + 1);
+  expect(await access.reconcile()).toMatchObject({ roleRestored: 1 });
+  expect(github.calls.slice(calls)).toEqual(["invite olentra/api asha-dev push"]);
+  expect(github.members.get("olentra/api:asha-dev")).toBe("push");
+  expect(audits()).toContain("github.roleRestored");
+
+  // Something the sync can't change (such as an organization's base role) is shown, not fought.
+  github.sticky.set("olentra/api:asha-dev", "maintain");
+  advance(ROLE_CHECK_MS + 1);
+  await access.reconcile();
+  expect(github.calls.length).toBe(calls + 1);
+  expect(project().links[0].access.a1).toMatchObject({ status: "granted", role: "push", actualRole: "maintain" });
+  github.sticky.clear();
+
+  // Removed on GitHub by hand: reported, and only invited again when staff resend.
+  github.members.delete("olentra/api:asha-dev");
+  advance(ROLE_CHECK_MS + 1);
+  await access.reconcile();
+  expect(project().links[0].access.a1).toMatchObject({ actualRole: "none" });
+  expect(github.calls.length).toBe(calls + 1);
+  await access.execute("github.resend", { projectId: "p1", applicationId: "a1" }, manager);
+  await access.reconcile();
+  expect(github.calls.at(-1)).toBe("invite olentra/api asha-dev push");
+});
+
+test("a repository moved to an organization keeps its interns managed", async () => {
+  const { access, github, connect, project, db, audits } = setup();
+  await connect("a1", "asha-dev", 42);
+  await access.reconcile();
+  github.accept("olentra", "api", "asha-dev");
+  await access.reconcile();
+  const calls = github.calls.length;
+
+  github.move("olentra/api", "Olentra-Org/api");
+  expect(await access.reconcile()).toMatchObject({ moved: 1 });
+  expect(project().links[0].url).toBe("https://github.com/Olentra-Org/api");
+  expect([...db.rows("github_grants").keys()]).toEqual(["olentra-org/api#a1"]);
+  expect(project().links[0].access.a1).toMatchObject({ status: "granted" });
+  expect(github.calls.slice(calls)).toEqual([]);
+  expect(audits()).toContain("github.repositoryMoved");
+});
+
+test("access added by hand is left alone until an admin takes it over", async () => {
+  const github = fakeGithub({ collaborators: ["olentra/api:asha-dev=admin"] });
+  const { access, connect, setLink, project, db, audits } = setup({ github });
+  await setLink("role", "pull");
+  await connect("a1", "asha-dev", 42);
+  await access.reconcile();
+  expect(github.calls).toEqual([]);
+  expect(project().links[0].access.a1).toMatchObject({ status: "granted", role: "admin", handAdded: true });
+
+  const params = { projectId: "p1", linkId: "LNK-1", applicationId: "a1" };
+  await expect(access.execute("github.adopt", params, manager)).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(access.execute("github.adopt", { ...params, linkId: "LNK-2" }, admin)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await access.execute("github.adopt", params, admin)).toMatchObject({ adopted: true });
+  expect(db.rows("github_grants").get("olentra/api#a1")).toMatchObject({ status: "granted", role: "admin", adoptedBy: "admin1" });
+  expect(audits()).toContain("github.adopted");
+  await expect(access.execute("github.adopt", params, admin)).rejects.toMatchObject({ code: "CONFLICT" });
+
+  await access.reconcile();
+  expect(github.calls).toEqual(["invite olentra/api asha-dev pull"]);
+  expect(project().links[0].access.a1).toMatchObject({ status: "granted", role: "pull" });
+  expect(project().links[0].access.a1.handAdded).toBeUndefined();
+});
+
+test("the GitHub client sends roles, changes open invites and reads roles back", async () => {
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const requests: { url: string; init: RequestInit }[] = [];
+  const fetcher = async (url: string, init: RequestInit = {}) => {
+    requests.push({ url, init });
+    if (url.endsWith("/installation")) return Response.json({ id: 9 });
+    if (url.endsWith("/access_tokens")) return Response.json({ token: "t", expires_at: "2099-01-01T00:00:00Z" }, { status: 201 });
+    if (url.endsWith("/collaborators/asha-dev") && init.method === "PUT") return new Response(null, { status: 204 });
+    if (url.endsWith("/invitations/77") && init.method === "PATCH") return Response.json({ id: 77 });
+    if (url.endsWith("/collaborators/asha-dev/permission")) return Response.json({ permission: "write", role_name: "maintain" });
+    if (url.endsWith("/collaborators/nobody/permission")) return Response.json({ permission: "none", role_name: "" });
+    if (url.endsWith("/repos/olentra/api")) return Response.json({ full_name: "Olentra-Org/api", owner: { type: "Organization" } });
+    return new Response(null, { status: 404 });
+  };
+  const app = createGithubApp({ appId: "1", slug: "s", clientId: "c", clientSecret: "x", privateKey: privateKey.export({ type: "pkcs1", format: "pem" }).toString(), callbackUrl: "https://site/cb" }, fetcher as any);
+  expect(await app.invite("olentra", "api", "asha-dev", "pull")).toBeNull();
+  expect(JSON.parse(String(requests.find(r => r.init.method === "PUT")!.init.body))).toEqual({ permission: "pull" });
+  await app.updateInvite("olentra", "api", 77, "push");
+  expect(JSON.parse(String(requests.find(r => r.init.method === "PATCH")!.init.body))).toEqual({ permissions: "write" });
+  expect(await app.collaboratorRole("olentra", "api", "asha-dev")).toBe("maintain");
+  expect(await app.collaboratorRole("olentra", "api", "nobody")).toBeNull();
+  expect(await app.repository("olentra", "api")).toEqual({ fullName: "Olentra-Org/api", ownerType: "Organization" });
+  await expect(app.updateInvite("olentra", "api", 78, "push")).rejects.toThrow("Changing the GitHub invite failed (404)");
+});
+
+test("extra company accounts make an organization's repositories appear in the picker", async () => {
+  const config = readGithubConfig({ GITHUB_APP_ID: "1", GITHUB_APP_SLUG: "s", GITHUB_APP_CLIENT_ID: "c", GITHUB_APP_CLIENT_SECRET: "x", GITHUB_APP_PRIVATE_KEY: "k", GITHUB_COMPANY_ACCOUNTS: "Olentra-Org, not a login!," } as any);
+  expect(config!.companyAccounts).toEqual(["olentra-org"]);
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const repo = (owner: string, name: string, type: string) => ({ full_name: `${owner}/${name}`, name, owner: { login: owner, type }, html_url: `https://github.com/${owner}/${name}`, private: true, archived: false, description: null, pushed_at: "2026-11-01T00:00:00Z" });
+  const fetcher = async (url: string) => {
+    if (url.endsWith("/app")) return Response.json({ owner: { login: "olentratech" } });
+    if (url.includes("/app/installations?")) return Response.json([{ id: 1, account: { login: "olentratech" } }, { id: 2, account: { login: "Olentra-Org" } }, { id: 3, account: { login: "stranger" } }]);
+    if (url.endsWith("/access_tokens")) return Response.json({ token: "t", expires_at: "2099-01-01T00:00:00Z" }, { status: 201 });
+    if (url.includes("/installation/repositories")) return Response.json({ repositories: [repo("olentratech", "old", "User"), repo("Olentra-Org", "api", "Organization"), repo("stranger", "x", "User")] });
+    throw new Error(`unexpected ${url}`);
+  };
+  const app = createGithubApp({ ...config!, privateKey: privateKey.export({ type: "pkcs1", format: "pem" }).toString() }, fetcher as any);
+  const repositories = await app.companyRepositories();
+  // Both company installations are read (this fake returns the same list for each); strangers never appear.
+  expect([...new Set(repositories.map(item => `${item.fullName}:${item.ownerType}`))].sort()).toEqual(["Olentra-Org/api:Organization", "olentratech/old:User"]);
 });

@@ -20,8 +20,11 @@ export function invitationUrl(url) {
   }
 }
 
+/** Repositories whose access staff paused or ended don't need anything from the intern. */
+export const accessOff = link => link?.myAccess === "paused" || link?.myAccess === "ended";
+
 export function repositoryAccess({ links = [], githubAccount = null, githubEnabled = false } = {}) {
-  const repositories = (links || []).filter(link => link?.kind === "repository");
+  const repositories = (links || []).filter(link => link?.kind === "repository" && !accessOff(link));
   const connected = Boolean(githubAccount?.login);
   const base = { repositories, connected, login: githubAccount?.login || "", automatic: githubEnabled && repositories.some(link => link.automatic) };
   if (!repositories.length) return { ...base, stage: "none", invite: null };

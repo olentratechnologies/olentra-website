@@ -1,11 +1,14 @@
 import { expect, test } from "bun:test";
 import { createLifecycle, internLinks } from "../../src/modules/lifecycle/lifecycle.service";
+import { linksWithout } from "../../src/modules/lifecycle/link-audience";
 import { authorizeStaff } from "../../src/modules/access/policy";
+import { addDays } from "../../src/modules/github/repository-roles.mjs";
+import { civilToday } from "../../src/modules/programs/schedule.mjs";
 import type { Principal } from "../../src/shared/principal";
 
 const admin: Principal = { id: "admin", role: "company", staffRole: "admin", name: "Admin", email: "admin@example.test", applicationId: null, sessionVersion: 1 };
-function fixture() {
-  let project: any = { _id: "p1", name: "Original project", description: "Original description", program: "Software Engineer Intern", team: ["intern1"], progress: 0, status: "In progress" };
+function fixture(team = ["intern1"]) {
+  let project: any = { _id: "p1", name: "Original project", description: "Original description", program: "Software Engineer Intern", team, progress: 0, status: "In progress" };
   const writes: any[] = [];
   const session = {};
   const plans = new Map<string, any>();
@@ -28,7 +31,13 @@ function fixture() {
       for (const [key, value] of Object.entries(update.$set || {})) {
         if (key === "links.$") links[index] = value;
         else if (key.startsWith("links.$.access.")) links[index] = { ...links[index], access: { ...links[index].access, [key.slice(15)]: value } };
+        else if (key.startsWith("links.$.overrides.")) links[index] = { ...links[index], overrides: { ...links[index].overrides, [key.slice(18)]: value } };
         else project = { ...project, [key]: value };
+      }
+      for (const key of Object.keys(update.$unset || {})) {
+        if (!key.startsWith("links.$.overrides.")) continue;
+        const { [key.slice(18)]: _gone, ...rest } = links[index].overrides || {};
+        links[index] = { ...links[index], overrides: rest };
       }
       if (filter["links.id"]) project = { ...project, links };
       return { modifiedCount: 1 };
@@ -40,8 +49,15 @@ function fixture() {
     } }),
     findOneAndUpdate: async (_filter: any, update: any, options: any) => { expect(options.session).toBe(session); project = { ...project, ...update.$set }; return project; },
     findOneAndDelete: async (_filter: any, options: any) => { expect(options.session).toBe(session); const value = project; project = null; return value; },
-    // toArray: the test-account lookup (no test accounts here).
-    find: () => ({ project: () => ({ toArray: async () => name === "tasks" ? [{ _id: "t1", applicationId: "intern1" }] : [] }), toArray: async () => [] }),
+    // toArray: the test-account lookup (no test accounts here). Audit rows come from the writes, for link history.
+    find: (filter: any = {}) => {
+      const rows = name !== "staff_audit" ? [] : writes.filter(w => w.name === name).map(w => w.row).filter(row => row.targetId === filter.targetId
+        && (filter["detail.linkId"] === undefined || row.detail?.linkId === filter["detail.linkId"])
+        && (!filter.action || new RegExp(filter.action.$regex).test(row.action)));
+      // Mongo returns the audit newest first; rows written in the same millisecond keep that order too.
+      const chain: any = { sort: () => { rows.reverse(); return chain; }, limit: () => chain, project: () => ({ toArray: async () => name === "tasks" ? [{ _id: "t1", applicationId: "intern1" }] : [] }), toArray: async () => rows };
+      return chain;
+    },
     deleteMany: async (filter: any, options: any) => { expect(options.session).toBe(session); writes.push({ name, filter }); },
     insertOne: async (row: any, options: any) => { expect(options.session).toBe(session); writes.push({ name, row }); },
     insertMany: async () => {},
@@ -185,7 +201,7 @@ test("interns see only visible links and their own repository access", () => {
     { id: "LNK-3", kind: "docs", label: "Docs", url: "https://docs.test", visibleToInterns: true },
   ];
   expect(internLinks(links, "intern1")).toEqual([
-    { id: "LNK-1", kind: "repository", label: "Repo", url: "https://github.com/x", visibleToInterns: true, myAccess: "granted", automatic: false },
+    { id: "LNK-1", kind: "repository", label: "Repo", url: "https://github.com/x", visibleToInterns: true, myAccess: "granted", myRole: "push", automatic: false },
     { id: "LNK-3", kind: "docs", label: "Docs", url: "https://docs.test", visibleToInterns: true },
   ]);
   expect(internLinks(links, "intern2")[0]).toMatchObject({ myAccess: "pending" });
@@ -246,4 +262,122 @@ test("removing chosen interns from the team narrows the link, and an emptied lin
   await lifecycle.execute("project.update", { id: "p1", patch: { team: [] } }, admin, "remove");
   expect(project().links[0].members).toBeUndefined();
   expect(project().links[0].visibleToInterns).toBe(false);
+});
+
+// ---- Repository access levels ----
+const manager: Principal = { ...admin, id: "mgr", staffRole: "manager", permissions: ["projects.read", "projects.manage"] };
+const today = civilToday();
+
+test("repository links carry an access level, and Maintain or Admin need an internship admin", async () => {
+  const { lifecycle, project } = fixture();
+  await expect(lifecycle.execute("project.link.save", { projectId: "p1", link: { ...repo, role: "owner" } }, admin, "bad")).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  await expect(lifecycle.execute("project.link.save", { projectId: "p1", link: { ...repo, role: "admin" } }, manager, "elevated")).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(lifecycle.execute("project.create", { project: { name: "P", description: "D", program: "Software Engineer Intern", team: [], links: [{ ...repo, role: "maintain" }] } }, manager, "create")).rejects.toMatchObject({ code: "FORBIDDEN" });
+  const { link }: any = await lifecycle.execute("project.link.save", { projectId: "p1", link: { ...repo, role: "pull" } }, manager, "read");
+  expect(link.role).toBe("pull");
+  const elevated: any = await lifecycle.execute("project.link.save", { projectId: "p1", link: { ...repo, id: link.id, role: "admin" } }, admin, "admin");
+  expect(elevated.link.role).toBe("admin");
+  // A manager can still edit other details of a link an admin made elevated, and a save without a role keeps it.
+  const renamed: any = await lifecycle.execute("project.link.save", { projectId: "p1", link: { ...repo, id: link.id, label: "Renamed", role: undefined } }, manager, "rename");
+  expect(renamed.link).toMatchObject({ label: "Renamed", role: "admin" });
+  // Docs links never carry a role.
+  const docs: any = await lifecycle.execute("project.link.save", { projectId: "p1", link: { kind: "docs", label: "Docs", url: "https://docs.test", role: "pull" } }, admin, "docs");
+  expect(docs.link.role).toBeUndefined();
+  expect(project().links.find((item: any) => item.id === link.id).role).toBe("admin");
+});
+
+test("personal-account repositories can only give Write", async () => {
+  const { lifecycle, project } = fixture();
+  const { link }: any = await lifecycle.execute("project.link.save", { projectId: "p1", link: repo }, admin, "add");
+  project().links[0] = { ...project().links[0], github: { installed: true, ownerType: "User" } };
+  await expect(lifecycle.execute("project.link.save", { projectId: "p1", link: { ...repo, id: link.id, role: "pull" } }, admin, "read")).rejects.toMatchObject({ code: "INVALID_REQUEST", message: expect.stringContaining("organization") });
+  await expect(lifecycle.execute("project.link.overrides", { projectId: "p1", linkId: link.id, applicationIds: ["intern1"], change: { role: "triage" } }, admin, "o")).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  // Pause and end dates still work there.
+  const paused: any = await lifecycle.execute("project.link.overrides", { projectId: "p1", linkId: link.id, applicationIds: ["intern1"], change: { paused: true } }, admin, "pause");
+  expect(paused.link.overrides.intern1).toMatchObject({ paused: true });
+  // Editing other details keeps the GitHub state the sync recorded.
+  const edited: any = await lifecycle.execute("project.link.save", { projectId: "p1", link: { ...repo, id: link.id, label: "Edited" } }, admin, "edit");
+  expect(edited.link.github).toEqual({ installed: true, ownerType: "User" });
+  expect(edited.link.overrides.intern1.paused).toBe(true);
+});
+
+test("staff set a role, pause and end date per intern or for everyone, and every change is audited", async () => {
+  const { lifecycle, project, writes } = fixture(["intern1", "intern2"]);
+  const { link }: any = await lifecycle.execute("project.link.save", { projectId: "p1", link: repo }, admin, "add");
+  const call = (params: any, actor: Principal = manager) => lifecycle.execute("project.link.overrides", { projectId: "p1", linkId: link.id, ...params }, actor, "o");
+  const both = ["intern1", "intern2"];
+  await expect(call({ applicationIds: ["intern9"], change: { paused: true } })).rejects.toMatchObject({ code: "CONFLICT" });
+  await expect(call({ applicationIds: [], change: { paused: true } })).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  await expect(call({ applicationIds: both, change: {} })).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  await expect(call({ applicationIds: both, change: { role: "owner" } })).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  await expect(call({ applicationIds: both, change: { paused: "yes" } })).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  await expect(call({ applicationIds: both, change: { until: addDays(today, -1) } })).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  await expect(call({ applicationIds: both, change: { until: addDays(today, 731) } })).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  await expect(call({ applicationIds: both, change: { until: "2026-02-30" } })).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  await expect(call({ applicationIds: ["intern1"], change: { role: "admin" } })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(call({ applicationIds: ["intern1"], change: { paused: true } }, intern("intern1"))).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+  // Apply to everyone.
+  const everyone: any = await call({ applicationIds: both, change: { role: "pull" } });
+  expect(everyone.affectedApplications).toEqual(both);
+  expect(project().links[0].overrides).toMatchObject({ intern1: { role: "pull", updatedBy: "mgr" }, intern2: { role: "pull" } });
+  await call({ applicationIds: ["intern1"], change: { paused: true } });
+  const until = addDays(today, 30);
+  await call({ applicationIds: ["intern2"], change: { until, role: null } });
+  expect(project().links[0].overrides.intern2).toMatchObject({ until });
+  expect(project().links[0].overrides.intern2.role).toBeUndefined();
+  await call({ applicationIds: ["intern1"], change: { role: "maintain" } }, admin);
+
+  const mine = internLinks(project().links, "intern1")[0], theirs = internLinks(project().links, "intern2")[0];
+  expect(mine).toMatchObject({ myAccess: "paused", myRole: "maintain" });
+  expect(theirs).toMatchObject({ myAccess: "pending", myRole: "push", myUntil: until });
+  expect(JSON.stringify(mine)).not.toContain("intern2");
+  expect(JSON.stringify(mine)).not.toContain("overrides");
+
+  // Reset goes back to the repository default and removes the record.
+  await call({ applicationIds: ["intern1"], reset: true });
+  expect(project().links[0].overrides.intern1).toBeUndefined();
+  // Lowering an admin-set role is fine for a manager.
+  await call({ applicationIds: ["intern2"], change: { paused: false, until: null } });
+  expect(project().links[0].overrides.intern2).toBeUndefined();
+
+  const audit = writes.filter(w => w.name === "staff_audit" && w.row.action === "project.link.overrides").map(w => w.row.detail);
+  expect(audit).toHaveLength(6);
+  expect(audit[0]).toMatchObject({ linkId: link.id, label: repo.label, applicationIds: both, change: { role: "pull" } });
+  expect(audit[4]).toMatchObject({ change: { reset: true } });
+
+  // Only repository links have access levels.
+  const { link: docs }: any = await lifecycle.execute("project.link.save", { projectId: "p1", link: { kind: "docs", label: "Docs", url: "https://docs.test" } }, admin, "docs");
+  await expect(lifecycle.execute("project.link.overrides", { projectId: "p1", linkId: docs.id, applicationIds: ["intern1"], change: { paused: true } }, admin, "o")).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+});
+
+test("a link's history lists staff changes and what the GitHub sync did, newest first", async () => {
+  const { lifecycle, writes } = fixture(["intern1"]);
+  const { link }: any = await lifecycle.execute("project.link.save", { projectId: "p1", link: repo }, admin, "add");
+  await lifecycle.execute("project.link.overrides", { projectId: "p1", linkId: link.id, applicationIds: ["intern1"], change: { paused: true } }, admin, "pause");
+  const later = new Date(Date.now() + 60_000);
+  writes.push({ name: "staff_audit", row: { _id: "AUD-sync", action: "github.revoked", actorName: "GitHub sync", targetId: "olentra/api", detail: { applicationId: "intern1", reason: "paused" }, createdAt: later } });
+  writes.push({ name: "staff_audit", row: { _id: "AUD-other", action: "github.invited", actorName: "GitHub sync", targetId: "olentra/api", detail: { applicationId: "someone-else" }, createdAt: later } });
+  const { items }: any = await lifecycle.execute("project.link.history", { projectId: "p1", linkId: link.id }, manager, "");
+  expect(items.map((item: any) => item.action)).toEqual(["github.revoked", "project.link.overrides", "project.link.added"]);
+  expect(items[0]).toMatchObject({ actorName: "GitHub sync", detail: { reason: "paused" } });
+  await expect(lifecycle.execute("project.link.history", { projectId: "p1", linkId: "LNK-gone" }, manager, "")).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(lifecycle.execute("project.link.history", { projectId: "p1", linkId: link.id }, intern("intern1"), "")).rejects.toMatchObject({ code: "FORBIDDEN" });
+});
+
+test("access levels need project management; history needs project read access", () => {
+  const reader = { ...admin, staffRole: "mentor", permissions: ["projects.read"] };
+  expect(() => authorizeStaff("project.link.overrides", {}, reader)).toThrow();
+  expect(() => authorizeStaff("project.link.overrides", {}, manager)).not.toThrow();
+  expect(() => authorizeStaff("project.link.history", {}, reader)).not.toThrow();
+  expect(() => authorizeStaff("project.link.history", {}, { ...admin, staffRole: "viewer", permissions: ["projects.summary"] })).toThrow();
+  // Taking over hand-added GitHub access is admin-only.
+  expect(() => authorizeStaff("github.adopt", {}, manager)).toThrow();
+  expect(() => authorizeStaff("github.adopt", {}, admin)).not.toThrow();
+});
+
+test("interns who leave a project lose their per-intern access settings", () => {
+  const links = [{ id: "L", kind: "repository", url: "https://github.com/o/r", access: { a: { status: "granted" }, b: { status: "granted" } }, overrides: { a: { role: "pull" }, b: { paused: true } } }];
+  expect(linksWithout(links, ["a"])[0]).toMatchObject({ access: { b: { status: "granted" } }, overrides: { b: { paused: true } } });
+  expect(linksWithout(links, ["a"])[0].overrides.a).toBeUndefined();
 });

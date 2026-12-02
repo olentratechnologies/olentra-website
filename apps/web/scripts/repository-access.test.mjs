@@ -33,3 +33,10 @@ test("only portal pages are accepted as places to return to after GitHub sign-in
   for (const bad of ["https://evil.test/intern/portal", "//evil.test", "/intern/dashboard", "/intern/portal/github/callback", null, ""]) assert.equal(safeReturnPath(bad), "");
   assert.equal(invitationUrl("https://gitlab.com/a/b"), null);
 });
+
+test("paused or ended repositories don't hold the intern back", () => {
+  const account = { login: "asha" };
+  assert.equal(repositoryAccess({ links: [repo("granted"), repo("paused", { id: "L2" })], githubAccount: account, githubEnabled: true }).stage, "granted");
+  assert.equal(repositoryAccess({ links: [repo("ended")], githubAccount: account, githubEnabled: true }).stage, "none");
+  assert.equal(repositoryAccess({ links: [repo("paused"), repo("invited", { id: "L2" })], githubAccount: account, githubEnabled: true }).stage, "accept");
+});

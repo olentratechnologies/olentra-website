@@ -1,3 +1,32 @@
+import { formatAccessDate, roleOf } from "./repository-roles.mjs";
+
+const interns = (count) => `${count || "?"} ${count === 1 ? "intern" : "interns"}`;
+const who = (detail) => detail?.login ? `@${detail.login}` : "an intern";
+const roleName = (key) => roleOf(key).name;
+const REVOKE_REASONS = {
+  paused: "access paused",
+  ended: "end date passed",
+  leftProject: "left the project",
+  internshipEnded: "internship ended",
+  githubDisconnected: "disconnected GitHub",
+  notSelected: "no longer selected for the repository",
+  githubAccountChanged: "switched GitHub account",
+};
+
+/** "Set 2 interns to Read on API repository", "Paused access for 1 intern", ... */
+function describeOverrides(detail) {
+  const count = detail?.applicationIds?.length, change = detail?.change || {}, on = detail?.label ? ` on ${detail.label}` : "";
+  if (change.reset) return `Reset repository access for ${interns(count)}${on} to the default`;
+  const parts = [];
+  if (change.role === null) parts.push("went back to the default role");
+  else if (change.role) parts.push(`set to ${roleName(change.role)}`);
+  if (change.paused === true) parts.push("paused");
+  if (change.paused === false) parts.push("resumed");
+  if (change.until) parts.push(`given access until ${formatAccessDate(change.until)}`);
+  if (change.until === null) parts.push("end date removed");
+  return `Repository access for ${interns(count)}${on}: ${parts.join(", ") || "updated"}`;
+}
+
 /** Plain-language lines for audit log rows. Unknown actions fall back to their raw name. */
 const LABELS = {
   "application.status": (detail) => `Moved an application from ${detail?.from || "?"} to ${detail?.to || "?"}`,
@@ -66,6 +95,14 @@ const LABELS = {
   "quidlo.resend": (detail) => `Resent the Quidlo invitation to ${detail?.email || "an intern"}`,
   "quidlo.remove": (detail) => `Removed ${detail?.email || "an intern"} from Quidlo`,
   "project.link.access": (detail) => detail?.status === "granted" ? "Marked repository access as granted" : "Marked repository access as pending",
+  "project.link.overrides": describeOverrides,
+  "github.invited": (detail) => `Invited ${who(detail)} with ${roleName(detail?.role)} access`,
+  "github.granted": (detail) => `${who(detail)} now has ${roleName(detail?.role)} access`,
+  "github.roleChanged": (detail) => `Changed ${who(detail)} from ${roleName(detail?.from)} to ${roleName(detail?.to)}${detail?.pending ? " on their open invite" : ""}`,
+  "github.roleRestored": (detail) => `Put ${who(detail)} back to ${roleName(detail?.to)} after a change on GitHub (${roleName(detail?.from)})`,
+  "github.revoked": (detail) => `Removed access for ${who(detail)}${REVOKE_REASONS[detail?.reason] ? `: ${REVOKE_REASONS[detail.reason]}` : ""}`,
+  "github.adopted": () => "Took over access that was added by hand on GitHub",
+  "github.repositoryMoved": (detail) => `Followed the repository’s move from ${detail?.from || "?"} to ${detail?.to || "?"}`,
 };
 
 export function describeAudit(entry) {
@@ -79,4 +116,5 @@ export const AUDIT_FILTERS = [
   { id: "staff", label: "Staff & roles" },
   { id: "attendance", label: "Attendance" },
   { id: "testAccounts", label: "Test accounts" },
+  { id: "projects", label: "Projects & repositories" },
 ];
