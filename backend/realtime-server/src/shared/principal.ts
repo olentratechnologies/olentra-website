@@ -4,7 +4,10 @@ export type Principal = {
   role: "company" | "intern";
   name: string;
   email: string;
+  /** For an intern: the application this sign-in is working on (one person can apply to several roles). */
   applicationId: string | null;
+  /** For an intern: every application on the account. */
+  applicationIds?: string[];
   sessionVersion: number;
   staffRole?: string | null;
   permissions?: string[];
@@ -12,6 +15,8 @@ export type Principal = {
 
 /** Side effects owned by the application composition root. */
 export type ApplicantStatusNotice = {
+  /** The application the notice is about (a person can have one per role). */
+  applicationId?: string;
   to: string;
   name: string;
   programName: string;

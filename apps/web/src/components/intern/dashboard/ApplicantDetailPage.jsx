@@ -603,6 +603,11 @@ export default function ApplicantDetailPage({ applicationId }) {
 
       {tab === "overview" && (
         <>
+          {application.otherApplications?.length > 0 && <div className={styles.duplicateNote} role="note">
+            <strong>Also applied for {application.otherApplications.length === 1 ? "another role" : `${application.otherApplications.length} other roles`}:</strong>{" "}
+            {application.otherApplications.map((other, index) => <span key={other.id}>{index ? ", " : ""}<Link href={`/intern/dashboard/applications/${other.id}`}>{other.program || other.programId}</Link> ({other.status})</span>)}
+            . Each application is reviewed on its own; if selected, they share one portal account.
+          </div>}
           {application.possibleDuplicates?.length > 0 && <div className={styles.duplicateNote} role="note">
             <strong>Possible duplicate.</strong> Another application uses the same LinkedIn profile:{" "}
             {application.possibleDuplicates.map((otherId, index) => <span key={otherId}>{index ? ", " : ""}<Link href={`/intern/dashboard/applications/${otherId}`}>{otherId}</Link></span>)}

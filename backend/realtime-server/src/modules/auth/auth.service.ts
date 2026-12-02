@@ -1,4 +1,5 @@
 import { SignJWT, jwtVerify } from "jose";
+import { accountApplicationIds } from "../../shared/account-applications";
 import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import type { Document } from "mongodb";
 import { DomainError } from "../../shared/errors";
@@ -36,7 +37,7 @@ export function createInternshipAuth(domain: ReturnType<typeof createInternshipD
   async function resolveSession(match: Document): Promise<{ row: Document; account: Principal | null } | null> {
     const [row] = await sessions.aggregate([
       { $match: match },
-      { $lookup: { from: domain.collection("accounts").collectionName, localField: "userId", foreignField: "_id", pipeline: [{ $match: { disabled: { $ne: true } } }, { $project: { name: 1, email: 1, role: 1, applicationId: 1, sessionVersion: 1, staffRole: 1 } }], as: "account" } },
+      { $lookup: { from: domain.collection("accounts").collectionName, localField: "userId", foreignField: "_id", pipeline: [{ $match: { disabled: { $ne: true } } }, { $project: { name: 1, email: 1, role: 1, applicationId: 1, applicationIds: 1, sessionVersion: 1, staffRole: 1 } }], as: "account" } },
       { $unwind: { path: "$account", preserveNullAndEmptyArrays: true } },
     ], { readPreference: "primary" }).toArray();
     if (!row) return null;
@@ -48,7 +49,10 @@ export function createInternshipAuth(domain: ReturnType<typeof createInternshipD
       staffRole = (domain as any).resolveRoleSync?.(user.staffRole) || await (domain as any).resolveRole(user.staffRole);
       if (!staffRole || staffRole.id !== user.staffRole) return { row, account: null };
     }
-    const account: Principal = { id: user._id, name: user.name, email: user.email, role: user.role, applicationId: user.applicationId ?? null, sessionVersion: user.sessionVersion ?? 1, ...(user.role === "company" && staffRole ? { staffRole: user.staffRole, permissions: [...(staffRole.permissions || [])] } : {}) };
+    // An intern's sign-in works on one of their applications: the session's choice, else the account's main one.
+    const applicationIds = user.role === "intern" ? accountApplicationIds(user) : [];
+    const activeApplication = user.role === "intern" && typeof row.applicationId === "string" && applicationIds.includes(row.applicationId) ? row.applicationId : user.applicationId ?? null;
+    const account: Principal = { id: user._id, name: user.name, email: user.email, role: user.role, applicationId: activeApplication, ...(user.role === "intern" ? { applicationIds } : {}), sessionVersion: user.sessionVersion ?? 1, ...(user.role === "company" && staffRole ? { staffRole: user.staffRole, permissions: [...(staffRole.permissions || [])] } : {}) };
     return { row, account };
   }
   async function access(account: Principal, sid: string) {
@@ -57,7 +61,7 @@ export function createInternshipAuth(domain: ReturnType<typeof createInternshipD
   }
   async function createSessionForAccount(account: Principal) {
     const sid = randomUUID(), refresh = random();
-    await sessions.insertOne({ _id: sid, userId: account.id, version: account.sessionVersion, refreshHash: digest(refresh), expiresAt: new Date(Date.now() + REFRESH_SECONDS * 1000), revoked: false });
+    await sessions.insertOne({ _id: sid, userId: account.id, version: account.sessionVersion, refreshHash: digest(refresh), expiresAt: new Date(Date.now() + REFRESH_SECONDS * 1000), revoked: false, ...(account.role === "intern" && account.applicationId ? { applicationId: account.applicationId } : {}) });
     return { account, ...(await access(account, sid)), refreshToken: `${sid}.${refresh}` };
   }
   async function login(email: string, password: string, clientAddress = "direct") {
@@ -201,11 +205,18 @@ export function createInternshipAuth(domain: ReturnType<typeof createInternshipD
     if (!session) return recoverOrReject();
     return { account, ...(await access(account, sid)), refreshToken: `${sid}.${next}` };
   }
+  /** Moves this sign-in to another of the intern's own applications (the portal's application switcher). */
+  async function switchApplication(token: string, applicationId: string) {
+    const { account, sessionId } = await verify(token);
+    if (account.role !== "intern" || !account.applicationIds?.includes(applicationId)) throw new DomainError("FORBIDDEN", "This application belongs to another account.");
+    await sessions.updateOne({ _id: sessionId, userId: account.id, revoked: false }, { $set: { applicationId } });
+    return (await verify(token)).account;
+  }
   async function revoke(sessionId: string) { verifiedTokenCache.clear(); await sessions.updateOne({ _id: sessionId }, { $set: { revoked: true } }); }
   async function revokeRefresh(value: string) {
     verifiedTokenCache.clear();
     const [sid, secret, ...extra] = value.split(".");
     if (sid && secret && !extra.length) { const secretHash = digest(secret); await sessions.updateOne({ _id: sid, $or: [{ refreshHash: secretHash }, { previousHash: secretHash }] }, { $set: { revoked: true } }); }
   }
-  return { initialize, login, createSessionForAccount, verify, refresh, revoke, revokeRefresh, generateMagicLinkToken, verifyMagicLinkToken, redeemMagicLinkToken, generatePasswordResetToken, verifyPasswordResetToken };
+  return { initialize, login, createSessionForAccount, verify, switchApplication, refresh, revoke, revokeRefresh, generateMagicLinkToken, verifyMagicLinkToken, redeemMagicLinkToken, generatePasswordResetToken, verifyPasswordResetToken };
 }

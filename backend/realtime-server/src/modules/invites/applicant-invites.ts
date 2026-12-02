@@ -70,7 +70,8 @@ export function createApplicantInvites({ collection, transact, siteOrigin }: { c
     return invites.findOne({ tokenHash: { $eq: digest(raw), $type: "string" } }, { session });
   }
 
-  const hasApplied = async (email: string, session?: ClientSession) => Boolean(await applications.findOne({ email }, { session, projection: { _id: 1 } }));
+  /** Whether this person already applied: for the invite's role when it has one, otherwise for any role. */
+  const hasApplied = async (email: string, session?: ClientSession, programId?: unknown) => Boolean(await applications.findOne({ email, ...(typeof programId === "string" && programId ? { programId } : {}) }, { session, projection: { _id: 1 } }));
 
   /** One invite per recipient of a Custom email campaign, created with the campaign. Returns email → invite ID. */
   async function createForCampaign(recipients: { email: string; name?: string }[], { campaignId, expiresAt, createdBy, programId = "", programName = "" }: { campaignId: string; expiresAt: Date; createdBy: string; programId?: string; programName?: string }, session: ClientSession) {
@@ -100,7 +101,7 @@ export function createApplicantInvites({ collection, transact, siteOrigin }: { c
     const row = await invites.findOne({ _id: inviteId });
     const status = row ? inviteStatus(row, now.getTime()) : null;
     if (!row || (status !== "queued" && status !== "sent")) return null;
-    if (await hasApplied(String(row.email))) return null;
+    if (await hasApplied(String(row.email), undefined, row.programId)) return null;
     const raw = newToken();
     const updated = await invites.findOneAndUpdate(
       { _id: inviteId, usedAt: { $exists: false }, revokedAt: { $exists: false }, expiresAt: { $gt: now } },
@@ -118,18 +119,20 @@ export function createApplicantInvites({ collection, transact, siteOrigin }: { c
     const status = inviteStatus(row, now);
     if (status === "revoked" || status === "used") return { status };
     if (status === "expired") return { status, expiresAt: iso(row.expiresAt)! };
-    if (await hasApplied(String(row.email))) return { status: "used" };
+    if (await hasApplied(String(row.email), undefined, row.programId)) return { status: "used" };
     return { status: "valid", email: String(row.email), name: String(row.name || ""), expiresAt: iso(row.expiresAt)! };
   }
 
   /** Checks a token inside the application transaction. Throws unless it can be used by `email` right now. */
-  async function claim(raw: string, email: string, session: ClientSession) {
+  async function claim(raw: string, email: string, session: ClientSession, programId = "") {
     const row = await byToken(raw, session);
     if (!row) throw invalid();
     if (row.revokedAt) throw invalid("This invite link is no longer active.");
     if (row.usedAt) throw used();
     if (!(time(row.expiresAt) > Date.now())) throw expired();
     if (row.email !== email) throw invalid("This invite is for a different email address. Apply with the email the invitation was sent to.");
+    // An invite for one role opens that role only.
+    if (row.programId && programId && row.programId !== programId) throw invalid(`This invite is for ${row.programName || "another role"}. Choose that role to apply with it.`);
     return row;
   }
 

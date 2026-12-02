@@ -187,7 +187,8 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
         if (notice.status.startsWith("assessment-")) portalUrl = `${siteOrigin}/intern/portal/assignment`;
         if (notice.status.startsWith("handbook-")) portalUrl = `${siteOrigin}/intern/portal/handbook`;
         if (["selected", "direct-enrolled", "instant-offer"].includes(notice.status)) {
-          const app = await domain.findApplicationByEmail(notice.to);
+          // The application this notice is about, not just any application with this email.
+          const app = notice.applicationId ? await domain.collection("applications").findOne({ _id: notice.applicationId }, { projection: { _id: 1, status: 1 } }) : await domain.findApplicationByEmail(notice.to);
           const appId = app ? String(app._id) : "";
           if (!app || !["Selected", "Joined"].includes(String(app.status))) return { suppressed: true };
           const token = appId ? await auth.generateMagicLinkToken(notice.to, appId) : "";
@@ -476,6 +477,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
         if (url.pathname === AUTH_PATHS.logout && request.method === "POST") return await runtime.authRoutes.logout(request, origin);
         if (url.pathname === AUTH_PATHS.session && request.method === "GET") return await runtime.authRoutes.session(request, origin);
         if (url.pathname === AUTH_PATHS.changePassword && request.method === "POST") return await runtime.authRoutes.changePassword(request, origin);
+        if (url.pathname === AUTH_PATHS.switchApplication && request.method === "POST") return await runtime.authRoutes.switchApplication(request, origin);
         if (url.pathname === SITE_FEATURES_PATH && request.method === "GET") return sendJson({ ok: true, data: await runtime.siteFeatures.read() }, origin);
         // The application window for the website's site-wide "applications extended" bar.
         if (url.pathname === "/intern/public/window" && request.method === "GET") {

@@ -54,6 +54,7 @@ import { createEmailLog } from "../modules/email-log/email-log";
 import { mentorScope } from "../modules/access/mentor-scope";
 import { migrateLegacyPrograms, PROGRAM_ID, PROGRAM_NAME } from "../modules/programs/legacy-program-migration";
 import { createPrograms, roleStatus, roleTerms, type RoleStatus } from "../modules/programs/programs.service";
+import { accountApplicationIds } from "../shared/account-applications";
 import { createMedia } from "../modules/media/media.service";
 import { DEFAULT_ONBOARDING_LEAD_DAYS, normalizeLeadDays } from "../modules/programs/offer-policy.mjs";
 import { backfillBatches, INITIAL_BATCH } from "../modules/programs/batch-backfill";
@@ -62,8 +63,8 @@ import { FINAL_STATUSES, eraseApplicant, expiredApplicationIds } from "../module
 
 type Row = InternshipRow;
 const SNAPSHOT_APPLICATIONS = 100;
-const alreadyApplied = () => new DomainError("ALREADY_APPLIED", "An application already exists for this email address. Please refer to your original confirmation email. Portal access is available only after selection.");
-const publicAccount = (row: Row): Principal => ({ id: row._id, role: row.role, name: row.name, email: row.email, applicationId: row.applicationId ?? null, sessionVersion: row.sessionVersion ?? 1 });
+const alreadyApplied = (role = "") => new DomainError("ALREADY_APPLIED", role ? `You've already applied for ${role} with this email address. Please refer to your original confirmation email. Portal access is available only after selection. You can still apply for other roles.` : "An application already exists for this email address for this role. Please refer to your original confirmation email. Portal access is available only after selection.");
+const publicAccount = (row: Row): Principal => ({ id: row._id, role: row.role, name: row.name, email: row.email, applicationId: row.applicationId ?? null, ...(row.role === "intern" ? { applicationIds: accountApplicationIds(row) } : {}), sessionVersion: row.sessionVersion ?? 1 });
 const publicApplication = (row: Row, staff: boolean) => {
   const { _id, claimHash, claimExpiresAt, communicationFence, ...record } = row;
   if (!staff) { delete record.notes; delete record.internalNotes; delete record.batch; delete record.test; delete record.testSubmittedBy; delete record.inviteId; for (const field of [...BOOKMARK_FIELDS, ...AI_APPLICATION_FIELDS]) delete record[field]; }
@@ -120,7 +121,6 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       internshipRoles.initialize(),
       media.initialize(),
       users.createIndex({ email: 1 }, { unique: true }),
-      applications.createIndex({ email: 1 }, { unique: true }),
       applications.createIndex({ appliedOn: -1, _id: -1 }),
       applications.createIndex({ programId: 1, status: 1, appliedOn: -1 }),
       credentials.createIndex({ userId: 1 }, { unique: true }),
@@ -148,6 +148,9 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       // Retention counts from when a final decision was made; older rows start counting today.
       applications.updateMany({ status: { $in: FINAL_STATUSES }, statusChangedOn: { $exists: false } }, { $set: { statusChangedOn: new Date().toISOString() } }),
     ]);
+    // One application per person per role (it was one per person). The new index is built before the old one goes.
+    await applications.createIndex({ email: 1, programId: 1 }, { unique: true });
+    await applications.dropIndex("email_1").catch(() => undefined);
     await migrateLegacyPrograms(collection);
     // The original role gets its editable content and first revision (once).
     await internshipRoles.seed();
@@ -160,8 +163,9 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     if (writes.length) await applications.bulkWrite(writes as any, { ordered: false });
     if (!writes.length) return;
     // Test and real applications are never flagged as duplicates of each other.
-    const groups = await applications.aggregate([{ $match: { linkedinKey: { $type: "string", $ne: "" } } }, { $group: { _id: { key: "$linkedinKey", test: { $eq: ["$test", true] } }, ids: { $push: "$_id" }, count: { $sum: 1 } } }, { $match: { count: { $gt: 1, $lte: 6 } } }]).toArray();
-    for (const group of groups) for (const id of group.ids) await applications.updateOne({ _id: id }, { $set: { possibleDuplicates: group.ids.filter((other: string) => other !== id) } });
+    const groups = await applications.aggregate([{ $match: { linkedinKey: { $type: "string", $ne: "" } } }, { $group: { _id: { key: "$linkedinKey", test: { $eq: ["$test", true] } }, rows: { $push: { id: "$_id", email: "$email" } }, count: { $sum: 1 } } }, { $match: { count: { $gt: 1, $lte: 6 } } }]).toArray();
+    // A person's own applications to other roles (same email) aren't duplicates of each other.
+    for (const group of groups) for (const row of group.rows) await applications.updateOne({ _id: row.id }, { $set: { possibleDuplicates: group.rows.filter((other: any) => other.id !== row.id && other.email !== row.email).map((other: any) => other.id) } });
   }
   async function login(email: string, password: string): Promise<Principal | null> {
     const user = await users.findOne({ email: emailOf(email), disabled: { $ne: true } });
@@ -265,7 +269,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         const saved = await commands.findOne({ _id: commandId });
         if (saved && saved.fingerprint === fingerprint) return saved.result as T;
         if (saved) throw new DomainError("CONFLICT", "This request ID was used for a different operation.");
-        if ((input as any)?.method === "application.submit" && error.keyPattern?.email) throw alreadyApplied();
+        if (["application.submit", "application.submitTest"].includes((input as any)?.method) && error.keyPattern?.email) throw alreadyApplied();
         throw new DomainError("CONFLICT", "A record with these details already exists.");
       }
       throw error;
@@ -360,6 +364,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         };
       }
       const delivered = await activeHooks.sendApplicantStatus({
+        applicationId,
         to: str(schedule?.email||application.email),
         name: str(schedule?.name||application.name),
         programName: str(schedule?.program||application.program),
@@ -516,7 +521,10 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       if (actor.role === "intern") owner(actor, applicationId);
       const row = await applications.findOne({ _id: applicationId });
       if (!row) throw new DomainError("NOT_FOUND", "Application not found.");
-      return publicApplication(row, actor.role === "company");
+      if (actor.role !== "company") return publicApplication(row, false);
+      // Staff see the same person's applications to other roles.
+      const others = await applications.find({ email: row.email, _id: { $ne: row._id }, ...applicationScope(row.test === true ? "test" : "real") }, { projection: { program: 1, programId: 1, status: 1, appliedOn: 1 }, limit: 20 }).toArray();
+      return { ...publicApplication(row, true), otherApplications: others.map(other => ({ id: other._id, program: other.program, programId: other.programId, status: other.status, appliedOn: other.appliedOn })) };
     }
     if (method === "program.configure") {
       company(actor);
@@ -595,8 +603,12 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       }
       if (ownApplication) data.applications = [publicApplication(ownApplication, false)];
       if (actor?.role === "intern" && actor.applicationId) data.myTeam = await teams.myTeam(actor.applicationId);
+      // A person with applications to several roles can switch between them in the portal.
+      const myApplications = actor?.role === "intern" && (actor.applicationIds?.length || 0) > 1
+        ? (await applications.find({ _id: { $in: actor.applicationIds } }, { projection: { program: 1, programId: 1, status: 1, appliedOn: 1 } }).toArray()).map(row => ({ id: row._id, program: row.program, programId: row.programId, status: row.status, appliedOn: row.appliedOn, active: row._id === actor.applicationId }))
+        : [];
       data.githubIntegration = { enabled: githubAccess.enabled, ...(actor?.role === "company" ? { installUrl: githubAccess.installUrl } : {}) };
-      return { data, my: { application: actor?.role === "intern" ? data.applications[0] || null : null, intern: data.interns[0] || null, offer: data.offers[0] || null, interview: actor?.role === "intern" ? data.interviews[0] || null : null, onboarding: data.onboarding[0] || { applicationId: actor?.applicationId, status: "Not started", acknowledged: false }, projects: data.projects, tasks: data.tasks, submissions: data.submissions, certificates: data.certificates, messages: data.messages, notifications: data.notifications, resources: actor?.role === "intern" ? learning : [], hasPassword: await hasPasswordPromise, documentChecklist: actor?.role === "intern" ? (await publicData()).settings.onboardingDocuments : [] }, account: actor };
+      return { data, my: { applications: myApplications, application: actor?.role === "intern" ? data.applications[0] || null : null, intern: data.interns[0] || null, offer: data.offers[0] || null, interview: actor?.role === "intern" ? data.interviews[0] || null : null, onboarding: data.onboarding[0] || { applicationId: actor?.applicationId, status: "Not started", acknowledged: false }, projects: data.projects, tasks: data.tasks, submissions: data.submissions, certificates: data.certificates, messages: data.messages, notifications: data.notifications, resources: actor?.role === "intern" ? learning : [], hasPassword: await hasPasswordPromise, documentChecklist: actor?.role === "intern" ? (await publicData()).settings.onboardingDocuments : [] }, account: actor };
     }
     if (method === "application.submit" || method === "application.submitTest") {
       // A test application is the same submission, made by an admin from the
@@ -637,10 +649,10 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       const open = test || Boolean(inviteToken) || await intakeOpen();
       return transact(key, test ? actor : null, { method, params }, async session => {
         if (!open) throw new DomainError("CLOSED", "Internship applications are currently closed.");
-        const invite = inviteToken ? await invites.claim(inviteToken, email, session) : null;
-        const existing = await applications.findOne({ email }, { session });
-        if (existing) throw alreadyApplied();
+        const invite = inviteToken ? await invites.claim(inviteToken, email, session, programId) : null;
         const program = await programs.findOne({ _id: programId }, { session });
+        // One application per person for each role; they can still apply for other roles.
+        if (await applications.findOne({ email, programId }, { session, projection: { _id: 1 } })) throw alreadyApplied(String(program?.name || ""));
         const config = await settings.findOne({ _id: "program" }, { session });
         const file = await files.findOne({ _id: fileId, kind: "resume", status: "ready", accessTokenHash: digest(fileToken), applicationId: { $exists: false } }, { session });
         if (!program) throw test ? new DomainError("INVALID_REQUEST", "Choose an internship track.") : new DomainError("CLOSED", "This internship track is not accepting applications.");
@@ -662,7 +674,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
           row.linkedinKey = profileKey;
           // `$type` matches the partial index filter, so this lookup uses the index instead of scanning.
           // Test and real applications are never linked as duplicates of each other.
-          const matches = (await applications.find({ linkedinKey: { $eq: profileKey, $type: "string" }, ...applicationScope(test ? "test" : "real") }, { session, projection: { _id: 1 }, limit: 5 }).toArray()).map(match => String(match._id));
+          // The same person's applications to other roles aren't duplicates.
+          const matches = (await applications.find({ linkedinKey: { $eq: profileKey, $type: "string" }, email: { $ne: email }, ...applicationScope(test ? "test" : "real") }, { session, projection: { _id: 1 }, limit: 5 }).toArray()).map(match => String(match._id));
           if (matches.length) {
             row.possibleDuplicates = matches;
             await applications.updateMany({ _id: { $in: matches } }, { $addToSet: { possibleDuplicates: applicationId } } as any, { session });
@@ -846,7 +859,16 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       return transact(key, actor, { method, applicationId, passwordDigest: digest(password) }, async session => {
         const app = await applications.findOne({ _id: applicationId }, { session });
         if (!app) throw new DomainError("NOT_FOUND", "Application not found.");
-        if (app.accountId || await users.findOne({ email: app.email }, { session })) throw new DomainError("CONFLICT", "This applicant already has an account.");
+        if (app.accountId) throw new DomainError("CONFLICT", "This applicant already has an account.");
+        // The same person applied for another role and already has an account: this application joins it.
+        const existingAccount = await users.findOne({ email: app.email }, { session });
+        if (existingAccount) {
+          if (existingAccount.role !== "intern" || existingAccount.disabled === true) throw new DomainError("CONFLICT", "This email already belongs to another account.");
+          await users.updateOne({ _id: existingAccount._id }, { $addToSet: { applicationIds: { $each: [...accountApplicationIds(existingAccount), applicationId] } } } as any, { session });
+          await applications.updateOne({ _id: applicationId, accountId: { $exists: false } }, { $set: { accountId: existingAccount._id }, $inc: { version: 1 } }, { session });
+          await events.insertOne({ _id: id("EVT"), type: "account.linkedByStaff", applicationIds: [applicationId], createdAt: new Date() }, { session });
+          return { ...publicAccount({ ...existingAccount, applicationIds: [...accountApplicationIds(existingAccount), applicationId] }), linked: true };
+        }
         const user: Row = { _id: id("ACC"), role: "intern", name: app.name, email: app.email, applicationId, sessionVersion: 1, createdAt: new Date(), createdByStaff: actor!.id };
         await users.insertOne(user, { session });
         await credentials.insertOne({ _id: user._id, userId: user._id, passwordHash, createdAt: new Date() }, { session });
@@ -919,18 +941,24 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     // Magic links only ever sign in intern accounts. Any other account sharing
     // this email (staff, or a disabled row) must use its own password sign-in.
     const linked = async (): Promise<Principal | null> => {
-      const rows = await users.find({ $or: [{ applicationId }, { email: normalized }] }).toArray();
+      const rows = await users.find({ $or: [{ applicationId }, { applicationIds: applicationId }, { email: normalized }] }).toArray();
       if (!rows.length) return null;
       const existing = rows.length === 1 ? rows[0] : null;
       if (rows.some(row => row.role === "company")) throw new DomainError("CONFLICT", "This application uses an email address that already belongs to a staff account. A staff account cannot also be an intern account. Use a separate applicant email, or contact intern.support@olentratechnologies.com to correct the application email.");
       if (!existing || existing.role !== "intern" || existing.disabled === true) throw refused();
-      if (existing.applicationId && existing.applicationId !== applicationId) throw refused();
-      if (!existing.applicationId) {
-        await users.updateOne({ _id: existing._id, role: "intern", applicationId: null }, { $set: { applicationId } });
-        existing.applicationId = applicationId;
+      const held = accountApplicationIds(existing);
+      if (!held.includes(applicationId)) {
+        // The person's application to another role: the link proves they own this email, and the
+        // application is theirs (same email), so it joins their one account.
+        if (emailOf(String(existing.email || "")) !== normalized) throw refused();
+        await users.updateOne({ _id: existing._id, role: "intern" }, { $addToSet: { applicationIds: { $each: [...held, applicationId] } }, ...(existing.applicationId ? {} : { $set: { applicationId } }) } as any);
+        existing.applicationIds = [...held, applicationId];
+        if (!existing.applicationId) existing.applicationId = applicationId;
       }
       await applications.updateOne({ _id: applicationId, accountId: { $exists: false } }, { $set: { accountId: existing._id } });
-      return (await resolveAccount(existing)) || publicAccount(existing);
+      // This sign-in works on the application its link was for.
+      const resolved = (await resolveAccount(existing)) || publicAccount(existing);
+      return { ...resolved, applicationId };
     };
     const current = await linked();
     if (current) return current;
@@ -1095,8 +1123,14 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       } else throw new Error(`Unknown outbox type ${String(row.type)}`);
     }, limit, (row, outcome, error) => emailLog.recordOutbox(row, outcome, error));
   }
+  /**
+   * The application to sign someone in with when only their email is known: the one furthest along
+   * (Joined, then Selected), newest first. One person can have an application for each role.
+   */
   async function findApplicationByEmail(email: string): Promise<Row | null> {
-    return applications.findOne({ email: emailOf(email) });
+    const rows = await applications.find({ email: emailOf(email) }, { projection: { _id: 1, status: 1, appliedOn: 1, email: 1, name: 1 } }).limit(50).toArray();
+    const rank = (row: Row) => row.status === "Joined" ? 0 : row.status === "Selected" ? 1 : 2;
+    return rows.sort((a, b) => rank(a) - rank(b) || String(b.appliedOn || "").localeCompare(String(a.appliedOn || "")))[0] || null;
   }
   async function findUserByEmail(email: string): Promise<Row | null> {
     return users.findOne({ email: emailOf(email), disabled: { $ne: true } });

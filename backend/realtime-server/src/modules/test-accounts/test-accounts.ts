@@ -1,4 +1,5 @@
 import type { ClientSession, Collection, Document } from "mongodb";
+import { accountApplicationIds } from "../../shared/account-applications";
 import { DomainError } from "../../shared/errors";
 import type { Principal } from "../../shared/principal";
 import type { TestDirectory } from "../../shared/test-scope";
@@ -79,12 +80,12 @@ export function createTestAccounts({ collection, transact, tests, portalLink, re
       acks.find({ applicationId: { $in: ids } }, { projection: { applicationId: 1 } }).toArray(),
       registrations.find({ applicationId: { $in: ids } }, { projection: { applicationId: 1, status: 1, coveredFrom: 1, coveredTo: 1 } }).toArray(),
       certificates.find({ applicationId: { $in: ids } }, { projection: { applicationId: 1, certificateNumber: 1 } }).toArray(),
-      accounts.find({ applicationId: { $in: ids }, role: "intern" }, { projection: { applicationId: 1 } }).toArray(),
+      accounts.find({ $or: [{ applicationId: { $in: ids } }, { applicationIds: { $in: ids } }], role: "intern" }, { projection: { applicationId: 1, applicationIds: 1 } }).toArray(),
       accounts.find({ _id: { $in: [...new Set(rows.map(row => text(row.testSubmittedBy)).filter(Boolean))] } }, { projection: { name: 1 } }).toArray(),
     ]);
     const offerBy = latestBy(offerRows), internBy = latestBy(internRows), formBy = latestBy(forms), interviewBy = latestBy(interviewRows), assessmentBy = latestBy(assessmentRows);
     const regBy = latestBy(regRows), certBy = latestBy(certRows), staffBy = new Map(staff.map(row => [row._id, String(row.name || "")]));
-    const acked = new Set(ackRows.map(row => String(row.applicationId))), withAccount = new Set(accountRows.map(row => String(row.applicationId)));
+    const acked = new Set(ackRows.map(row => String(row.applicationId))), withAccount = new Set(accountRows.flatMap(row => accountApplicationIds(row)));
     const items = rows.map(application => {
       const id = application._id, offer = offerBy.get(id), intern = internBy.get(id), assessment = assessmentBy.get(id), reg = regBy.get(id);
       return {

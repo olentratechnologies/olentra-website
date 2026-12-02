@@ -97,7 +97,9 @@ function buildQuestions({ duration, tracks }) {
     {
       id: "multiple",
       question: "Can I submit more than one application?",
-      answer: "You can submit one application per email address for each intake. You can follow it, and any next steps, from your candidate portal.",
+      answer: tracks.length > 1
+        ? "You can apply once for each internship role in an intake, using the same email address. Each application is reviewed on its own, and if you're selected you follow them all from one candidate portal."
+        : "You can submit one application per email address for each intake. You can follow it, and any next steps, from your candidate portal.",
     },
   ];
 }

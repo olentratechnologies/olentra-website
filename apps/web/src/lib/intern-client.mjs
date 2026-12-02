@@ -74,6 +74,13 @@ export async function internAuth(action, input, options = {}) {
     throw error;
   } finally { clearTimeout(timer); }
 }
+/** Moves this sign-in to another of the intern's applications (one person can apply to several roles). */
+export async function switchInternApplication(applicationId) {
+  const response = await fetch(`${endpoint()}/intern/auth/switch-application`, { method: "POST", credentials: "omit", headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken || ""}` }, body: JSON.stringify({ applicationId }) });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result?.ok) throw apiError(result?.error);
+  return result.data;
+}
 export async function refreshInternSession() {
   if (hasPendingLogout()) throw apiError({ code: "UNAUTHENTICATED", message: "You are signed out." });
   if (!refreshing) refreshing = internAuth("refresh", undefined, { refreshRequestId: currentRefreshAttempt() }).then(value => { clearRefreshAttempt(); return value; }).catch(error => { if (error.code === "UNAUTHENTICATED") clearRefreshAttempt(); throw error; }).finally(() => { refreshing = null; });
@@ -241,6 +248,7 @@ export class InternClient {
       throw error;
     }
   }
-  async authenticate() { if (this.publicOnly) return null; await this.connect(); const token=accessToken; if(this.authenticatedToken===token)return this.authenticatedAccount; const account=await this.send("auth.authenticate", { token }); this.authenticatedToken=token; this.authenticatedAccount=account; return account; }
+  /** `force`: authenticate again with the same token, e.g. after the sign-in moved to another application. */
+  async authenticate(force = false) { if (this.publicOnly) return null; await this.connect(); const token=accessToken; if(!force&&this.authenticatedToken===token)return this.authenticatedAccount; const account=await this.send("auth.authenticate", { token }); this.authenticatedToken=token; this.authenticatedAccount=account; return account; }
   close() { this.closed = true; this.retryKeys.clear(); clearTimeout(this.retryTimer); this.socket?.close(); }
 }

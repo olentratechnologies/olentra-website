@@ -6,6 +6,8 @@ export function internQueryScope(account, testMode = false) {
     account.id,
     account.role,
     account.sessionVersion,
+    // An intern's cached results belong to the application they're working on.
+    account.applicationId || null,
     account.staffRole,
     [...(account.permissions || [])].sort(),
     ...(testMode ? ["test"] : []),

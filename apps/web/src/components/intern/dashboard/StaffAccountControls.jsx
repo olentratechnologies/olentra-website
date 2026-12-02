@@ -20,7 +20,7 @@ export default function StaffAccountControls({ application, commands, notify }) 
       if (!result.ok) { setError(result.error); return; }
       setPassword("");
       await commands.getApplication(application.id);
-      notify("Account created. Share the password securely with the applicant.");
+      notify(result.data?.linked ? "This person already had an account (from another role); the application was added to it. They sign in with their existing password." : "Account created. Share the password securely with the applicant.");
     } catch {
       setError("Could not create the account. Please try again.");
     } finally { setBusy(false); }

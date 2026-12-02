@@ -19,6 +19,7 @@ export const AUTH_PATHS = {
   logout: "/intern/auth/logout",
   session: "/intern/auth/session",
   changePassword: "/intern/auth/change-password",
+  switchApplication: "/intern/auth/switch-application",
 } as const;
 
 export const isAuthPath = (pathname: string) => pathname.startsWith("/intern/auth/");
@@ -136,6 +137,15 @@ export function createAuthRoutes({ auth, domain, mailer, siteOrigin, workspaceOr
     /** Current principal for a bearer access token, checked against the database. */
     async session(request: Request, origin: string | null) {
       const { account } = await requireBearer(request);
+      return sendJson({ ok: true, data: { account } }, origin);
+    },
+
+    /** Moves this sign-in to another of the intern's applications (one person can apply to several roles). */
+    async switchApplication(request: Request, origin: string | null) {
+      const token = bearerToken(request);
+      if (!token) throw new DomainError("UNAUTHENTICATED", "Sign in again.");
+      const input = await request.json().catch(() => ({})) as { applicationId?: string };
+      const account = await auth.switchApplication(token, String(input.applicationId || ""));
       return sendJson({ ok: true, data: { account } }, origin);
     },
 

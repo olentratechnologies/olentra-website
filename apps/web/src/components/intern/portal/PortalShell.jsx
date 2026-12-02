@@ -105,7 +105,18 @@ export default function PortalShell({ children }) {
     notify,
     toast,
     dismissToast,
+    switchApplication,
   } = useInternship();
+  // A person who applied for several roles works on one application at a time.
+  const myApplications = my?.applications || [];
+  const activeApplication = myApplications.find((item) => item.active);
+  async function openApplication(id) {
+    const result = await switchApplication(id);
+    if (!result.ok) { notify(result.error || "Couldn’t open that application."); return; }
+    const item = myApplications.find((entry) => entry.id === id);
+    notify(`Showing your ${item?.program || "other"} application.`);
+    navigate("/intern/portal");
+  }
   const pathname = usePathname();
   const router = useRouter();
   // The Day-1 Assignment link only shows once one has been sent.
@@ -348,7 +359,7 @@ export default function PortalShell({ children }) {
                   <span className={dashboardStyles.profileAvatar}>{initials}</span>
                   <span className={dashboardStyles.profileText}>
                     <strong>{account?.name}</strong>
-                    <span>Intern</span>
+                    <span>{activeApplication?.program || "Intern"}</span>
                   </span>
                   <ChevronDown size={16} />
                 </button>
@@ -364,6 +375,19 @@ export default function PortalShell({ children }) {
                     <br />
                     <strong>{account?.email}</strong>
                   </p>
+                  {myApplications.length > 1 && (
+                    <div className={styles.applicationSwitch} role="group" aria-label="Your applications">
+                      <small>Your applications</small>
+                      {myApplications.map((item) => (
+                        <Popover.Close asChild key={item.id}>
+                          <button type="button" aria-current={item.active ? "true" : undefined} disabled={item.active} onClick={() => void openApplication(item.id)}>
+                            <span><strong>{item.program}</strong><em>{item.status}</em></span>
+                            {item.active && <Check size={15} aria-label="Showing now" />}
+                          </button>
+                        </Popover.Close>
+                      ))}
+                    </div>
+                  )}
                   <Popover.Close asChild>
                     <Link href="/intern/portal/profile" onNavigate={(event) => { event.preventDefault(); navigate("/intern/portal/profile"); }}>
                       <UserRound size={16} /> My profile

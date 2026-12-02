@@ -9,7 +9,8 @@ function fixture(existing?: any, race = false) {
   const collection = (name: string) => ({
     collectionName: name,
     findOne: async (filter: any) => {
-      if (name === "test_applications") return application || null;
+      // Applications are unique per email and role.
+      if (name === "test_applications") return application && (!filter?.programId || filter.programId === application.programId) ? application : null;
       if (name === "test_commands") return commandRecords.get(filter._id) || null;
       if (name === "test_programs") return { _id: "software-engineer", enabled: true, fee: 0, stipend: 0, name: "Software Engineer Intern" };
       if (name === "test_settings") return { programEnabled: true, compensationMode: "both", applicationAlerts: false };
@@ -31,11 +32,11 @@ function fixture(existing?: any, race = false) {
   return { domain, writes, emails, getApplication: () => application };
 }
 
-test("the same normalized email cannot apply again, regardless of status or chosen track", async () => {
+test("the same normalized email cannot apply again for the same role, regardless of status", async () => {
   for (const status of ["Applied", "Under Review", "Shortlisted", "Selected", "Joined", "Rejected", "Declined", "Withdrawn"]) {
     const original = { _id: "OL-existing", email: "candidate@example.test", programId: "software-engineer", status };
     const f = fixture(original);
-    await expect(f.domain.execute("application.submit", payload, null, "repeat-application-request")).rejects.toMatchObject({ code: "ALREADY_APPLIED", message: expect.stringContaining("application already exists") });
+    await expect(f.domain.execute("application.submit", payload, null, "repeat-application-request")).rejects.toMatchObject({ code: "ALREADY_APPLIED", message: expect.stringContaining("already applied for Software Engineer Intern") });
     expect(f.writes).toEqual([]);
     expect(f.emails).toHaveLength(0);
     expect(f.getApplication()).toBe(original);
@@ -58,4 +59,11 @@ test("a concurrent duplicate email insert returns the same already-applied error
   const f = fixture(undefined, true);
   await expect(f.domain.execute("application.submit", payload, null, "racing-application-request")).rejects.toMatchObject({ code: "ALREADY_APPLIED" });
   expect(f.emails).toHaveLength(0);
+});
+
+test("the same person can apply for a different role", async () => {
+  const f = fixture({ _id: "OL-existing", email: "candidate@example.test", programId: "sales-intern", status: "Applied" });
+  const result = await f.domain.execute("application.submit", payload, null, "second-role-application");
+  expect(result.received).toBe(true);
+  expect(f.getApplication()).toMatchObject({ email: "candidate@example.test", programId: "software-engineer" });
 });

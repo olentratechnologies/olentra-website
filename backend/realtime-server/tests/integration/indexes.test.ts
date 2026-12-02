@@ -78,5 +78,6 @@ test("every lookup in an application submit is index-backed", async () => {
   expect(byIndexOrId(await domain.collection("files").find({ _id: randomUUID(), kind: "resume", status: "ready" }).limit(1).explain())).toBe(true);
   expect(byIndexOrId(await domain.collection("programs").find({ _id: "software-engineer" }).limit(1).explain())).toBe(true);
   const names = (await applications.indexes()).map(index => index.name);
-  expect(names).toEqual(expect.arrayContaining(["email_1", "linkedinKey_1"]));
+  // One application per person per role: email lookups use the (email, programId) index.
+  expect(names).toEqual(expect.arrayContaining(["email_1_programId_1", "linkedinKey_1"]));
 });

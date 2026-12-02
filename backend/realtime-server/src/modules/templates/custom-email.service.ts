@@ -127,7 +127,8 @@ export function createCustomEmails({ collection, transact, outbox, invites }: {
       const skipped: string[] = [];
       if (invite) {
         // People who already applied don't need an invite.
-        const applied = await collection("applications").find({ email: { $in: [...sendTo.keys()] } }, { session, projection: { email: 1 } }).toArray();
+        // For a role's invitation, only people who applied for that role (they may apply for others).
+        const applied = await collection("applications").find({ email: { $in: [...sendTo.keys()] }, ...(role ? { programId } : {}) }, { session, projection: { email: 1 } }).toArray();
         for (const { email } of applied) if (sendTo.delete(String(email))) skipped.push(String(email));
         if (!sendTo.size) throw new DomainError("INVALID_REQUEST", "Everyone on this list has already applied, so no invites were sent.");
       }

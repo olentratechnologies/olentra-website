@@ -1,4 +1,5 @@
 import { GridFSBucket, type ClientSession, type Collection, type Db, type MongoClient } from "mongodb";
+import { accountApplicationIds } from "../../shared/account-applications";
 import { DomainError } from "../../shared/errors";
 
 type Row = Record<string, any> & { _id: any };
@@ -33,7 +34,18 @@ export async function eraseApplicant({ db, client, prefix, applicationId, before
       if (testAccount && application.test !== true) throw new DomainError("FORBIDDEN", "Only test accounts can be deleted this way.");
       if (!testAccount && await c("interns").findOne({ applicationId, status: "Active" }, opts)) throw new DomainError("CONFLICT", "End this internship before erasing the applicant's data.");
       const email = String(application.email || "").toLowerCase();
-      const accountIds = (await c("accounts").find({ applicationId, role: "intern" }, { ...opts, projection: { _id: 1 } }).toArray()).map(row => row._id);
+      // An account goes with its last application. A person with applications to other roles
+      // keeps their account; this application is just taken off it.
+      const holders = await c("accounts").find({ role: "intern", $or: [{ applicationId }, { applicationIds: applicationId }] }, { ...opts, projection: { _id: 1, applicationId: 1, applicationIds: 1 } }).toArray();
+      const remainingOf = (row: Row) => accountApplicationIds(row).filter(id => id !== applicationId);
+      const accountIds = holders.filter(row => !remainingOf(row).length).map(row => row._id);
+      const keptAccounts = holders.filter(row => remainingOf(row).length);
+      for (const row of keptAccounts) {
+        const remaining = remainingOf(row);
+        await c("accounts").updateOne({ _id: row._id }, { $set: { applicationIds: remaining, applicationId: row.applicationId === applicationId ? remaining[0] : row.applicationId } }, opts);
+        // Sign-ins that were working on this application move back to the account's main one.
+        await c("sessions").updateMany({ userId: row._id, applicationId }, { $unset: { applicationId: "" } }, opts);
+      }
       const internIds = (await c("interns").find({ applicationId }, { ...opts, projection: { _id: 1 } }).toArray()).map(row => row._id);
       const uploads = await c("files").find({ $or: [{ applicationId }, { ownerApplicationId: applicationId }] }, { ...opts, projection: { gridId: 1, storage: 1 } }).toArray();
       gridIds = uploads.map(row => row.gridId).filter(Boolean);
@@ -48,7 +60,8 @@ export async function eraseApplicant({ db, client, prefix, applicationId, before
       // OCI bytes are deleted by the durable cleanup worker after commit.
       await c("files").updateMany({ _id: { $in: uploads.filter(row => row.storage === "oci").map(row => row._id) } }, { $set: { status: "deleting" }, $unset: { applicationId: "", ownerApplicationId: "", accessTokenHash: "", name: "", type: "", size: "" } }, opts);
       await wipe("files", { _id: { $in: uploads.filter(row => row.storage !== "oci").map(row => row._id) } });
-      await wipe("outbox", { $or: [{ "payload.applicationId": applicationId }, ...(email ? [{ "payload.to": email }] : [])] });
+      // Emails queued to the address go too, unless the person still has another application (then only this one's).
+      await wipe("outbox", { $or: [{ "payload.applicationId": applicationId }, ...(email && !keptAccounts.length ? [{ "payload.to": email }] : [])] });
       await wipe("events", { applicationIds: applicationId });
       // Saved request results (kept a week for safe retries) can echo the application.
       await wipe("commands", { $or: [{ "result.id": applicationId }, { "result.applicationId": applicationId }] });

@@ -57,3 +57,10 @@ test("images are made at standard widths, never enlarged", async () => {
   assert.equal(image.srcSet, "https://ws.example.test/intern/media/MED-1/480?exp=1&sig=x 480w, https://ws.example.test/intern/media/MED-1/960 960w");
   assert.equal(mediaImage(null), null);
 });
+
+test("an intern's cached results are kept apart per application they're working on", async () => {
+  const { internQueryScope } = await import("../src/lib/intern-query-scope.mjs");
+  const intern = { id: "ACC-1", role: "intern", sessionVersion: 1 };
+  assert.notEqual(internQueryScope({ ...intern, applicationId: "OL-sales" }), internQueryScope({ ...intern, applicationId: "OL-engineering" }));
+  assert.equal(internQueryScope({ ...intern, applicationId: "OL-sales" }), internQueryScope({ ...intern, applicationId: "OL-sales" }));
+});

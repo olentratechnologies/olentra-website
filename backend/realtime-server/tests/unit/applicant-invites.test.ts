@@ -195,3 +195,28 @@ test("generated links refuse people who applied, bad input, revoked invites and 
   // Once revoked, a fresh invite for the same person is allowed.
   expect((await domain.execute("invite.create", { email: "ok@example.test", inviteDays: 7 }, admin, key())).invite.status).toBe("sent");
 });
+
+test("an invite for one role names it, opens only that role, and isn't spent by an application to another role", async () => {
+  const store = createMemoryDb({ test_applications: ["email"] });
+  store.seed("test_programs", [
+    { _id: "software-engineer", name: "Software Engineer Intern", status: "published", enabled: false, fee: 0, stipend: 0 },
+    { _id: "sales-intern", name: "Sales Intern", status: "published", enabled: false, fee: 0, stipend: 0 },
+  ]);
+  store.seed("test_settings", [{ _id: "program", programEnabled: false, compensationMode: "both", applicationAlerts: false }]);
+  store.seed("test_files", [{ _id: "resume", kind: "resume", status: "ready", accessTokenHash: digest("resume-token") }]);
+  store.seed("test_accounts", [{ _id: "admin", role: "company", staffRole: "admin", sessionVersion: 1, email: "admin@example.test", name: "Admin" }]);
+  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", intakeOpen: async () => false, github: null });
+  const delivered: any[] = [];
+  domain.setHooks({ sendApplicationInvite: async notice => { delivered.push(notice); }, sendCustomEmail: async () => {} });
+  await domain.execute("customEmail.send", { recipients: [{ email: "invitee@example.test", name: "Ira" }], format: "invite", inviteDays: 7, programId: "sales-intern" }, admin, key());
+  await domain.processOutbox();
+  expect(delivered[0]).toMatchObject({ to: "invitee@example.test", programId: "sales-intern", programName: "Sales Intern" });
+  const token = delivered[0].token;
+  // The invite is for Sales: using it for another role is refused.
+  await expect(domain.execute("application.submit", { ...application(), inviteToken: token }, null, key())).rejects.toThrow("Sales Intern");
+  expect(await domain.execute("invite.check", { token }, null, "")).toMatchObject({ status: "valid" });
+  const received = await domain.execute("application.submit", { ...application({ programId: "sales-intern" }), inviteToken: token }, null, key());
+  expect(received.received).toBe(true);
+  // An unknown or unpublished role can't be invited for.
+  await expect(domain.execute("customEmail.send", { recipients: ["x@example.test"], format: "invite", inviteDays: 7, programId: "ghost" }, admin, key())).rejects.toThrow("published");
+});

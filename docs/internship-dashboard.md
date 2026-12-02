@@ -193,6 +193,35 @@ The original Software Engineer Intern content is seeded once from
   The application deadline stays shared; close one role early with its
   Accepting applications switch.
 
+### One application per role
+
+- **Applications.** A person can apply once for each role with the same email.
+  Applications are unique on `{email, programId}`; the old `email_1` index is
+  dropped at startup once the new one exists.
+  - The "already applied" message names the role.
+  - Duplicate detection (same LinkedIn) ignores the person's own applications
+    to other roles.
+  - Staff see the person's other applications on the applicant page.
+- **One account per person.** An intern account holds all of their
+  applications (`applicationIds`, with `applicationId` as the main one).
+  - A sign-in link for a second role adds that application to the existing
+    account.
+  - "Create account" for a person who already has one links the application
+    instead.
+  - Each sign-in session works on one application (`sessions.applicationId`).
+    `POST /intern/auth/switch-application` moves it, and the portal's profile
+    menu lists the person's applications.
+  - Selection emails sign in to the application they are about.
+- **Invites.** A campaign for one role skips only people who applied for that
+  role. Its link can't be used for another role.
+- **Erasure.** Erasing an application removes the account only with its last
+  application. Otherwise the application is taken off the account, and queued
+  emails go only for that application.
+- **Rolling back below this change:** after anyone has applied for two roles,
+  older code can't recreate the unique `email_1` index, and the service won't
+  start. Drop that index line, or remove the second applications, before
+  rolling back.
+
 ## Careers images
 
 The **Media library** tab under Internship roles holds role cover images and
