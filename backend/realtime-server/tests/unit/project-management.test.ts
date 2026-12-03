@@ -410,3 +410,78 @@ test("from an intern's page, links are only for that intern and shared links can
   await remove(mine.id, "intern1");
   expect(project().links.map((link: any) => link.id)).toEqual([shared.id]);
 });
+
+test("one repository can have many interns, each added and removed on their own", async () => {
+  const { lifecycle, project, writes } = fixture(["intern1", "intern2", "intern3"]);
+  const members = (change: any, actor: Principal = manager) => lifecycle.execute("project.link.members", { projectId: "p1", linkId: link.id, ...change }, actor, "members") as Promise<any>;
+  const { link }: any = await lifecycle.execute("project.link.save", { projectId: "p1", link: { ...repo, members: ["intern1"] } }, admin, "add");
+  await lifecycle.execute("project.link.overrides", { projectId: "p1", linkId: link.id, applicationIds: ["intern1"], change: { role: "pull", until: addDays(civilToday(), 10) } }, admin, "o");
+
+  // Adding intern2 with their own role leaves intern1's role and end date as they were.
+  const added = await members({ add: ["intern2"], role: "triage" });
+  expect(added.link.members).toEqual(["intern1", "intern2"]);
+  expect(added.link.overrides.intern2).toMatchObject({ role: "triage" });
+  expect(added.link.overrides.intern1).toMatchObject({ role: "pull", until: addDays(civilToday(), 10) });
+  expect(added.affectedApplications).toEqual(["intern2"]);
+  // Adding with the repository's default role needs no override; adding someone twice changes nothing.
+  const again = await members({ add: ["intern3", "intern2"], role: "push" });
+  expect(again.link.members).toEqual(["intern1", "intern2", "intern3"]);
+  expect(again.link.overrides.intern3).toBeUndefined();
+  expect(again.link.overrides.intern2).toBeUndefined();
+
+  // Removing intern1 removes only their access records and settings.
+  project().links[0] = { ...project().links[0], access: { intern1: { status: "granted" }, intern3: { status: "invited" } } };
+  const removed = await members({ remove: ["intern1"] });
+  expect(removed.link.members).toEqual(["intern2", "intern3"]);
+  expect(removed.link.overrides.intern1).toBeUndefined();
+  expect(Object.keys(removed.link.access)).toEqual(["intern3"]);
+  // Removing the last interns turns the link staff-only instead of opening it to everyone.
+  const emptied = await members({ remove: ["intern2", "intern3"] });
+  expect(emptied.link).toMatchObject({ visibleToInterns: false });
+  expect(emptied.link.members).toBeUndefined();
+  // A staff-only link can be shared with interns again.
+  const shared = await members({ add: ["intern3"] });
+  expect(shared.link).toMatchObject({ visibleToInterns: true, members: ["intern3"] });
+  expect(writes.filter(w => w.name === "staff_audit" && w.row.action === "project.link.members").map(w => w.row.detail)).toEqual([
+    { linkId: link.id, label: "API repository", kind: "repository", added: ["intern2"], role: "triage" },
+    { linkId: link.id, label: "API repository", kind: "repository", added: ["intern3", "intern2"], role: "push" },
+    { linkId: link.id, label: "API repository", kind: "repository", removed: ["intern1"] },
+    { linkId: link.id, label: "API repository", kind: "repository", removed: ["intern2", "intern3"] },
+    { linkId: link.id, label: "API repository", kind: "repository", added: ["intern3"] },
+  ]);
+});
+
+test("removing one intern from a link for the whole team keeps it for everyone else", async () => {
+  const { lifecycle } = fixture(["intern1", "intern2", "intern3"]);
+  const { link }: any = await lifecycle.execute("project.link.save", { projectId: "p1", link: { kind: "docs", label: "Notes", url: "https://docs.example.test" } }, admin, "add");
+  expect(link.members).toBeUndefined();
+  const result: any = await lifecycle.execute("project.link.members", { projectId: "p1", linkId: link.id, remove: ["intern2"] }, manager, "remove");
+  expect(result.link.members).toEqual(["intern1", "intern3"]);
+  expect(result.affectedApplications).toEqual(["intern2"]);
+});
+
+test("adding interns to a link is checked like any other access change", async () => {
+  const { lifecycle, project } = fixture(["intern1", "intern2"]);
+  const { link }: any = await lifecycle.execute("project.link.save", { projectId: "p1", link: { ...repo, members: ["intern1"] } }, admin, "add");
+  const docs: any = await lifecycle.execute("project.link.save", { projectId: "p1", link: { kind: "docs", label: "Notes", url: "https://docs.example.test", members: ["intern1"] } }, admin, "docs");
+  const members = (change: any, actor: Principal = manager, linkId = link.id) => lifecycle.execute("project.link.members", { projectId: "p1", linkId, ...change }, actor, "members");
+  await expect(members({})).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  await expect(members({ add: ["intern9"] })).rejects.toMatchObject({ code: "CONFLICT" });
+  await expect(members({ add: ["bad id!"] })).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  await expect(members({ add: ["intern2"], remove: ["intern2"] })).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  await expect(members({ add: ["intern2"], role: "owner" })).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  // Maintain and Admin still need an internship admin.
+  await expect(members({ add: ["intern2"], role: "admin" })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  expect(((await members({ add: ["intern2"], role: "admin" }, admin)) as any).link.overrides.intern2).toMatchObject({ role: "admin" });
+  // Docs links take interns but no access level.
+  await expect(members({ add: ["intern2"], role: "pull" }, manager, docs.link.id)).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  expect(((await members({ add: ["intern2"] }, manager, docs.link.id)) as any).link.members).toEqual(["intern1", "intern2"]);
+  // Personal-account repositories only give Write, so a new intern can't get another role there.
+  project().links[0] = { ...project().links[0], github: { installed: true, ownerType: "User" } };
+  await lifecycle.execute("project.link.members", { projectId: "p1", linkId: link.id, remove: ["intern2"] }, admin, "remove");
+  await expect(members({ add: ["intern2"], role: "pull" })).rejects.toMatchObject({ code: "INVALID_REQUEST", message: expect.stringContaining("organization") });
+  await expect(members({ add: ["intern2"] }, intern("intern1"))).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(lifecycle.execute("project.link.members", { projectId: "p1", linkId: "LNK-missing", add: ["intern2"] }, admin, "gone")).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(() => authorizeStaff("project.link.members", {}, manager)).not.toThrow();
+  expect(() => authorizeStaff("project.link.members", {}, { ...admin, staffRole: "viewer", permissions: ["projects.read"] })).toThrow();
+});

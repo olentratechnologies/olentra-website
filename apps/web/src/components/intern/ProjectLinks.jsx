@@ -7,7 +7,8 @@ import { useInternship } from "./InternshipProvider";
 import { RepositoryAccessPanel } from "./RepositoryAccessPanel";
 import { GITHUB_RETURN_KEY, repositoryAccess, safeReturnPath } from "@/lib/intern/repository-access.mjs";
 import { DEFAULT_ROLE, REPOSITORY_ROLES, formatAccessDate, roleOf } from "@/lib/intern/repository-roles.mjs";
-import { linkIsForIntern, linkIsOnlyFor } from "@/lib/intern/project-membership.mjs";
+import { linkAudienceSize, linkIsForIntern, linkIsOnlyFor, linksNotFor, repositoryChoice } from "@/lib/intern/project-membership.mjs";
+import { GiveAccessForm, audienceLabel } from "./GiveAccessForm";
 import styles from "./project-links.module.css";
 
 export const LINK_KINDS = [
@@ -316,10 +317,6 @@ function LinkForm({ initial, onCancel, onSave, busy, idPrefix, team, ownerType, 
   </form>;
 }
 
-const sameRepo = (a, b) => {
-  const left = invitationUrl(a), right = invitationUrl(b);
-  return Boolean(left && right && left.toLowerCase() === right.toLowerCase());
-};
 const timeAgo = value => {
   const days = Math.floor((Date.now() - Date.parse(value)) / 86_400_000);
   if (!Number.isFinite(days)) return "";
@@ -327,7 +324,12 @@ const timeAgo = value => {
 };
 
 /** Searchable list of the company's GitHub repositories, from every account in use. Choosing one pre-fills the link form. */
-export function RepositoryPicker({ existing, onChoose, onCancel, fetchRepositories }) {
+/**
+ * `focus` is the intern whose page this is: a repository other interns already use can then be
+ * chosen, which gives this intern their own access to it. On the project page any repository
+ * already on the project counts as added; more interns join it from its access panel.
+ */
+export function RepositoryPicker({ existing, onChoose, onCancel, fetchRepositories, focus = null, focusName = "" }) {
   const { commands, account } = useInternship();
   const isAdmin = account?.role === "company" && account?.staffRole === "admin";
   const fetcher = fetchRepositories || commands.githubRepositories;
@@ -371,11 +373,13 @@ export function RepositoryPicker({ existing, onChoose, onCancel, fetchRepositori
     {state.loading ? <p role="status" className={styles.optional}>Loading repositories from GitHub…</p>
       : !state.error && (items.length ? <ul className={styles.repoList}>
         {items.map(repo => {
-          const added = existing.some(link => sameRepo(link.url, repo.url));
+          const choice = repositoryChoice(repo.url, existing, focus);
+          const added = choice.state === "added", shared = choice.state === "shared";
           return <li key={repo.fullName}>
-            <button type="button" disabled={added} onClick={() => onChoose(repo)}>
-              <span className={styles.repoTitle}><Github size={14} aria-hidden="true" /> <strong>{several && <span className={styles.repoOwner}>{repo.owner}/</span>}{repo.name}</strong><span className={styles.badge} data-tone="muted">{repo.private ? "Private" : "Public"}</span>{repo.ownerType && <span className={styles.badge} data-tone={repo.ownerType === "Organization" ? "blue" : "muted"} title={repo.ownerType === "Organization" ? "All access levels available" : "GitHub gives collaborators Write only"}>{repo.ownerType === "Organization" ? "Organization · all roles" : "Personal account · Write only"}</span>}{added && <span className={styles.badge} data-tone="green"><Check size={11} aria-hidden="true" /> Already added</span>}</span>
+            <button type="button" disabled={added} title={added && !focus ? "Already on this project. Add more interns from its access panel." : undefined} onClick={() => onChoose(repo, shared ? choice.link : null)}>
+              <span className={styles.repoTitle}><Github size={14} aria-hidden="true" /> <strong>{several && <span className={styles.repoOwner}>{repo.owner}/</span>}{repo.name}</strong><span className={styles.badge} data-tone="muted">{repo.private ? "Private" : "Public"}</span>{repo.ownerType && <span className={styles.badge} data-tone={repo.ownerType === "Organization" ? "blue" : "muted"} title={repo.ownerType === "Organization" ? "All access levels available" : "GitHub gives collaborators Write only"}>{repo.ownerType === "Organization" ? "Organization · all roles" : "Personal account · Write only"}</span>}{added && <span className={styles.badge} data-tone="green"><Check size={11} aria-hidden="true" /> {focus ? `${focusName || "This intern"} has it` : "Already on this project"}</span>}{shared && <span className={styles.badge} data-tone="blue"><Users size={11} aria-hidden="true" /> Shared with {audienceLabel(linkAudienceSize(choice.link))}</span>}</span>
               {repo.description && <span className={styles.repoDescription}>{repo.description}</span>}
+              {shared && <span className={styles.repoDescription}>Choose it to give {focusName || "this intern"} their own access. Nobody else’s access changes.</span>}
               {repo.updatedAt && <span className={styles.optional}>{timeAgo(repo.updatedAt)}</span>}
             </button>
           </li>;
@@ -407,9 +411,35 @@ export function StaffProjectLinks({ project, members = [], canEdit = false, onNo
   const [editing, setEditing] = useState(null);
   const [draftLink, setDraftLink] = useState(EMPTY);
   const [confirmDelete, setConfirmDelete] = useState(null);
+  /** On an intern's page: the link being shared with them, and the shared link they're being removed from. */
+  const [granting, setGranting] = useState(null);
+  const [removing, setRemoving] = useState(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   useEffect(() => { setLinks(project.links || []); }, [project.links]);
+  const replaceLink = saved => setLinks(current => current.map(item => item.id === saved.id ? saved : item));
+
+  /** Gives this intern their own access to a link others already use. Returns an error message, or "". */
+  async function grant(link, { ids, role }) {
+    const result = await commands.setLinkMembers(project.id, link.id, { add: ids, ...(role ? { role } : {}) });
+    if (!result.ok) return result.error || "Access could not be given.";
+    replaceLink(result.data.link);
+    setGranting(null);
+    const repository = link.kind === "repository";
+    onNotify?.(`${first || "The intern"} can now use ${link.label}${repository ? ` with ${roleOf(role || link.role || DEFAULT_ROLE).name} access` : ""}.${repository && github.enabled && link.github?.installed ? " The GitHub invite goes out within a few minutes." : ""}`);
+    return "";
+  }
+  /** Removes only this intern from a shared link; everyone else keeps it. */
+  async function leave(link) {
+    setBusy(`leave:${link.id}`); setError("");
+    try {
+      const result = await commands.setLinkMembers(project.id, link.id, { remove: [focus] });
+      if (!result.ok) { setError(result.error || "The intern could not be removed from this link."); return; }
+      replaceLink(result.data.link);
+      setRemoving(null);
+      onNotify?.(`${first} no longer has ${link.label}. Everyone else keeps it.`);
+    } finally { setBusy(""); }
+  }
 
   async function save(link) {
     setBusy("save");
@@ -435,21 +465,35 @@ export function StaffProjectLinks({ project, members = [], canEdit = false, onNo
   }
   const shown = focus ? links.filter(link => linkIsForIntern(link, focus)) : links;
   const editable = link => canEdit && (!focus || linkIsOnlyFor(link, focus));
+  // Resources other interns on the project use that this intern doesn't have yet (staff-only ones stay hidden).
+  const others = focus && canEdit ? linksNotFor(links, focus).filter(link => link.visibleToInterns !== false) : [];
+  const grantingLink = granting ? links.find(link => link.id === granting) : null;
   if (!canEdit && !shown.length) return null;
   return <section className={styles.section} aria-labelledby={`resources-${project.id}`}>
     <div className={styles.header}>
       <h3 id={`resources-${project.id}`}>{focus ? `Resources for ${first}` : "Resources"}</h3>
       {canEdit && editing === null && links.length < 20 && <div className={styles.headerButtons}>
-        {github.enabled && <button type="button" className={styles.primary} onClick={() => { setEditing("pick"); setConfirmDelete(null); }}><Github size={14} aria-hidden="true" /> {focus ? `Add repository for ${first}` : "Add repository"}</button>}
+        {github.enabled && <button type="button" className={styles.primary} onClick={() => { setEditing("pick"); setGranting(null); setConfirmDelete(null); }}><Github size={14} aria-hidden="true" /> {focus ? `Add repository for ${first}` : "Add repository"}</button>}
         <button type="button" className={styles.secondary} onClick={() => { setDraftLink(blank(github.enabled ? "docs" : "repository")); setEditing("new"); setConfirmDelete(null); }}><Plus size={14} aria-hidden="true" /> {focus ? `Add link for ${first}` : "Add link"}</button>
       </div>}
     </div>
     {!shown.length && editing === null && <p className={styles.empty}>{focus ? `${first} has no links on this project yet. Links you add here are only for ${first}.` : "Share the repository, docs, designs and environments interns need for this project."}</p>}
     {error && <p role="alert" className={styles.error}>{error}</p>}
-    {editing === "pick" && <RepositoryPicker existing={links} onCancel={() => setEditing(null)} onChoose={repo => {
+    {editing === "pick" && <RepositoryPicker existing={links} focus={focus} focusName={first} onCancel={() => setEditing(null)} onChoose={(repo, sharedLink) => {
+      // Already used by other interns: give this intern their own access to the same repository.
+      if (sharedLink) { setEditing(null); setGranting(sharedLink.id); return; }
       setDraftLink(repo ? { ...blank("repository"), label: repo.name, url: repo.url, note: repo.description || "", ownerType: repo.ownerType } : blank("repository"));
       setEditing("new");
     }} />}
+    {grantingLink && focus && <GiveAccessForm
+      key={grantingLink.id}
+      link={grantingLink}
+      candidates={[forMember]}
+      isAdmin={isAdmin}
+      title={`Give ${first} access to ${grantingLink.label}`}
+      onCancel={() => setGranting(null)}
+      onSave={value => grant(grantingLink, value)}
+    />}
     {editing === "new" && <LinkForm key={draftLink.url || "blank"} idPrefix={`${project.id}-new`} initial={draftLink} team={members} onlyFor={focus ? first : ""} isAdmin={isAdmin} busy={busy === "save"} onCancel={() => setEditing(null)} onSave={save} />}
     {shown.length > 0 && <ul className={styles.list}>
       {shown.map(link => editing === link.id
@@ -458,6 +502,7 @@ export function StaffProjectLinks({ project, members = [], canEdit = false, onNo
           {link.kind === "repository" && <RepositoryAccessPanel
             project={project}
             link={link}
+            team={members}
             members={focus ? linkAudience(link, members).filter(member => member.id === focus) : linkAudience(link, members)}
             scope={focus ? "intern" : "project"}
             canEdit={canEdit}
@@ -467,7 +512,13 @@ export function StaffProjectLinks({ project, members = [], canEdit = false, onNo
             onLinkChange={next => setLinks(current => current.map(item => item.id === next.id ? next : item))}
             onNotify={onNotify}
           />}
-          {canEdit && !editable(link) && <p className={styles.sharedNote}><Users size={13} aria-hidden="true" /> Shared with {Array.isArray(link.members) ? `${link.members.length} interns` : "everyone on the project"}. Change or delete it from the project page.</p>}
+          {canEdit && !editable(link) && (removing === link.id
+            ? <div className={styles.confirm} role="alert">
+              <span>Remove {first} from “{link.label}”? Everyone else keeps it.</span>
+              <button type="button" className={styles.ghost} disabled={busy === `leave:${link.id}`} onClick={() => setRemoving(null)}>Keep</button>
+              <button type="button" className={styles.danger} disabled={busy === `leave:${link.id}`} onClick={() => leave(link)}>{busy === `leave:${link.id}` ? "Removing…" : `Remove ${first}`}</button>
+            </div>
+            : <p className={styles.sharedNote}><Users size={13} aria-hidden="true" /> Shared with {audienceLabel(linkAudienceSize(link))}. Edit or delete it from the project page; here you change only {first}’s access.{link.kind !== "repository" && <> <button type="button" className={styles.inlineButton} onClick={() => setRemoving(link.id)}>Remove {first}</button></>}</p>)}
           {editable(link) && (confirmDelete === link.id
             ? <div className={styles.confirm} role="alert">
               <span>Delete “{link.label}”? {focus ? `${first} will lose this link.` : "Interns will lose this link."}</span>
@@ -480,6 +531,20 @@ export function StaffProjectLinks({ project, members = [], canEdit = false, onNo
             </div>)}
         </LinkRow>)}
     </ul>}
+    {others.length > 0 && <div className={styles.moreResources}>
+      <h4>More resources on this project</h4>
+      <p className={styles.optional}>Other interns already use these. Giving {first} access adds them with their own access; nobody else’s changes.</p>
+      <ul className={styles.moreList}>
+        {others.map(link => {
+          const kind = kindOf(link.kind), Icon = kind.icon;
+          return <li key={link.id}>
+            <span className={styles.moreIcon} aria-hidden="true"><Icon size={14} /></span>
+            <span className={styles.moreText}><strong>{link.label}</strong><small>{kind.label} · shared with {audienceLabel(linkAudienceSize(link))}</small></span>
+            <button type="button" className={styles.secondary} disabled={granting === link.id} onClick={() => { setGranting(link.id); setEditing(null); setConfirmDelete(null); }}><Plus size={13} aria-hidden="true" /> Give {first} access<span className={styles.srOnly}> to {link.label}</span></button>
+          </li>;
+        })}
+      </ul>
+    </div>}
   </section>;
 }
 

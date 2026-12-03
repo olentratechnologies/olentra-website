@@ -4,7 +4,8 @@ import { useEffect, useRef, useState } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import * as Popover from "@radix-ui/react-popover";
 import Link from "next/link";
-import { AlertTriangle, Bot, Building2, CalendarClock, Check, ChevronDown, Clock, Github, History, Info, Link2, Lock, Mail, MoreHorizontal, Pause, Play, PowerOff, RefreshCw, RotateCcw, ShieldAlert, ShieldCheck, Unlink, UserCheck, Users } from "lucide-react";
+import { AlertTriangle, Bot, Building2, CalendarClock, Check, ChevronDown, Clock, Github, History, Info, Link2, Lock, Mail, MoreHorizontal, Pause, Play, PowerOff, RefreshCw, RotateCcw, ShieldAlert, ShieldCheck, Unlink, UserCheck, UserMinus, UserPlus, Users } from "lucide-react";
+import { GiveAccessForm } from "./GiveAccessForm";
 import { useInternship } from "./InternshipProvider";
 import { civilToday } from "@/lib/intern/schedule.mjs";
 import { describeAudit } from "@/lib/intern/audit-labels.mjs";
@@ -49,7 +50,7 @@ function timeAgo(value) {
  * role for the repository and override it per intern; pause, end dates and bulk changes
  * sit beside it. The GitHub sync applies changes within a couple of minutes.
  */
-export function RepositoryAccessPanel({ project, link, members, canEdit, automatic, githubEnabled, installUrl, onLinkChange, onNotify, scope = "project" }) {
+export function RepositoryAccessPanel({ project, link, members, team = [], canEdit, automatic, githubEnabled, installUrl, onLinkChange, onNotify, scope = "project" }) {
   // On an intern's own page the panel shows only them: no repository-wide default and no "Everyone" changes.
   const internOnly = scope === "intern";
   const { commands, account } = useInternship();
@@ -67,6 +68,10 @@ export function RepositoryAccessPanel({ project, link, members, canEdit, automat
   const [linked, setLinked] = useState({});
   const repository = repositoryOf(link.url);
   const canLinkAccounts = isAdmin && canEdit && githubEnabled;
+  /** Interns on the project who can't use this repository yet. */
+  const candidates = team.filter(person => !members.some(member => member.id === person.id));
+  const [adding, setAdding] = useState(false);
+  const showAdd = canEdit && !internOnly && candidates.length > 0 && !adding;
 
   const rows = members.map(original => {
     const member = Object.hasOwn(linked, original.id) ? { ...original, githubAccount: linked[original.id] ? { login: linked[original.id] } : null } : original;
@@ -121,6 +126,20 @@ export function RepositoryAccessPanel({ project, link, members, canEdit, automat
     const ok = await run(`row:${member.id}`, () => commands.githubUnlinkAccount(member.id), `Unlinked @${login} from ${member.name}.${automatic ? " Their access on GitHub is removed within a few minutes." : ""}`);
     if (ok) { setLinked(current => ({ ...current, [member.id]: null })); setAccountEdit(null); }
   }
+  /** Gives more interns access, each with the chosen role. Returns an error message, or "". */
+  async function addInterns({ ids, role }) {
+    const result = await commands.setLinkMembers(project.id, link.id, { add: ids, ...(role ? { role } : {}) });
+    if (!result.ok) return result.error || "Access could not be given.";
+    onLinkChange(result.data.link);
+    setAdding(false);
+    const who = ids.length === 1 ? (team.find(person => person.id === ids[0])?.name || "1 intern") : `${ids.length} interns`;
+    onNotify?.(`Gave ${who} ${roleOf(role || DEFAULT_ROLE).name} access to ${link.label}.${automatic ? " GitHub invites go out within a few minutes." : ""}`);
+    return "";
+  }
+  async function removeIntern(member) {
+    const ok = await run(`row:${member.id}`, () => commands.setLinkMembers(project.id, link.id, { remove: [member.id] }), `Removed ${member.name} from ${link.label}. Everyone else keeps their access.${automatic ? " GitHub access is removed within a few minutes." : ""}`);
+    if (ok) setAccountEdit(null);
+  }
   async function setManual(member, granted) {
     const key = `row:${member.id}`;
     const ok = await run(key, () => commands.setRepositoryAccess(project.id, link.id, member.id, granted ? "granted" : "pending"));
@@ -145,7 +164,9 @@ export function RepositoryAccessPanel({ project, link, members, canEdit, automat
           </> : <span>No interns yet</span>}
         </p>}
       </div>
-      {members.length > 0 && !internOnly && <div className={styles.headControls}>
+      {!internOnly && (members.length > 0 || showAdd) && <div className={styles.headControls}>
+        {showAdd && <button type="button" className={styles.bulkButton} disabled={busy !== ""} onClick={() => setAdding(true)}><UserPlus size={14} aria-hidden="true" /> Add interns</button>}
+        {members.length > 0 && <>
         <RoleMenu
           label="Default role"
           value={defaultRole}
@@ -170,6 +191,7 @@ export function RepositoryAccessPanel({ project, link, members, canEdit, automat
           onClearDates={() => override("bulk", everyone, { until: null }, `Removed end dates on ${link.label}.`)}
           onReset={() => override("bulk", everyone, "reset", `Everyone on ${link.label} is back to the default role, with no pause or end date.${later}`)}
         />}
+      </>}
       </div>}
     </header>
 
@@ -188,6 +210,14 @@ export function RepositoryAccessPanel({ project, link, members, canEdit, automat
       </div>)}
     {automatic && <p className={styles.hint}><Bot size={13} aria-hidden="true" /> Invites, role changes and removals happen automatically, usually within two minutes. Access is removed when an intern leaves the project or their internship ends.</p>}
 
+    {adding && <GiveAccessForm
+      link={link}
+      candidates={candidates}
+      isAdmin={isAdmin}
+      title={candidates.length === 1 ? `Give ${candidates[0].name} access to ${link.label}` : `Give more interns access to ${link.label}`}
+      onCancel={() => setAdding(false)}
+      onSave={addInterns}
+    />}
     {confirm?.where === "header" && <ElevatedConfirm confirm={confirm} onCancel={() => setConfirm(null)} />}
     {bulkDate && <BulkDateEditor
       today={today}
@@ -199,7 +229,7 @@ export function RepositoryAccessPanel({ project, link, members, canEdit, automat
     {error && <p role="alert" className={styles.error}><AlertTriangle size={13} aria-hidden="true" /> {error}</p>}
 
     {link.visibleToInterns === false
-      ? <p className={styles.empty}>Staff only: interns don’t see this repository and get no access.</p>
+      ? <p className={styles.empty}>Staff only: interns don’t see this repository and get no access.{canEdit && !internOnly && candidates.length > 0 ? " Use “Add interns” to share it with chosen interns." : ""}</p>
       : !rows.length
         ? <p className={styles.empty}>Assign interns to the project to manage their access.</p>
         : <ul className={styles.rows}>
@@ -266,12 +296,25 @@ export function RepositoryAccessPanel({ project, link, members, canEdit, automat
                         <DropdownMenu.Separator className={styles.menuSeparator} />
                         <DropdownMenu.Item className={styles.menuItem} onSelect={() => override(`row:${member.id}`, [member.id], "reset", `${member.name} is back to the repository default.${later}`)}><RotateCcw size={14} aria-hidden="true" /> Reset to repository default</DropdownMenu.Item>
                       </>}
+                      <DropdownMenu.Separator className={styles.menuSeparator} />
+                      <DropdownMenu.Item className={styles.menuItem} data-tone="danger" onSelect={() => setAccountEdit({ id: member.id, kind: "remove" })}><UserMinus size={14} aria-hidden="true" /> Remove from this repository</DropdownMenu.Item>
                     </DropdownMenu.Content>
                   </DropdownMenu.Portal>
                 </DropdownMenu.Root>}
               </div>
               {(EXPLAINED.has(status.kind) || status.handAdded) && <p className={styles.detail} data-tone={status.tone}>{status.handAdded && status.kind === "granted" ? <><Info size={12} aria-hidden="true" /> {status.detail}{isAdmin ? " Use “Manage from the dashboard” in the row’s menu to take it over." : ""}</> : status.kind === "waiting" && canLinkAccounts ? `${status.detail} If they can’t, link their GitHub username from the row’s menu.` : status.detail}</p>}
               {confirm?.where === member.id && <ElevatedConfirm confirm={confirm} onCancel={() => setConfirm(null)} />}
+              {accountEdit?.id === member.id && accountEdit.kind === "remove" && <div className={styles.confirm} role="alertdialog" aria-label={`Remove ${member.name} from ${link.label}?`}>
+                <UserMinus size={18} aria-hidden="true" />
+                <div className={styles.confirmBody}>
+                  <strong>Remove {member.name} from {link.label}?</strong>
+                  <p>Only {member.name.split(/\s+/)[0]} loses this repository{automatic ? "; their access on GitHub is removed within a few minutes" : ""}. Everyone else on it keeps their own access. You can add them again later.</p>
+                  <div className={styles.confirmActions}>
+                    <button type="button" className={styles.ghostButton} disabled={rowBusy} onClick={() => setAccountEdit(null)}>Cancel</button>
+                    <button type="button" className={styles.dangerButton} disabled={rowBusy} onClick={() => removeIntern(member)}>{rowBusy ? "Removing…" : "Remove from repository"}</button>
+                  </div>
+                </div>
+              </div>}
               {accountEdit?.id === member.id && accountEdit.kind === "link" && <LinkGithubForm member={member} onCancel={() => setAccountEdit(null)} onSave={login => linkAccount(member, login)} />}
               {accountEdit?.id === member.id && accountEdit.kind === "unlink" && member.githubAccount?.login && <div className={styles.confirm} role="alertdialog" aria-label={`Unlink @${member.githubAccount.login}?`}>
                 <Unlink size={18} aria-hidden="true" />
@@ -517,7 +560,9 @@ function RoleGuide({ current }) {
   </details>;
 }
 
-const HISTORY_ICONS = { "github.invited": Mail, "github.granted": Check, "github.roleChanged": RefreshCw, "github.roleRestored": RotateCcw, "github.revoked": Pause, "github.adopted": UserCheck, "github.repositoryMoved": Building2 };
+/** The interns a history row is about: one, several, or those added to or removed from the link. */
+const historyPeople = detail => detail?.applicationIds || (detail?.applicationId ? [detail.applicationId] : [...(detail?.added || []), ...(detail?.removed || [])]);
+const HISTORY_ICONS = { "project.link.members": UserPlus, "github.invited": Mail, "github.granted": Check, "github.roleChanged": RefreshCw, "github.roleRestored": RotateCcw, "github.revoked": Pause, "github.adopted": UserCheck, "github.repositoryMoved": Building2 };
 
 /** Who changed access to this repository and what the GitHub sync did, newest first. */
 function AccessHistory({ project, link, members, onlyFor = null }) {
@@ -526,7 +571,7 @@ function AccessHistory({ project, link, members, onlyFor = null }) {
   const nameOf = id => members.find(member => member.id === id)?.name;
   // For one intern: rows about them, plus changes to the link itself (which name no intern).
   const visible = items => !onlyFor ? items : items.filter(item => {
-    const ids = item.detail?.applicationIds || (item.detail?.applicationId ? [item.detail.applicationId] : []);
+    const ids = historyPeople(item.detail);
     return !ids.length || ids.includes(onlyFor);
   });
   async function load() {
@@ -541,7 +586,7 @@ function AccessHistory({ project, link, members, onlyFor = null }) {
     {state.items && (visible(state.items).length ? <ol className={styles.timeline}>
       {visible(state.items).map(item => {
         const Icon = HISTORY_ICONS[item.action] || ShieldCheck;
-        const people = (item.detail?.applicationIds || (item.detail?.applicationId ? [item.detail.applicationId] : [])).map(nameOf).filter(Boolean);
+        const people = historyPeople(item.detail).map(nameOf).filter(Boolean);
         return <li key={item.id} data-sync={item.action.startsWith("github.") || undefined}>
           <span className={styles.timelineIcon} aria-hidden="true"><Icon size={12} /></span>
           <div>

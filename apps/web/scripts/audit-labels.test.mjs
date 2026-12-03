@@ -18,6 +18,9 @@ test("repository access changes and the GitHub sync read as sentences", () => {
   assert.equal(describeAudit({ action: "github.revoked", detail: { login: "asha", reason: "ended" } }), "Removed access for @asha: end date passed");
   assert.equal(describeAudit({ action: "github.invited", detail: { login: "asha", role: "triage" } }), "Invited @asha with Triage access");
   assert.equal(describeAudit({ action: "github.accountEnabled", detail: { account: "olentra-technologies" } }), "Switched on the GitHub account olentra-technologies for internships");
+  assert.equal(describeAudit({ action: "project.link.members", detail: { label: "vasudha-hotel", added: ["a", "b"], role: "pull" } }), "Gave 2 interns Read access to vasudha-hotel");
+  assert.equal(describeAudit({ action: "project.link.members", detail: { label: "Notes", removed: ["a"] } }), "Removed 1 intern from Notes");
+  assert.equal(describeAudit({ action: "project.link.members", detail: { label: "Notes", added: ["a"], removed: ["b"] } }), "Gave 1 intern access to Notes; removed 1 intern from Notes");
   assert.equal(describeAudit({ action: "github.accountDisabled", detail: { account: "olentratechnologies" } }), "Switched off the GitHub account olentratechnologies for internships");
   assert.equal(describeAudit({ action: "github.accountLinked", detail: { login: "svg-Adnan", previous: null } }), "Linked the GitHub account @svg-Adnan to an intern");
   assert.equal(describeAudit({ action: "github.accountUnlinked", detail: { login: "svg-Adnan" } }), "Unlinked the GitHub account @svg-Adnan from an intern");

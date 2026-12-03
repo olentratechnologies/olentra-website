@@ -27,6 +27,15 @@ function describeOverrides(detail) {
   return `Repository access for ${interns(count)}${on}: ${parts.join(", ") || "updated"}`;
 }
 
+/** "Gave 2 interns Read access to API repository", "Removed 1 intern from Notes". */
+function describeMembers(detail) {
+  const on = detail?.label || "a project link";
+  const parts = [];
+  if (detail?.added?.length) parts.push(`Gave ${interns(detail.added.length)}${detail.role ? ` ${roleName(detail.role)}` : ""} access to ${on}`);
+  if (detail?.removed?.length) parts.push(`${parts.length ? "removed" : "Removed"} ${interns(detail.removed.length)} from ${on}`);
+  return parts.join("; ") || `Changed who can use ${on}`;
+}
+
 /** Plain-language lines for audit log rows. Unknown actions fall back to their raw name. */
 const LABELS = {
   "application.status": (detail) => `Moved an application from ${detail?.from || "?"} to ${detail?.to || "?"}`,
@@ -96,6 +105,7 @@ const LABELS = {
   "quidlo.remove": (detail) => `Removed ${detail?.email || "an intern"} from Quidlo`,
   "project.link.access": (detail) => detail?.status === "granted" ? "Marked repository access as granted" : "Marked repository access as pending",
   "project.link.overrides": describeOverrides,
+  "project.link.members": describeMembers,
   "project.memberRemoved": (detail) => {
     const parts = [];
     if (detail?.deletedTasks) parts.push(`deleted ${detail.deletedTasks} ${detail.deletedTasks === 1 ? "task" : "tasks"}`);

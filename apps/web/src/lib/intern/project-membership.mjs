@@ -26,3 +26,38 @@ export const linkIsForIntern = (link, applicationId) => link?.visibleToInterns !
 
 /** A link only this intern can use, so it can be changed from their page without affecting anyone else. */
 export const linkIsOnlyFor = (link, applicationId) => link?.visibleToInterns !== false && Array.isArray(link?.members) && link.members.length === 1 && link.members[0] === applicationId;
+
+/** "owner/repo" in lower case for a github.com link, or "" for anything else. */
+export function repositoryKey(url) {
+  try {
+    const parsed = new URL(String(url || ""));
+    if (!/^(www\.)?github\.com$/i.test(parsed.hostname)) return "";
+    const [owner, repo] = parsed.pathname.split("/").filter(Boolean);
+    return owner && repo ? `${owner}/${repo.replace(/\.git$/i, "")}`.toLowerCase() : "";
+  } catch { return ""; }
+}
+
+/**
+ * What choosing a repository does for this audience. "added": they can already use it.
+ * "shared": it's on the project for other interns, so choosing it adds this intern to that link
+ * with their own access. "new": it isn't on the project yet. Without an intern (the project page),
+ * any link to the repository counts as added: more interns are added from its access panel.
+ */
+export function repositoryChoice(repoUrl, links = [], applicationId = null) {
+  const key = repositoryKey(repoUrl);
+  const same = key ? links.filter(link => repositoryKey(link?.url) === key) : [];
+  if (!same.length) return { state: "new", link: null };
+  if (!applicationId) return { state: "added", link: same[0] };
+  const mine = same.find(link => linkIsForIntern(link, applicationId));
+  if (mine) return { state: "added", link: mine };
+  return { state: "shared", link: same.find(link => link.visibleToInterns !== false) || same[0] };
+}
+
+/** Links on the project this intern can't use yet (staff-only ones included), for "Give access". */
+export const linksNotFor = (links = [], applicationId) => links.filter(link => !linkIsForIntern(link, applicationId));
+
+/** How many interns a link is for: "everyone" when it's open to the whole team, otherwise a count. */
+export function linkAudienceSize(link) {
+  if (link?.visibleToInterns === false) return 0;
+  return Array.isArray(link?.members) ? link.members.length : "everyone";
+}

@@ -162,6 +162,8 @@ a.handle { color: var(--ad-link, #2465d4); font-weight: 600; }
 .menuItem[data-highlighted] svg { color: currentColor; }
 .menuItem[data-disabled] { opacity: .5; cursor: default; }
 .menuSeparator { height: 1px; margin: .3rem .25rem; background: var(--ad-border, #d6deea); }
+.menuItem[data-tone="danger"], .menuItem[data-tone="danger"] svg { color: var(--ad-danger, #b42318); }
+.menuItem[data-tone="danger"][data-highlighted] { color: var(--ad-danger, #b42318); background: var(--ad-danger-bg, #fdecec); }
 .roleOption { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: .6rem; min-height: 2.75rem; padding: .55rem .65rem; border-radius: .65rem; outline: none; cursor: pointer; }
 .roleOption .dot { margin-top: .38rem; }
 .roleOption[data-highlighted] { background: var(--tone-bg); }

@@ -146,7 +146,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
   const events = collection("events"), notifications = collection("notifications"), activity = collection("activity"), offers = collection("offers"), onboarding = collection("onboarding"), interns = collection("interns"), projects = collection("projects"), tasks = collection("tasks"), submissions = collection("submissions"), certificates = collection("certificates"), interviews = collection("interviews");
   const plans = collection("project_plans");
   const schedules = createOfferSchedules(collection);
-  const names = new Set(["offer.list", "task.createMany", "project.link.save", "project.link.delete", "project.link.access", "project.link.overrides", "project.link.history", "project.removeMember", "offer.enrollDirect", "offer.preview", "offer.versions", "offer.revise", "offer.revision.accept", "offer.revision.decline", "offer.revision.withdraw","intern.assignMentor", "onboarding.document", "onboarding.reviewDocument", "offer.remind", "onboarding.pending", "onboarding.remind", "onboarding.remindAll", "onboarding.reviewQueue", "onboarding.approveMany", "offer.extendable", "offer.extendMany", "offer.expiredNotices", "offer.notifyExpired", "offer.extend", "application.withdraw", "interview.cancel", "offer.send", "offer.accept", "offer.decline", "onboarding.save", "onboarding.submit", "onboarding.approve", "profile.update", "project.plan.get", "project.plan.save", "project.create", "project.assign", "project.update", "project.delete", "task.remind", "task.create", "task.update", "task.delete", "task.start", "submission.create", "submission.review", "intern.update", "certificate.generate", "interview.schedule"]);
+  const names = new Set(["offer.list", "task.createMany", "project.link.save", "project.link.delete", "project.link.access", "project.link.overrides", "project.link.members", "project.link.history", "project.removeMember", "offer.enrollDirect", "offer.preview", "offer.versions", "offer.revise", "offer.revision.accept", "offer.revision.decline", "offer.revision.withdraw","intern.assignMentor", "onboarding.document", "onboarding.reviewDocument", "offer.remind", "onboarding.pending", "onboarding.remind", "onboarding.remindAll", "onboarding.reviewQueue", "onboarding.approveMany", "offer.extendable", "offer.extendMany", "offer.expiredNotices", "offer.notifyExpired", "offer.extend", "application.withdraw", "interview.cancel", "offer.send", "offer.accept", "offer.decline", "onboarding.save", "onboarding.submit", "onboarding.approve", "profile.update", "project.plan.get", "project.plan.save", "project.create", "project.assign", "project.update", "project.delete", "task.remind", "task.create", "task.update", "task.delete", "task.start", "submission.create", "submission.review", "intern.update", "certificate.generate", "interview.schedule"]);
   async function initialize() {
     await Promise.all([
       schedules.initialize(),
@@ -656,7 +656,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         if (markdown) await plans.insertOne({ _id: project._id, markdown, revision: 1 }, opts);
         return plain(project);
       }
-      if (method === "project.link.save" || method === "project.link.delete" || method === "project.link.access" || method === "project.link.overrides") {
+      if (method === "project.link.save" || method === "project.link.delete" || method === "project.link.access" || method === "project.link.overrides" || method === "project.link.members") {
         staff(actor);
         const projectId = required(p.projectId, "project");
         const project = await projects.findOne({ _id: projectId }, opts);
@@ -686,6 +686,43 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
           await projects.updateOne({ _id: projectId, "links.id": linkId }, { $set: { [`links.$.access.${applicationId}`]: { status: p.status, updatedOn: now, updatedBy: actor!.id } } }, opts);
           await auditDecision(audit, session, actor, "project.link.access", projectId, { linkId, applicationId, status: p.status });
           return { id: projectId, linkId, applicationId, status: p.status, affectedApplications: [applicationId] };
+        }
+        if (method === "project.link.members") {
+          // Who can use one resource. Each intern is added or removed on their own: nobody else's access changes.
+          if (!current) throw new DomainError("INVALID_REQUEST", "Choose a link.");
+          const ids = (value: unknown) => Array.isArray(value) ? [...new Set(value as unknown[])] as string[] : [];
+          const add = ids(p.add), remove = ids(p.remove);
+          if (!add.length && !remove.length) throw new DomainError("INVALID_REQUEST", "Choose interns to add or remove.");
+          if (add.length + remove.length > 100 || [...add, ...remove].some(id => typeof id !== "string" || !/^[\w-]{1,80}$/.test(id))) throw new DomainError("INVALID_REQUEST", "Choose up to 100 interns.");
+          if (add.some(id => remove.includes(id))) throw new DomainError("INVALID_REQUEST", "An intern can't be added and removed at once.");
+          if ([...add, ...remove].some(id => !team.includes(id))) throw new DomainError("CONFLICT", "Choose interns who are on this project team.");
+          const repository = current.kind === "repository";
+          const role = p.role === undefined || p.role === null ? null : p.role;
+          if (role !== null && (!repository || !isRole(role))) throw new DomainError("INVALID_REQUEST", repository ? "Choose an access level: Read, Triage, Write, Maintain or Admin." : "Access levels apply only to repository links.");
+          const defaultRole = repository && isRole(current.role) ? current.role : DEFAULT_ROLE;
+          if (role !== null && add.length) checkRoleChange(actor, role, defaultRole, current);
+          // A link for the whole team becomes a list of the interns who keep it, so removing one leaves the others as they were.
+          const before: string[] = current.visibleToInterns === false ? [] : Array.isArray(current.members) ? current.members : [...team];
+          const members = [...before.filter(id => !remove.includes(id)), ...add.filter(id => !before.includes(id))];
+          if (members.length > 100) throw new DomainError("INVALID_REQUEST", "A link can be shared with up to 100 interns.");
+          const [cleaned] = linksWithout([current], remove);
+          const next: any = { ...cleaned, updatedOn: now };
+          if (members.length) { next.members = members; next.visibleToInterns = true; }
+          else { delete next.members; next.visibleToInterns = false; }
+          if (repository && role !== null) {
+            const overrides: Record<string, any> = { ...(next.overrides || {}) };
+            for (const id of add) {
+              const rest = { ...(overrides[id] || {}) };
+              delete rest.updatedOn; delete rest.updatedBy;
+              if (role === defaultRole) delete rest.role; else rest.role = role;
+              if (Object.keys(rest).length) overrides[id] = { ...rest, updatedOn: now, updatedBy: actor!.id };
+              else delete overrides[id];
+            }
+            next.overrides = overrides;
+          }
+          await projects.updateOne({ _id: projectId, "links.id": linkId }, { $set: { "links.$": next } }, opts);
+          await auditDecision(audit, session, actor, "project.link.members", projectId, { linkId, label: current.label, kind: current.kind, ...(add.length ? { added: add } : {}), ...(remove.length ? { removed: remove } : {}), ...(role !== null && add.length ? { role } : {}) });
+          return { id: projectId, link: next, affectedApplications: [...add, ...remove] };
         }
         if (method === "project.link.overrides") {
           // Per-intern access on one repository: role, pause and last day. One call can cover everyone.
