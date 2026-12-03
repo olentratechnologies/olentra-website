@@ -4,6 +4,7 @@ import { DomainError } from "../../shared/errors";
 import type { Principal } from "../../shared/principal";
 import { id, stringValue } from "../../shared/ids";
 import { isAdmin } from "../access/policy";
+import { stillInterning } from "../lifecycle/still-interning";
 import { QuidloError, type QuidloClient, type QuidloUser } from "./quidlo-client";
 
 type Row = Document & { _id: string };
@@ -17,8 +18,6 @@ export const MAX_INVITES_PER_REQUEST = 50;
 export const SNAPSHOT_MAX_AGE_MS = 2 * 60_000;
 /** Quidlo roles that run the workspace. They're never flagged or removed from here. */
 const PRIVILEGED_ROLES = new Set(["owner", "admin"]);
-/** Applications that no longer lead to an internship. */
-const CLOSED_APPLICATION = new Set(["Withdrawn", "Declined", "Rejected"]);
 /** Shown first: what needs the admin, then what's in progress, then what's done. */
 const STATUS_ORDER: Record<QuidloStatus, number> = { should_remove: 0, error: 1, not_invited: 2, invited: 3, joined: 4, removed: 5 };
 export const QUIDLO_USERS_URL = "https://timesheets.quidlo.com/users";
@@ -154,7 +153,7 @@ export function createQuidloInvites({ collection, quidlo, now = Date.now, logger
       if (!app || !email) continue;
       if (!rowInScope(app, scope)) continue;
       const user = users.get(email);
-      const active = offer?.status === "Accepted" && !CLOSED_APPLICATION.has(text(app.status)) && (!intern || intern.status === "Active");
+      const active = stillInterning({ offer, application: app, intern });
       const invitedHere = row?.invitedAt instanceof Date && !row.removedAt;
       let status: QuidloStatus;
       if (user) status = !active && !PRIVILEGED_ROLES.has(user.role) ? "should_remove" : user.status === "approved" ? "joined" : "invited";

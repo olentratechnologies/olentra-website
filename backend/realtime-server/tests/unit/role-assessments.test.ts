@@ -58,7 +58,7 @@ test("each intern gets their role's assignment; it is handed in and scored on it
   store.seed("test_offers", ["eng", "sales"].map(id => ({ _id: `O-${id}`, applicationId: id, status: "Accepted", startOn: "2026-12-14" })));
   store.seed("test_accounts", [{ _id: "admin", role: "company", staffRole: "admin", sessionVersion: 1, email: "admin@example.test", name: "Admin" }]);
   const sent: any[] = [];
-  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null });
+  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null, slack: null });
   domain.setHooks({ sendApplicantStatus: async (notice: any) => { sent.push(notice); } });
 
   // A role without its own brief inherits the default; saving one makes it its own.

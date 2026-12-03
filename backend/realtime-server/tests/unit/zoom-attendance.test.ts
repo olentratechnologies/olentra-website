@@ -140,7 +140,7 @@ function setup() {
       return { registrant_id: row.id, join_url: row.join_url };
     },
   };
-  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null, zoom: { client: fake, webhookSecret: SECRET, linkKey: KEY } });
+  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null, slack: null, zoom: { client: fake, webhookSecret: SECRET, linkKey: KEY } });
   const createSeries = (input: Record<string, unknown> = {}) => domain.execute("attendance.series.save", { title: "Daily stand-up", zoomMeetingId: "81234567890", startTime: "10:00", durationMinutes: 30, days: ["mon", "tue", "wed", "thu", "fri"], eligibility: { batches: ["Batch 1"] }, ...input }, admin, key());
   return { store, domain, zoomCalls, createSeries, meeting, occurrences, setFail: (email: string) => { failFor = email; } };
 }
@@ -243,7 +243,7 @@ test("only admins manage attendance", async () => {
 test("without Zoom configured, registration explains what to set", async () => {
   const store = createMemoryDb();
   store.seed("test_accounts", [{ _id: "admin", role: "company", staffRole: "admin", sessionVersion: 1, email: "admin@example.test", name: "Admin" }]);
-  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null, zoom: { client: null, webhookSecret: null, linkKey: null } });
+  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null, slack: null, zoom: { client: null, webhookSecret: null, linkKey: null } });
   const series = await domain.execute("attendance.series.save", { title: "Stand-up", zoomMeetingId: "812345678", startTime: "10:00", durationMinutes: 30, days: ["mon"] }, admin, key());
   await expect(domain.execute("attendance.registrations.sync", { id: series.id }, admin, key())).rejects.toThrow("ZOOM_ENABLED");
   expect((await domain.execute("attendance.setup", {}, admin, "")).connection).toEqual({ zoom: false, webhook: false, linkKey: false });

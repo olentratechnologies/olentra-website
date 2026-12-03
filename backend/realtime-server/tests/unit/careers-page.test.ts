@@ -31,7 +31,7 @@ function setup() {
     async get(name) { const value = objects.get(name); if (!value) throw new Error("missing"); return new Response(value).body!; },
     async remove(name) { objects.delete(name); },
   };
-  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null });
+  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null, slack: null });
   domain.configureMedia({ store: bytes, secret: "x".repeat(32) });
   const seed = () => createPrograms({ collection: (name: string) => store.db.collection(`test_${name}`) as any, transact: async (_k, _a, _i, fn) => fn({} as any), publicSettings: async () => ({}), onChange: () => {} }).seed();
   const run = (method: string, params: Record<string, unknown> = {}, actor: Principal = admin) => domain.execute(method, params, actor, key());

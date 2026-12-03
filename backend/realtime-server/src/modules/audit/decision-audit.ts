@@ -17,6 +17,8 @@ export const AUDIT_AREAS = {
   projects: /^(project|github)\./,
   /** Staff opening, exporting or configuring the intern activity dashboard. */
   activity: /^activity\./,
+  /** Outside tools interns are added to: Quidlo and Slack. */
+  integrations: /^(quidlo|slack)\./,
 } as const;
 export type AuditArea = keyof typeof AUDIT_AREAS;
 

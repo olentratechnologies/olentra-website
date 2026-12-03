@@ -211,6 +211,11 @@ QUIDLO_EMAIL=<dedicated Quidlo admin account>
 QUIDLO_PASSWORD=<its password>
 QUIDLO_WORKSPACE=olentra-technologies
 QUIDLO_PROJECT_IDS=<optional comma-separated Quidlo project IDs for new interns>
+# Slack (dashboard → Slack). Off until SLACK_ENABLED=on and both values are set (docs/slack-integration.md).
+SLACK_ENABLED=on
+SLACK_BOT_TOKEN=<the Slack app's bot token, xoxb-…>
+SLACK_SIGNING_SECRET=<the Slack app's signing secret>
+SLACK_TEAM_ID=<optional workspace ID, T…>
 ```
 
 `INTERNSHIP_PORT`, `INTERNSHIP_HOST`, `INTERNSHIP_ALLOWED_ORIGINS`, generic
@@ -286,6 +291,8 @@ presence HTTP routes are `/health` and `/stats`; its WebSocket endpoints are
 | Realtime | `POST` | `/intern/auth/change-password` | Change password and revoke all sessions |
 | Realtime | `POST` | `/intern/files` | Upload a resume or work attachment |
 | Realtime | `GET` | `/intern/files/:id` | Download an authorized file |
+| Realtime | `POST` | `/integrations/zoom/webhook` | Zoom meeting events (signed), for attendance |
+| Realtime | `POST` | `/integrations/slack/events` | Slack Events API (signed): new members and profile changes |
 
 Internship portal and staff operations are JSON-RPC methods over `/ws/intern`;
 this cleanup does not rename methods, event topics, or the WebSocket path.

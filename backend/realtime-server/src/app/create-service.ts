@@ -1,6 +1,7 @@
 import { APPLICATIONS_PATH, createApplicationRoutes } from "../interfaces/http/applications.routes";
 import { INVITE_CHECK_PATH, createInviteRoutes } from "../interfaces/http/invites.routes";
 import { ZOOM_WEBHOOK_PATH, createZoomWebhookRoutes } from "../interfaces/http/zoom-webhook.routes";
+import { SLACK_EVENTS_PATH, createSlackEventRoutes } from "../interfaces/http/slack-events.routes";
 import { inviteUrl } from "../modules/invites/applicant-invites";
 import { applicationInviteSubject, renderApplicationInviteEmail } from "../modules/email-templates/application-invite-email.mjs";
 import type { Server, ServerWebSocket } from "bun";
@@ -53,6 +54,7 @@ type InternshipRuntime = {
   domain: Domain;
   authRoutes: ReturnType<typeof createAuthRoutes>;
   zoomRoutes: ReturnType<typeof createZoomWebhookRoutes>;
+  slackRoutes: ReturnType<typeof createSlackEventRoutes>;
   fileRoutes: ReturnType<typeof createFilesRoutes>;
   applicationRoutes: ReturnType<typeof createApplicationRoutes>;
   inviteRoutes: ReturnType<typeof createInviteRoutes>;
@@ -397,6 +399,10 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
     const stopAttendanceTick = domain.zoomEnabled ? runLeasedJob(jobLeases, "zoom-attendance", 60_000, () => domain.runAttendanceTick(), error => logger.error("Zoom attendance run failed", { error })) : async () => {};
     const stopAttendance = async () => { await Promise.all([stopRegistrations(), stopAttendanceTick()]); };
     const stopQuidloSync = domain.quidloEnabled ? runLeasedJob(jobLeases, "quidlo-sync", 10 * 60_000, () => domain.runQuidloSync(), error => logger.error("Quidlo sync failed", { error })) : async () => {};
+    // Slack: applies events Slack sent (new joiners, profile changes), re-reads the member list every
+    // ten minutes and links interns to their Slack accounts by email. It never invites anyone.
+    if (!domain.slackEnabled) logger.warn("Slack is off: SLACK_ENABLED, SLACK_BOT_TOKEN and SLACK_SIGNING_SECRET are not all set");
+    const stopSlackSync = domain.slackEnabled ? runLeasedJob(jobLeases, "slack-sync", 2 * 60_000, () => domain.runSlackSync(), error => logger.error("Slack sync failed", { error })) : async () => {};
     // AI resume review: off until GROQ_API_KEY is set; one resume at a time keeps within Groq's rate limits.
     const groqKey = process.env.GROQ_API_KEY?.trim();
     if (!groqKey) logger.warn("AI resume review is off: GROQ_API_KEY is not set");
@@ -425,6 +431,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
     const fileRoutes = createFilesRoutes({ auth, bucket, files, withCors, sendJson, limiter, resumeGrants, direct: directUploads, directEnabled, objectStore });
     const applicationRoutes = createApplicationRoutes({ execute: (method, params, actor, key) => domain.execute(method, params, actor, key), limiter, sendJson });
     const zoomRoutes = createZoomWebhookRoutes({ secret: domain.zoomWebhookSecret, ingest: event => domain.ingestZoomEvent(event), sendJson, logger });
+    const slackRoutes = createSlackEventRoutes({ secret: domain.slackSigningSecret, teamId: domain.slackTeamId, ingest: delivery => domain.ingestSlackEvent(delivery), sendJson, logger });
     const mediaRoutes = createMediaRoutes({ verify: async token => (await auth.verify(token)).account, ingest: domain.mediaIngest, read: domain.mediaRead, sendJson, limiter });
     const inviteRoutes = createInviteRoutes({ execute: (method, params, actor) => domain.execute(method, params, actor), limiter, sendJson });
     const siteFeatures = createSiteFeatureStore(domain.collection("site_features") as any);
@@ -433,6 +440,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
       domain,
       authRoutes,
       zoomRoutes,
+      slackRoutes,
       fileRoutes,
       applicationRoutes,
       inviteRoutes,
@@ -449,7 +457,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
       async close() {
         localStopped = true;
         // Each job finishes its run in progress (briefly) and hands its lease back, so the next process picks it up at once.
-        await Promise.all([stopDirectWorker(), stopDirectCleanup(), stopOutbox(), stopGithubAccess(), stopQuidloSync(), stopAttendance(), stopAiReview(), stopUploadCleanup(), stopRetention(), stopReminders(), stopActivityRetention(), stopActivitySessions()]);
+        await Promise.all([stopDirectWorker(), stopDirectCleanup(), stopOutbox(), stopGithubAccess(), stopQuidloSync(), stopSlackSync(), stopAttendance(), stopAiReview(), stopUploadCleanup(), stopRetention(), stopReminders(), stopActivityRetention(), stopActivitySessions()]);
         await domain.activity.stop().catch(error => logger.warn("Intern activity could not be saved on shutdown", { error }));
         broadcastInsights.cancel(); broadcastViewers.cancel();
         await changes.close().catch(() => {});
@@ -524,6 +532,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
         const mediaRead = request.method === "GET" ? MEDIA_READ_PATTERN.exec(url.pathname) : null;
         if (mediaRead) return await runtime.mediaRoutes.read(request, mediaRead[1]!, Number(mediaRead[2]));
         if (url.pathname === ZOOM_WEBHOOK_PATH && request.method === "POST") return await runtime.zoomRoutes.receive(request);
+        if (url.pathname === SLACK_EVENTS_PATH && request.method === "POST") return await runtime.slackRoutes.receive(request);
         if (url.pathname === APPLICATIONS_PATH && request.method === "POST") return await runtime.applicationRoutes.submit(request, origin);
         if (url.pathname === INVITE_CHECK_PATH && request.method === "POST") return await runtime.inviteRoutes.check(request, origin, clientAddress(request, instance.requestIP(request)?.address, /^(true|1)$/i.test(process.env.REALTIME_TRUST_PROXY || "")));
         if (url.pathname === RESUME_GRANT_PATH && request.method === "POST") return await runtime.fileRoutes.authorizeResume(request, origin);

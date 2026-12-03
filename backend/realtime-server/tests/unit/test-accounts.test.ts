@@ -34,7 +34,7 @@ function world() {
     deleteRegistrant: async (_id: string, registrantId: string) => { zoomCalls.push(`delete ${registrantId}`); },
     addRegistrant: async (_id: string, person: any) => { zoomCalls.push(`add ${person.email}`); return { registrant_id: `R-${person.email}`, join_url: `https://zoom.us/w/1?tk=${person.email}` }; },
   };
-  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null, zoom: { client: fakeZoom, webhookSecret: "secret", linkKey: Buffer.alloc(32, 7) } });
+  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null, slack: null, zoom: { client: fakeZoom, webhookSecret: "secret", linkKey: Buffer.alloc(32, 7) } });
   const links: string[] = [];
   domain.setHooks({ portalSignInLink: async (email, applicationId) => { links.push(`${email}|${applicationId}`); return `https://site.test/intern/verify?token=one-time-${applicationId}`; } });
   return { store, domain, zoomCalls, links };

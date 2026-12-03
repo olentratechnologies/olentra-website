@@ -57,7 +57,7 @@ test("the email is dropped if the offer was extended or answered before it went 
   store.seed("test_applications", [{ _id: "late2", name: "Late Two", email: "late2@x.test", status: "Selected", program: "Software Engineer Intern" }]);
   store.seed("test_offers", [{ _id: "O-late2", applicationId: "late2", status: "Sent", currentVersion: 1, expiresOn: hours(-2) }]);
   const sent: any[] = [];
-  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null });
+  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null, slack: null });
   domain.setHooks({ sendApplicantStatus: async (notice: any) => { sent.push(notice); } });
   const outbox = createOutbox(store.collection("test_outbox") as any);
   await runReminders({ collection: (name: string) => name === "tasks" ? { find: () => [] } as any : store.collection(`test_${name}`) as any, outbox, transact: async (_k: any, _a: any, _i: any, fn: any) => fn({}) });
@@ -80,7 +80,7 @@ test("the email goes out when nothing changed", async () => {
   const store = createMemoryDb();
   seed(store, "test_");
   const sent: any[] = [];
-  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null });
+  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null, slack: null });
   domain.setHooks({ sendApplicantStatus: async (notice: any) => { sent.push(notice); } });
   const outbox = createOutbox(store.collection("test_outbox") as any);
   await runReminders({ collection: (name: string) => name === "tasks" ? { find: () => [] } as any : store.collection(`test_${name}`) as any, outbox, transact: async (_k: any, _a: any, _i: any, fn: any) => fn({}) });
@@ -97,7 +97,7 @@ test("admins can tell everyone whose offer expired, however long ago, once", asy
   seed(store, "test_");
   store.seed("test_accounts", [{ _id: "admin", role: "company", staffRole: "admin", sessionVersion: 1, email: "admin@example.test", name: "Admin" }]);
   const sent: any[] = [];
-  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null });
+  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null, slack: null });
   domain.setHooks({ sendApplicantStatus: async (notice: any) => { sent.push(notice); } });
   const listed = await domain.execute("offer.expiredNotices", {}, admin, "");
   expect(listed.items.map((item: any) => item.applicationId)).toEqual(["lapsed", "old"]);
@@ -117,7 +117,7 @@ test("admins can tell everyone whose offer expired, however long ago, once", asy
 test("only admins can notify expired offers", async () => {
   const store = createMemoryDb();
   seed(store, "test_");
-  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null });
+  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null, slack: null });
   const recruiter = { ...admin, id: "recruiter", staffRole: "recruiter", permissions: ["applications.read"] };
   await expect(domain.execute("offer.expiredNotices", {}, recruiter, "")).rejects.toMatchObject({ code: "FORBIDDEN" });
   await expect(domain.execute("offer.notifyExpired", { applicationIds: ["old"] }, recruiter, notifyKey())).rejects.toMatchObject({ code: "FORBIDDEN" });

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { describeAudit } from "../src/lib/intern/audit-labels.mjs";
+import { AUDIT_FILTERS, describeAudit } from "../src/lib/intern/audit-labels.mjs";
 
 test("audit rows read as plain sentences, with a fallback for unknown actions", () => {
   assert.equal(describeAudit({ action: "application.status", detail: { from: "Applied", to: "Shortlisted" } }), "Moved an application from Applied to Shortlisted");
@@ -24,6 +24,21 @@ test("repository access changes and the GitHub sync read as sentences", () => {
   assert.equal(describeAudit({ action: "github.accountDisabled", detail: { account: "olentratechnologies" } }), "Switched off the GitHub account olentratechnologies for internships");
   assert.equal(describeAudit({ action: "github.accountLinked", detail: { login: "svg-Adnan", previous: null } }), "Linked the GitHub account @svg-Adnan to an intern");
   assert.equal(describeAudit({ action: "github.accountUnlinked", detail: { login: "svg-Adnan" } }), "Unlinked the GitHub account @svg-Adnan from an intern");
+});
+
+test("Slack links, unlinks and ignores read as sentences, and integrations have a filter", () => {
+  assert.equal(describeAudit({ action: "slack.linked", detail: { slackUserId: "U01", by: "email" } }), "Linked an intern to their Slack account by matching emails");
+  assert.equal(describeAudit({ action: "slack.linked", detail: { slackUserId: "U01", by: "staff" } }), "Linked a Slack account to an intern");
+  assert.equal(describeAudit({ action: "slack.linked", detail: { slackUserId: "U02", by: "staff", replaced: "U01" } }), "Linked a different Slack account to an intern");
+  assert.equal(describeAudit({ action: "slack.unlinked", detail: { slackUserId: "U01" } }), "Unlinked a Slack account from an intern");
+  assert.equal(describeAudit({ action: "slack.ignored" }), "Ignored a Slack member on the Unmatched list");
+  assert.equal(describeAudit({ action: "slack.unignored" }), "Stopped ignoring a Slack member");
+  // Rows name the intern and the Slack account when the server recorded them.
+  assert.equal(describeAudit({ action: "slack.linked", detail: { name: "Farah Formal", slackName: "farah", by: "email" } }), "Linked Farah Formal to their Slack account (farah) by matching emails");
+  assert.equal(describeAudit({ action: "slack.linked", detail: { name: "Rahul Kumar", slackName: "Rahul K", by: "staff" } }), "Linked Rahul Kumar to a Slack account (Rahul K)");
+  assert.equal(describeAudit({ action: "slack.unlinked", detail: { name: "Farah Formal", slackName: "farah" } }), "Unlinked Farah Formal from their Slack account (farah)");
+  assert.equal(describeAudit({ action: "slack.ignored", detail: { slackName: "Zed" } }), "Ignored Zed on the Unmatched list");
+  assert.ok(AUDIT_FILTERS.some(filter => filter.id === "integrations"));
 });
 
 test("staff opening, exporting or configuring intern activity reads as sentences", () => {

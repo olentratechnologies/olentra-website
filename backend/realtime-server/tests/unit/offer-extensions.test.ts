@@ -117,7 +117,7 @@ test("the email goes out with the new deadline, and is dropped if the candidate 
   seed(store, "test_");
   store.seed("test_accounts", [{ _id: "admin", role: "company", staffRole: "admin", sessionVersion: 1, email: "admin@example.test", name: "Admin" }]);
   const sent: any[] = [];
-  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null });
+  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null, slack: null });
   domain.setHooks({ sendApplicantStatus: async (notice: any) => { sent.push(notice); } });
   await domain.execute("offer.extendMany", { days: 3, applicationIds: ["a", "b"] }, admin, key());
   store.collection("test_offers").rows.find(row => row.applicationId === "b")!.status = "Accepted";

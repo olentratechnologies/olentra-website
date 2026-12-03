@@ -103,6 +103,15 @@ const LABELS = {
   "quidlo.invite": (detail) => `Invited ${detail?.email || "an intern"} to Quidlo`,
   "quidlo.resend": (detail) => `Resent the Quidlo invitation to ${detail?.email || "an intern"}`,
   "quidlo.remove": (detail) => `Removed ${detail?.email || "an intern"} from Quidlo`,
+  // The Slack sync links people whose emails match; it signs those rows "Slack sync".
+  "slack.linked": (detail) => {
+    const who = detail?.name || "an intern", account = detail?.slackName ? ` (${detail.slackName})` : "";
+    if (detail?.by === "email") return `Linked ${who} to their Slack account${account} by matching emails`;
+    return detail?.name ? `Linked ${who} to ${detail?.replaced ? "a different" : "a"} Slack account${account}` : `Linked ${detail?.replaced ? "a different" : "a"} Slack account${account} to an intern`;
+  },
+  "slack.unlinked": (detail) => detail?.name ? `Unlinked ${detail.name} from their Slack account${detail?.slackName ? ` (${detail.slackName})` : ""}` : "Unlinked a Slack account from an intern",
+  "slack.ignored": (detail) => `Ignored ${detail?.slackName || "a Slack member"} on the Unmatched list`,
+  "slack.unignored": (detail) => `Stopped ignoring ${detail?.slackName || "a Slack member"}`,
   "project.link.access": (detail) => detail?.status === "granted" ? "Marked repository access as granted" : "Marked repository access as pending",
   "project.link.overrides": describeOverrides,
   "project.link.members": describeMembers,
@@ -142,5 +151,6 @@ export const AUDIT_FILTERS = [
   { id: "attendance", label: "Attendance" },
   { id: "testAccounts", label: "Test accounts" },
   { id: "projects", label: "Projects & repositories" },
+  { id: "integrations", label: "Integrations" },
   { id: "activity", label: "Intern activity access" },
 ];

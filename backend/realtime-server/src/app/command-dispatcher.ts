@@ -7,6 +7,8 @@ import { createTeams } from "../modules/teams/teams.service";
 import { createGithubApp, readGithubConfig, type GithubApp } from "../modules/github/github-app";
 import { createQuidloClient, readQuidloConfig, type QuidloClient } from "../modules/quidlo/quidlo-client";
 import { createQuidloInvites } from "../modules/quidlo/quidlo-invites";
+import { createSlackClient, readSlackConfig, type SlackClient } from "../modules/slack/slack-client";
+import { createSlackAccess } from "../modules/slack/slack-access";
 import { createInternshipQueries } from "../modules/queries/query.service";
 import { createStaffManagement } from "../modules/staff/staff.service";
 import { createResumeAccess } from "../modules/files/resume-access";
@@ -74,7 +76,7 @@ const publicApplication = (row: Row, staff: boolean) => {
 /** Team bookmark on an application; staff-only and never shown to the applicant. */
 const BOOKMARK_FIELDS = ["bookmarked", "bookmarkedBy", "bookmarkedByName", "bookmarkedOn"] as const;
 
-export function createInternshipDomain({ db, client, prefix = "intern_", intakeOpen = async () => true, hooks, github, quidlo, zoom }: {
+export function createInternshipDomain({ db, client, prefix = "intern_", intakeOpen = async () => true, hooks, github, quidlo, zoom, slack }: {
   db: Db; client: MongoClient; prefix?: string; intakeOpen?: () => Promise<boolean>; hooks?: InternshipHooks;
   /** GitHub App client; read from GITHUB_APP_* when omitted. `null` turns automatic repository access off. */
   github?: GithubApp | null;
@@ -82,6 +84,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   quidlo?: QuidloClient | null;
   /** Zoom (attendance); read from ZOOM_* and ATTENDANCE_LINK_KEY when omitted. A null client turns it off. */
   zoom?: { client: ZoomClient | null; webhookSecret: string | null; linkKey: Buffer | null; now?: () => Date };
+  /** Slack client; read from SLACK_* when omitted. `null` turns the Slack integration off. */
+  slack?: SlackClient | null;
 }) {
   let activeHooks = hooks;
   const setHooks = (h: InternshipHooks) => { activeHooks = h; };
@@ -96,10 +100,13 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   const githubAccess = createGithubAccess({ collection, github: github === undefined ? (githubConfig ? createGithubApp(githubConfig) : null) : github });
   const quidloConfig = quidlo === undefined ? readQuidloConfig() : null;
   const quidloInvites = createQuidloInvites({ collection, quidlo: quidlo === undefined ? (quidloConfig ? createQuidloClient(quidloConfig) : null) : quidlo, logger });
+  const slackConfig = slack === undefined ? readSlackConfig() : null;
+  const slackAccess = createSlackAccess({ collection, slack: slack === undefined ? (slackConfig ? createSlackClient(slackConfig) : null) : slack, teamId: slackConfig?.teamId ?? null, logger });
   async function initialize() {
     await Promise.all([
       githubAccess.initialize(),
       quidloInvites.initialize(),
+      slackAccess.initialize(),
       teams.initialize(),
       lifecycle.initialize(),
       stories.initialize(),
@@ -914,6 +921,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     }
     if (githubAccess.supports(method)) return githubAccess.execute(method, params, actor);
     if (quidloInvites.supports(method)) return quidloInvites.execute(method, params, actor);
+    if (slackAccess.supports(method)) return slackAccess.execute(method, params, actor);
     if (teams.supports(method)) return teams.execute(method, params, actor, key);
     if (lifecycle.supports(method)) return lifecycle.execute(method, params, actor, key);
     if (stories.supports(method)) return stories.execute(method, params, actor, key);
@@ -1205,5 +1213,5 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     const passwordHash = await Bun.password.hash(nextPassword, { algorithm: "argon2id" });
     return savePassword(user, passwordHash, user.sessionVersion ?? 1, "account.passwordChanged");
   }
-  return { recordEmail: (entry: Parameters<typeof emailLog.recordDirect>[0]) => emailLog.recordDirect(entry), readAutomatedEmailTemplate: templates.readAutomated, aiReviews, db, client, prefix, initialize, login, account, createTestStaff, bootstrapFirstAdmin: staffManagement.bootstrapFirstAdmin, execute, publicData, anonymousData, collection, invalidateAnalytics: communications.invalidateAnalytics, invalidatePublicData, roleCatalog: internshipRoles.catalog, rolePreview: internshipRoles.preview, configureMedia: media.configure, mediaIngest: media.ingest, mediaRead: media.read, mediaPurgePending: media.purgePending, resolveRole: staffManagement.resolveRole, resolveRoleSync: staffManagement.resolveRoleSync, setHooks, processOutbox, runGithubAccess: githubAccess.reconcile, githubAccessEnabled: githubAccess.enabled, runQuidloSync: quidloInvites.reconcile, quidloEnabled: quidloInvites.enabled, ingestZoomEvent: attendance.ingest, zoomWebhookSecret: zoomSetup.client ? zoomSetup.webhookSecret : null, runAttendanceSync: attendance.syncAll, runAttendanceTick: (at?: Date) => attendance.tick(at), zoomEnabled: attendance.enabled, runRetention, runReminders: remind, activity: activity.live, runActivityRetention: activity.runRetention, closeStaleActivitySessions: activity.closeStaleSessions, autoProvisionAccount, findApplicationByEmail, findUserByEmail, selfResetPassword, changePassword };
+  return { recordEmail: (entry: Parameters<typeof emailLog.recordDirect>[0]) => emailLog.recordDirect(entry), readAutomatedEmailTemplate: templates.readAutomated, aiReviews, db, client, prefix, initialize, login, account, createTestStaff, bootstrapFirstAdmin: staffManagement.bootstrapFirstAdmin, execute, publicData, anonymousData, collection, invalidateAnalytics: communications.invalidateAnalytics, invalidatePublicData, roleCatalog: internshipRoles.catalog, rolePreview: internshipRoles.preview, configureMedia: media.configure, mediaIngest: media.ingest, mediaRead: media.read, mediaPurgePending: media.purgePending, resolveRole: staffManagement.resolveRole, resolveRoleSync: staffManagement.resolveRoleSync, setHooks, processOutbox, runGithubAccess: githubAccess.reconcile, githubAccessEnabled: githubAccess.enabled, runQuidloSync: quidloInvites.reconcile, quidloEnabled: quidloInvites.enabled, runSlackSync: () => slackAccess.reconcile(), slackEnabled: slackAccess.enabled, ingestSlackEvent: slackAccess.ingest, slackSigningSecret: slackConfig?.signingSecret ?? null, slackTeamId: slackConfig?.teamId ?? null,ingestZoomEvent: attendance.ingest, zoomWebhookSecret: zoomSetup.client ? zoomSetup.webhookSecret : null, runAttendanceSync: attendance.syncAll, runAttendanceTick: (at?: Date) => attendance.tick(at), zoomEnabled: attendance.enabled, runRetention, runReminders: remind, activity: activity.live, runActivityRetention: activity.runRetention, closeStaleActivitySessions: activity.closeStaleSessions, autoProvisionAccount, findApplicationByEmail, findUserByEmail, selfResetPassword, changePassword };
 }

@@ -91,7 +91,7 @@ test("only admins can see or send onboarding reminders", async () => {
   await expect(lifecycle.execute("onboarding.pending", {}, recruiter, "")).rejects.toMatchObject({ code: "FORBIDDEN" });
   await expect(lifecycle.execute("onboarding.remindAll", {}, recruiter, key())).rejects.toMatchObject({ code: "FORBIDDEN" });
   const store = createMemoryDb();
-  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null });
+  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null, slack: null });
   await expect(domain.execute("onboarding.remindAll", {}, recruiter, key())).rejects.toMatchObject({ code: "FORBIDDEN" });
 });
 
@@ -100,7 +100,7 @@ test("the email is dropped at send time once the intern has submitted", async ()
   seed(store, "test_");
   store.seed("test_accounts", [{ _id: "admin", role: "company", staffRole: "admin", sessionVersion: 1, email: "admin@example.test", name: "Admin" }]);
   const sent: any[] = [];
-  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null });
+  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null, slack: null });
   domain.setHooks({ sendApplicantStatus: async (notice: any) => { sent.push(notice); } });
   await domain.execute("onboarding.remindAll", {}, admin, key());
   store.collection("test_onboarding").rows.find(row => row.applicationId === "draft")!.status = "Submitted";

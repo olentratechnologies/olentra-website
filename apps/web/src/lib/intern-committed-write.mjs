@@ -4,6 +4,8 @@
 // Bookmarks refresh their own lists, so the star never waits on the snapshot.
 // Quidlo actions change only Quidlo and their own list, never the workspace snapshot.
 const backgroundWrites = new Set(["program.configure", "settings.update", "application.bookmark", "quidlo.invite", "quidlo.resend", "quidlo.remove", "quidlo.sync",
+  // Slack actions change only the Slack page's lists, never the workspace snapshot.
+  "slack.sync", "slack.link", "slack.unlink", "slack.ignore",
   // Handbook actions change only handbook lists, which refresh themselves.
   "handbook.save", "handbook.publish", "handbook.archive", "handbook.restore", "handbook.delete", "handbook.remind", "handbook.acknowledge", "handbook.duplicate",
   // Attendance setup changes only its own page.

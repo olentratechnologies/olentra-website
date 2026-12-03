@@ -344,7 +344,7 @@ test("the activity permission gates every staff view, and only admins change ret
   // Through the domain: staff without the permission are refused, interns read their notice.
   const store = createMemoryDb();
   store.seed("test_applications", [{ _id: "A1", name: "Asha Rao", programId: "swe", status: "Joined" }]);
-  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null });
+  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null, slack: null });
   await expect(domain.execute("activity.feed", {}, viewer)).rejects.toMatchObject({ code: "FORBIDDEN" });
   expect(await domain.execute("activity.feed", {}, manager)).toEqual({ items: [], next: null });
   expect(await domain.execute("activity.notice.get", {}, intern("A1"))).toMatchObject({ acknowledged: false, version: NOTICE_VERSION });

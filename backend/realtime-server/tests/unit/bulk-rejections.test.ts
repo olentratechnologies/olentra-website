@@ -19,7 +19,7 @@ function setup({ rejectionEmails = false } = {}) {
   store.seed("test_settings", [{ _id: "program", rejectionEmails }]);
   store.seed("test_accounts", [{ _id: "admin", role: "company", staffRole: "admin", sessionVersion: 1, email: "admin@example.test", name: "Admin" }]);
   const sent: any[] = [];
-  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null });
+  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null, slack: null });
   domain.setHooks({ sendApplicantStatus: async (notice: any) => { sent.push(notice); } });
   return { store, domain, sent };
 }

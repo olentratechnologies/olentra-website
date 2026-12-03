@@ -71,6 +71,10 @@ behavior, authorization, and MongoDB collection names are unchanged.
 | QUIDLO_WORKSPACE | olentra-technologies | Quidlo workspace code from its URL |
 | QUIDLO_PROJECT_IDS | — | Optional comma-separated Quidlo project IDs that new interns are added to |
 | QUIDLO_API_URL | https://timesheets-api.quidlo.com/api | Quidlo API base URL |
+| SLACK_ENABLED | false | With SLACK_BOT_TOKEN and SLACK_SIGNING_SECRET, turns on the dashboard's Slack page (setup: docs/slack-integration.md) |
+| SLACK_BOT_TOKEN | — | The Slack app's bot token (xoxb-…) |
+| SLACK_SIGNING_SECRET | — | Verifies the events Slack posts to /integrations/slack/events |
+| SLACK_TEAM_ID | — | Optional workspace ID (T…); a token or event from any other workspace is refused |
 
 INTERNSHIP_PORT, INTERNSHIP_HOST, INTERNSHIP_ALLOWED_ORIGINS, generic PORT,
 HOST, ALLOWED_ORIGINS, and INTERN_* names remain deprecated fallbacks for one

@@ -21,7 +21,7 @@ function setup({ launchpad = false } = {}) {
   store.seed("test_settings", [{ _id: "program", programEnabled: true, compensationMode: "both" }, ...(launchpad ? [] : [{ _id: LAUNCHPAD_SEED_ID }])]);
   const editor = staff("editor", ["programs.view", "programs.edit"]), viewer = staff("viewer", ["programs.view"]), publisher = staff("publisher", ["programs.view", "programs.edit", "programs.publish"]);
   store.seed("test_accounts", [admin, editor, viewer, publisher].map(p => ({ _id: p.id, role: "company", staffRole: p.staffRole, sessionVersion: 1, email: p.email, name: p.name })));
-  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null });
+  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null, slack: null });
   const seedRoles = () => createPrograms({
     collection: (name: string) => store.db.collection(`test_${name}`) as any,
     transact: async (_key, _actor, _input, fn) => fn({} as any),

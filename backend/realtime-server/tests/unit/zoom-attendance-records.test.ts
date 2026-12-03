@@ -160,7 +160,7 @@ function world() {
     },
     reportParticipants: async () => { throw new ZoomError("no", 403); },
   };
-  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null, zoom: { client: fake, webhookSecret: "secret", linkKey: KEY, now: () => clock } });
+  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null, slack: null, zoom: { client: fake, webhookSecret: "secret", linkKey: KEY, now: () => clock } });
   let ts = 1;
   const send = (event: string, object: Record<string, unknown>) => domain.ingestZoomEvent({ event, eventTs: ts++, payload: { object: { id: MEETING, ...object } } });
   return {
