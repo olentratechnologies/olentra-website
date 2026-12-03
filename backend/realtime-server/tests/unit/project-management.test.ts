@@ -376,6 +376,8 @@ test("access levels need project management; history needs project read access",
   expect(() => authorizeStaff("github.adopt", {}, admin)).not.toThrow();
   // Project managers can see which GitHub accounts are used; only admins change them or link an intern's account.
   expect(() => authorizeStaff("github.accounts", {}, manager)).not.toThrow();
+  expect(() => authorizeStaff("github.checkLink", {}, manager)).not.toThrow();
+  expect(() => authorizeStaff("github.checkLink", {}, reader)).toThrow();
   expect(() => authorizeStaff("github.accounts", {}, reader)).toThrow();
   for (const method of ["github.setAccount", "github.linkAccount", "github.unlinkAccount"]) {
     expect(() => authorizeStaff(method, {}, manager)).toThrow();
@@ -484,4 +486,12 @@ test("adding interns to a link is checked like any other access change", async (
   await expect(lifecycle.execute("project.link.members", { projectId: "p1", linkId: "LNK-missing", add: ["intern2"] }, admin, "gone")).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(() => authorizeStaff("project.link.members", {}, manager)).not.toThrow();
   expect(() => authorizeStaff("project.link.members", {}, { ...admin, staffRole: "viewer", permissions: ["projects.read"] })).toThrow();
+});
+
+test("interns don't see a note made by hand as access on a repository the dashboard manages", () => {
+  const managed = { id: "L1", kind: "repository", label: "API", url: "https://github.com/o/api", github: { installed: true, ownerType: "Organization" }, access: { i1: { status: "granted" }, i2: { status: "invited", source: "github" } } };
+  const byHand = { ...managed, id: "L2", github: { installed: false }, access: { i1: { status: "granted" } } };
+  expect(internLinks([managed], "i1")[0]).toMatchObject({ myAccess: "pending", automatic: true });
+  expect(internLinks([managed], "i2")[0]).toMatchObject({ myAccess: "invited", automatic: true });
+  expect(internLinks([byHand], "i1")[0]).toMatchObject({ myAccess: "granted", automatic: false });
 });

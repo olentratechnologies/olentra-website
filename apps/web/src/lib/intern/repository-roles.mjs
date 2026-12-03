@@ -36,7 +36,9 @@ export function endDatePresets(today, internshipEnd) {
  * `entry` is what the GitHub sync recorded; `automatic` means the sync manages this repository.
  * kind: granted, invited, pending, waiting, failed, removed, applying, mismatch, paused, pausing, ended, ending
  */
-export function accessStatus({ link, member, entry = {}, today, automatic }) {
+export function accessStatus({ link, member, entry: recorded = {}, today, automatic }) {
+  // On a repository the dashboard manages, only what the GitHub sync recorded counts; a note made by hand doesn't.
+  const entry = automatic && recorded?.source !== "github" ? {} : recorded || {};
   const access = effectiveAccess(link, member.id, today);
   const live = entry.status === "granted" || entry.status === "invited";
   const githubRole = entry.role || DEFAULT_ROLE;

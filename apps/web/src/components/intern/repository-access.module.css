@@ -67,6 +67,7 @@
 
 .status { display: inline-flex; align-items: center; gap: .3rem; min-height: 1.9rem; padding: .15rem .65rem; border-radius: 999px; font-size: .74rem; font-weight: 600; white-space: nowrap; color: var(--tone); background: var(--tone-bg); }
 .row[data-kind="applying"] .status svg { animation: spin 1.4s linear infinite; }
+.status[data-checking] svg { animation: spin 1.4s linear infinite; }
 /* Grey states sit on a grey row, so they get an outline. */
 .status[data-tone="muted"] { border: 1px solid var(--ad-border, #d6deea); background: var(--ad-panel, #fff); }
 
@@ -264,7 +265,7 @@ a.handle { color: var(--ad-link, #2465d4); font-weight: 600; }
   .iconButton { width: 2.5rem; height: 2.5rem; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .row[data-kind="applying"] .status svg, .menu, .popover, .confirm, .bulkDate { animation: none; }
+  .row[data-kind="applying"] .status svg, .status[data-checking] svg, .menu, .popover, .confirm, .bulkDate { animation: none; }
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes pop { from { opacity: 0; transform: translateY(-3px) scale(.98); } to { opacity: 1; transform: none; } }

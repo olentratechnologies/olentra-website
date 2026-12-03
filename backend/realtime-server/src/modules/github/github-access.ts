@@ -58,7 +58,7 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
   const grants = collection("github_grants"), states = collection("github_states"), notifications = collection("notifications"), audit = collection("staff_audit");
   /** Which GitHub accounts the dashboard uses, as chosen by an admin: { _id: lower-case login, enabled }. */
   const accountChoices = collection("github_accounts");
-  const methods = new Set(["github.connectUrl", "github.connect", "github.disconnect", "github.resend", "github.repositories", "github.adopt", "github.accounts", "github.setAccount", "github.linkAccount", "github.unlinkAccount"]);
+  const methods = new Set(["github.connectUrl", "github.connect", "github.disconnect", "github.resend", "github.repositories", "github.adopt", "github.accounts", "github.setAccount", "github.linkAccount", "github.unlinkAccount", "github.checkLink"]);
   let repositoryCache: { at: number; items: unknown[]; accounts: unknown[] } | null = null;
   /** Repositories recently looked for in the other accounts and not found there: key → retry after. */
   const notMoved = new Map<string, number>();
@@ -121,6 +121,17 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
     return rows.sort((a, b) => rank(a) - rank(b) || Number(b.appOwner) - Number(a.appOwner) || String(a.key).localeCompare(String(b.key)));
   }
   const installUrlOf = (app: GithubApp) => `https://github.com/apps/${app.config.slug}/installations/new`;
+
+  /** What the sync records for one repository link: whether the dashboard manages it, and who owns it. */
+  async function linkState(app: GithubApp, owner: string, repo: string): Promise<Row> {
+    const { enabled } = await enabledAccounts(app);
+    if (enabled.has(owner) && await app.installed(owner, repo)) {
+      const details = await app.repository(owner, repo);
+      return { installed: true, ownerType: details.ownerType };
+    }
+    const accountOff = !enabled.has(owner) && (await app.installations()).some(item => item.key === owner);
+    return { installed: false, ...(accountOff ? { accountOff: true } : {}) };
+  }
 
   async function execute(method: string, p: Record<string, any>, actor: Principal | null) {
     if (method === "github.connectUrl") {
@@ -223,6 +234,26 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
       }
       await record("github.accountLinked", `@${user.login}`, { applicationId, login: user.login, previous: application.githubAccount?.login || null }, actor);
       return { login: user.login, name: user.name, avatarUrl: user.avatarUrl, url: user.url, affectedApplications: [applicationId] };
+    }
+    if (method === "github.checkLink") {
+      // A repository link just added (or reopened before the sync got to it): find out now whether the
+      // dashboard manages it, instead of showing manual tracking until the next sync.
+      if (!can(actor, "projects.manage")) throw new DomainError("FORBIDDEN", "Your internship staff role does not allow this action.");
+      const app = requireGithubForStaff();
+      const projectId = text(p.projectId), linkId = text(p.linkId);
+      const project = await projects.findOne({ _id: projectId }, { projection: { links: 1 } });
+      const link = (project?.links || []).find((item: Row) => item.id === linkId && item.kind === "repository");
+      if (!link) throw new DomainError("NOT_FOUND", "This repository link was removed. Reopen the project to see the latest links.");
+      const repo = parseGithubRepo(link.url);
+      if (!repo) return { link };
+      let state: Row;
+      try { state = await linkState(app, repo.owner, repo.repo); }
+      catch (error) {
+        logger.warn("Checking a repository link failed", { repo: `${repo.owner}/${repo.repo}`, error: String(error) });
+        throw new DomainError("SERVICE_UNAVAILABLE", "GitHub couldn’t be checked right now. The sync tries again within two minutes.");
+      }
+      await projects.updateOne({ _id: projectId }, { $set: { "links.$[link].github": state } }, { arrayFilters: [{ "link.id": linkId }] });
+      return { link: { ...link, github: state } };
     }
     if (method === "github.unlinkAccount") {
       if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Only an internship admin can unlink an intern’s GitHub account.");
@@ -566,9 +597,13 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
               ...(grant.lastError ? { error: grant.lastError } : {}),
               ...(grant.roleError ? { roleError: grant.roleError } : {}),
             };
-          } else if (previous?.source === "github") {
-            // Disconnected, paused or removed: fall back to pending so manual tracking can take over.
-            next = { status: "pending", ...(account?.login ? { source: "github", login: account.login } : {}) };
+          } else if (previous?.source === "github" || (previous && appInstalled)) {
+            // Not invited by the sync (disconnected, paused, removed, or never invited). On a repository the
+            // dashboard manages, the status comes from GitHub, so a note made by hand is replaced; elsewhere
+            // manual tracking takes over from "pending".
+            next = appInstalled
+              ? { status: "pending", source: "github", ...(account?.login ? { login: account.login } : {}) }
+              : { status: "pending", ...(account?.login ? { source: "github", login: account.login } : {}) };
           }
           if (!next) continue;
           const same = previous && ["status", "source", "login", "role", "actualRole", "handAdded", "error", "roleError"].every(field => (previous[field] ?? null) === (next![field] ?? null));

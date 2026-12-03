@@ -104,9 +104,11 @@ export function internLinks(links: unknown, applicationId: string, today = civil
   return links.filter((link: any) => linkIsFor(link, applicationId)).map(({ access, members, overrides, role, ...link }: any) => {
     if (link.kind !== "repository") return link;
     const mine = effectiveAccess({ ...link, members, overrides, role }, applicationId, today);
-    const status = access?.[applicationId]?.status;
+    const automatic = link.github?.installed === true, recorded = access?.[applicationId];
+    // Where the dashboard manages access, only what the GitHub sync recorded counts, not a note made by hand.
+    const status = automatic && recorded?.source !== "github" ? undefined : recorded?.status;
     const myAccess = mine.paused ? "paused" : mine.ended ? "ended" : ["granted", "invited"].includes(status) ? status : "pending";
-    return { ...link, myAccess, myRole: mine.githubRole, ...(mine.until ? { myUntil: mine.until } : {}), automatic: link.github?.installed === true };
+    return { ...link, myAccess, myRole: mine.githubRole, ...(mine.until ? { myUntil: mine.until } : {}), automatic };
   });
 }
 /** A role change that needs more than `projects.manage`, or that GitHub can't apply. */

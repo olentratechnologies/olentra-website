@@ -68,6 +68,16 @@ export function RepositoryAccessPanel({ project, link, members, team = [], canEd
   const [linked, setLinked] = useState({});
   const repository = repositoryOf(link.url);
   const canLinkAccounts = isAdmin && canEdit && githubEnabled;
+  // A GitHub repository the sync hasn't looked at yet (just added): neither managed nor tracked by hand until checked.
+  const checking = Boolean(githubEnabled && !link.github);
+  const checkStarted = useRef(false);
+  useEffect(() => {
+    if (!checking || !canEdit || checkStarted.current) return;
+    checkStarted.current = true;
+    void commands.githubCheckLink(project.id, link.id).then(result => {
+      if (result.ok && result.data?.link?.github) onLinkChange(result.data.link);
+    });
+  }, [checking, canEdit, commands, project.id, link.id, onLinkChange]);
   /** Interns on the project who can't use this repository yet. */
   const candidates = team.filter(person => !members.some(member => member.id === person.id));
   const [adding, setAdding] = useState(false);
@@ -206,9 +216,11 @@ export function RepositoryAccessPanel({ project, link, members, team = [], canEd
       </div>
       : <div className={styles.notice} data-tone="warning">
         <AlertTriangle size={16} aria-hidden="true" />
-        <p>The Olentra GitHub app isn’t installed on {repository ? <strong>{repository.owner}</strong> : "this repository’s account"}, or the account isn’t switched on, so invites aren’t automatic. The roles, pauses and end dates below are a record for you to apply on GitHub.{installUrl && canEdit ? <> <a href={installUrl} target="_blank" rel="noopener noreferrer">Install the app</a></> : null}{isAdmin ? <>{installUrl && canEdit ? ", then check" : " Check"} <Link href={GITHUB_SETTINGS}>Settings → GitHub</Link>.</> : null}</p>
+        <p>The Olentra GitHub app isn’t installed on {repository ? <strong>{repository.owner}</strong> : "this repository’s account"}, or the account isn’t switched on, so invites aren’t automatic. Add people on GitHub yourself; the Granted/Pending switches, roles, pauses and end dates below are only a record and send nothing to GitHub.{installUrl && canEdit ? <> <a href={installUrl} target="_blank" rel="noopener noreferrer">Install the app</a></> : null}{isAdmin ? <>{installUrl && canEdit ? ", then check" : " Check"} <Link href={GITHUB_SETTINGS}>Settings → GitHub</Link>.</> : null}</p>
       </div>)}
     {automatic && <p className={styles.hint}><Bot size={13} aria-hidden="true" /> Invites, role changes and removals happen automatically, usually within two minutes. Access is removed when an intern leaves the project or their internship ends.</p>}
+    {checking && <p className={styles.hint} role="status"><RefreshCw size={13} aria-hidden="true" /> Checking whether the Olentra GitHub app manages this repository. Invites start automatically if it does.</p>}
+    {!automatic && !checking && !githubEnabled && canEdit && rows.length > 0 && link.visibleToInterns !== false && <p className={styles.hint}><Info size={13} aria-hidden="true" /> Invites aren’t automatic for this link. Add people yourself, then mark them Granted to keep track; the switches send nothing anywhere.</p>}
 
     {adding && <GiveAccessForm
       link={link}
@@ -254,9 +266,11 @@ export function RepositoryAccessPanel({ project, link, members, team = [], canEd
               {/* Status, role and end date: their own columns on wide panels, one wrapping line on narrow ones. */}
               <div className={styles.chips}>
               <div className={styles.state}>
-                {automatic || !canEdit
+                {checking
+                  ? <span className={styles.status} data-tone="muted" data-checking="true"><RefreshCw size={12} aria-hidden="true" /> Checking GitHub…</span>
+                  : automatic || !canEdit
                   ? <span className={styles.status} data-tone={status.tone}><Icon size={12} aria-hidden="true" /> {status.label}</span>
-                  : <label className={styles.switch} data-on={entry.status === "granted"}>
+                  : <label className={styles.switch} data-on={entry.status === "granted"} title="Only a record for you: it doesn’t send a GitHub invite.">
                     <input type="checkbox" role="switch" checked={entry.status === "granted"} disabled={rowBusy} onChange={event => setManual(member, event.target.checked)} />
                     <span aria-hidden="true" />{entry.status === "granted" ? "Granted" : "Pending"}<span className={styles.srOnly}> for {member.name}</span>
                   </label>}

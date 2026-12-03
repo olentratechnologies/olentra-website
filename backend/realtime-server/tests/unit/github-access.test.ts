@@ -202,7 +202,7 @@ test("invites a connected team member, then marks access granted once they accep
 });
 
 test("interns see invited and granted states, never other interns' access", () => {
-  const links = [{ id: "L", kind: "repository", url: "https://github.com/o/r", github: { installed: true }, access: { a1: { status: "invited", source: "github" }, a2: { status: "granted" } } }];
+  const links = [{ id: "L", kind: "repository", url: "https://github.com/o/r", github: { installed: true }, access: { a1: { status: "invited", source: "github" }, a2: { status: "granted", source: "github" } } }];
   expect(internLinks(links, "a1")[0]).toMatchObject({ myAccess: "invited", automatic: true });
   expect(internLinks(links, "a2")[0]).toMatchObject({ myAccess: "granted" });
   expect(JSON.stringify(internLinks(links, "a1"))).not.toContain("a2");
@@ -789,4 +789,40 @@ test("the GitHub client lists installations, finds moved repositories and looks 
 
   expect(await app.lookupUser("svg-Adnan")).toEqual({ id: 193729953, login: "svg-Adnan", type: "User", name: "Adnan", avatarUrl: "https://avatars/x", url: "https://github.com/svg-Adnan" });
   expect(await app.lookupUser("nobody")).toBeNull();
+});
+
+test("a new repository link is checked straight away, so it isn't shown as tracked by hand", async () => {
+  const { access, project, db } = setup();
+  const check = (actor: any = manager, linkId = "LNK-1") => access.execute("github.checkLink", { projectId: "p1", linkId }, actor) as Promise<any>;
+  // Managed by the dashboard: an organization repository with the app installed.
+  expect((await check()).link.github).toEqual({ installed: true, ownerType: "Organization" });
+  expect(project().links[0].github).toEqual({ installed: true, ownerType: "Organization" });
+  // Its account switched off: not managed, and said so.
+  await access.execute("github.setAccount", { account: "olentra", enabled: false }, admin);
+  expect((await check()).link.github).toEqual({ installed: false, accountOff: true });
+  // Not a GitHub repository: nothing to check. Docs links and unknown links aren't repositories.
+  await db.collection("projects").updateOne({ _id: "p1" }, { $set: { "links.0.url": "https://gitlab.com/olentra/api", "links.0.github": undefined } });
+  expect((await check()).link.github).toBeUndefined();
+  await expect(check(manager, "LNK-2")).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(check(intern("a1"))).rejects.toMatchObject({ code: "FORBIDDEN" });
+});
+
+test("on a repository the dashboard manages, a note made by hand gives way to what GitHub says", async () => {
+  const { access, project, setLink, db } = setup();
+  // Marked "granted" with the switch while the link was new; the intern has no GitHub account.
+  await setLink("access", { a1: { status: "granted", updatedOn: "2026-12-03T05:53:50.018Z", updatedBy: "staff" } });
+  await access.reconcile();
+  expect(project().links[0].access.a1).toMatchObject({ status: "pending", source: "github" });
+  // Nothing changes on the next run.
+  const writes = db.writes.filter(w => w.name === "projects").length;
+  await access.reconcile();
+  expect(db.writes.filter(w => w.name === "projects").length).toBe(writes);
+});
+
+test("on a repository without the app, notes made by hand are kept", async () => {
+  const { access, project, setLink } = setup({ repoUrl: "https://github.com/someone-else/repo" });
+  await setLink("access", { a1: { status: "granted", updatedBy: "staff" } });
+  await access.reconcile();
+  await access.reconcile();
+  expect(project().links[0].access.a1).toEqual({ status: "granted", updatedBy: "staff" });
 });

@@ -34,7 +34,8 @@ test("an intern's role comes from their override, then the repository default, t
 });
 
 test("the dashboard badge follows what GitHub has done", () => {
-  const status = (entry, extra = {}, who = member) => accessStatus({ link: link(extra), member: who, entry, today, automatic: true });
+  // What the GitHub sync records always carries source "github".
+  const status = (entry, extra = {}, who = member) => accessStatus({ link: link(extra), member: who, entry: { source: "github", ...entry }, today, automatic: true });
   assert.equal(status({}, {}, { id: "a1" }).kind, "waiting");
   assert.equal(status({}).kind, "pending");
   assert.equal(status({ status: "invited", role: "push" }).kind, "invited");
@@ -50,6 +51,9 @@ test("the dashboard badge follows what GitHub has done", () => {
   assert.equal(status({ status: "pending" }, { overrides: { a1: { until: "2026-11-30" } } }).kind, "ended");
   // Repositories tracked by hand show what staff ticked.
   assert.equal(accessStatus({ link: link(), member, entry: { status: "granted" }, today, automatic: false }).kind, "granted");
+  // Where the dashboard manages access, a note made by hand doesn't count: GitHub's answer does.
+  assert.equal(accessStatus({ link: link(), member: { id: "a1" }, entry: { status: "granted" }, today, automatic: true }).kind, "waiting");
+  assert.equal(accessStatus({ link: link({ role: "admin" }), member, entry: { status: "granted" }, today, automatic: true }).kind, "pending");
   const summary = accessSummary([status({ status: "granted", role: "push" }), status({ status: "invited", role: "push" }), status({ status: "pending" }, { overrides: { a1: { paused: true } } })]);
   assert.deepEqual(summary, { total: 3, active: 1, waiting: 1, off: 1, problems: 0 });
 });
