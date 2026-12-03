@@ -41,6 +41,27 @@ test("Slack links, unlinks and ignores read as sentences, and integrations have 
   assert.ok(AUDIT_FILTERS.some(filter => filter.id === "integrations"));
 });
 
+test("Slack channels, user groups and access rules read as sentences", () => {
+  // The sync adds and removes people (signed "Slack sync"), saying why when it can.
+  assert.equal(describeAudit({ action: "slack.channelAdded", detail: { name: "Asha Rao", slackUserId: "U01", slackName: "asha", channel: "#interns", why: "rule" } }), "Added Asha Rao to #interns (access rule)");
+  assert.equal(describeAudit({ action: "slack.channelAdded", detail: { name: "Asha Rao", channel: "#design", why: "manual" } }), "Added Asha Rao to #design (added by hand)");
+  assert.equal(describeAudit({ action: "slack.channelAdded", detail: { name: "", slackName: "asha", channel: "#interns" } }), "Added asha to #interns");
+  assert.equal(describeAudit({ action: "slack.channelRemoved", detail: { name: "Asha Rao", channel: "#interns" } }), "Took Asha Rao out of #interns");
+  assert.equal(describeAudit({ action: "slack.groupAdded", detail: { name: "Asha Rao", group: "@engineers" } }), "Added Asha Rao to @engineers");
+  assert.equal(describeAudit({ action: "slack.groupRemoved", detail: {} }), "Took an intern out of a Slack user group");
+  // Admins' changes.
+  assert.equal(describeAudit({ action: "slack.ruleSaved", detail: { name: "Engineers", created: true, channels: ["#engineering"], groups: ["@engineers"] } }), "Created the Slack access rule “Engineers” (#engineering and @engineers)");
+  assert.equal(describeAudit({ action: "slack.ruleSaved", detail: { name: "Every intern", created: false, channels: ["#a", "#b", "#c", "#d"], groups: ["@e"] } }), "Edited the Slack access rule “Every intern” (#a, #b, #c and 2 more)");
+  assert.equal(describeAudit({ action: "slack.ruleSaved", detail: { name: "Alumni", created: false, channels: [], groups: [] } }), "Edited the Slack access rule “Alumni”");
+  assert.equal(describeAudit({ action: "slack.ruleDeleted", detail: { name: "Engineers" } }), "Deleted the Slack access rule “Engineers”");
+  assert.equal(describeAudit({ action: "slack.channelCreated", detail: { channel: "#mentors", private: true } }), "Created the private Slack channel #mentors");
+  assert.equal(describeAudit({ action: "slack.channelCreated", detail: { channel: "#batch-3", private: false } }), "Created the Slack channel #batch-3");
+  assert.equal(describeAudit({ action: "slack.groupCreated", detail: { group: "@batch-3", name: "Batch 3" } }), "Created the Slack user group @batch-3 (Batch 3)");
+  assert.equal(describeAudit({ action: "slack.groupCreated", detail: {} }), "Created the Slack user group");
+  assert.equal(describeAudit({ action: "slack.accessAdded", detail: { name: "Dina Dev", channel: "#mentors" } }), "Added Dina Dev to #mentors by hand");
+  assert.equal(describeAudit({ action: "slack.accessRemoved", detail: { name: "Farah Formal", group: "@engineers" } }), "Took Farah Formal out of @engineers by hand");
+});
+
 test("staff opening, exporting or configuring intern activity reads as sentences", () => {
   assert.equal(describeAudit({ action: "activity.viewed", detail: {} }), "Opened live intern activity");
   assert.equal(describeAudit({ action: "activity.viewed", detail: { testMode: true } }), "Opened live intern activity (Test mode)");

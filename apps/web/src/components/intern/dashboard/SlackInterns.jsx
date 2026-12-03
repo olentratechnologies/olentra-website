@@ -9,8 +9,9 @@ import QueryStatus from "./QueryStatus";
 import { Avatar, Button, EmptyState, Modal, Pagination, Panel, RowMenu, SearchBox, StatCards, Tabs, formatDate } from "./DashboardUI";
 import { ScheduleBadge } from "./ScheduleSplit";
 import SlackLinkDialog from "./SlackLinkDialog";
+import SlackAccessDialog from "./SlackAccessDialog";
 import { SCHEDULE_VIEWS, scheduleLabel, scheduleParams } from "@/lib/intern/schedule-split.mjs";
-import { SLACK_STATUSES, SLACK_STATUS_HELP, SLACK_STATUS_LABELS, SLACK_STATUS_TABS, slackAdminUrl, slackErrorText, slackMemberDetail, slackMemberName, slackProfileUrl } from "@/lib/intern/slack-status.mjs";
+import { SLACK_STATUSES, SLACK_STATUS_HELP, SLACK_STATUS_LABELS, SLACK_STATUS_TABS, slackAccessSummary, slackAdminUrl, slackErrorText, slackMemberDetail, slackMemberName, slackProfileUrl } from "@/lib/intern/slack-status.mjs";
 import common from "./pages.module.css";
 import quidlo from "./quidlo.module.css";
 import styles from "./slack.module.css";
@@ -29,7 +30,7 @@ const applicantHref = (row) => `/intern/dashboard/applications/${encodeURICompon
 /**
  * Every intern who should be in Slack (accepted an offer, still interning), plus interns whose
  * internship ended but who still have a Slack account. Accounts that didn't match by email are
- * linked here by hand.
+ * linked here by hand, and each intern's channels and groups are shown and changed here.
  */
 export default function SlackInterns({ view, onView, enabled }) {
   const { commands, notify } = useDashboard();
@@ -39,6 +40,7 @@ export default function SlackInterns({ view, onView, enabled }) {
   const [page, setPage] = useState(1);
   const [linking, setLinking] = useState(null); // the intern to link a Slack account to
   const [unlinking, setUnlinking] = useState(null); // the intern whose Slack account to unlink
+  const [accessFor, setAccessFor] = useState(null); // the intern whose channels and groups are open
 
   const query = useInternQuery("slack.list", { ...scheduleParams(view), ...(term ? { search: term } : {}), ...(status === "all" ? {} : { status }), page, pageSize: PAGE_SIZE });
   const totals = useInternQuery("slack.list", { ...scheduleParams(view), pageSize: 1 });
@@ -107,11 +109,12 @@ export default function SlackInterns({ view, onView, enabled }) {
                   <th>Start date</th>
                   <th>Slack</th>
                   <th>Slack account</th>
+                  <th>Channels &amp; groups</th>
                   <th><span className={common.srOnly}>Actions</span></th>
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row) => <InternRow key={row.applicationId} row={row} showSchedule={view === "all"} workspaceUrl={workspaceUrl} enabled={enabled} onLink={setLinking} onUnlink={setUnlinking} />)}
+                {rows.map((row) => <InternRow key={row.applicationId} row={row} showSchedule={view === "all"} workspaceUrl={workspaceUrl} enabled={enabled} onLink={setLinking} onUnlink={setUnlinking} onAccess={setAccessFor} />)}
               </tbody>
             </table>
           </div>
@@ -139,11 +142,27 @@ export default function SlackInterns({ view, onView, enabled }) {
         />
       )}
       {unlinking && <UnlinkDialog row={unlinking} onClose={() => setUnlinking(null)} />}
+      {accessFor && <SlackAccessDialog row={accessFor} enabled={enabled} onClose={() => setAccessFor(null)} />}
     </>
   );
 }
 
-function InternRow({ row, showSchedule, workspaceUrl, enabled, onLink, onUnlink }) {
+/** "2 of 3 · 1 waiting": how many of their channels and groups they're in; opens the details. */
+function AccessCell({ access, onOpen }) {
+  const summary = slackAccessSummary(access);
+  if (!summary) return <span className={styles.none} title={access ? "No access rule includes them, and nothing was added by hand." : "Shows once they’re in Slack."}>—</span>;
+  // Each "·" stays with the part after it, so a wrapped summary doesn't end a line on a dot.
+  const parts = summary.parts.map((part, index) => (
+    <span key={part.text} className={styles.summaryPart}>
+      {index > 0 && <span className={styles.summaryDot} aria-hidden="true">· </span>}
+      <span data-tone={part.tone}>{part.text}</span>
+    </span>
+  ));
+  if (!onOpen) return <span className={styles.accessSummary} title={summary.title}>{parts}</span>;
+  return <button type="button" className={styles.accessSummary} title={`${summary.title} Click to see which.`} onClick={onOpen}>{parts}</button>;
+}
+
+function InternRow({ row, showSchedule, workspaceUrl, enabled, onLink, onUnlink, onAccess }) {
   const profile = row.slack ? slackProfileUrl(workspaceUrl, row.slack.id) : null;
   const when = [row.batch, row.internStatus && row.internStatus !== "Active" ? row.internStatus : ""].filter(Boolean).join(" · ");
   return (
@@ -177,8 +196,12 @@ function InternRow({ row, showSchedule, workspaceUrl, enabled, onLink, onUnlink 
         ) : <span className={styles.none}>Not linked</span>}
       </td>
       <td>
+        <AccessCell access={row.access} onOpen={enabled ? () => onAccess(row) : null} />
+      </td>
+      <td>
         <RowMenu items={[
           ...(row.status === "not_in_slack" ? [{ label: "Link Slack account…", onClick: () => onLink(row), disabled: !enabled }] : []),
+          { label: "Channels & groups…", onClick: () => onAccess(row), disabled: !enabled },
           ...(row.slack ? [{ label: "Unlink Slack account…", onClick: () => onUnlink(row), danger: true }] : []),
           ...(profile ? [{ label: "Open in Slack", onClick: () => window.open(profile, "_blank", "noopener,noreferrer") }] : []),
           { label: "Open applicant", href: applicantHref(row) },

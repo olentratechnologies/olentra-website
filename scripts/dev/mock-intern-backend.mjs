@@ -13,10 +13,13 @@
 // __mock?insightsRoles=14 makes the "Internship insights" panel list that many roles (made-up
 // extra ones after the real four), to check how it copes with many roles. The numbers are samples.
 //
-// The admin Slack page (/intern/dashboard/slack) can be previewed too, with made-up interns and
-// Slack members kept in memory (links, unlinks and ignores last until the mock restarts):
+// The admin Slack page (/intern/dashboard/slack) can be previewed too, with made-up interns, Slack
+// members, channels, user groups and access rules kept in memory (every change lasts until the mock
+// restarts; Sync now plays the part of the real sync, adding people and applying removals):
 //   __mock?admin=1    signs every browser in as a preview admin (MOCK_ADMIN=1 does it at start); admin=0 signs out
 //   __mock?slack=0    Slack not connected yet (MOCK_SLACK=0 at start); slack=1 connects it again
+//   __mock?groups=0   the Slack plan has no user groups; groups=1 brings them back
+//   __mock?paused=34  removals wait for an admin ("Apply removals"); paused=0 lets them through
 // Reload the dashboard after switching admin on. Other dashboard pages answer "not available".
 import { DEFAULT_ROLE_ID, softwareEngineerContent } from "../../backend/realtime-server/src/modules/programs/default-content.mjs";
 import { launchpadRoles } from "../../backend/realtime-server/src/modules/programs/launchpad-roles.mjs";
@@ -184,6 +187,7 @@ function slackItem(intern) {
     applicationId: intern.applicationId, name: intern.name, email: intern.email, program: roleName(intern.role), scheduleId: intern.scheduleId,
     batch: intern.batch, startOn: intern.startOn, internStatus: intern.internStatus, eligible: intern.eligible, status,
     slack: member ? { id: member.id, name: member.name, email: member.email, linkedBy: intern.linkedBy, linkedOn: intern.linkedOn, deactivated: Boolean(member.deleted) } : null,
+    access: slackAccessSummary(intern),
   };
 }
 
@@ -249,7 +253,7 @@ function slackOverview() {
     workspace: { id: "T07OLENTRA", name: "Olentra Technologies", domain: "olentra", url: SLACK_URL, checkedAt: ago(12) },
     bot: { userId: "U07PORTAL0", name: "Olentra Portal" },
     scopes: { missing: ["usergroups:write"] },
-    userGroups: "available",
+    userGroups: slackGroupsAvailable ? "available" : "unavailable",
     events: { lastReceivedAt: ago(6), pending: 0, failed: 0 },
     sync: { syncedAt: slackIso(), error: null, failedAt: null },
     counts: {
@@ -257,7 +261,11 @@ function slackOverview() {
       linked: slackInterns.filter((intern) => intern.slackId).length,
       unmatched: slackUnmatched({ show: "unknown" }).counts.unknown,
     },
-    problems: [{ code: "missing_scopes", message: "The Slack app is missing a permission: usergroups:write. Add it under OAuth & Permissions, reinstall the app, then press Sync now." }],
+    problems: [
+      { code: "missing_scopes", message: "The Slack app is missing a permission: usergroups:write. Add it under OAuth & Permissions, reinstall the app, then press Sync now." },
+      ...(slackGroupsAvailable ? [] : [{ code: "user_groups_unavailable", message: "User groups need a paid Slack plan, so they're off. Channels still work." }]),
+      ...slackAccessProblems(),
+    ],
     eventsPath,
   };
 }
@@ -271,10 +279,10 @@ const findIntern = (applicationId) => {
   return intern;
 };
 
-function slackSync() {
+function slackSync(params) {
   requireSlackOn();
   slackSyncedAt = Date.now();
-  return { syncedAt: slackIso(), members: slackMembers.filter((member) => !member.deleted).length, linked: 0 };
+  return { syncedAt: slackIso(), members: slackMembers.filter((member) => !member.deleted).length, linked: 0, access: slackApply(params.confirmRemovals === true) };
 }
 
 function slackLink(params) {
@@ -302,6 +310,350 @@ function slackIgnore(params) {
   if (ignored) slackIgnored.add(slackUserId);
   else slackIgnored.delete(slackUserId);
   return { slackUserId, ignored };
+}
+
+// ---- Slack channels, user groups and access rules ----
+// The same rules as the service (slack-channels.ts): what each intern should have comes from the
+// enabled rules that match them plus per-intern additions and exclusions; `slackGrants` says where
+// each person stands. Grant statuses: pending, added, preexisting, left, error (removed ones are dropped).
+
+const SLACK_SCHEDULES = [{ id: "full_time", label: "Full-time" }, { id: "part_time", label: "Part-time" }];
+const SLACK_RULE_LIMIT = 50;
+const CHANNEL_ID = /^[CG][A-Z0-9]{2,}$/;
+const GROUP_ID = /^S[A-Z0-9]{2,}$/;
+let slackGroupsAvailable = true;
+let slackTargetsSyncedAt = Date.now() - 4 * MINUTE;
+/** A wave of removals waiting for an admin (0: none), and what a confirmed wave left for the next sync. */
+let slackRemovalsPaused = 34;
+let slackRemovalsLeft = 0;
+let slackSeq = 0;
+
+/** Channels as the service keeps them; #eng-standups is private and the app isn't in it yet. */
+const slackChannels = [
+  { id: "C07GENERAL", name: "general", isPrivate: false, isArchived: false, isGeneral: true, botIsMember: true, memberCount: 48 },
+  { id: "C07INTERNS", name: "interns", isPrivate: false, isArchived: false, isGeneral: false, botIsMember: true, memberCount: 31 },
+  { id: "C07HELPDSK", name: "help-desk", isPrivate: false, isArchived: false, isGeneral: false, botIsMember: true, memberCount: 22 },
+  { id: "C07ENGINRS", name: "engineering", isPrivate: false, isArchived: false, isGeneral: false, botIsMember: true, memberCount: 14 },
+  { id: "C07DESIGNS", name: "design", isPrivate: false, isArchived: false, isGeneral: false, botIsMember: false, memberCount: 6 },
+  { id: "C07ALUMNI0", name: "alumni", isPrivate: false, isArchived: false, isGeneral: false, botIsMember: true, memberCount: 9 },
+  { id: "G07MENTORS", name: "mentors", isPrivate: true, isArchived: false, isGeneral: false, botIsMember: true, memberCount: 5 },
+  { id: "G07STANDUP", name: "eng-standups", isPrivate: true, isArchived: false, isGeneral: false, botIsMember: false, memberCount: 7 },
+  { id: "C07BATCH25", name: "batch-1-2025", isPrivate: false, isArchived: true, isGeneral: false, botIsMember: true, memberCount: 12 },
+];
+const slackUserGroups = [
+  { id: "S07INTERNS", handle: "interns", name: "All interns", description: "Everyone interning at Olentra right now", userIds: ["U07ASHA001", "U07KEER002", "U07ANJN003", "U07LAKS009", "U07STAF013"], disabled: false },
+  { id: "S07ENGINRS", handle: "engineers", name: "Engineering interns", description: "", userIds: ["U07ASHA001", "U07LAKS009", "U07STAF014"], disabled: false },
+];
+/** Rules; `test` ones belong to Test mode. Role ids come from allRoles. */
+const slackRules = [
+  { id: "SLR-MOCK-01", name: "Every intern", audience: { programIds: [], schedules: [], batches: [] }, channelIds: ["C07INTERNS", "C07HELPDSK"], userGroupIds: ["S07INTERNS"], keepAfterEnd: false, enabled: true, test: false, updatedOn: ago(3 * DAY_MINUTES), updatedByName: "Preview Admin" },
+  { id: "SLR-MOCK-02", name: "Full-time software engineers", audience: { programIds: [allRoles[0].id], schedules: ["full_time"], batches: [] }, channelIds: ["C07ENGINRS", "G07STANDUP"], userGroupIds: ["S07ENGINRS"], keepAfterEnd: false, enabled: true, test: false, updatedOn: ago(26 * 60), updatedByName: "Preview Admin" },
+];
+/** Per-intern additions ("add") and exclusions ("remove"), keyed "<applicationId>#<kind>:<targetId>". */
+const slackOverrides = new Map([
+  ["APP-MOCK-0101#channel:C07DESIGNS", { applicationId: "APP-MOCK-0101", kind: "channel", targetId: "C07DESIGNS", mode: "add" }],
+  ["APP-MOCK-0105#channel:G07MENTORS", { applicationId: "APP-MOCK-0105", kind: "channel", targetId: "G07MENTORS", mode: "add" }],
+  ["APP-MOCK-0102#channel:C07HELPDSK", { applicationId: "APP-MOCK-0102", kind: "channel", targetId: "C07HELPDSK", mode: "remove" }],
+  ["APP-MOCK-0103#usergroup:S07ENGINRS", { applicationId: "APP-MOCK-0103", kind: "usergroup", targetId: "S07ENGINRS", mode: "remove" }],
+]);
+const STANDUP_PROBLEM = "Invite @Olentra Portal to #eng-standups in Slack so it can add people there.";
+/** Where each person stands, keyed "<kind>:<targetId>#<slackUserId>": a mix of every status. */
+const slackGrants = new Map(Object.entries({
+  // Asha: in most, left #help-desk, @engineers still to add, #eng-standups blocked; #design by hand.
+  "channel:C07INTERNS#U07ASHA001": { status: "added" }, "channel:C07HELPDSK#U07ASHA001": { status: "left" }, "usergroup:S07INTERNS#U07ASHA001": { status: "added" },
+  "channel:C07ENGINRS#U07ASHA001": { status: "added" }, "channel:G07STANDUP#U07ASHA001": { status: "error", lastError: STANDUP_PROBLEM }, "usergroup:S07ENGINRS#U07ASHA001": { status: "pending" },
+  "channel:C07DESIGNS#U07ASHA001": { status: "added" },
+  // Keerthana: an admin took her out of #help-desk, which the portal had added.
+  "channel:C07INTERNS#U07KEER002": { status: "added" }, "channel:C07HELPDSK#U07KEER002": { status: "added" }, "usergroup:S07INTERNS#U07KEER002": { status: "added" },
+  // Anjan: was in #interns already; taken out of @engineers before he was added.
+  "channel:C07INTERNS#U07ANJN003": { status: "preexisting" }, "channel:C07HELPDSK#U07ANJN003": { status: "added" }, "usergroup:S07INTERNS#U07ANJN003": { status: "added" },
+  "channel:C07ENGINRS#U07ANJN003": { status: "added" }, "channel:G07STANDUP#U07ANJN003": { status: "error", lastError: STANDUP_PROBLEM },
+  // Ishika joined Slack two days ago: everything is still to add.
+  "channel:C07INTERNS#U07ISHK004": { status: "pending" }, "channel:C07HELPDSK#U07ISHK004": { status: "pending" }, "usergroup:S07INTERNS#U07ISHK004": { status: "pending" },
+  // Lakshmi: in everything but the blocked channel; #mentors by hand.
+  "channel:C07INTERNS#U07LAKS009": { status: "added" }, "channel:C07HELPDSK#U07LAKS009": { status: "added" }, "usergroup:S07INTERNS#U07LAKS009": { status: "added" },
+  "channel:C07ENGINRS#U07LAKS009": { status: "added" }, "usergroup:S07ENGINRS#U07LAKS009": { status: "added" }, "channel:G07STANDUP#U07LAKS009": { status: "error", lastError: STANDUP_PROBLEM },
+  "channel:G07MENTORS#U07LAKS009": { status: "added" },
+  // Meera and Rajesh have finished: what the portal added is on its way out.
+  "channel:C07INTERNS#U07MEER005": { status: "added" }, "channel:C07ALUMNI0#U07MEER005": { status: "preexisting" },
+  "channel:C07INTERNS#U07RAJE006": { status: "added" }, "channel:C07HELPDSK#U07RAJE006": { status: "left" },
+}));
+
+const programIdOf = (intern) => allRoles[intern.role]?.id || allRoles[0].id;
+const uniqueStrings = (value, max) => [...new Set((Array.isArray(value) ? value : []).map((entry) => (typeof entry === "string" ? entry.trim() : "")).filter(Boolean))].slice(0, max);
+const targetsOf = (rule, kind) => (kind === "channel" ? rule.channelIds : rule.userGroupIds);
+
+function slackTargetName(kind, targetId) {
+  if (kind === "channel") { const channel = slackChannels.find((entry) => entry.id === targetId); return channel ? `#${channel.name}` : targetId; }
+  const group = slackUserGroups.find((entry) => entry.id === targetId);
+  return group ? `@${group.handle}` : targetId;
+}
+
+/** Why the app can't add people to a channel or group (null when it can), worded like the service. */
+function slackTargetProblem(kind, targetId) {
+  if (kind === "channel") {
+    const channel = slackChannels.find((entry) => entry.id === targetId);
+    if (!channel) return "The app can't see this channel any more: it was deleted, or it's private and @Olentra Portal was removed from it. Invite the app to it in Slack.";
+    if (channel.isArchived) return `#${channel.name} is archived.`;
+    if (channel.isPrivate && !channel.botIsMember) return `Invite @Olentra Portal to #${channel.name} in Slack so it can add people there.`;
+    return null;
+  }
+  if (!slackGroupsAvailable) return "User groups need a paid Slack plan.";
+  const group = slackUserGroups.find((entry) => entry.id === targetId);
+  if (!group) return "This user group no longer exists in Slack.";
+  if (group.disabled) return `@${group.handle} is turned off in Slack.`;
+  return null;
+}
+
+const audienceMatches = (rule, intern) => (!rule.audience.programIds.length || rule.audience.programIds.includes(programIdOf(intern)))
+  && (!rule.audience.schedules.length || rule.audience.schedules.includes(intern.scheduleId))
+  && (!rule.audience.batches.length || rule.audience.batches.includes(intern.batch));
+/** The preview's interns are all real, so Test mode rules never apply to them. */
+const slackRulesFor = (intern) => slackRules.filter((rule) => rule.enabled && !rule.test && audienceMatches(rule, intern) && (intern.eligible || rule.keepAfterEnd));
+
+/** What one intern should have, and why; a deactivated or unlinked account gets nothing. */
+function slackWanted(intern) {
+  const wanted = new Map(), excluded = new Set();
+  const member = slackMember(intern.slackId);
+  if (!member || member.deleted) return { wanted, excluded };
+  const add = (kind, targetId, reason) => {
+    const key = `${kind}:${targetId}`;
+    const entry = wanted.get(key) || { kind, targetId, reasons: [] };
+    entry.reasons.push(reason);
+    wanted.set(key, entry);
+  };
+  for (const rule of slackRulesFor(intern)) {
+    for (const targetId of rule.channelIds) add("channel", targetId, `rule:${rule.id}`);
+    for (const targetId of rule.userGroupIds) add("usergroup", targetId, `rule:${rule.id}`);
+  }
+  for (const override of slackOverrides.values()) {
+    if (override.applicationId !== intern.applicationId) continue;
+    if (override.mode === "add" && intern.eligible) add(override.kind, override.targetId, "manual");
+    if (override.mode === "remove") { wanted.delete(`${override.kind}:${override.targetId}`); excluded.add(`${override.kind}:${override.targetId}`); }
+  }
+  return { wanted, excluded };
+}
+
+/** `slack.list`'s per-intern summary: how many they should be in, are in, wait for, and failed. */
+function slackAccessSummary(intern) {
+  const member = slackMember(intern.slackId);
+  if (!member) return null;
+  const summary = { wanted: 0, done: 0, waiting: 0, problems: 0 };
+  for (const want of slackWanted(intern).wanted.values()) {
+    summary.wanted++;
+    const status = slackGrants.get(`${want.kind}:${want.targetId}#${member.id}`)?.status;
+    if (status === "added" || status === "preexisting") summary.done++;
+    else if (status === "error") summary.problems++;
+    else if (status !== "left") summary.waiting++;
+  }
+  return summary;
+}
+
+function slackAccessProblems() {
+  const problems = [];
+  if (slackRemovalsPaused) problems.push({ code: "removals_paused", message: `Removals are paused: ${slackRemovalsPaused} people would be taken out of channels or groups at once. Check the access rules, then press "Apply removals".` });
+  const broken = slackRules.filter((rule) => rule.enabled && [...rule.channelIds.map((id) => slackTargetProblem("channel", id)), ...rule.userGroupIds.map((id) => slackTargetProblem("usergroup", id))].some(Boolean));
+  if (broken.length) problems.push({ code: "rule_targets", message: `${broken.length === 1 ? `The rule "${broken[0].name}" has` : `${broken.length} rules have`} a channel or group the app can't use. Open Access rules to see why.` });
+  const errors = [...slackGrants.values()].filter((grant) => grant.status === "error").length;
+  if (errors) problems.push({ code: "access_errors", message: `${errors} ${errors === 1 ? "addition" : "additions"} to channels or groups failed. The Interns tab shows who and why.` });
+  return problems;
+}
+
+/** What Sync now does to channels and groups: adds what's waiting, retries failures, removes what nobody wants. */
+function slackApply(confirmRemovals) {
+  const result = { added: 0, removed: 0, errors: 0, waiting: 0, paused: 0 };
+  const desired = new Map();
+  for (const intern of slackInterns) {
+    const member = slackMember(intern.slackId);
+    if (!member || member.deleted) continue;
+    for (const want of slackWanted(intern).wanted.values()) desired.set(`${want.kind}:${want.targetId}#${member.id}`, want);
+  }
+  const due = [...slackGrants.entries()].filter(([key, grant]) => grant.status === "added" && !desired.has(key)).map(([key]) => key);
+  if (slackRemovalsPaused && !confirmRemovals) result.paused = slackRemovalsPaused;
+  else {
+    for (const key of due) slackGrants.delete(key);
+    if (slackRemovalsPaused) {
+      // A confirmed wave goes 20 at a time; the rest follow at the next sync.
+      result.removed = Math.min(20, slackRemovalsPaused);
+      slackRemovalsLeft = slackRemovalsPaused - result.removed;
+      result.waiting = slackRemovalsLeft;
+      slackRemovalsPaused = 0;
+    } else {
+      result.removed = due.length + slackRemovalsLeft;
+      slackRemovalsLeft = 0;
+    }
+  }
+  for (const [key, want] of desired) {
+    const grant = slackGrants.get(key);
+    if (grant && grant.status !== "pending" && grant.status !== "error") continue; // added, already there, or left by themselves
+    const problem = slackTargetProblem(want.kind, want.targetId);
+    if (problem) { slackGrants.set(key, { status: "error", lastError: problem }); result.errors++; continue; }
+    slackGrants.set(key, { status: "added" });
+    result.added++;
+  }
+  return result;
+}
+
+function slackTargets(params) {
+  if (params.refresh === true && slackOn) slackTargetsSyncedAt = Date.now();
+  const usedBy = (kind, id) => slackRules.filter((rule) => targetsOf(rule, kind).includes(id)).map((rule) => rule.name);
+  return {
+    channels: slackChannels.filter((channel) => !channel.isArchived).sort((a, b) => a.name.localeCompare(b.name)).map((channel) => ({ ...channel, usedBy: usedBy("channel", channel.id) })),
+    userGroups: slackGroupsAvailable ? slackUserGroups.filter((group) => !group.disabled).sort((a, b) => a.handle.localeCompare(b.handle))
+      .map((group) => ({ id: group.id, handle: group.handle, name: group.name, description: group.description, members: group.userIds.length, usedBy: usedBy("usergroup", group.id) })) : [],
+    userGroupsAvailable: slackGroupsAvailable,
+    syncedAt: new Date(slackTargetsSyncedAt).toISOString(),
+    error: null,
+  };
+}
+
+function slackRuleView(rule) {
+  const matching = rule.test ? [] : slackInterns.filter((intern) => intern.eligible && audienceMatches(rule, intern));
+  return {
+    id: rule.id, name: rule.name, audience: rule.audience, keepAfterEnd: rule.keepAfterEnd, enabled: rule.enabled,
+    channels: rule.channelIds.map((id) => ({ id, name: slackTargetName("channel", id), problem: slackTargetProblem("channel", id) })),
+    userGroups: rule.userGroupIds.map((id) => ({ id, name: slackTargetName("usergroup", id), problem: slackTargetProblem("usergroup", id) })),
+    matches: matching.length, inSlack: matching.filter((intern) => { const member = slackMember(intern.slackId); return member && !member.deleted; }).length,
+    updatedOn: rule.updatedOn, updatedByName: rule.updatedByName,
+  };
+}
+
+function slackRulesList(params) {
+  const test = params.testMode === true;
+  return {
+    rules: slackRules.filter((rule) => rule.test === test).map(slackRuleView),
+    options: {
+      programs: allRoles.map((role) => ({ id: role.id, name: role.content.name })),
+      schedules: SLACK_SCHEDULES,
+      batches: [...new Set(slackInterns.map((intern) => intern.batch).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
+    },
+    userGroupsAvailable: slackGroupsAvailable,
+    limit: SLACK_RULE_LIMIT,
+  };
+}
+
+/** Checks a rule like the service does, with the same messages. */
+function slackRuleFields(params) {
+  const name = typeof params.name === "string" ? params.name.trim().slice(0, 80) : "";
+  if (!name) throw new MockError("INVALID_REQUEST", "Give the rule a name.");
+  const audience = params.audience && typeof params.audience === "object" ? params.audience : {};
+  const programIds = uniqueStrings(audience.programIds, 50), batches = uniqueStrings(audience.batches, 50).map((batch) => batch.slice(0, 60)), schedules = uniqueStrings(audience.schedules, 2);
+  if (schedules.some((schedule) => !SLACK_SCHEDULES.some((entry) => entry.id === schedule))) throw new MockError("INVALID_REQUEST", "Choose full-time, part-time or both.");
+  if (programIds.some((programId) => !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(programId))) throw new MockError("INVALID_REQUEST", "Choose roles from the list.");
+  const channelIds = uniqueStrings(params.channelIds, 21), userGroupIds = uniqueStrings(params.userGroupIds, 21);
+  if (channelIds.length > 20 || userGroupIds.length > 20) throw new MockError("INVALID_REQUEST", "A rule can have at most 20 channels and 20 user groups.");
+  if (!channelIds.length && !userGroupIds.length) throw new MockError("INVALID_REQUEST", "Choose at least one channel or user group.");
+  for (const channelId of channelIds) {
+    const channel = slackChannels.find((entry) => entry.id === channelId);
+    if (!CHANNEL_ID.test(channelId) || !channel) throw new MockError("INVALID_REQUEST", "Choose channels from the list. If one is missing, press Refresh, or invite @Olentra Portal to it if it's private.");
+    if (channel.isGeneral) throw new MockError("INVALID_REQUEST", `Everyone is already in #${channel.name}, so it can't be part of a rule.`);
+  }
+  if (userGroupIds.length && !slackGroupsAvailable) throw new MockError("INVALID_REQUEST", "User groups need a paid Slack plan.");
+  for (const groupId of userGroupIds) {
+    if (!GROUP_ID.test(groupId) || !slackUserGroups.some((entry) => entry.id === groupId)) throw new MockError("INVALID_REQUEST", "Choose user groups from the list. If one is missing, press Refresh.");
+  }
+  return { name, audience: { programIds, schedules, batches }, channelIds, userGroupIds, keepAfterEnd: params.keepAfterEnd === true, enabled: params.enabled !== false };
+}
+
+function slackSaveRule(params) {
+  const fields = slackRuleFields(params);
+  const test = params.testMode === true;
+  const stamp = { updatedOn: new Date().toISOString(), updatedByName: ADMIN.name };
+  if (params.id) {
+    const rule = slackRules.find((entry) => entry.id === params.id);
+    if (!rule || rule.test !== test) throw new MockError("NOT_FOUND", "This rule no longer exists.");
+    Object.assign(rule, fields, stamp);
+    return slackRuleView(rule);
+  }
+  if (slackRules.length >= SLACK_RULE_LIMIT) throw new MockError("CONFLICT", `There can be at most ${SLACK_RULE_LIMIT} access rules.`);
+  const rule = { id: `SLR-MOCK-${String(++slackSeq + 2).padStart(2, "0")}`, ...fields, test, ...stamp };
+  slackRules.push(rule);
+  return slackRuleView(rule);
+}
+
+function slackDeleteRule(params) {
+  const index = slackRules.findIndex((rule) => rule.id === params.id && rule.test === (params.testMode === true));
+  if (index < 0) throw new MockError("NOT_FOUND", "This rule no longer exists.");
+  slackRules.splice(index, 1);
+  return { deleted: true, id: params.id };
+}
+
+function slackCreateChannel(params) {
+  requireSlackOn();
+  const name = String(typeof params.name === "string" ? params.name : "").trim().toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9_-]/g, "").replace(/-{2,}/g, "-").replace(/^-|-$/g, "").slice(0, 80);
+  if (!name) throw new MockError("INVALID_REQUEST", "Give the channel a name (letters, numbers and hyphens).");
+  if (slackChannels.some((channel) => channel.name === name)) throw new MockError("CONFLICT", `There's already a channel called #${name}. Pick it from the list instead.`);
+  const channel = { id: `C07NEW${String(++slackSeq).padStart(4, "0")}`, name, isPrivate: params.isPrivate === true, isArchived: false, isGeneral: false, botIsMember: true, memberCount: 1 };
+  slackChannels.push(channel);
+  return { ...channel };
+}
+
+function slackCreateUserGroup(params) {
+  requireSlackOn();
+  if (!slackGroupsAvailable) throw new MockError("SERVICE_UNAVAILABLE", "User groups need a paid Slack plan.");
+  const name = typeof params.name === "string" ? params.name.trim().slice(0, 80) : "";
+  const handle = String(typeof params.handle === "string" ? params.handle : "").trim().replace(/^@/, "").toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9._-]/g, "").slice(0, 21);
+  if (!name || !handle) throw new MockError("INVALID_REQUEST", "Give the user group a name and an @handle (letters, numbers, hyphens).");
+  if (slackUserGroups.some((group) => group.handle === handle || group.name.toLowerCase() === name.toLowerCase())) throw new MockError("CONFLICT", `A user group with that name or @${handle} already exists. Pick it from the list instead.`);
+  const group = { id: `S07NEW${String(++slackSeq).padStart(4, "0")}`, handle, name, description: typeof params.description === "string" ? params.description.trim().slice(0, 140) : "", userIds: [], disabled: false };
+  slackUserGroups.push(group);
+  return { id: group.id, handle: group.handle, name: group.name, description: group.description, members: 0, usedBy: [] };
+}
+
+function managedIntern(applicationId) {
+  if (!applicationId) throw new MockError("INVALID_REQUEST", "Choose an intern.");
+  const intern = slackInterns.find((row) => row.applicationId === applicationId);
+  if (!intern) throw new MockError("NOT_FOUND", "This intern hasn't accepted an offer, so they aren't managed here.");
+  return intern;
+}
+
+/** One intern's channels and groups, with the service's statuses. */
+function slackAccess(params) {
+  const intern = managedIntern(params.applicationId);
+  const member = slackMember(intern.slackId);
+  const { wanted, excluded } = slackWanted(intern);
+  const grantBy = new Map();
+  if (member) for (const [key, grant] of slackGrants) if (key.endsWith(`#${member.id}`)) grantBy.set(key.slice(0, key.lastIndexOf("#")), grant);
+  const ruleWants = new Set();
+  for (const rule of slackRulesFor(intern)) for (const kind of ["channel", "usergroup"]) for (const id of targetsOf(rule, kind)) ruleWants.add(`${kind}:${id}`);
+  const items = [...new Set([...wanted.keys(), ...excluded, ...grantBy.keys()])].map((key) => {
+    const [kind, targetId] = key.split(":");
+    const want = wanted.get(key), grant = grantBy.get(key);
+    const status = excluded.has(key) ? (grant?.status === "added" ? "removing" : "excluded")
+      : !want ? (grant?.status === "added" ? "removing" : grant?.status === "preexisting" ? "in" : "not_added")
+      : grant?.status === "added" || grant?.status === "preexisting" ? "in" : grant?.status === "left" ? "left" : grant?.status === "error" ? "error" : "adding";
+    return {
+      kind, id: targetId, name: slackTargetName(kind, targetId), status, lastError: status === "error" ? grant?.lastError || null : null,
+      reasons: (want?.reasons || []).map((reason) => (reason === "manual" ? { type: "manual" } : { type: "rule", id: reason.slice(5), name: slackRules.find((rule) => rule.id === reason.slice(5))?.name || "A rule" })),
+      byRule: ruleWants.has(key), problem: slackTargetProblem(kind, targetId),
+    };
+  }).sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
+  return { applicationId: intern.applicationId, name: intern.name, eligible: intern.eligible, inSlack: Boolean(member && !member.deleted), items };
+}
+
+function slackSetAccess(params) {
+  const intern = managedIntern(params.applicationId);
+  const kind = params.kind === "usergroup" ? "usergroup" : "channel";
+  const targetId = typeof params.targetId === "string" ? params.targetId.trim() : "", on = params.on === true;
+  if (!(kind === "channel" ? CHANNEL_ID : GROUP_ID).test(targetId)) throw new MockError("INVALID_REQUEST", "Choose a channel or user group.");
+  if (on) {
+    if (!intern.eligible) throw new MockError("CONFLICT", "This internship has ended, so the portal won't add them anywhere new. Use a rule with \"keep after the internship\" for alumni channels.");
+    const problem = slackTargetProblem(kind, targetId);
+    if (problem) throw new MockError("CONFLICT", problem);
+    if (kind === "channel" && slackChannels.find((entry) => entry.id === targetId)?.isGeneral) throw new MockError("INVALID_REQUEST", "Everyone is already in the general channel.");
+  }
+  const ruleWants = slackRulesFor(intern).some((rule) => targetsOf(rule, kind).includes(targetId));
+  const key = `${intern.applicationId}#${kind}:${targetId}`;
+  if (on && ruleWants) slackOverrides.delete(key);
+  else if (on) slackOverrides.set(key, { applicationId: intern.applicationId, kind, targetId, mode: "add" });
+  else if (ruleWants) slackOverrides.set(key, { applicationId: intern.applicationId, kind, targetId, mode: "remove" });
+  else slackOverrides.delete(key);
+  // Adding again after they left (or after a failure) starts over.
+  if (on && intern.slackId) {
+    const grantKey = `${kind}:${targetId}#${intern.slackId}`;
+    if (["left", "error"].includes(slackGrants.get(grantKey)?.status)) slackGrants.delete(grantKey);
+  }
+  return slackAccess({ applicationId: intern.applicationId });
 }
 
 /** A null token signs the socket out; the preview admin's token signs it in while admin previews are on. */
@@ -333,6 +685,14 @@ const staffRequests = {
   "slack.link": slackLink,
   "slack.unlink": slackUnlink,
   "slack.ignore": slackIgnore,
+  "slack.targets": slackTargets,
+  "slack.rules.list": slackRulesList,
+  "slack.rules.save": slackSaveRule,
+  "slack.rules.delete": slackDeleteRule,
+  "slack.channel.create": slackCreateChannel,
+  "slack.usergroup.create": slackCreateUserGroup,
+  "slack.access": slackAccess,
+  "slack.access.set": slackSetAccess,
 };
 
 function reply(socket, method, params) {
@@ -385,11 +745,13 @@ Bun.serve({
       if (query.has("insightsRoles")) insightsRoles = Math.max(0, Math.trunc(Number(query.get("insightsRoles"))) || 0);
       if (query.has("admin")) signedIn = query.get("admin") === "1";
       if (query.has("slack")) slackOn = query.get("slack") !== "0";
+      if (query.has("groups")) slackGroupsAvailable = query.get("groups") !== "0";
+      if (query.has("paused")) slackRemovalsPaused = Math.max(0, Math.trunc(Number(query.get("paused"))) || 0);
       // Tell connected pages to fetch the snapshot again, as the real service does after a change.
       server.publish("intern", JSON.stringify({ type: "event", event: "intern.changed" }));
-      return json(request, { ok: true, mock: true, roles: roles().map((role) => role.id), open, admin: signedIn, slack: slackOn });
+      return json(request, { ok: true, mock: true, roles: roles().map((role) => role.id), open, admin: signedIn, slack: slackOn, userGroups: slackGroupsAvailable, removalsPaused: slackRemovalsPaused });
     }
-    if (request.method === "GET" && pathname === "/") return json(request, { ok: true, mock: true, roles: roles().map((role) => role.id), open, admin: signedIn, slack: slackOn });
+    if (request.method === "GET" && pathname === "/") return json(request, { ok: true, mock: true, roles: roles().map((role) => role.id), open, admin: signedIn, slack: slackOn, userGroups: slackGroupsAvailable, removalsPaused: slackRemovalsPaused });
     return json(request, { ok: false, error: { code: "NOT_FOUND", message: "The preview service only serves the careers pages and the admin Slack page." } }, 404);
   },
   websocket: {

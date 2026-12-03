@@ -36,6 +36,18 @@ function describeMembers(detail) {
   return parts.join("; ") || `Changed who can use ${on}`;
 }
 
+/** The intern a Slack row is about: their name, else their Slack name. */
+const slackPerson = (detail) => detail?.name || detail?.slackName || "an intern";
+/** "#interns" or "@engineers" from a Slack row, with a fallback. */
+const slackTarget = (detail) => detail?.channel || detail?.group || "a Slack channel or group";
+/** "#a, #b, #c and 2 more" for the channels and groups an access rule uses. */
+function slackTargets(detail) {
+  const names = [...(Array.isArray(detail?.channels) ? detail.channels : []), ...(Array.isArray(detail?.groups) ? detail.groups : [])].filter(Boolean);
+  if (!names.length) return "";
+  const shown = names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names;
+  return ` (${shown.length > 1 ? `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}` : shown[0]})`;
+}
+
 /** Plain-language lines for audit log rows. Unknown actions fall back to their raw name. */
 const LABELS = {
   "application.status": (detail) => `Moved an application from ${detail?.from || "?"} to ${detail?.to || "?"}`,
@@ -112,6 +124,17 @@ const LABELS = {
   "slack.unlinked": (detail) => detail?.name ? `Unlinked ${detail.name} from their Slack account${detail?.slackName ? ` (${detail.slackName})` : ""}` : "Unlinked a Slack account from an intern",
   "slack.ignored": (detail) => `Ignored ${detail?.slackName || "a Slack member"} on the Unmatched list`,
   "slack.unignored": (detail) => `Stopped ignoring ${detail?.slackName || "a Slack member"}`,
+  // Channels and user groups. The sync's own changes are signed "Slack sync".
+  "slack.channelAdded": (detail) => `Added ${slackPerson(detail)} to ${detail?.channel || "a Slack channel"}${detail?.why === "manual" ? " (added by hand)" : detail?.why === "rule" ? " (access rule)" : ""}`,
+  "slack.channelRemoved": (detail) => `Took ${slackPerson(detail)} out of ${detail?.channel || "a Slack channel"}`,
+  "slack.groupAdded": (detail) => `Added ${slackPerson(detail)} to ${detail?.group || "a Slack user group"}`,
+  "slack.groupRemoved": (detail) => `Took ${slackPerson(detail)} out of ${detail?.group || "a Slack user group"}`,
+  "slack.ruleSaved": (detail) => `${detail?.created ? "Created" : "Edited"} the Slack access rule “${detail?.name || "?"}”${slackTargets(detail)}`,
+  "slack.ruleDeleted": (detail) => `Deleted the Slack access rule “${detail?.name || "?"}”`,
+  "slack.channelCreated": (detail) => [`Created the ${detail?.private ? "private " : ""}Slack channel`, detail?.channel].filter(Boolean).join(" "),
+  "slack.groupCreated": (detail) => ["Created the Slack user group", detail?.group, detail?.name ? `(${detail.name})` : ""].filter(Boolean).join(" "),
+  "slack.accessAdded": (detail) => `Added ${slackPerson(detail)} to ${slackTarget(detail)} by hand`,
+  "slack.accessRemoved": (detail) => `Took ${slackPerson(detail)} out of ${slackTarget(detail)} by hand`,
   "project.link.access": (detail) => detail?.status === "granted" ? "Marked repository access as granted" : "Marked repository access as pending",
   "project.link.overrides": describeOverrides,
   "project.link.members": describeMembers,

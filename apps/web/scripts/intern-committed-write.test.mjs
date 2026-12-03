@@ -20,6 +20,13 @@ test("confirmed track and general settings update immediately without altering t
   assert.equal(canReconcileInternWrite("application.bookmark"), false);
 });
 
+test("Slack changes refresh only the Slack page's own lists", () => {
+  for (const method of ["slack.sync", "slack.link", "slack.rules.save", "slack.rules.delete", "slack.channel.create", "slack.usergroup.create", "slack.access.set"]) {
+    assert.equal(canRefreshInternWriteInBackground(method), true, method);
+    assert.equal(canReconcileInternWrite(method), false, method);
+  }
+});
+
 test("a response from an older account or session never changes the current workspace", () => {
   const other = { ...original, account: { id: "other", role: "company", sessionVersion: 2 } };
   const revoked = { ...original, account: { ...admin, sessionVersion: 3 } };

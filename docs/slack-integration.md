@@ -7,7 +7,9 @@ The portal keeps track of which interns are in the company Slack workspace. Admi
 
 Interns are matched to their Slack accounts by email. Anyone who uses a different address in Slack can be linked by hand.
 
-This is phase 1 of [the Slack plan](plans/slack-integration.md). Channels and user groups, invite emails, and messages come in later phases. The Slack app below already asks for the permissions those phases need, so it only has to be set up once.
+**Access rules** (phase 2) put interns into channels and user groups automatically. For example, "Software Engineer · Full-time → #engineering and @eng-interns", or "Every intern → #interns". Admins can also add or take out one channel or group for a single intern.
+
+This covers phases 1 and 2 of [the Slack plan](plans/slack-integration.md). Invite emails and messages come later. The Slack app below already asks for every permission those phases need, so it only has to be set up once.
 
 **What Slack's Pro plan doesn't allow:** no Slack plan below Business+ lets an app invite people into the workspace or deactivate them. Inviting (by email or invite link) and deactivating stay manual in Slack; the portal tells you who needs it.
 
@@ -38,13 +40,46 @@ The portal never reads Slack messages.
 | Deactivated in Slack | The Slack account is deactivated | Nothing, unless they're still interning (shown as a warning) |
 | In Slack | Should be in Slack, and is | — |
 
+### Access rules, channels and user groups
+
+Each rule has:
+- **An audience:** roles, Full-time or Part-time, and batches. An empty list means everyone.
+- **What they get:** channels and user groups.
+- **"Keep after the internship":** for alumni channels.
+
+Rules made in Test mode only apply to test accounts. **Dashboard → Slack → Channels & groups** lists what the app can see and can create new channels and user groups.
+
+What the portal does, on every sync and within seconds of a change:
+- **Adds** interns who match a rule once they're in Slack. In a public channel the app joins first; Slack only lets members add people. In a private channel, someone has to `/invite @Olentra Portal` first.
+- **Never removes anyone it didn't add.** People who were already in a channel or group when a rule first applied to them are marked "already there" and left alone, even after their internship.
+- **Doesn't force anyone back.** If an intern leaves a channel, or someone removes them in Slack, they're marked "left". An admin can press **Add again**.
+- **Takes back what it added when an internship ends** (Completed, Dropped, withdrew), except from "keep after the internship" rules. Channels and groups added by hand go too.
+- **User groups:**
+  - Slack replaces a group's whole member list on every change. So the portal reads the current members first and changes only the people it manages.
+  - Slack doesn't allow guests in user groups, or a user group with nobody in it.
+- **Limits:**
+  - At most 60 additions and 20 removals per run; the rest follow in the next run, two minutes later.
+  - If more than 30 removals would happen at once (a rule deleted by mistake, say), removals pause. Setup shows **Apply removals** until an admin checks the rules and confirms.
+
+**Per intern:** Interns → **Channels & groups…** shows what someone should have, why (which rule, or "added by hand"), and where it stands:
+- **In it**
+- **Being added**
+- **Left**
+- **Couldn't add** (with Slack's reason)
+- **Being removed**
+- **Taken out by an admin**
+
+**Take out** on something a rule gives is remembered as an exception for that intern.
+
 **Staying current**
 - Slack sends an event when someone joins or a profile changes (name, email, deactivated). The portal stores the event and applies it within seconds.
 - The `slack-sync` job runs every two minutes on the production server. It:
   - applies any stored events;
   - re-reads the whole member list every 10 minutes;
   - checks the token, scopes and plan every hour;
-  - links people by email.
+  - links people by email;
+  - re-reads the channel and user group lists every 10 minutes;
+  - applies the access rules.
 
 ## Setup
 
@@ -100,7 +135,15 @@ SLACK_SIGNING_SECRET=…
 SLACK_TEAM_ID=T…          # optional: refuses a token or events from any other workspace
 ```
 
-Then run `sudo systemctl restart olentra-realtime`. In `journalctl -u olentra-realtime`, the warning "Slack is off: …" should be gone.
+The easy way: from your own computer, run
+
+```bash
+SLACK_TEAM_ID=T0CL95RE84B scripts/deploy/slack-env.sh
+```
+
+It asks for the bot token and the signing secret, hidden, and sends them to the server over SSH. It writes them into `.env` and keeps a backup as `.env.bak-<time>`. Then it restarts `olentra-realtime` and checks that Slack is on. Use the same script to change the token later.
+
+By hand instead: edit `.env`, then run `sudo systemctl restart olentra-realtime`. In `journalctl -u olentra-realtime`, the warning "Slack is off: …" should be gone.
 
 ### 3. Events (in the Slack app)
 
@@ -118,10 +161,11 @@ Then run `sudo systemctl restart olentra-realtime`. In `journalctl -u olentra-re
 
 ### 4. Slack workspace settings
 
-These are not needed for phase 1, but set them now (Slack admin → **Settings & permissions**):
+Access rules need these (Slack admin → **Settings & permissions**):
 - **User groups:** let **Everyone** create and change user groups. Slack only lets an app change group members with that setting.
 - **Channel management:** allow members to be removed from channels. Otherwise Slack refuses with `restricted_action`.
-- **Default channels:** keep #general (and #announcements). New members join them automatically.
+- **Default channels:** keep #general (and #announcements). New members join them automatically, so rules can't use #general.
+- **Private channels** a rule should use: run `/invite @Olentra Portal` in each one. Slack only shows an app the private channels it's in.
 
 ### 5. Check it
 
@@ -147,7 +191,17 @@ These are not needed for phase 1, but set them now (Slack admin → **Settings &
   - `slack_state`: the workspace check, a copy of Slack's member list (ID, names, email, flags), and the ignored list. Bots, and deactivated people who aren't linked or matched to anyone, are left out.
   - `slack_events`: events for 30 days (TTL index). A member's details are removed from an event once it's applied, and an event ID is stored once (Slack retries).
   - On the application: `slackAccount` (Slack ID, email, name, how it was linked, when it was deactivated) and `slackUnlinked` (an account an admin unlinked). Both go when the application is erased.
-  - Audit entries go to `staff_audit` (Audit log → Integrations): `slack.linked`, `slack.unlinked`, `slack.ignored`, `slack.unignored`. Automatic links are signed "Slack sync".
+  - `slack_rules`: the access rules.
+  - `slack_grants`: one row per channel or group per Slack member, saying what the portal did (added, already there, left, removed, couldn't add). It holds only Slack IDs. Removed rows go after 90 days.
+  - `slack_overrides`: per-intern additions and exceptions, erased with the applicant.
+  - The `slack_state` documents `channels`, `usergroups` and `access` hold the copies of Slack's lists and the last access run.
+  - Audit entries go to `staff_audit` (Audit log → Integrations):
+    - `slack.linked`, `slack.unlinked`, `slack.ignored`, `slack.unignored`;
+    - `slack.channelAdded`, `slack.channelRemoved`, `slack.groupAdded`, `slack.groupRemoved`;
+    - `slack.ruleSaved`, `slack.ruleDeleted`, `slack.channelCreated`, `slack.groupCreated`;
+    - `slack.accessAdded`, `slack.accessRemoved`.
+
+    Automatic changes are signed "Slack sync".
 - **Logs** (`journalctl -u olentra-realtime`):
   - Look for "Slack event rejected" (a bad signature or an old request), "Slack sync failed" and "Applying Slack events failed".
   - Tokens are never logged.
@@ -170,5 +224,7 @@ Slack stays off locally unless the `SLACK_*` variables are set. The local `.env`
 - **Slack can't be reached:** the saved list stays and **Setup** shows the error. The next sync retries.
 - **A permission is missing:** **Setup** lists it. Add it under OAuth & Permissions, reinstall the app, and press **Sync now**.
 - **A deactivated account while still interning** shows **Deactivated in Slack** with a warning. Reactivating them in Slack turns it back to **In Slack**.
-- **Guests:** Slack guests are matched like members and show a guest badge.
-- **The workspace drops to the free plan:** **Setup** says user groups aren't available. Phase 1 doesn't use them; later phases switch them off and keep channels working.
+- **Guests:** Slack guests are matched like members and show a guest badge. They can be added to channels, but Slack doesn't allow them in user groups.
+- **A rule's channel becomes unusable** (archived, deleted, or the app was removed from a private channel): the rule and **Setup** say so. Nobody is removed from it.
+- **Slack settings block the app:** additions or removals show Slack's reason with the setting to change ("Channel Management", "User Groups"), and are retried every run.
+- **The workspace drops to the free plan:** Slack empties every user group. **Setup** says user groups aren't available, rules can't use them, and channels keep working.

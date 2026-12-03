@@ -7,6 +7,7 @@ import { isAdmin } from "../access/policy";
 import { stillInterning } from "../lifecycle/still-interning";
 import { SLACK_SCOPES, SlackError, TOKEN_ERRORS, memberName, slackMember, type SlackClient, type SlackMember } from "./slack-client";
 import { HANDLED_EVENT_TYPES, SLACK_EVENTS_PATH, type SlackEventDelivery } from "./slack-webhook";
+import { createSlackChannels } from "./slack-channels";
 
 type Row = Document & { _id: string };
 type Logger = { warn: (message: string, fields?: Record<string, unknown>) => void };
@@ -51,6 +52,8 @@ export type SlackItem = {
   eligible: boolean;
   status: SlackStatus;
   slack: { id: string; name: string; email: string | null; linkedBy: "email" | "staff"; linkedOn: string | null; deactivated: boolean } | null;
+  /** Channels and user groups from access rules and by hand: how many they should be in, are in, wait for, and failed. */
+  access: { wanted: number; done: number; waiting: number; problems: number } | null;
 };
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
@@ -89,10 +92,13 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
   const methods = new Set(["slack.overview", "slack.list", "slack.unmatched", "slack.sync", "slack.link", "slack.unlink", "slack.ignore"]);
   let syncing: Promise<SyncResult> | null = null;
   let nudgeTimer: ReturnType<typeof setTimeout> | null = null;
-  type SyncResult = { syncedAt: string | null; members: number; linked: number };
+  type SyncResult = { syncedAt: string | null; members: number; linked: number; access: Awaited<ReturnType<typeof channels.apply>> | null };
+  // Phase 2: access rules, channels and user groups.
+  const channels = createSlackChannels({ collection, slack, now, logger, people, record, nudge: () => nudge() });
 
   async function initialize() {
     await Promise.all([
+      channels.initialize(),
       events.createIndex({ receivedAt: 1 }, { expireAfterSeconds: 30 * 86400 }),
       events.createIndex({ status: 1, receivedAt: 1 }),
       applications.createIndex({ "slackAccount.id": 1 }, { partialFilterExpression: { "slackAccount.id": { $type: "string" } } }),
@@ -128,7 +134,7 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
     const ids = [...new Set([...offerRows.map(row => text(row.applicationId)), ...linkedRows.map(row => row._id)].filter(Boolean))];
     if (!ids.length) return [];
     const [appRows, internRows] = await Promise.all([
-      applications.find({ _id: { $in: ids } }, { projection: { name: 1, email: 1, schedule: 1, status: 1, program: 1, batch: 1, test: 1, slackAccount: 1, slackUnlinked: 1 } }).toArray(),
+      applications.find({ _id: { $in: ids } }, { projection: { name: 1, email: 1, schedule: 1, status: 1, program: 1, programId: 1, batch: 1, test: 1, slackAccount: 1, slackUnlinked: 1 } }).toArray(),
       interns.find({ applicationId: { $in: ids } }, { projection: { applicationId: 1, status: 1, startOn: 1, batch: 1 } }).toArray(),
     ]);
     const offerBy = new Map(offerRows.map(row => [text(row.applicationId), row]));
@@ -259,11 +265,11 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
     return linked;
   }
 
-  async function run(client: SlackClient, { force, eventsOnly }: { force: boolean; eventsOnly: boolean }): Promise<SyncResult> {
+  async function run(client: SlackClient, { force, quick, confirmRemovals }: { force: boolean; quick: boolean; confirmRemovals: boolean }): Promise<SyncResult> {
     await processEvents();
     let members = (await readMembers()).members;
     let failure: unknown = null;
-    if (!eventsOnly) {
+    if (!quick) {
       try {
         await checkWorkspace(client, force);
         members = await refreshMembers(client, force);
@@ -276,30 +282,37 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
     const wrongWorkspace = failure instanceof SlackError && failure.code === "wrong_workspace";
     const linked = wrongWorkspace ? 0 : await linkPeople(members);
     if (failure) throw failure;
+    let access: SyncResult["access"] = null;
+    try { access = await channels.apply(client, await people(), members, { force, confirmRemovals }); }
+    catch (error) {
+      await state.updateOne({ _id: "access" }, { $set: { error: message(error), failedAt: new Date(now()) } }, { upsert: true });
+      throw error;
+    }
     const snapshot = await readMembers();
-    return { syncedAt: iso(snapshot.syncedAt), members: members.filter(member => !member.deleted).length, linked };
+    return { syncedAt: iso(snapshot.syncedAt), members: members.filter(member => !member.deleted).length, linked, access };
   }
 
   /**
-   * Applies stored events, re-reads Slack when needed (always with force) and links people. One run
-   * at a time; a forced run waits for one in progress, others share it. Safe to run on a timer.
+   * Applies stored events, re-reads Slack when needed (always with force), links people and applies
+   * channel and group access. A quick run (after an event or an admin's change) uses the saved member
+   * list. One run at a time; a forced run waits for one in progress, others share it. Safe on a timer.
    */
-  async function reconcile({ force = false, eventsOnly = false }: { force?: boolean; eventsOnly?: boolean } = {}): Promise<SyncResult | { skipped: true }> {
+  async function reconcile({ force = false, quick = false, confirmRemovals = false }: { force?: boolean; quick?: boolean; confirmRemovals?: boolean } = {}): Promise<SyncResult | { skipped: true }> {
     if (!slack) return { skipped: true };
     while (syncing) {
       if (!force) return syncing;
       await syncing.catch(() => undefined);
     }
-    syncing = run(slack, { force, eventsOnly });
+    syncing = run(slack, { force, quick, confirmRemovals });
     try { return await syncing; } finally { syncing = null; }
   }
 
-  /** Applies a stored event soon, so a new joiner shows up in seconds rather than at the next sync. */
+  /** Runs a quick sync soon, so a new joiner or an admin's change is applied in seconds rather than at the next sync. */
   function nudge() {
     if (nudgeDelayMs === null || nudgeTimer || !slack) return;
     nudgeTimer = setTimeout(() => {
       nudgeTimer = null;
-      reconcile({ eventsOnly: true }).catch(error => logger.warn("Applying Slack events failed", { error: message(error) }));
+      reconcile({ quick: true }).catch(error => logger.warn("Applying Slack changes failed", { error: message(error) }));
     }, nudgeDelayMs);
     (nudgeTimer as { unref?: () => void }).unref?.();
   }
@@ -347,6 +360,7 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
     const scope = dataScope(params, actor);
     await freshEnough();
     const [snapshot, workspace, everyone] = await Promise.all([readMembers(), state.findOne({ _id: "workspace" }), people()]);
+    const summaries = await channels.summaries(everyone);
     const items: SlackItem[] = [];
     for (const person of everyone) {
       const { app, account, intern, offer } = person;
@@ -367,6 +381,7 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
         eligible: person.eligible,
         status,
         slack: account ? { id: account.id, name: account.name, email: account.email, linkedBy: account.linkedBy === "staff" ? "staff" : "email", linkedOn: iso(account.linkedOn), deactivated: Boolean(account.deactivatedOn) } : null,
+        access: summaries.get(app._id) ?? null,
       });
     }
     return { ...page(items, params), enabled: Boolean(slack), syncedAt: iso(snapshot.syncedAt), syncError: snapshot.error, workspaceUrl: text(workspace?.url) || null };
@@ -443,6 +458,7 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
       if (workspace?.userGroups === "unavailable") problems.push({ code: "user_groups_unavailable", message: "User groups need a paid Slack plan, so they're off. Channels still work." });
       if (!error && workspace?.teamId && !last) problems.push({ code: "no_events_yet", message: "No events from Slack yet. Right after setup that's normal. If people have joined Slack since, check Event Subscriptions in the Slack app: the Request URL and the bot events." });
       if (!error && snapshot.error) problems.push({ code: "sync_failed", message: snapshot.error });
+      if (!error) problems.push(...await channels.problems());
     }
     return {
       enabled: Boolean(slack),
@@ -516,14 +532,16 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
     if (method === "slack.unmatched") return unmatched(params, actor!);
     if (method === "slack.sync") {
       requireSlack();
-      try { return await reconcile({ force: true }) as SyncResult; } catch (error) { throw slackFailure(error); }
+      // confirmRemovals: an admin checked the rules and lets a large wave of removals go ahead.
+      try { return await reconcile({ force: true, confirmRemovals: params.confirmRemovals === true }) as SyncResult; } catch (error) { throw slackFailure(error); }
     }
     if (method === "slack.link") return link(params, actor!);
     if (method === "slack.unlink") return unlink(params, actor!);
     if (method === "slack.ignore") return ignore(params, actor!);
+    if (channels.supports(method)) return channels.execute(method, params, actor!);
     throw new DomainError("INVALID_REQUEST", "Unknown Slack action.");
   }
 
-  return { initialize, supports: (method: string) => methods.has(method), execute, reconcile, ingest, enabled: Boolean(slack) };
+  return { initialize, supports: (method: string) => methods.has(method) || channels.supports(method), execute, reconcile, ingest, enabled: Boolean(slack) };
 }
 export type SlackAccess = ReturnType<typeof createSlackAccess>;

@@ -102,7 +102,7 @@ function setup({ teamId = "T1" as string | null, slackTeam = "T1", scopes = [...
 
 test("the sync links interns to Slack accounts by email and shows who needs action", async () => {
   const { access, list, store } = setup();
-  expect(await access.reconcile({ force: true })).toEqual({ syncedAt: "2026-12-03T10:00:00.000Z", members: 7, linked: 4 });
+  expect(await access.reconcile({ force: true })).toEqual({ syncedAt: "2026-12-03T10:00:00.000Z", members: 7, linked: 4, access: { added: 0, removed: 0, errors: 0, waiting: 0, paused: 0 } });
   const result = await list();
   const byId = Object.fromEntries(result.items.map((entry: any) => [entry.applicationId, entry]));
   expect(Object.keys(byId).sort()).toEqual(["dina", "farah", "gone", "ishan", "rahul"]);
@@ -146,7 +146,7 @@ test("events link a new joiner, show a deactivation and ignore late or repeated 
   expect(await access.ingest(join)).toEqual({ stored: true });
   expect(await access.ingest(join)).toEqual({ duplicate: true });
   expect(store.collection("slack_events").rows).toHaveLength(1);
-  await access.reconcile({ eventsOnly: true });
+  await access.reconcile({ quick: true });
   expect(await item("ishan")).toMatchObject({ status: "in_slack", slack: { id: "U0ISHAN", linkedBy: "email" } });
   // Applied events keep no personal details.
   expect(store.collection("slack_events").rows[0]).toMatchObject({ _id: "Ev1", type: "team_join", status: "processed" });
@@ -155,7 +155,7 @@ test("events link a new joiner, show a deactivation and ignore late or repeated 
   await access.ingest({ eventId: "Ev2", teamId: "T1", eventTime: 2, event: { type: "user_change", user: user("U0ISHAN", "ishan@intern.test", { realName: "Ishan I.", deleted: true, updated: 60 }) } });
   // An older copy of the profile arriving late doesn't undo it.
   await access.ingest({ eventId: "Ev3", teamId: "T1", eventTime: 3, event: { type: "user_change", user: user("U0ISHAN", "ishan@intern.test", { updated: 55 }) } });
-  await access.reconcile({ eventsOnly: true });
+  await access.reconcile({ quick: true });
   expect(await item("ishan")).toMatchObject({ status: "deactivated", eligible: true, slack: { name: "Ishan I.", deactivated: true } });
 
   // Events this version doesn't act on are kept briefly as ignored, without the member.
@@ -164,7 +164,7 @@ test("events link a new joiner, show a deactivation and ignore late or repeated 
 
   // Reactivated in Slack: back to in_slack.
   await access.ingest({ eventId: "Ev5", teamId: "T1", eventTime: 5, event: { type: "user_change", user: user("U0ISHAN", "ishan@intern.test", { realName: "Ishan I.", updated: 70 }) } });
-  await access.reconcile({ eventsOnly: true });
+  await access.reconcile({ quick: true });
   expect(await item("ishan")).toMatchObject({ status: "in_slack", slack: { deactivated: false } });
 });
 

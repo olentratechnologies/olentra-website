@@ -24,9 +24,10 @@ function SetupItem({ state, label, children }) {
 
 /**
  * The connection checklist from `slack.overview`, setup problems, and the URL to paste into Slack.
- * Sync now (in the page header) also checks the token, permissions and plan again.
+ * Sync now (in the page header) also checks the token, permissions and plan again. Paused removals
+ * are let through with `onApplyRemovals`, which asks first.
  */
-export default function SlackSetup({ overview, enabled }) {
+export default function SlackSetup({ overview, enabled, onApplyRemovals }) {
   const headingId = useId();
   const data = overview.data;
   const problems = data?.problems || [];
@@ -36,7 +37,16 @@ export default function SlackSetup({ overview, enabled }) {
         <section className={styles.problems} aria-labelledby={headingId}>
           <h2 id={headingId}><CircleAlert size={18} aria-hidden="true" /> {problems.length === 1 ? "1 thing to check" : `${problems.length} things to check`}</h2>
           <ul>
-            {problems.map((problem, index) => <li key={`${problem.code}-${index}`}>{problem.message} {problem.code && <code>{problem.code}</code>}</li>)}
+            {problems.map((problem, index) => (
+              <li key={`${problem.code}-${index}`}>
+                {problem.message} {problem.code && <code>{problem.code}</code>}
+                {problem.code === "removals_paused" && onApplyRemovals && (
+                  <div className={styles.problemActions}>
+                    <Button variant="secondary" onClick={onApplyRemovals} disabled={!enabled}>Apply removals…</Button>
+                  </div>
+                )}
+              </li>
+            ))}
           </ul>
         </section>
       )}

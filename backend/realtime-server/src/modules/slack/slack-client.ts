@@ -80,6 +80,26 @@ export function slackMember(user: any): SlackMember | null {
 /** The name people know someone by in Slack. */
 export const memberName = (member: Pick<SlackMember, "displayName" | "realName" | "name">) => member.displayName || member.realName || member.name;
 
+/** A channel the app can see: every public channel, and private ones the app has been invited to. */
+export type SlackChannel = { id: string; name: string; isPrivate: boolean; isArchived: boolean; isGeneral: boolean; botIsMember: boolean; memberCount: number | null };
+export function slackChannel(raw: any): SlackChannel | null {
+  if (!raw || typeof raw.id !== "string" || !/^[CG][A-Z0-9]{2,}$/.test(raw.id)) return null;
+  return {
+    id: raw.id, name: str(raw.name), isPrivate: raw.is_private === true, isArchived: raw.is_archived === true, isGeneral: raw.is_general === true,
+    botIsMember: raw.is_member === true, memberCount: typeof raw.num_members === "number" ? raw.num_members : null,
+  };
+}
+/** A user group (an @handle that notifies everyone in it). Needs a paid Slack plan. */
+export type SlackUserGroup = { id: string; handle: string; name: string; description: string; userIds: string[]; disabled: boolean };
+export function slackUserGroup(raw: any): SlackUserGroup | null {
+  if (!raw || typeof raw.id !== "string" || !/^S[A-Z0-9]{2,}$/.test(raw.id)) return null;
+  return {
+    id: raw.id, handle: str(raw.handle), name: str(raw.name), description: str(raw.description),
+    userIds: Array.isArray(raw.users) ? raw.users.filter((user: unknown): user is string => typeof user === "string") : [],
+    disabled: typeof raw.date_delete === "number" && raw.date_delete > 0,
+  };
+}
+
 const MAX_RETRIES = 3;
 const MAX_PAGES = 100;
 
@@ -160,6 +180,46 @@ export function createSlackClient(config: SlackConfig, { fetcher = fetch as Slac
     async userGroupsAvailable() {
       try { await call("usergroups.list", "Checking Slack user groups", { include_users: false, include_count: false, include_disabled: false }); return true; }
       catch (error) { if (error instanceof SlackError && PLAN_ERRORS.has(error.code)) return false; throw error; }
+    },
+    /** Public channels, and private channels the app is in (Slack shows apps no others). Archived ones included. */
+    async listChannels() {
+      const rows = await paged<any>("conversations.list", "channels", "Listing Slack channels", { types: "public_channel,private_channel", exclude_archived: false });
+      return rows.map(slackChannel).filter((channel): channel is SlackChannel => channel !== null);
+    },
+    channelMembers: async (channelId: string) => (await paged<unknown>("conversations.members", "members", "Reading a Slack channel's members", { channel: channelId })).filter((id): id is string => typeof id === "string"),
+    joinChannel: async (channelId: string) => { await call("conversations.join", "Joining the Slack channel", { channel: channelId }); },
+    async createChannel(name: string, isPrivate: boolean) {
+      const { body } = await call("conversations.create", "Creating the Slack channel", { name, is_private: isPrivate });
+      const channel = slackChannel(body.channel);
+      if (!channel) throw new SlackError("Creating the Slack channel failed (unexpected_reply).", "unexpected_reply", 200);
+      return channel;
+    },
+    /** Adds one person to a channel the app is in. Someone already there counts as added. */
+    async invite(channelId: string, userId: string) {
+      try { await call("conversations.invite", "Adding someone to the Slack channel", { channel: channelId, users: userId }); }
+      catch (error) { if (!(error instanceof SlackError && error.code === "already_in_channel")) throw error; }
+    },
+    /** Removes one person from a channel. Someone already gone counts as removed. */
+    async kick(channelId: string, userId: string) {
+      try { await call("conversations.kick", "Removing someone from the Slack channel", { channel: channelId, user: userId }); }
+      catch (error) { if (!(error instanceof SlackError && error.code === "not_in_channel")) throw error; }
+    },
+    /** Every user group with its members, disabled ones included. */
+    async listUserGroups() {
+      const { body } = await call("usergroups.list", "Listing Slack user groups", { include_users: true, include_disabled: true, include_count: false });
+      return (Array.isArray(body.usergroups) ? body.usergroups : []).map(slackUserGroup).filter((group: SlackUserGroup | null): group is SlackUserGroup => group !== null) as SlackUserGroup[];
+    },
+    userGroupMembers: async (groupId: string) => {
+      const { body } = await call("usergroups.users.list", "Reading a Slack user group", { usergroup: groupId, include_disabled: true });
+      return (Array.isArray(body.users) ? body.users : []).filter((id: unknown): id is string => typeof id === "string") as string[];
+    },
+    /** Slack replaces the group's whole member list with this one, so callers send everyone who should stay. */
+    setUserGroupMembers: async (groupId: string, userIds: string[]) => { await call("usergroups.users.update", "Updating a Slack user group", { usergroup: groupId, users: userIds.join(",") }); },
+    async createUserGroup({ name, handle, description }: { name: string; handle: string; description?: string }) {
+      const { body } = await call("usergroups.create", "Creating a Slack user group", { name, handle, description: description || undefined });
+      const group = slackUserGroup(body.usergroup);
+      if (!group) throw new SlackError("Creating the Slack user group failed (unexpected_reply).", "unexpected_reply", 200);
+      return group;
     },
   };
 }
