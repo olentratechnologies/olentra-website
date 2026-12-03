@@ -251,6 +251,8 @@ export function RepositoryAccessPanel({ project, link, members, team = [], canEd
                       : <span className={styles.handle} data-missing="true">{automatic ? "GitHub not connected" : "No GitHub profile"}</span>}
                 </span>
               </div>
+              {/* Status, role and end date: their own columns on wide panels, one wrapping line on narrow ones. */}
+              <div className={styles.chips}>
               <div className={styles.state}>
                 {automatic || !canEdit
                   ? <span className={styles.status} data-tone={status.tone}><Icon size={12} aria-hidden="true" /> {status.label}</span>
@@ -259,7 +261,6 @@ export function RepositoryAccessPanel({ project, link, members, team = [], canEd
                     <span aria-hidden="true" />{entry.status === "granted" ? "Granted" : "Pending"}<span className={styles.srOnly}> for {member.name}</span>
                   </label>}
               </div>
-              <div className={styles.controls}>
                 <RoleMenu
                   label={`Role for ${member.name}`}
                   value={status.role}
@@ -279,7 +280,9 @@ export function RepositoryAccessPanel({ project, link, members, team = [], canEd
                   disabled={!canEdit || rowBusy}
                   onSave={until => override(`row:${member.id}`, [member.id], { until }, until ? `${member.name} has access until ${untilLabel(until, today).replace(/^Until /, "")}.` : `${member.name} has no end date.`)}
                 />
-                {canEdit && <DropdownMenu.Root>
+              </div>
+              {canEdit && <div className={styles.menuCell}>
+                <DropdownMenu.Root>
                   <DropdownMenu.Trigger asChild>
                     <button type="button" className={styles.iconButton} disabled={rowBusy} aria-label={`More access actions for ${member.name}`}><MoreHorizontal size={17} aria-hidden="true" /></button>
                   </DropdownMenu.Trigger>
@@ -300,8 +303,8 @@ export function RepositoryAccessPanel({ project, link, members, team = [], canEd
                       <DropdownMenu.Item className={styles.menuItem} data-tone="danger" onSelect={() => setAccountEdit({ id: member.id, kind: "remove" })}><UserMinus size={14} aria-hidden="true" /> Remove from this repository</DropdownMenu.Item>
                     </DropdownMenu.Content>
                   </DropdownMenu.Portal>
-                </DropdownMenu.Root>}
-              </div>
+                </DropdownMenu.Root>
+              </div>}
               {(EXPLAINED.has(status.kind) || status.handAdded) && <p className={styles.detail} data-tone={status.tone}>{status.handAdded && status.kind === "granted" ? <><Info size={12} aria-hidden="true" /> {status.detail}{isAdmin ? " Use “Manage from the dashboard” in the row’s menu to take it over." : ""}</> : status.kind === "waiting" && canLinkAccounts ? `${status.detail} If they can’t, link their GitHub username from the row’s menu.` : status.detail}</p>}
               {confirm?.where === member.id && <ElevatedConfirm confirm={confirm} onCancel={() => setConfirm(null)} />}
               {accountEdit?.id === member.id && accountEdit.kind === "remove" && <div className={styles.confirm} role="alertdialog" aria-label={`Remove ${member.name} from ${link.label}?`}>

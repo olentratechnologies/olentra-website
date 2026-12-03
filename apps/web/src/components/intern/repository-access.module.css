@@ -114,8 +114,10 @@ button.dateChip { cursor: pointer; }
 .handle { font-size: .75rem; color: var(--ad-muted, #5f6f86); overflow-wrap: anywhere; }
 a.handle { color: var(--ad-link, #2465d4); font-weight: 600; }
 .handle[data-missing] { color: var(--ad-warning, #9a6200); }
-.controls { display: contents; }
-.controls > * { justify-self: start; }
+/* Status, role and end date sit in their own columns here; the menu takes the last one. */
+.chips { display: contents; }
+.chips > * { justify-self: start; }
+.menuCell { grid-column: 5; display: flex; justify-content: flex-end; }
 .detail { grid-column: 1 / -1; display: flex; gap: .35rem; align-items: flex-start; margin: 0; padding: .45rem .65rem; border-radius: .6rem; font-size: .75rem; line-height: 1.45; color: var(--tone, var(--ad-muted, #5f6f86)); background: var(--tone-bg, var(--ad-panel-alt, #f4f7fb)); overflow-wrap: anywhere; }
 .detail svg { flex: none; margin-top: .15rem; }
 
@@ -139,7 +141,7 @@ a.handle { color: var(--ad-link, #2465d4); font-weight: 600; }
 .linkAccount { grid-column: 1 / -1; display: flex; gap: .65rem; align-items: flex-start; padding: .8rem .85rem; border: 1px solid var(--ad-blue-border, #c7daf6); border-radius: .85rem; color: var(--ad-text, #101828); background: var(--ad-blue-soft, #e8effb); animation: pop .16s ease-out; }
 .linkAccount > svg { flex: none; margin-top: .1rem; color: var(--ad-link, #2465d4); }
 .linkField { display: grid; gap: .3rem; max-width: 22rem; font-size: .75rem; font-weight: 600; color: var(--ad-text, #101828); }
-.linkField input { min-width: 0; padding: .5rem .65rem; font: inherit; font-size: .85rem; font-weight: 400; color: inherit; background: var(--ad-field, #fff); border: 1px solid var(--ad-border, #adc1dd); border-radius: .5rem; }
+.linkField input { width: 100%; min-width: 0; padding: .5rem .65rem; font: inherit; font-size: .85rem; font-weight: 400; color: inherit; background: var(--ad-field, #fff); border: 1px solid var(--ad-border, #adc1dd); border-radius: .5rem; }
 .linkField input:focus-visible { outline: 2px solid var(--ad-focus, #0064ed); outline-offset: 1px; }
 
 /* ---- Menus and popovers (rendered in a portal, above the dialog) ---- */
@@ -230,14 +232,14 @@ a.handle { color: var(--ad-link, #2465d4); font-weight: 600; }
 /* ---- Narrow containers: the resources dialog and phones ---- */
 @container access (max-width: 560px) {
   .head { flex-direction: column; align-items: stretch; }
-  .headControls { justify-content: space-between; }
-  /* Name and state on top, the controls on their own line below. */
-  .rows { grid-template-columns: minmax(0, 1fr); }
-  .row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "person state" "controls controls"; gap: .55rem .6rem; }
+  .headControls { justify-content: flex-start; }
+  /* A compact card: name with the menu beside it, then status, role and end date on one wrapping line under the name. */
+  .rows { grid-template-columns: minmax(0, 1fr); gap: .5rem; }
+  .row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "person menu" "chips chips"; gap: .5rem; align-items: center; }
   .person { grid-area: person; }
-  .state { grid-area: state; justify-content: flex-end; }
-  .controls { grid-area: controls; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; min-width: 0; }
-  .controls .iconButton { margin-left: auto; }
+  .menuCell { grid-area: menu; grid-column: auto; align-self: center; }
+  .chips { grid-area: chips; display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; min-width: 0; padding-left: 2.9rem; }
+  .state { grid-column: auto; }
 }
 @container access (max-width: 460px) {
   .matrix { display: none; }
@@ -245,14 +247,12 @@ a.handle { color: var(--ad-link, #2465d4); font-weight: 600; }
 }
 @container access (max-width: 380px) {
   .headControls > * { flex: 1 1 auto; justify-content: center; }
-  .row { grid-template-columns: minmax(0, 1fr); grid-template-areas: "person" "state" "controls"; }
-  .state { justify-content: flex-start; padding-left: 2.65rem; }
   .row { padding: .6rem; }
   .avatar { width: 2rem; height: 2rem; }
-  /* Role and menu on one line, the end date under the role. */
-  .controls { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
-  .controls > * { grid-column: 1; }
-  .controls > .iconButton { grid-column: 2; grid-row: 1; margin-left: 0; }
+  /* Too narrow to indent: the line of chips starts under the avatar. */
+  .chips { padding-left: 0; }
+  .linkAccount > svg, .confirm > svg { display: none; }
+  .confirmActions > * { flex: 1 1 auto; }
 }
 @media (max-width: 560px) {
   /* On phones the panel also uses the space under the link's icon (1.75rem icon + .6rem gap in project-links.module.css). */
