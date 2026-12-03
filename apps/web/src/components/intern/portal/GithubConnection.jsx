@@ -8,11 +8,13 @@ import { Check, Github } from "lucide-react";
 import { useInternship } from "@/components/intern/InternshipProvider";
 import { ConnectGithubButton } from "@/components/intern/ProjectLinks";
 import { ErrorMessage, Heading, Loading, Panel } from "./PortalUI";
+import { SlackAccountRow, useSlackAccountVisible } from "./SlackConnection";
 import styles from "./portal.module.css";
 
-/** Profile → Connected accounts: which GitHub account receives repository invites. */
+/** Profile → Connected accounts: which GitHub account receives repository invites, and the intern's Slack account. */
 export function GithubConnectionPanel() {
   const { data, my, commands, notify } = useInternship();
+  const slackVisible = useSlackAccountVisible();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [highlight, setHighlight] = useState(false);
@@ -25,7 +27,8 @@ export function GithubConnectionPanel() {
     const timer = setTimeout(() => setHighlight(false), 2400);
     return () => clearTimeout(timer);
   }, []);
-  if (!data?.githubIntegration?.enabled) return null;
+  const githubEnabled = Boolean(data?.githubIntegration?.enabled);
+  if (!githubEnabled && !slackVisible) return null;
   const account = my.application?.githubAccount;
   const repository = portalRepositoryAccess(my.projects, account, true);
   async function disconnect() {
@@ -41,7 +44,7 @@ export function GithubConnectionPanel() {
         <div className={styles.panelHeader}>
           <h2 id="connected-accounts">Connected accounts</h2>
         </div>
-        <div className={styles.accountRow}>
+        {githubEnabled && <div className={styles.accountRow}>
           <span className={styles.accountIcon} aria-hidden="true"><Github size={20} /></span>
           <div className={styles.accountText}>
             <strong>GitHub</strong>
@@ -56,9 +59,10 @@ export function GithubConnectionPanel() {
               ? <button type="button" className={`${styles.button} ${styles.ghost}`} disabled={busy} onClick={disconnect}>{busy ? "Disconnecting…" : "Disconnect"}</button>
               : <ConnectGithubButton className={styles.button} />}
           </div>
-        </div>
-        {account && <p className={styles.accountHint}><Check size={13} aria-hidden="true" /> {repository.stage === "accept" ? "Your invite is ready. Accept it from your project page." : repository.stage === "waiting" ? "Your repository invite is on its way." : "You’re all set."}</p>}
+        </div>}
+        {githubEnabled && account && <p className={styles.accountHint}><Check size={13} aria-hidden="true" /> {repository.stage === "accept" ? "Your invite is ready. Accept it from your project page." : repository.stage === "waiting" ? "Your repository invite is on its way." : "You’re all set."}</p>}
         <ErrorMessage>{error}</ErrorMessage>
+        <SlackAccountRow />
       </Panel>
     </section>
   );

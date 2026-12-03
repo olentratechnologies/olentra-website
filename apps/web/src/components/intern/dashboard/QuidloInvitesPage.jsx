@@ -2,11 +2,11 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowDownToLine, Copy, ExternalLink, RefreshCw, Send, UserMinus } from "lucide-react";
+import { ExternalLink, RefreshCw, Send, UserMinus } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { useInternQuery, useInternSearch } from "../useInternQuery";
 import QueryStatus from "./QueryStatus";
-import { Avatar, Button, EmptyState, Modal, PageHeader, Pagination, Panel, RowMenu, SearchBox, StatCards, StatusBadge, Tabs, exportCsv, formatDate } from "./DashboardUI";
+import { Avatar, Button, EmptyState, Modal, PageHeader, Pagination, Panel, RowMenu, SearchBox, StatCards, StatusBadge, Tabs, formatDate } from "./DashboardUI";
 import { ScheduleBadge, ScheduleBanner, ScheduleEntry, useScheduleView } from "./ScheduleSplit";
 import { scheduleLabel, scheduleParams } from "@/lib/intern/schedule-split.mjs";
 import common from "./pages.module.css";
@@ -174,7 +174,6 @@ function QuidloWorkspace({ view, chooseView }) {
     <div className={common.page}>
       <ScheduleBanner view={view} noun="interns" onChoose={chooseView} />
       <PageHeader title={view === "all" ? "Quidlo" : `${scheduleLabel(view)} Quidlo access`} description="Invite interns who accepted an offer to Quidlo Timesheets, and take access away when they leave.">
-        <SlackExport view={view} />
         <Button variant="secondary" onClick={() => void sync()} disabled={!enabled || busy === "sync"}><RefreshCw size={15} /> {busy === "sync" ? "Syncing…" : "Sync now"}</Button>
         <a className={styles.external} href={totals.data?.quidloUrl || "https://timesheets.quidlo.com/users"} target="_blank" rel="noreferrer">Open Quidlo <ExternalLink size={13} /></a>
       </PageHeader>
@@ -305,67 +304,5 @@ function ConfirmDialog({ confirm, busy, notInvitedTotal, noun, onCancel, onConfi
         </Button>
       </div>
     </Modal>
-  );
-}
-
-/**
- * Slack's free plan invites people by pasting email addresses, so the main action copies them.
- * Only interns who accepted an offer and are still interning, one line per person.
- */
-function SlackExport({ view }) {
-  const { commands, notify } = useDashboard();
-  const [busy, setBusy] = useState("");
-  const [fallback, setFallback] = useState(""); // emails to copy by hand when the clipboard is blocked
-
-  async function activeInterns() {
-    const rows = [];
-    for (let page = 1; page <= 100; page++) {
-      const result = await commands.listQuidlo({ ...scheduleParams(view), page, pageSize: 100 });
-      if (!result?.ok) throw new Error(errorText(result, "Couldn’t load the interns."));
-      rows.push(...result.data.items.filter((row) => row.eligible));
-      if (page * 100 >= result.data.total || !result.data.items.length) break;
-    }
-    const seen = new Set();
-    return rows.filter((row) => row.email && !seen.has(row.email) && seen.add(row.email)).sort((a, b) => a.name.localeCompare(b.name));
-  }
-
-  async function run(kind) {
-    if (busy) return;
-    setBusy(kind);
-    try {
-      const rows = await activeInterns();
-      if (!rows.length) { notify("No interns with an accepted offer to export."); return; }
-      const label = `${rows.length} ${rows.length === 1 ? "intern" : "interns"}`;
-      if (kind === "csv") {
-        exportCsv(`olentra-interns-for-slack${view === "all" ? "" : `-${view.replace("_", "-")}`}.csv`, ["Name", "Email", "Schedule", "Start date"], rows.map((row) => [row.name, row.email, scheduleLabel(row.scheduleId), row.startOn || ""]));
-        notify(`Downloaded ${label}.`);
-        return;
-      }
-      const text = rows.map((row) => row.email).join(", ");
-      try {
-        await navigator.clipboard.writeText(text);
-        notify(`Copied ${rows.length} ${rows.length === 1 ? "email" : "emails"}. In Slack, open Invite people and paste them.`);
-      } catch {
-        setFallback(text);
-      }
-    } catch (error) {
-      notify(error?.message || "Couldn’t export the interns.");
-    } finally {
-      setBusy("");
-    }
-  }
-
-  return (
-    <>
-      <Button variant="secondary" onClick={() => void run("copy")} disabled={Boolean(busy)} title="Emails of interns who accepted an offer and are still interning, ready to paste into Slack’s Invite people box">
-        <Copy size={15} /> {busy === "copy" ? "Copying…" : "Copy emails for Slack"}
-      </Button>
-      <Button variant="ghost" onClick={() => void run("csv")} disabled={Boolean(busy)} title="Name, email, schedule and start date; opens in Excel">
-        <ArrowDownToLine size={15} /> {busy === "csv" ? "Exporting…" : "Download list"}
-      </Button>
-      <Modal open={Boolean(fallback)} onOpenChange={(open) => { if (!open) setFallback(""); }} title="Copy these emails for Slack" description="Your browser blocked automatic copying. Select all, copy, then paste into Slack’s Invite people box.">
-        <textarea className={styles.emailList} readOnly value={fallback} rows={8} onFocus={(event) => event.target.select()} aria-label="Intern emails" />
-      </Modal>
-    </>
   );
 }

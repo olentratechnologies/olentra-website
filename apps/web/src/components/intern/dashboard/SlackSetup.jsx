@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Check, CheckCircle2, CircleAlert, CircleDashed, Copy, Settings2, Webhook } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { Button, Panel } from "./DashboardUI";
+import SlackInviteLink from "./SlackInviteLink";
 import { slackAgo, slackDateTime, slackWorkspaceUrl } from "@/lib/intern/slack-status.mjs";
 import styles from "./slack.module.css";
 
@@ -11,6 +12,8 @@ import styles from "./slack.module.css";
 const EVENTS_URL = "https://ws.olentratechnologies.com/integrations/slack/events";
 const STATE_ICONS = { ok: CheckCircle2, warn: CircleAlert, off: CircleDashed };
 const NOT_CONNECTED = "Not connected yet.";
+// The Invite link card shows the link's own state, so these aren't repeated in the list above it.
+const LINK_PROBLEMS = new Set(["invite_link_expired", "invite_link_expiring"]);
 
 function SetupItem({ state, label, children }) {
   const Icon = STATE_ICONS[state] || CircleDashed;
@@ -23,16 +26,17 @@ function SetupItem({ state, label, children }) {
 }
 
 /**
- * The connection checklist from `slack.overview`, setup problems, and the URL to paste into Slack.
- * Sync now (in the page header) also checks the token, permissions and plan again. Paused removals
- * are let through with `onApplyRemovals`, which asks first.
+ * The workspace invite link, the connection checklist from `slack.overview`, setup problems, and
+ * the URL to paste into Slack. Sync now (in the page header) also checks the token, permissions and
+ * plan again. Paused removals are let through with `onApplyRemovals`, which asks first.
  */
 export default function SlackSetup({ overview, enabled, onApplyRemovals }) {
   const headingId = useId();
   const data = overview.data;
-  const problems = data?.problems || [];
+  const problems = (data?.problems || []).filter((problem) => !LINK_PROBLEMS.has(problem.code));
   return (
     <div className={styles.setup}>
+      {data?.invite && <SlackInviteLink key={data.invite.updatedOn || "never"} invite={data.invite} />}
       {problems.length > 0 && (
         <section className={styles.problems} aria-labelledby={headingId}>
           <h2 id={headingId}><CircleAlert size={18} aria-hidden="true" /> {problems.length === 1 ? "1 thing to check" : `${problems.length} things to check`}</h2>

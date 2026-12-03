@@ -7,6 +7,7 @@ const backgroundWrites = new Set(["program.configure", "settings.update", "appli
   // Slack actions change only the Slack page's lists, never the workspace snapshot.
   "slack.sync", "slack.link", "slack.unlink", "slack.ignore",
   "slack.rules.save", "slack.rules.delete", "slack.channel.create", "slack.usergroup.create", "slack.access.set",
+  "slack.settings.save", "slack.invite.send", "slack.messages.saveSettings", "slack.message.send", "slack.keep",
   // Handbook actions change only handbook lists, which refresh themselves.
   "handbook.save", "handbook.publish", "handbook.archive", "handbook.restore", "handbook.delete", "handbook.remind", "handbook.acknowledge", "handbook.duplicate",
   // Attendance setup changes only its own page.

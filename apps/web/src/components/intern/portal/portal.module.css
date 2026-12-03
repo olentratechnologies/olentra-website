@@ -3577,7 +3577,7 @@
   color: var(--ad-warning, #855000);
   background: var(--ad-warning-bg, #fff4dd);
 }
-.notice strong svg { vertical-align: -2px; margin-right: 4px; }
+.notice strong svg { display: inline-block; vertical-align: -2px; margin-right: 4px; }
 
 /* Profile → Connected accounts */
 .connectedAccounts { scroll-margin-top: 90px; border-radius: 18px; transition: box-shadow .4s; }
@@ -3589,8 +3589,30 @@
 .accountText p { margin: 3px 0 0; font-size: 12px; line-height: 1.6; color: var(--ad-muted, #46567c); overflow-wrap: anywhere; }
 .accountAction { flex: none; }
 .accountHint { display: flex; align-items: center; gap: 6px; margin: 12px 0 0; font-size: 12px; color: var(--ad-success, #25856d); }
+.accountRow ~ .accountRow { margin-top: 16px; padding-top: 16px; border-top: 1px solid color-mix(in srgb, var(--ad-border, #d0ddf8) 70%, transparent); }
 @media (max-width: 560px) {
   .accountAction, .accountAction > * { width: 100%; justify-content: center; }
+}
+
+/* Dashboard → Slack: "Join our Slack" while they should join, then "Your Slack channels" */
+.slackPanel { margin-bottom: 22px; }
+.slackCard { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px; }
+.slackMark { display: grid; place-items: center; flex: none; width: 46px; height: 46px; border-radius: 13px; color: var(--ad-purple, #7722f5); background: var(--ad-purple-soft, #ece4ff); }
+.slackText { flex: 1 1 280px; min-width: 0; }
+.slackText h2 { margin: 0; }
+.slackText p { margin: 5px 0 0; font-size: 12px; line-height: 1.6; color: var(--ad-muted, #46567c); overflow-wrap: anywhere; }
+.slackText .slackNote { font-size: 11.5px; color: var(--ad-subtle, #59739e); }
+.slackText strong, .slackIntro strong { color: var(--ad-text, #0b1838); font-weight: 600; }
+.slackAction { flex: none; }
+.slackHeading { display: inline-flex; align-items: center; gap: 8px; }
+.slackIntro { margin: 0 0 12px; font-size: 12px; line-height: 1.6; color: var(--ad-muted, #46567c); overflow-wrap: anywhere; }
+.slackChannels { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.slackChannels a, .slackChannels span { display: inline-flex; align-items: center; gap: 3px; padding: 5px 11px; border: 1px solid var(--ad-border, #d0ddf8); border-radius: 999px; background: color-mix(in srgb, var(--ad-panel-alt, #edf5ff) 60%, transparent); color: var(--ad-link, #2465d4); font-size: 12px; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+.slackChannels span { color: var(--ad-muted, #46567c); }
+.slackChannels a:hover { border-color: var(--ad-blue, #3866f5); }
+.slackChannels a:focus-visible { outline: 3px solid var(--ad-focus, #7aa7ff); outline-offset: 1px; }
+@media (max-width: 560px) {
+  .slackAction { width: 100%; }
 }
 
 /* My team */

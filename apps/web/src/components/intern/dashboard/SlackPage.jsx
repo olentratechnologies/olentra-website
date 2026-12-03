@@ -11,19 +11,21 @@ import SlackInterns from "./SlackInterns";
 import SlackRules from "./SlackRules";
 import SlackChannels from "./SlackChannels";
 import SlackUnmatched from "./SlackUnmatched";
+import SlackMessages from "./SlackMessages";
 import SlackSetup from "./SlackSetup";
 import { parseScheduleView } from "@/lib/intern/schedule-split.mjs";
-import { slackCount, slackErrorText, slackSyncText, slackSyncedText, slackWorkspaceUrl } from "@/lib/intern/slack-status.mjs";
+import { slackErrorText, slackSyncText, slackSyncedText, slackWorkspaceUrl } from "@/lib/intern/slack-status.mjs";
 import common from "./pages.module.css";
 import quidlo from "./quidlo.module.css";
 import styles from "./slack.module.css";
 
-const TABS = ["interns", "rules", "channels", "unmatched", "setup"];
+const TABS = ["interns", "rules", "channels", "unmatched", "messages", "setup"];
 
 /**
- * Which interns are in the Olentra Slack workspace, which channels and @groups they get (access
- * rules), the workspace's channels and groups, Slack members nobody is linked to, and the
- * connection. Admin only.
+ * Which interns are in the Olentra Slack workspace (and emailing the invite link to those who
+ * aren't), which channels and @groups they get (access rules), the workspace's channels and groups,
+ * Slack members nobody is linked to, messages from the Slack app, and the connection and invite
+ * link. Admin only.
  */
 export default function SlackPage() {
   const { account } = useDashboard();
@@ -59,7 +61,9 @@ function SlackWorkspace() {
   const problems = data?.problems || [];
   // Paused removals need an admin's go-ahead, so they get their own notice with the button.
   const paused = problems.find((problem) => problem.code === "removals_paused") || null;
-  const others = problems.filter((problem) => problem !== paused);
+  // Finished interns still active in Slack are an Interns-tab matter, with its own notice there.
+  const deactivate = problems.find((problem) => problem.code === "deactivate_needed") || null;
+  const others = problems.filter((problem) => problem !== paused && problem !== deactivate);
   const workspaceUrl = slackWorkspaceUrl(data?.workspace?.url);
 
   async function sync() {
@@ -81,7 +85,7 @@ function SlackWorkspace() {
 
   return (
     <div className={common.page}>
-      <PageHeader title="Slack" description="See which interns are in the Olentra Slack workspace, choose the channels and @groups they get, link Slack accounts that didn’t match an intern’s email, and check the connection.">
+      <PageHeader title="Slack" description="See which interns are in the Olentra Slack workspace, email the invite link to those who aren’t, choose the channels and @groups they get, message interns from the Slack app, link Slack accounts that didn’t match an intern’s email, and check the connection.">
         <Button variant="secondary" onClick={() => void sync()} disabled={!enabled || syncing}><RefreshCw size={15} /> {syncing ? "Syncing…" : "Sync now"}</Button>
         {workspaceUrl && <a className={quidlo.external} href={workspaceUrl} target="_blank" rel="noreferrer">Open Slack <ExternalLink size={13} /></a>}
       </PageHeader>
@@ -117,16 +121,18 @@ function SlackWorkspace() {
           { id: "rules", label: "Access rules" },
           { id: "channels", label: "Channels & groups" },
           { id: "unmatched", label: "Unmatched", count: unknown.data?.counts?.unknown },
+          { id: "messages", label: "Messages" },
           { id: "setup", label: "Setup" },
         ]}
         value={tab}
         onChange={openTab}
         label="Slack sections"
       />
-      {tab === "interns" && <SlackInterns view={view} onView={(next) => setParam("schedule", next, "all")} enabled={enabled} />}
+      {tab === "interns" && <SlackInterns view={view} onView={(next) => setParam("schedule", next, "all")} enabled={enabled} invite={data?.invite} deactivate={deactivate} onOpenSetup={() => openTab("setup")} onOpenMessages={() => openTab("messages")} />}
       {tab === "rules" && <SlackRules />}
       {tab === "channels" && <SlackChannels enabled={enabled} />}
       {tab === "unmatched" && <SlackUnmatched enabled={enabled} />}
+      {tab === "messages" && <SlackMessages enabled={enabled} />}
       {tab === "setup" && <SlackSetup overview={overview} enabled={enabled} onApplyRemovals={() => setConfirmingRemovals(true)} />}
       {confirmingRemovals && (
         <ApplyRemovalsDialog
@@ -155,8 +161,8 @@ function ApplyRemovalsDialog({ problem, onOpenRules, onClose }) {
     try {
       const result = await commands.syncSlack({ confirmRemovals: true });
       if (!result.ok) { setError(slackErrorText(result, "Couldn’t apply the removals.")); return; }
-      const { removed = 0, waiting = 0, errors = 0 } = result.data?.access || {};
-      notify(`Removals applied: ${slackCount(removed, "person", "people")} taken out of channels and groups${waiting ? `, ${waiting} more waiting for the next sync` : ""}${errors ? `, ${errors} failed` : ""}.`);
+      const { removed = 0, removalsWaiting = 0, errors = 0 } = result.data?.access || {};
+      notify(`Removals approved: ${removed} taken out of channels and groups now${removalsWaiting ? `, and the other ${removalsWaiting} over the next few syncs (20 every couple of minutes)` : ""}${errors ? `; ${errors} failed` : ""}.`);
       onClose();
     } finally {
       setBusy(false);
@@ -174,7 +180,9 @@ function ApplyRemovalsDialog({ problem, onOpenRules, onClose }) {
       <ul className={styles.confirmList}>
         <li>This many at once usually means an access rule was changed, turned off or deleted, or many internships ended together.</li>
         <li>Check the access rules first. If a rule changed by mistake, put it back: the people it still includes aren’t taken out.</li>
+        <li>One approval covers this whole wave. The portal takes out 20 now and the rest over the next few syncs, 20 every couple of minutes. If the wave grows bigger than this, it asks again.</li>
         <li>The portal only takes out people it added itself. Anyone who was already in a channel or group stays.</li>
+        <li>Your approval is recorded in Staff activity under your name.</li>
       </ul>
       {error && <p className={common.error} role="alert">{error}</p>}
       <div className={quidlo.dialogActions}>

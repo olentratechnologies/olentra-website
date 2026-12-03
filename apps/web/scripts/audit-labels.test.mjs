@@ -62,6 +62,35 @@ test("Slack channels, user groups and access rules read as sentences", () => {
   assert.equal(describeAudit({ action: "slack.accessRemoved", detail: { name: "Farah Formal", group: "@engineers" } }), "Took Farah Formal out of @engineers by hand");
 });
 
+test("Slack invite emails and invite settings read as sentences, without the link", () => {
+  assert.equal(describeAudit({ action: "slack.inviteSent", detail: { name: "Asha Rao", email: "asha@example.com", auto: false } }), "Emailed the Slack invite to Asha Rao");
+  assert.equal(describeAudit({ action: "slack.inviteSent", detail: { name: "", email: "asha@example.com", auto: true } }), "Emailed the Slack invite to asha@example.com (automatic)");
+  assert.equal(describeAudit({ action: "slack.inviteSent", detail: {} }), "Emailed the Slack invite to an intern");
+  assert.equal(describeAudit({ action: "slack.settingsSaved", detail: { linkChanged: true, linkRemoved: false, expiresOn: "2027-01-02", autoInvite: false, autoInviteChanged: false } }), "Saved a new Slack invite link (works until 2 Jan 2027)");
+  assert.equal(
+    describeAudit({ action: "slack.settingsSaved", detail: { linkChanged: true, linkRemoved: false, expiresOn: "2027-01-02", autoInvite: true, autoInviteChanged: true } }),
+    "Saved a new Slack invite link (works until 2 Jan 2027) and turned on automatic Slack invite emails",
+  );
+  assert.equal(describeAudit({ action: "slack.settingsSaved", detail: { linkChanged: true, linkRemoved: true, expiresOn: null, autoInvite: false, autoInviteChanged: true } }), "Removed the Slack invite link and turned off automatic Slack invite emails");
+  assert.equal(describeAudit({ action: "slack.settingsSaved", detail: { linkChanged: false, linkRemoved: false, expiresOn: "2026-12-20", autoInvite: true, autoInviteChanged: true } }), "Turned on automatic Slack invite emails");
+  assert.equal(describeAudit({ action: "slack.settingsSaved", detail: { linkChanged: false, linkRemoved: false, expiresOn: "2026-12-20", autoInvite: false, autoInviteChanged: false } }), "Saved the Slack invite settings (link works until 20 Dec 2026)");
+  assert.equal(describeAudit({ action: "slack.settingsSaved", detail: {} }), "Saved the Slack invite settings");
+});
+
+test("Slack messages, offboarding and approvals read as sentences", () => {
+  assert.equal(describeAudit({ action: "slack.removalsApproved", detail: { count: 34 } }), "Approved a paused wave of 34 removals from the Slack channels and groups the portal added");
+  assert.equal(describeAudit({ action: "slack.welcomeSent", detail: { name: "Asha Rao", slackUserId: "U01" } }), "Sent the Slack welcome message to Asha Rao");
+  assert.equal(describeAudit({ action: "slack.farewellSent", detail: { name: "Meera Iyer", slackUserId: "U02" } }), "Sent the Slack farewell message to Meera Iyer");
+  assert.equal(describeAudit({ action: "slack.messageSent", detail: { kind: "dm", recipients: 12, preview: "Hi {firstName}, the stand-up moves to 11 today." } }), "Messaged 12 people on Slack: “Hi {firstName}, the stand-up moves to 11 today.”");
+  assert.equal(describeAudit({ action: "slack.messageSent", detail: { kind: "dm", recipients: 1, preview: "" } }), "Messaged 1 person on Slack");
+  assert.equal(describeAudit({ action: "slack.messageSent", detail: { kind: "channel", channel: "#interns", preview: "x".repeat(120) } }), `Posted in #interns: “${"x".repeat(79)}…”`);
+  assert.equal(describeAudit({ action: "slack.messagesSaved", detail: { welcome: true, farewell: false } }), "Saved the Slack welcome and farewell messages (welcome on, farewell off)");
+  assert.equal(describeAudit({ action: "slack.kept", detail: { name: "Hariharan M", slackUserId: "U03", slackName: "hari" } }), "Kept Hariharan M in Slack on purpose after their internship");
+  assert.equal(describeAudit({ action: "slack.unkept", detail: { name: "", slackName: "hari" } }), "Stopped keeping hari in Slack on purpose");
+  assert.equal(describeAudit({ action: "slack.unlinked", detail: { name: "Farah Formal", slackName: "farah", removals: 3 } }), "Unlinked Farah Formal from their Slack account (farah); the portal takes that account out of the 3 channels and groups it added");
+  assert.equal(describeAudit({ action: "slack.unlinked", detail: { name: "Farah Formal", slackName: "farah", removals: 0 } }), "Unlinked Farah Formal from their Slack account (farah)");
+});
+
 test("staff opening, exporting or configuring intern activity reads as sentences", () => {
   assert.equal(describeAudit({ action: "activity.viewed", detail: {} }), "Opened live intern activity");
   assert.equal(describeAudit({ action: "activity.viewed", detail: { testMode: true } }), "Opened live intern activity (Test mode)");

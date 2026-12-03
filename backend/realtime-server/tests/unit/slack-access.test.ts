@@ -102,7 +102,7 @@ function setup({ teamId = "T1" as string | null, slackTeam = "T1", scopes = [...
 
 test("the sync links interns to Slack accounts by email and shows who needs action", async () => {
   const { access, list, store } = setup();
-  expect(await access.reconcile({ force: true })).toEqual({ syncedAt: "2026-12-03T10:00:00.000Z", members: 7, linked: 4, access: { added: 0, removed: 0, errors: 0, waiting: 0, paused: 0 } });
+  expect(await access.reconcile({ force: true })).toEqual({ syncedAt: "2026-12-03T10:00:00.000Z", members: 7, linked: 4, access: { added: 0, removed: 0, errors: 0, waiting: 0, removalsWaiting: 0, paused: 0 }, invited: 0, messages: { sent: 0, failed: 0, welcomed: 0, farewells: 0 } });
   const result = await list();
   const byId = Object.fromEntries(result.items.map((entry: any) => [entry.applicationId, entry]));
   expect(Object.keys(byId).sort()).toEqual(["dina", "farah", "gone", "ishan", "rahul"]);
@@ -189,7 +189,7 @@ test("an admin links and unlinks by hand, and an unlinked account isn't matched 
   await expect(access.execute("slack.link", { applicationId: "declined", slackUserId: "U0ZED" }, admin)).rejects.toMatchObject({ code: "CONFLICT" });
   await expect(access.execute("slack.link", { applicationId: "ishan", slackUserId: "nope" }, admin)).rejects.toMatchObject({ code: "INVALID_REQUEST" });
 
-  expect(await access.execute("slack.unlink", { applicationId: "farah" }, admin)).toEqual({ unlinked: true, applicationId: "farah" });
+  expect(await access.execute("slack.unlink", { applicationId: "farah" }, admin)).toEqual({ unlinked: true, applicationId: "farah", removals: 0 });
   await access.reconcile({ force: true });
   expect(await item("farah")).toMatchObject({ status: "not_in_slack", slack: null });
   const unmatched = await access.execute("slack.unmatched", {}, admin);
@@ -248,7 +248,7 @@ test("the overview reports the workspace, missing permissions, the plan and coun
     eventsPath: "/integrations/slack/events",
   });
   expect(overview.scopes.missing).toEqual(SLACK_SCOPES.filter(scope => scope !== "users:read" && scope !== "users:read.email"));
-  expect(overview.problems.map((problem: any) => problem.code)).toEqual(["missing_scopes", "user_groups_unavailable", "no_events_yet"]);
+  expect(overview.problems.map((problem: any) => problem.code)).toEqual(["missing_scopes", "user_groups_unavailable", "no_events_yet", "deactivate_needed"]);
   expect(overview.problems[0].message).toContain("chat:write");
 });
 
@@ -271,7 +271,7 @@ test("when Slack can't be reached the saved list stays and the failure is shown"
   expect(result.syncError).toContain("couldn't be reached");
   expect(await item("farah")).toMatchObject({ status: "in_slack" });
   await expect(access.execute("slack.sync", {}, admin)).rejects.toMatchObject({ code: "SERVICE_UNAVAILABLE" });
-  expect((await access.execute("slack.overview", {}, admin)).problems.map((problem: any) => problem.code)).toEqual(["slack_unreachable"]);
+  expect((await access.execute("slack.overview", {}, admin)).problems.map((problem: any) => problem.code)).toEqual(["slack_unreachable", "deactivate_needed"]);
   slack.setDown(false);
   await access.execute("slack.sync", {}, admin);
   expect((await list()).syncError).toBeNull();

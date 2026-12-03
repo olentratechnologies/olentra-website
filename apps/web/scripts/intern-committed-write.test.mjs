@@ -21,7 +21,7 @@ test("confirmed track and general settings update immediately without altering t
 });
 
 test("Slack changes refresh only the Slack page's own lists", () => {
-  for (const method of ["slack.sync", "slack.link", "slack.rules.save", "slack.rules.delete", "slack.channel.create", "slack.usergroup.create", "slack.access.set"]) {
+  for (const method of ["slack.sync", "slack.link", "slack.rules.save", "slack.rules.delete", "slack.channel.create", "slack.usergroup.create", "slack.access.set", "slack.settings.save", "slack.invite.send", "slack.messages.saveSettings", "slack.message.send", "slack.keep"]) {
     assert.equal(canRefreshInternWriteInBackground(method), true, method);
     assert.equal(canReconcileInternWrite(method), false, method);
   }

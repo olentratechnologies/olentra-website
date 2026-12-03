@@ -9,7 +9,11 @@ Interns are matched to their Slack accounts by email. Anyone who uses a differen
 
 **Access rules** (phase 2) put interns into channels and user groups automatically. For example, "Software Engineer · Full-time → #engineering and @eng-interns", or "Every intern → #interns". Admins can also add or take out one channel or group for a single intern.
 
-This covers phases 1 and 2 of [the Slack plan](plans/slack-integration.md). Invite emails and messages come later. The Slack app below already asks for every permission those phases need, so it only has to be set up once.
+**Invites** (phase 3) email the workspace invite link to interns who aren't in Slack yet. Admins send them from the Interns tab, or switch on automatic invites. Interns also see a "Join our Slack" card in their portal, and their channels once they're in.
+
+**Messages and offboarding** (phase 4) add messages from the Slack app: an optional welcome and farewell message, and messages admins send to chosen interns or post in a channel. They also list interns who finished but are still in Slack, so an admin can deactivate them (or mark them kept on purpose).
+
+This covers all four phases of [the Slack plan](plans/slack-integration.md). The Slack app below asks for every permission they need, so it only has to be set up once.
 
 **What Slack's Pro plan doesn't allow:** no Slack plan below Business+ lets an app invite people into the workspace or deactivate them. Inviting (by email or invite link) and deactivating stay manual in Slack; the portal tells you who needs it.
 
@@ -70,6 +74,56 @@ What the portal does, on every sync and within seconds of a change:
 - **Taken out by an admin**
 
 **Take out** on something a rule gives is remembered as an exception for that intern.
+
+### Invites
+
+Slack's Pro plan doesn't let an app invite people, so the portal emails them the workspace's invite link.
+
+- **The link:** in Slack, choose **Invite people → Copy invite link**. **Edit link settings** shows when it expires. A link lasts 30 days and works for up to 400 people.
+  - Paste the link and its last day under **Setup → Invite link**.
+  - Anyone with the link can join, so the portal only shows it to admins, emails it to interns who should be in Slack, and shows it in those interns' own portal. The audit log records only that it changed, never the link.
+  - Setup warns five days before the link stops working. Once it expires, invite emails wait until a new link is saved.
+- **Sending:** in the Interns tab, select people who aren't in Slack and choose **Email Slack invite** (at most 50 at a time), or **Email invite** on a row.
+  - The email is the automated email "Slack invitation"; its wording can be changed under Settings → Automated emails. Its button is the invite link.
+  - A second click within ten minutes is skipped.
+  - Just before each email goes out, the portal checks again: it's dropped if the intern has joined Slack (or someone with their email has), stopped interning, or the link has expired.
+- **Automatic invites** (off until switched on): every couple of minutes, the sync emails the link once to each intern who should be in Slack, isn't, and was never sent it. Test accounts are left out, and at most 50 go out per run. Setup shows how many would get it before you switch it on.
+- **Statuses:** the Interns tab shows **Invite sent** (with the date, how many times, and whether it was automatic) until they join.
+- **The intern's portal:**
+  - A **Join our Slack** card with the button, while they need it. It asks them to sign up with the email the portal knows.
+  - **Your Slack channels** once they're in, linking to the channels the portal put them in.
+  - **Profile → Connected accounts** shows their Slack account.
+  - Interns never see anyone else's data, and finished interns aren't shown the link.
+
+### Messages and offboarding
+
+Messages come from the Olentra Portal app and show up under its **Messages** tab in Slack. The portal never reads replies or any other Slack messages.
+
+**Welcome message** (off until switched on):
+- Sent once to each intern who's linked to Slack *after* welcomes were switched on. People already in Slack before that don't get one.
+- Placeholders: `{firstName}`, `{fullName}`, `{channels}` (the channels the portal put them in).
+- A failed send is retried in the next runs, three times at most.
+
+**Farewell message** (off until switched on):
+- Sent once when someone stops interning while they're in Slack: Completed, Dropped, or withdrew.
+- The portal notices this as a change between two runs, so people who had already finished before it was switched on don't get one.
+- Someone made Active again and finishing again gets another.
+
+**Messages from admins:**
+- Pick interns, or a channel, and write the text (up to 3000 characters).
+- To people:
+  - The placeholders work, filled in for each person.
+  - Each Slack account gets it once, even someone with two applications.
+  - Interns who aren't in Slack are skipped and listed.
+- In a channel: no placeholders. The app joins a public channel first; a private channel needs `/invite @Olentra Portal`.
+- Delivery happens in the sync (straight away, then every two minutes), at most 100 messages per run. Each person shows sent, failed (with Slack's reason) or skipped.
+- Text is sent exactly as typed: `&`, `<` and `>` are escaped, so nobody can @-mention the whole channel by accident.
+- Messages are kept 90 days.
+
+**Offboarding:**
+- Slack's Pro plan doesn't let the app deactivate anyone. Interns who finished but are still active in Slack show **Internship ended · still in Slack**, and Setup reminds you how many there are.
+- Deactivate them in Slack admin. They turn to **Deactivated in Slack** within seconds (Slack sends a profile change).
+- **Kept on purpose** (someone hired, say) takes them off the list. The access the portal added still goes when the internship ends.
 
 **Staying current**
 - Slack sends an event when someone joins or a profile changes (name, email, deactivated). The portal stores the event and applies it within seconds.
@@ -194,12 +248,17 @@ Access rules need these (Slack admin → **Settings & permissions**):
   - `slack_rules`: the access rules.
   - `slack_grants`: one row per channel or group per Slack member, saying what the portal did (added, already there, left, removed, couldn't add). It holds only Slack IDs. Removed rows go after 90 days.
   - `slack_overrides`: per-intern additions and exceptions, erased with the applicant.
+  - `slack_messages`: messages sent from the dashboard, with each recipient's status; kept 90 days, and an erased applicant comes off the recipient lists. The `slack_state` document `messages` holds the welcome and farewell settings and who was interning at the last run.
+  - On the application, `slackAccount` also records `welcomedOn`, `farewellOn` and `keep`.
+  - `slack_invites`: the last invite email queued for each application (when, how many times, automatic or not), erased with the applicant. The `slack_state` document `settings` holds the invite link, its last day and the automatic-invites switch.
   - The `slack_state` documents `channels`, `usergroups` and `access` hold the copies of Slack's lists and the last access run.
   - Audit entries go to `staff_audit` (Audit log → Integrations):
     - `slack.linked`, `slack.unlinked`, `slack.ignored`, `slack.unignored`;
     - `slack.channelAdded`, `slack.channelRemoved`, `slack.groupAdded`, `slack.groupRemoved`;
     - `slack.ruleSaved`, `slack.ruleDeleted`, `slack.channelCreated`, `slack.groupCreated`;
-    - `slack.accessAdded`, `slack.accessRemoved`.
+    - `slack.accessAdded`, `slack.accessRemoved`;
+    - `slack.inviteSent`, `slack.settingsSaved`;
+    - `slack.welcomeSent`, `slack.farewellSent`, `slack.messageSent`, `slack.messagesSaved`, `slack.kept`, `slack.unkept`.
 
     Automatic changes are signed "Slack sync".
 - **Logs** (`journalctl -u olentra-realtime`):

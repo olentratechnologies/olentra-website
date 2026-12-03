@@ -20,7 +20,7 @@ export type ApplicantStatusNotice = {
   to: string;
   name: string;
   programName: string;
-  status: "instant-offer" | "direct-enrolled" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "assessment-assigned" | "assessment-reminder" | "assessment-extended" | "assessment-received" | "handbook-published" | "handbook-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate";
+  status: "instant-offer" | "direct-enrolled" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "assessment-assigned" | "assessment-reminder" | "assessment-extended" | "assessment-received" | "handbook-published" | "handbook-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate" | "slack-invite";
   certificateNumber?: string;
   schedule?: Record<string, any>;
   /** The Day-1 assignment, for assessment-* emails. */
@@ -28,6 +28,8 @@ export type ApplicantStatusNotice = {
   /** The intern handbook, for handbook-* emails. */
   handbook?: { title: string; version: string; updated?: boolean; changeNote?: string };
   pdfAttachment?: { filename: string; content: Buffer; contentType: string };
+  /** The Slack invite link, for slack-invite emails. */
+  slack?: { inviteUrl: string; expiresOn: string };
 };
 
 export type InterviewScheduledNotice = {

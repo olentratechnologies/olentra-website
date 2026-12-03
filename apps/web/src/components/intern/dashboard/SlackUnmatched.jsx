@@ -8,7 +8,7 @@ import QueryStatus from "./QueryStatus";
 import { Avatar, Button, EmptyState, Panel, SearchBox, formatDate } from "./DashboardUI";
 import { ScheduleBadge } from "./ScheduleSplit";
 import SlackLinkDialog from "./SlackLinkDialog";
-import { slackErrorText, slackMemberDetail as memberDetail, slackMemberName as memberName } from "@/lib/intern/slack-status.mjs";
+import { slackCanInvite, slackErrorText, slackMemberDetail as memberDetail, slackMemberName as memberName } from "@/lib/intern/slack-status.mjs";
 import common from "./pages.module.css";
 import styles from "./slack.module.css";
 
@@ -118,14 +118,18 @@ export default function SlackUnmatched({ enabled }) {
           noun="interns"
           empty="Every intern who should be in Slack already has a Slack account linked."
           method="slack.list"
-          params={(search) => ({ status: "not_in_slack", ...(search ? { search } : {}), pageSize: 20 })}
-          options={(data) => (data.items || []).map((intern) => ({
+          // Not in Slack yet, whether or not they were emailed the invite: the list filters one status at a time, so take a full page and keep those.
+          params={(search) => ({ ...(search ? { search } : {}), pageSize: 100 })}
+          options={(data) => (data.items || []).filter(slackCanInvite).map((intern) => ({
             id: intern.applicationId,
             label: intern.name || intern.email,
             detail: [intern.email, intern.program, intern.startOn ? `starts ${formatDate(intern.startOn)}` : ""].filter(Boolean).join(" · "),
             badges: <ScheduleBadge schedule={intern.scheduleId} />,
           }))}
-          footnote={(data, list) => (data.total > list.length ? `Showing ${list.length} of ${data.total}. Search to find someone else.` : "")}
+          footnote={(data, list) => {
+            const waiting = (data.counts?.statuses?.not_in_slack || 0) + (data.counts?.statuses?.invited || 0);
+            return waiting > list.length ? `Showing ${list.length} of ${waiting}. Search to find someone else.` : "";
+          }}
           enabled={enabled}
           onLink={(option) => linkChosen(picking, option)}
           onClose={() => setPicking(null)}

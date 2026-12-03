@@ -74,7 +74,7 @@ export async function eraseApplicant({ db, client, prefix, applicationId, before
         const only = storyPhotos.filter(id => !elsewhere.has(id));
         if (only.length) removed.media = (await c("media").updateMany({ _id: { $in: only }, deletedAt: { $exists: false } }, { $set: { deletedAt: new Date(), deletedBy: "erasure", visibility: "private", alt: "", caption: "", purgePending: true }, $unset: { consent: "" } }, opts)).modifiedCount;
       }
-      for (const name of ["offers", "offer_versions", "onboarding", "interns", "tasks", "submissions", "messages", "notifications", "stories", "interviews", "activity", "reviews", "checkins", "feedback", "resource_progress", "email_log", "activity_events", "activity_sessions", "activity_days", "slack_overrides"]) await wipe(name, { applicationId });
+      for (const name of ["offers", "offer_versions", "onboarding", "interns", "tasks", "submissions", "messages", "notifications", "stories", "interviews", "activity", "reviews", "checkins", "feedback", "resource_progress", "email_log", "activity_events", "activity_sessions", "activity_days", "slack_overrides", "slack_invites"]) await wipe(name, { applicationId });
       // Their acknowledgement of the portal activity notice goes with their account.
       await wipe("activity_notices", { _id: { $in: accountIds } });
       await wipe("certificates", { $or: [{ applicationId }, { internId: { $in: internIds } }] });
@@ -84,6 +84,8 @@ export async function eraseApplicant({ db, client, prefix, applicationId, before
       // Emails queued to the address go too, unless the person still has another application (then only this one's).
       await wipe("outbox", { $or: [{ "payload.applicationId": applicationId }, ...(email && !keptAccounts.length ? [{ "payload.to": email }] : [])] });
       await wipe("events", { applicationIds: applicationId });
+      // Slack messages sent from the dashboard list their recipients; this person comes off those lists.
+      removed.slackMessages = (await c("slack_messages").updateMany({ "recipients.applicationId": applicationId }, { $pull: { recipients: { applicationId } } } as any, opts)).modifiedCount;
       // Saved request results (kept a week for safe retries) can echo the application.
       await wipe("commands", { $or: [{ "result.id": applicationId }, { "result.applicationId": applicationId }] });
       removed.projects = (await c("projects").updateMany({ team: applicationId }, { $pull: { team: applicationId } } as any, opts)).modifiedCount;

@@ -8,6 +8,8 @@ import { stillInterning } from "../lifecycle/still-interning";
 import { SLACK_SCOPES, SlackError, TOKEN_ERRORS, memberName, slackMember, type SlackClient, type SlackMember } from "./slack-client";
 import { HANDLED_EVENT_TYPES, SLACK_EVENTS_PATH, type SlackEventDelivery } from "./slack-webhook";
 import { createSlackChannels } from "./slack-channels";
+import { createSlackMessages } from "./slack-messages";
+import { civilToday } from "../programs/schedule.mjs";
 
 type Row = Document & { _id: string };
 type Logger = { warn: (message: string, fields?: Record<string, unknown>) => void };
@@ -19,10 +21,19 @@ type Logger = { warn: (message: string, fields?: Record<string, unknown>) => voi
  * - deactivated: their Slack account is deactivated (a warning while they're still interning).
  * - in_slack: should be in Slack, and is.
  */
-export type SlackStatus = "should_deactivate" | "not_in_slack" | "deactivated" | "in_slack";
-export const SLACK_STATUSES: SlackStatus[] = ["should_deactivate", "not_in_slack", "deactivated", "in_slack"];
+export type SlackStatus = "should_deactivate" | "not_in_slack" | "invited" | "deactivated" | "kept" | "in_slack";
+export const SLACK_STATUSES: SlackStatus[] = ["should_deactivate", "not_in_slack", "invited", "deactivated", "kept", "in_slack"];
 /** Shown first: what needs the admin, then the rest. */
-const STATUS_ORDER: Record<SlackStatus, number> = { should_deactivate: 0, not_in_slack: 1, deactivated: 2, in_slack: 3 };
+const STATUS_ORDER: Record<SlackStatus, number> = { should_deactivate: 0, not_in_slack: 1, invited: 2, deactivated: 3, kept: 4, in_slack: 5 };
+/** At most this many invite emails are queued by one request, or by the automatic invites in one run. */
+export const MAX_INVITES_PER_REQUEST = 50;
+/** A second invite to the same intern this soon is skipped (a double click, or two admins at once). */
+export const INVITE_REPEAT_MS = 10 * 60_000;
+/** The Setup tab warns this many days before the invite link stops working. */
+export const LINK_WARNING_DAYS = 5;
+/** A workspace invite link, as Slack's "Copy invite link" gives it. */
+const INVITE_LINK = /^https:\/\/join\.slack\.com\/t\/[A-Za-z0-9-]+\/shared_invite\/[A-Za-z0-9_~.-]+\/?$/;
+type LinkState = "missing" | "expired" | "expiring" | "valid";
 /** Slack's member list is read again when the saved copy is older than this. */
 export const MEMBERS_MAX_AGE_MS = 10 * 60_000;
 /** The token, workspace, scopes and plan are checked again after this long. */
@@ -37,7 +48,7 @@ type UnmatchedKind = "unknown" | "staff" | "ignored";
 const UNMATCHED_KINDS: UnmatchedKind[] = ["unknown", "staff", "ignored"];
 
 /** Stored on the application, like githubAccount. Who linked it (when by hand) is in the staff audit. */
-export type SlackAccount = { id: string; email: string | null; name: string; linkedOn: Date; linkedBy: "email" | "staff"; deactivatedOn?: Date };
+export type SlackAccount = { id: string; email: string | null; name: string; linkedOn: Date; linkedBy: "email" | "staff"; deactivatedOn?: Date; keep?: boolean; welcomedOn?: Date; farewellOn?: Date };
 
 export type SlackItem = {
   applicationId: string;
@@ -54,6 +65,8 @@ export type SlackItem = {
   slack: { id: string; name: string; email: string | null; linkedBy: "email" | "staff"; linkedOn: string | null; deactivated: boolean } | null;
   /** Channels and user groups from access rules and by hand: how many they should be in, are in, wait for, and failed. */
   access: { wanted: number; done: number; waiting: number; problems: number } | null;
+  /** The last Slack invite email queued for them. */
+  invite: { sentAt: string | null; count: number; auto: boolean } | null;
 };
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
@@ -77,7 +90,7 @@ type Person = { app: Row; offer: Row | undefined; intern: Row | undefined; email
  * joined, a profile changed) are stored in `slack_events` and applied by the sync, which also runs
  * every two minutes as a background job. The portal never reads Slack messages.
  */
-export function createSlackAccess({ collection, slack, teamId = null, now = Date.now, logger = console, nudgeDelayMs = 1500 }: {
+export function createSlackAccess({ collection, slack, teamId = null, now = Date.now, logger = console, nudgeDelayMs = 1500, enqueue = null }: {
   collection: (name: string) => Collection<Row>;
   slack: SlackClient | null;
   /** SLACK_TEAM_ID: a token for any other workspace is refused. */
@@ -86,19 +99,24 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
   logger?: Logger;
   /** How soon a stored event is applied; null leaves it to the next sync (tests). */
   nudgeDelayMs?: number | null;
+  /** Queues an applicant status email (the outbox); null when this server can't send email. */
+  enqueue?: ((payload: Record<string, string>) => Promise<unknown>) | null;
 }) {
-  const state = collection("slack_state"), events = collection("slack_events"), audit = collection("staff_audit");
+  const state = collection("slack_state"), events = collection("slack_events"), audit = collection("staff_audit"), invites = collection("slack_invites");
   const applications = collection("applications"), offers = collection("offers"), interns = collection("interns"), accounts = collection("accounts");
-  const methods = new Set(["slack.overview", "slack.list", "slack.unmatched", "slack.sync", "slack.link", "slack.unlink", "slack.ignore"]);
+  const methods = new Set(["slack.overview", "slack.list", "slack.unmatched", "slack.sync", "slack.link", "slack.unlink", "slack.ignore", "slack.settings.save", "slack.invite.send", "slack.keep"]);
   let syncing: Promise<SyncResult> | null = null;
   let nudgeTimer: ReturnType<typeof setTimeout> | null = null;
-  type SyncResult = { syncedAt: string | null; members: number; linked: number; access: Awaited<ReturnType<typeof channels.apply>> | null };
+  type SyncResult = { syncedAt: string | null; members: number; linked: number; access: Awaited<ReturnType<typeof channels.apply>> | null; invited: number; messages: Awaited<ReturnType<typeof messaging.deliver>> | null };
   // Phase 2: access rules, channels and user groups.
   const channels = createSlackChannels({ collection, slack, now, logger, people, record, nudge: () => nudge() });
+  // Phase 4: welcome and farewell messages, and messages admins send.
+  const messaging = createSlackMessages({ collection, now, logger, people, record, nudge: () => nudge(), channelNamesFor: slackUserId => channels.channelNamesFor(slackUserId) });
 
   async function initialize() {
     await Promise.all([
       channels.initialize(),
+      messaging.initialize(),
       events.createIndex({ receivedAt: 1 }, { expireAfterSeconds: 30 * 86400 }),
       events.createIndex({ status: 1, receivedAt: 1 }),
       applications.createIndex({ "slackAccount.id": 1 }, { partialFilterExpression: { "slackAccount.id": { $type: "string" } } }),
@@ -125,11 +143,12 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
     };
   }
 
-  /** Everyone who accepted an offer (the same people Quidlo manages), plus anyone already linked to Slack. */
-  async function people(): Promise<Person[]> {
+  /** Everyone who accepted an offer (the same people Quidlo manages), plus anyone already linked to Slack; or only these applications. */
+  async function people(onlyIds?: string[]): Promise<Person[]> {
+    const idFilter = onlyIds ? { $in: onlyIds } : null;
     const [offerRows, linkedRows] = await Promise.all([
-      offers.find({ status: { $in: ["Accepted", "Withdrawn"] } }, { projection: { applicationId: 1, status: 1, startOn: 1 } }).limit(20_000).toArray(),
-      applications.find({ "slackAccount.id": { $type: "string" } }, { projection: { _id: 1 } }).limit(20_000).toArray(),
+      offers.find({ status: { $in: ["Accepted", "Withdrawn"] }, ...(idFilter ? { applicationId: idFilter } : {}) }, { projection: { applicationId: 1, status: 1, startOn: 1 } }).limit(20_000).toArray(),
+      applications.find({ "slackAccount.id": { $type: "string" }, ...(idFilter ? { _id: idFilter } : {}) }, { projection: { _id: 1 } }).limit(20_000).toArray(),
     ]);
     const ids = [...new Set([...offerRows.map(row => text(row.applicationId)), ...linkedRows.map(row => row._id)].filter(Boolean))];
     if (!ids.length) return [];
@@ -265,7 +284,7 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
     return linked;
   }
 
-  async function run(client: SlackClient, { force, quick, confirmRemovals }: { force: boolean; quick: boolean; confirmRemovals: boolean }): Promise<SyncResult> {
+  async function run(client: SlackClient, { force, quick, confirmRemovals, approvedBy }: { force: boolean; quick: boolean; confirmRemovals: boolean; approvedBy: { id: string; name: string } | null }): Promise<SyncResult> {
     await processEvents();
     let members = (await readMembers()).members;
     let failure: unknown = null;
@@ -283,13 +302,21 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
     const linked = wrongWorkspace ? 0 : await linkPeople(members);
     if (failure) throw failure;
     let access: SyncResult["access"] = null;
-    try { access = await channels.apply(client, await people(), members, { force, confirmRemovals }); }
+    try { access = await channels.apply(client, await people(), members, { force, confirmRemovals, approvedBy }); }
     catch (error) {
       await state.updateOne({ _id: "access" }, { $set: { error: message(error), failedAt: new Date(now()) } }, { upsert: true });
       throw error;
     }
+    let delivered: SyncResult["messages"] = null;
+    try { delivered = await messaging.deliver(client, await people()); }
+    catch (error) { logger.warn("Slack messages failed", { error: message(error) }); }
+    let invited = 0;
+    if (!quick) {
+      try { invited = await autoInvite(); }
+      catch (error) { logger.warn("Automatic Slack invites failed", { error: message(error) }); }
+    }
     const snapshot = await readMembers();
-    return { syncedAt: iso(snapshot.syncedAt), members: members.filter(member => !member.deleted).length, linked, access };
+    return { syncedAt: iso(snapshot.syncedAt), members: members.filter(member => !member.deleted).length, linked, access, invited, messages: delivered };
   }
 
   /**
@@ -297,13 +324,13 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
    * channel and group access. A quick run (after an event or an admin's change) uses the saved member
    * list. One run at a time; a forced run waits for one in progress, others share it. Safe on a timer.
    */
-  async function reconcile({ force = false, quick = false, confirmRemovals = false }: { force?: boolean; quick?: boolean; confirmRemovals?: boolean } = {}): Promise<SyncResult | { skipped: true }> {
+  async function reconcile({ force = false, quick = false, confirmRemovals = false, approvedBy = null }: { force?: boolean; quick?: boolean; confirmRemovals?: boolean; approvedBy?: { id: string; name: string } | null } = {}): Promise<SyncResult | { skipped: true }> {
     if (!slack) return { skipped: true };
     while (syncing) {
       if (!force) return syncing;
       await syncing.catch(() => undefined);
     }
-    syncing = run(slack, { force, quick, confirmRemovals });
+    syncing = run(slack, { force, quick, confirmRemovals, approvedBy });
     try { return await syncing; } finally { syncing = null; }
   }
 
@@ -359,16 +386,18 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
   async function list(params: Record<string, any>, actor: Principal) {
     const scope = dataScope(params, actor);
     await freshEnough();
-    const [snapshot, workspace, everyone] = await Promise.all([readMembers(), state.findOne({ _id: "workspace" }), people()]);
+    const [snapshot, workspace, everyone, inviteRows] = await Promise.all([readMembers(), state.findOne({ _id: "workspace" }), people(), invites.find({}).limit(50_000).toArray()]);
     const summaries = await channels.summaries(everyone);
+    const inviteBy = new Map(inviteRows.map(row => [row._id, row]));
     const items: SlackItem[] = [];
     for (const person of everyone) {
       const { app, account, intern, offer } = person;
       if (!person.email || !rowInScope(app, scope)) continue;
       let status: SlackStatus;
-      if (!account) { if (!person.eligible) continue; status = "not_in_slack"; }
+      const invite = inviteBy.get(app._id);
+      if (!account) { if (!person.eligible) continue; status = invite ? "invited" : "not_in_slack"; }
       else if (account.deactivatedOn) status = "deactivated";
-      else status = person.eligible ? "in_slack" : "should_deactivate";
+      else status = person.eligible ? "in_slack" : account.keep ? "kept" : "should_deactivate";
       items.push({
         applicationId: app._id,
         name: text(app.name),
@@ -382,6 +411,7 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
         status,
         slack: account ? { id: account.id, name: account.name, email: account.email, linkedBy: account.linkedBy === "staff" ? "staff" : "email", linkedOn: iso(account.linkedOn), deactivated: Boolean(account.deactivatedOn) } : null,
         access: summaries.get(app._id) ?? null,
+        invite: invite ? { sentAt: iso(invite.sentAt), count: Number(invite.count) || 1, auto: invite.auto === true } : null,
       });
     }
     return { ...page(items, params), enabled: Boolean(slack), syncedAt: iso(snapshot.syncedAt), syncError: snapshot.error, workspaceUrl: text(workspace?.url) || null };
@@ -460,6 +490,14 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
       if (!error && snapshot.error) problems.push({ code: "sync_failed", message: snapshot.error });
       if (!error) problems.push(...await channels.problems());
     }
+    const toDeactivate = everyone.filter(person => !person.eligible && person.account && !person.account.deactivatedOn && !person.account.keep && rowInScope(person.app, scope)).length;
+    if (slack && toDeactivate) problems.push({ code: "deactivate_needed", message: `${toDeactivate} ${toDeactivate === 1 ? "intern has" : "interns have"} finished but ${toDeactivate === 1 ? "is" : "are"} still active in Slack. Deactivate them in Slack admin (the Pro plan doesn't let the portal do it), or mark them "Kept on purpose".` });
+    const settings = await readSettings(), linkStatus = linkState(settings);
+    if (linkStatus === "expired") problems.push({ code: "invite_link_expired", message: `The Slack invite link stopped working after ${settings.expiresOn}. Create a new one in Slack (Invite people → Copy invite link) and paste it under Invite link; invite emails wait until then.` });
+    if (linkStatus === "expiring") problems.push({ code: "invite_link_expiring", message: `The Slack invite link stops working after ${settings.expiresOn}. Create a new one in Slack and paste it under Invite link.` });
+    const memberEmails = new Set(snapshot.members.filter(member => !member.deleted && member.email).map(member => member.email as string));
+    const invitedIds = new Set((await invites.find({}, { projection: { _id: 1 } }).limit(50_000).toArray()).map(row => row._id));
+    const notInvited = everyone.filter(person => person.eligible && !person.account && person.email && rowInScope(person.app, scope) && !memberEmails.has(person.email) && !invitedIds.has(person.app._id)).length;
     return {
       enabled: Boolean(slack),
       workspace: workspace?.teamId ? { id: text(workspace.teamId), name: text(workspace.name), domain: text(workspace.url).replace(/^https?:\/\//, "").replace(/\.slack\.com\/?$/, "").replace(/\/$/, ""), url: text(workspace.url), checkedAt: iso(workspace.checkedAt) } : null,
@@ -474,6 +512,7 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
         unmatched: rows.filter(row => row.kind === "unknown").length,
       },
       problems,
+      invite: { ...inviteView(settings), notInvited, emailEnabled: Boolean(enqueue) },
       eventsPath: SLACK_EVENTS_PATH,
     };
   }
@@ -508,10 +547,14 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
     if (!app) throw new DomainError("NOT_FOUND", "This intern couldn't be found.");
     const account = accountOf(app);
     if (!account) throw new DomainError("CONFLICT", "This intern has no linked Slack account.");
+    // The account isn't this intern's (any more), so the next sync takes back the channels and groups
+    // the portal added to it, unless another application of the same person still wants them.
+    const stillLinked = await applications.countDocuments({ _id: { $ne: applicationId }, "slackAccount.id": account.id });
+    const removals = stillLinked ? 0 : await channels.addedCount(account.id);
     // Remembered so the sync doesn't link the same account again by email.
     await applications.updateOne({ _id: applicationId }, { $unset: { slackAccount: "" }, $set: { slackUnlinked: { id: account.id, on: new Date(now()) } } });
-    await record(actor, "slack.unlinked", applicationId, { name: text(app.name), slackUserId: account.id, slackName: account.name });
-    return { unlinked: true, applicationId };
+    await record(actor, "slack.unlinked", applicationId, { name: text(app.name), slackUserId: account.id, slackName: account.name, removals });
+    return { unlinked: true, applicationId, removals };
   }
 
   async function ignore(params: Record<string, any>, actor: Principal) {
@@ -525,6 +568,150 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
     return { slackUserId, ignored };
   }
 
+
+  // Phase 3: the workspace invite link, invite emails and the intern's own view.
+
+  async function readSettings() {
+    const row = await state.findOne({ _id: "settings" });
+    return {
+      inviteLink: text(row?.inviteLink), expiresOn: text(row?.expiresOn), autoInvite: row?.autoInvite === true, linkVersion: Number(row?.linkVersion) || 0,
+      updatedOn: row?.updatedOn instanceof Date ? row.updatedOn : null, updatedByName: text(row?.updatedByName) || null,
+    };
+  }
+  type InviteSettings = Awaited<ReturnType<typeof readSettings>>;
+  const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+  /** The link works through its expiry date (India time). */
+  function linkState(settings: InviteSettings): LinkState {
+    if (!settings.inviteLink || !settings.expiresOn) return "missing";
+    const left = daysBetween(civilToday(new Date(now())), settings.expiresOn);
+    return left < 0 ? "expired" : left < LINK_WARNING_DAYS ? "expiring" : "valid";
+  }
+  const usable = (status: LinkState) => status === "valid" || status === "expiring";
+  function inviteView(settings: InviteSettings) {
+    const status = linkState(settings);
+    return {
+      inviteLink: settings.inviteLink || null, expiresOn: settings.expiresOn || null, autoInvite: settings.autoInvite, status,
+      daysLeft: settings.expiresOn ? daysBetween(civilToday(new Date(now())), settings.expiresOn) : null,
+      updatedOn: iso(settings.updatedOn), updatedByName: settings.updatedByName,
+    };
+  }
+
+  /** Saves the invite link Slack gives (Invite people → Copy invite link), the day it stops working, and the automatic-invites switch. */
+  async function saveSettings(params: Record<string, any>, actor: Principal) {
+    const current = await readSettings();
+    const inviteLink = stringValue(params.inviteLink), expiresOn = stringValue(params.expiresOn), autoInvite = params.autoInvite === true;
+    if (inviteLink && !INVITE_LINK.test(inviteLink)) throw new DomainError("INVALID_REQUEST", "Paste the invite link from Slack. It starts with https://join.slack.com/t/ and contains /shared_invite/.");
+    if (inviteLink) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(expiresOn) || Number.isNaN(Date.parse(`${expiresOn}T00:00:00Z`))) throw new DomainError("INVALID_REQUEST", "Enter the date the invite link stops working. Slack shows it when you create the link (30 days unless you changed it).");
+      const left = daysBetween(civilToday(new Date(now())), expiresOn);
+      if (left < 0) throw new DomainError("INVALID_REQUEST", "That date has already passed. Create a new invite link in Slack and paste it here.");
+      if (left > 400) throw new DomainError("INVALID_REQUEST", "Choose a date within the next year.");
+    }
+    if (autoInvite && !inviteLink) throw new DomainError("INVALID_REQUEST", "Add an invite link before turning on automatic invites.");
+    const linkChanged = inviteLink !== current.inviteLink, at = new Date(now());
+    await state.updateOne({ _id: "settings" }, { $set: {
+      inviteLink, expiresOn: inviteLink ? expiresOn : "", autoInvite, linkVersion: current.linkVersion + (linkChanged && inviteLink ? 1 : 0),
+      updatedOn: at, updatedBy: actor.id, updatedByName: actor.name,
+    } }, { upsert: true });
+    // The link itself lets anyone join the workspace, so the audit only says that it changed.
+    await record(actor, "slack.settingsSaved", "slack", { linkChanged, linkRemoved: linkChanged && !inviteLink, expiresOn: inviteLink ? expiresOn : null, autoInvite, autoInviteChanged: autoInvite !== current.autoInvite });
+    return inviteView(await readSettings());
+  }
+
+  const memberEmailsOf = (members: SlackMember[]) => new Set(members.filter(member => !member.deleted && member.email).map(member => member.email as string));
+
+  async function queueInvite(person: Person, settings: InviteSettings, actor: { id: string; name: string }, auto: boolean) {
+    const at = new Date(now());
+    await enqueue!({ applicationId: person.app._id, status: "slack-invite" });
+    await invites.updateOne({ _id: person.app._id }, {
+      $set: { applicationId: person.app._id, email: person.email, sentAt: at, sentBy: actor.id, sentByName: actor.name, linkVersion: settings.linkVersion, auto },
+      $inc: { count: 1 },
+    }, { upsert: true });
+    await record(actor, "slack.inviteSent", person.app._id, { name: text(person.app.name), email: person.email, auto });
+  }
+
+  /** Emails the invite link to chosen interns who should be in Slack and aren't yet. */
+  async function sendInvites(params: Record<string, any>, actor: Principal) {
+    if (!enqueue) throw new DomainError("SERVICE_UNAVAILABLE", "This server can't send email.");
+    const settings = await readSettings(), status = linkState(settings);
+    if (!usable(status)) throw new DomainError("CONFLICT", status === "missing" ? "Add the workspace invite link under Invite link on the Setup tab first." : "The invite link has expired. Create a new one in Slack and paste it on the Setup tab.");
+    const ids = [...new Set((Array.isArray(params.applicationIds) ? params.applicationIds : []).map(stringValue).filter(Boolean))] as string[];
+    if (!ids.length) throw new DomainError("INVALID_REQUEST", "Choose who to invite to Slack.");
+    if (ids.length > MAX_INVITES_PER_REQUEST) throw new DomainError("INVALID_REQUEST", `Invite at most ${MAX_INVITES_PER_REQUEST} people at a time.`);
+    const scope = dataScope(params, actor);
+    const [mine, snapshot, inviteRows] = await Promise.all([people(ids), readMembers(), invites.find({ _id: { $in: ids } }).toArray()]);
+    const memberEmails = memberEmailsOf(snapshot.members), inviteBy = new Map(inviteRows.map(row => [row._id, row]));
+    const skipped: { applicationId: string; reason: string }[] = [];
+    let queued = 0;
+    for (const applicationId of ids) {
+      const person = mine.find(entry => entry.app._id === applicationId), last = inviteBy.get(applicationId);
+      const reason = !person || !rowInScope(person.app, scope) ? "not_found"
+        : !person.eligible ? "not_interning"
+        : person.account || memberEmails.has(person.email) ? "in_slack"
+        : !person.email ? "no_email"
+        : last?.sentAt instanceof Date && now() - last.sentAt.getTime() < INVITE_REPEAT_MS ? "just_sent"
+        : null;
+      if (reason) { skipped.push({ applicationId, reason }); continue; }
+      await queueInvite(person!, settings, actor, false);
+      queued++;
+    }
+    return { queued, skipped };
+  }
+
+  /**
+   * With automatic invites on, each run emails the link once to interns who should be in Slack, aren't,
+   * and were never sent it (real accounts only; at most MAX_INVITES_PER_REQUEST a run).
+   */
+  async function autoInvite() {
+    if (!enqueue) return 0;
+    const settings = await readSettings();
+    if (!settings.autoInvite || !usable(linkState(settings))) return 0;
+    const [everyone, snapshot, inviteRows] = await Promise.all([people(), readMembers(), invites.find({}, { projection: { _id: 1 } }).limit(50_000).toArray()]);
+    const memberEmails = memberEmailsOf(snapshot.members), invited = new Set(inviteRows.map(row => row._id));
+    const due = everyone.filter(person => person.eligible && !person.account && person.email && person.app.test !== true && !memberEmails.has(person.email) && !invited.has(person.app._id));
+    for (const person of due.slice(0, MAX_INVITES_PER_REQUEST)) await queueInvite(person, settings, SYNC_ACTOR, true);
+    return Math.min(due.length, MAX_INVITES_PER_REQUEST);
+  }
+
+  /** Checked just before a slack-invite email goes out: the link, or null to drop the email. */
+  async function inviteCheck(applicationId: string) {
+    const settings = await readSettings();
+    if (!usable(linkState(settings))) return null;
+    const [person] = await people([applicationId]);
+    if (!person || !person.eligible || person.account) return null;
+    if (person.email && memberEmailsOf((await readMembers()).members).has(person.email)) return null;
+    return { inviteUrl: settings.inviteLink, expiresOn: settings.expiresOn };
+  }
+
+  /**
+   * The intern's own Slack status for their portal: their channels once they're in, or the invite
+   * link while they should join (never anyone else's data, and no link once they're in or have finished).
+   */
+  async function internView(actor: Principal) {
+    if (!slack) return { enabled: false };
+    const ids = actor.applicationIds?.length ? actor.applicationIds : actor.applicationId ? [actor.applicationId] : [];
+    if (!ids.length) return { enabled: true, status: "none" };
+    const [mine, workspace] = await Promise.all([people(ids), state.findOne({ _id: "workspace" })]);
+    const workspaceUrl = /^https:\/\/[a-z0-9-]+\.slack\.com\/$/.test(text(workspace?.url)) ? text(workspace!.url) : null;
+    const member = mine.find(person => person.account && !person.account.deactivatedOn);
+    if (member) return { enabled: true, status: "in_slack", workspaceUrl, name: member.account!.name, channels: workspaceUrl ? await channels.channelsFor(member.account!.id, workspaceUrl) : [] };
+    if (!mine.some(person => person.eligible)) return { enabled: true, status: "none" };
+    const settings = await readSettings(), status = linkState(settings);
+    return { enabled: true, status: "not_in_slack", workspaceUrl, inviteUrl: usable(status) ? settings.inviteLink : null, expiresOn: usable(status) ? settings.expiresOn : null };
+  }
+
+  /** Marks someone who finished but should stay in Slack (hired, say), so they aren't listed for deactivation. */
+  async function keep(params: Record<string, any>, actor: Principal) {
+    const applicationId = stringValue(params.applicationId);
+    const app = applicationId ? await applications.findOne({ _id: applicationId }) : null;
+    const account = app ? accountOf(app) : null;
+    if (!app || !account) throw new DomainError("CONFLICT", "This intern has no linked Slack account.");
+    const kept = params.keep !== false;
+    await applications.updateOne({ _id: applicationId }, kept ? { $set: { "slackAccount.keep": true } } : { $unset: { "slackAccount.keep": "" } });
+    await record(actor, kept ? "slack.kept" : "slack.unkept", applicationId, { name: text(app.name), slackUserId: account.id, slackName: account.name });
+    return { applicationId, kept };
+  }
+
   async function execute(method: string, params: Record<string, any>, actor: Principal | null): Promise<any> {
     if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Only an admin can manage Slack.");
     if (method === "slack.overview") return overview(params, actor!);
@@ -533,8 +720,12 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
     if (method === "slack.sync") {
       requireSlack();
       // confirmRemovals: an admin checked the rules and lets a large wave of removals go ahead.
-      try { return await reconcile({ force: true, confirmRemovals: params.confirmRemovals === true }) as SyncResult; } catch (error) { throw slackFailure(error); }
+      try { return await reconcile({ force: true, confirmRemovals: params.confirmRemovals === true, approvedBy: params.confirmRemovals === true ? { id: actor!.id, name: actor!.name } : null }) as SyncResult; } catch (error) { throw slackFailure(error); }
     }
+    if (method === "slack.settings.save") return saveSettings(params, actor!);
+    if (method === "slack.keep") return keep(params, actor!);
+    if (messaging.supports(method)) return messaging.execute(method, params, actor!);
+    if (method === "slack.invite.send") return sendInvites(params, actor!);
     if (method === "slack.link") return link(params, actor!);
     if (method === "slack.unlink") return unlink(params, actor!);
     if (method === "slack.ignore") return ignore(params, actor!);
@@ -542,6 +733,6 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
     throw new DomainError("INVALID_REQUEST", "Unknown Slack action.");
   }
 
-  return { initialize, supports: (method: string) => methods.has(method) || channels.supports(method), execute, reconcile, ingest, enabled: Boolean(slack) };
+  return { initialize, supports: (method: string) => methods.has(method) || channels.supports(method) || messaging.supports(method), execute, reconcile, ingest, inviteCheck, internView, enabled: Boolean(slack) };
 }
 export type SlackAccess = ReturnType<typeof createSlackAccess>;

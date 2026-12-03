@@ -38,6 +38,8 @@ function describeMembers(detail) {
 
 /** The intern a Slack row is about: their name, else their Slack name. */
 const slackPerson = (detail) => detail?.name || detail?.slackName || "an intern";
+/** "1 person", "3 people" ("some people" when the count is missing). */
+const slackCount = (count) => { const number = Number(count); return Number.isFinite(number) && number > 0 ? `${number} ${number === 1 ? "person" : "people"}` : "some people"; };
 /** "#interns" or "@engineers" from a Slack row, with a fallback. */
 const slackTarget = (detail) => detail?.channel || detail?.group || "a Slack channel or group";
 /** "#a, #b, #c and 2 more" for the channels and groups an access rule uses. */
@@ -46,6 +48,27 @@ function slackTargets(detail) {
   if (!names.length) return "";
   const shown = names.length > 4 ? [...names.slice(0, 3), `${names.length - 3} more`] : names;
   return ` (${shown.length > 1 ? `${shown.slice(0, -1).join(", ")} and ${shown[shown.length - 1]}` : shown[0]})`;
+}
+
+/**
+ * "Saved a new Slack invite link (works until 2 Jan 2027) and turned on automatic Slack invite
+ * emails". The audit never holds the link itself, only that it changed.
+ */
+function describeSlackSettings(detail) {
+  const until = formatAccessDate(detail?.expiresOn);
+  const parts = [];
+  if (detail?.linkRemoved) parts.push("Removed the Slack invite link");
+  else if (detail?.linkChanged) parts.push(`Saved a new Slack invite link${until ? ` (works until ${until})` : ""}`);
+  if (detail?.autoInviteChanged) parts.push(`${detail?.autoInvite ? "Turned on" : "Turned off"} automatic Slack invite emails`);
+  if (!parts.length) return `Saved the Slack invite settings${until ? ` (link works until ${until})` : ""}`;
+  return parts.map((part, index) => (index ? part[0].toLowerCase() + part.slice(1) : part)).join(" and ");
+}
+
+/** “Hello everyone, the stand-up moves to…”: an audit preview, cut at 80 characters. */
+function quoted(preview) {
+  const text = typeof preview === "string" ? preview.replace(/\s+/g, " ").trim() : "";
+  if (!text) return "";
+  return `: “${text.length > 80 ? `${text.slice(0, 79).trimEnd()}…` : text}”`;
 }
 
 /** Plain-language lines for audit log rows. Unknown actions fall back to their raw name. */
@@ -121,7 +144,11 @@ const LABELS = {
     if (detail?.by === "email") return `Linked ${who} to their Slack account${account} by matching emails`;
     return detail?.name ? `Linked ${who} to ${detail?.replaced ? "a different" : "a"} Slack account${account}` : `Linked ${detail?.replaced ? "a different" : "a"} Slack account${account} to an intern`;
   },
-  "slack.unlinked": (detail) => detail?.name ? `Unlinked ${detail.name} from their Slack account${detail?.slackName ? ` (${detail.slackName})` : ""}` : "Unlinked a Slack account from an intern",
+  "slack.unlinked": (detail) => {
+    const removals = Number(detail?.removals) || 0;
+    const base = detail?.name ? `Unlinked ${detail.name} from their Slack account${detail?.slackName ? ` (${detail.slackName})` : ""}` : "Unlinked a Slack account from an intern";
+    return removals ? `${base}; the portal takes that account out of the ${removals} ${removals === 1 ? "channel or group" : "channels and groups"} it added` : base;
+  },
   "slack.ignored": (detail) => `Ignored ${detail?.slackName || "a Slack member"} on the Unmatched list`,
   "slack.unignored": (detail) => `Stopped ignoring ${detail?.slackName || "a Slack member"}`,
   // Channels and user groups. The sync's own changes are signed "Slack sync".
@@ -135,6 +162,19 @@ const LABELS = {
   "slack.groupCreated": (detail) => ["Created the Slack user group", detail?.group, detail?.name ? `(${detail.name})` : ""].filter(Boolean).join(" "),
   "slack.accessAdded": (detail) => `Added ${slackPerson(detail)} to ${slackTarget(detail)} by hand`,
   "slack.accessRemoved": (detail) => `Took ${slackPerson(detail)} out of ${slackTarget(detail)} by hand`,
+  // Invites. Automatic ones are signed "Slack sync".
+  "slack.inviteSent": (detail) => `Emailed the Slack invite to ${detail?.name || detail?.email || "an intern"}${detail?.auto ? " (automatic)" : ""}`,
+  "slack.settingsSaved": describeSlackSettings,
+  // Messages and offboarding. Welcome and farewell messages are signed "Slack sync".
+  "slack.removalsApproved": (detail) => { const count = Number(detail?.count) || 0; return `Approved a paused wave of ${count || "?"} ${count === 1 ? "removal" : "removals"} from the Slack channels and groups the portal added`; },
+  "slack.welcomeSent": (detail) => `Sent the Slack welcome message to ${slackPerson(detail)}`,
+  "slack.farewellSent": (detail) => `Sent the Slack farewell message to ${slackPerson(detail)}`,
+  "slack.messageSent": (detail) => detail?.kind === "channel"
+    ? `Posted in ${detail?.channel || "a Slack channel"}${quoted(detail?.preview)}`
+    : `Messaged ${slackCount(detail?.recipients)} on Slack${quoted(detail?.preview)}`,
+  "slack.messagesSaved": (detail) => `Saved the Slack welcome and farewell messages (welcome ${detail?.welcome ? "on" : "off"}, farewell ${detail?.farewell ? "on" : "off"})`,
+  "slack.kept": (detail) => `Kept ${slackPerson(detail)} in Slack on purpose after their internship`,
+  "slack.unkept": (detail) => `Stopped keeping ${slackPerson(detail)} in Slack on purpose`,
   "project.link.access": (detail) => detail?.status === "granted" ? "Marked repository access as granted" : "Marked repository access as pending",
   "project.link.overrides": describeOverrides,
   "project.link.members": describeMembers,

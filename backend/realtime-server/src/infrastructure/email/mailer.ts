@@ -6,7 +6,7 @@ import type { SigninEmailTemplateVariant } from "../../modules/email-templates/s
 import { emailAction, emailMessage, emailOfferHelp, emailPanel, emailParagraph, emailSignOff, escapeEmailHtml as escapeHtml, offerHelpText, renderInternshipEmail, renderInternshipTextEmail } from "../../modules/email-templates/internship-email-layout.mjs";
 
 type SendResult = { ok: boolean; delivered: boolean; id?: string; error?: string };
-type ApplicantStatus = "instant-offer" | "direct-enrolled" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "assessment-assigned" | "assessment-reminder" | "assessment-extended" | "assessment-received" | "handbook-published" | "handbook-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate";
+type ApplicantStatus = "instant-offer" | "direct-enrolled" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "assessment-assigned" | "assessment-reminder" | "assessment-extended" | "assessment-received" | "handbook-published" | "handbook-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate" | "slack-invite";
 
 interface ApplicantStatusEmailOptions {
   to: string;
@@ -20,6 +20,7 @@ interface ApplicantStatusEmailOptions {
   assessment?: { title: string; dueAt: string; previousDueAt?: string; submitted?: boolean; videoUrl?: string; liveUrl?: string; repoUrl?: string; late?: boolean; handIn?: string; items?: { label: string; value: string }[] };
   handbook?: { title: string; version: string; updated?: boolean; changeNote?: string };
   pdfAttachment?: { filename: string; content: string | Buffer; contentType: string };
+  slack?: { inviteUrl: string; expiresOn: string };
 }
 
 interface InterviewScheduledEmailOptions {
@@ -154,6 +155,7 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
       previousAssignmentDeadline: formatDeadline(options.assessment?.previousDueAt) || "your earlier deadline",
       handbookTitle: String(options.handbook?.title || "Olentra Intern Handbook"),
       handbookVersion: String(options.handbook?.version || "1"),
+      slackLinkExpiry: displayDate(options.slack?.expiresOn) === "To be confirmed in your offer" ? "the date shown in your candidate portal" : displayDate(options.slack?.expiresOn),
       ...scheduleDisplay(options.schedule),
     });
     if (resolved.greeting === "Hello,") {
@@ -264,6 +266,8 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
     if (id === "assessment-assigned" || id === "assessment-reminder" || id === "assessment-extended") buttons.push({ label: "Open my assignment", url: options.portalUrl });
     if (id === "onboarding-reminder") buttons.push({ label: "Complete my onboarding", url: options.portalUrl });
     if (id === "handbook-published" || id === "handbook-reminder") buttons.push({ label: "Read the handbook", url: options.portalUrl });
+    // An outside link: the workspace’s Slack invitation (checked again just before sending).
+    if (id === "slack-invite" && options.slack?.inviteUrl) buttons.push({ label: "Join Olentra on Slack", url: options.slack.inviteUrl });
     if (id === "offer-accepted" && options.linkedinShareUrl) {
       buttons.push({ label: "Share on LinkedIn (optional)", url: options.linkedinShareUrl });
     }

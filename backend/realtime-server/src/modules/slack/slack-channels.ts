@@ -26,6 +26,12 @@ export const MAX_REMOVALS_PER_RUN = 20;
 export const REMOVAL_PAUSE_THRESHOLD = 30;
 /** Slack's channel and user group lists are read again when the saved copy is older than this. */
 export const TARGETS_MAX_AGE_MS = 10 * 60_000;
+/** A failed addition is tried again after this long (failures that need an admin aren't retried at all). */
+export const RETRY_AFTER_MS = 10 * 60_000;
+/** Slack refusals that won't change by trying again: an admin has to act ("Add again" retries). */
+const PERMANENT_ADD_ERRORS = new Set(["user_is_restricted", "ura_max_channels", "is_archived", "cant_invite", "user_not_found", "user_disabled", "channel_not_found", "not_in_channel", "cant_invite_self", "restricted_action", "no_permission"]);
+/** "left" rows are kept this long, so someone who left isn't added back when a rule is switched off and on. */
+const LEFT_KEPT_MS = 90 * 86400_000;
 export const SCHEDULES = [{ id: "full_time", label: "Full-time" }, { id: "part_time", label: "Part-time" }];
 const SYNC_ACTOR = { id: "slack", name: "Slack sync" };
 const CHANNEL_ID = /^[CG][A-Z0-9]{2,}$/;
@@ -40,7 +46,7 @@ const GROUP_ID = /^S[A-Z0-9]{2,}$/;
  * - error: adding failed; lastError says why, and the next run tries again.
  */
 export type GrantStatus = "pending" | "added" | "preexisting" | "left" | "removed" | "error";
-type Grant = { _id: string; kind: TargetKind; targetId: string; slackUserId: string; status: GrantStatus; lastError?: string; addedAt?: Date; removedAt?: Date; updatedAt?: Date };
+type Grant = { _id: string; kind: TargetKind; targetId: string; slackUserId: string; status: GrantStatus; lastError?: string; permanent?: boolean; retryAt?: Date; addedAt?: Date; removedAt?: Date; updatedAt?: Date };
 type Rule = {
   _id: string; name: string; audience: { programIds: string[]; schedules: string[]; batches: string[] }; test: boolean;
   channelIds: string[]; userGroupIds: string[]; keepAfterEnd: boolean; enabled: boolean;
@@ -60,7 +66,8 @@ const splitKey = (key: string) => { const [kind, targetId] = key.split(":") as [
 export function slackAdvice(error: unknown) {
   const code = error instanceof SlackError ? error.code : "";
   if (code === "restricted_action") return "A Slack setting stops apps removing people from channels. In Slack admin → Settings & permissions → Channel Management, allow it.";
-  if (code === "permission_denied" || code === "no_permission") return "A Slack setting stops the app changing user groups. In Slack admin → Settings & permissions → Permissions → User Groups, let Everyone manage them.";
+  if (code === "no_permission") return "The Slack app isn't allowed to do this. Check its permissions under OAuth & Permissions and reinstall it.";
+  if (code === "permission_denied") return "A Slack setting stops the app changing user groups. In Slack admin → Settings & permissions → Permissions → User Groups, let Everyone manage them.";
   if (code === "cant_kick_from_general") return "Slack never lets anyone be removed from the workspace's general channel.";
   if (code === "is_archived") return "The channel is archived.";
   if (code === "user_is_restricted" || code === "ura_max_channels") return "They're a Slack guest and can't join more channels.";
@@ -192,20 +199,31 @@ export function createSlackChannels({ collection, slack, now, logger, people, re
     return by;
   }
 
-  /** Grant key → what should exist, for every linked Slack account (one person's applications combined). */
+  /** Linked applications grouped by Slack account (one person can hold applications for several roles). */
+  function byAccount(everyone: SlackPerson[]) {
+    const map = new Map<string, SlackPerson[]>();
+    for (const person of everyone) if (person.account) map.set(person.account.id, [...(map.get(person.account.id) || []), person]);
+    return map;
+  }
+  /** What one person should have: every one of their applications' wants combined, minus an exception made on any of them. */
+  function wantedForAccount(apps: SlackPerson[], ruleList: Rule[], overridesBy: Map<string, Row[]>) {
+    const wanted = new Map<string, Want>(), excluded = new Set<string>();
+    for (const person of apps) {
+      const own = wantedFor(person, ruleList, overridesBy.get(person.app._id) || []);
+      for (const [key, want] of own.wanted) { const entry = wanted.get(key) || { ...want, reasons: [] }; entry.reasons.push(...want.reasons); wanted.set(key, entry); }
+      for (const key of own.excluded) excluded.add(key);
+    }
+    for (const key of excluded) wanted.delete(key);
+    return { wanted, excluded };
+  }
+
+  /** Grant key → what should exist, for every linked Slack account. */
   async function desiredState(everyone: SlackPerson[]) {
     const [ruleList, overridesBy] = await Promise.all([readRules(), overridesByApplication()]);
     const desired = new Map<string, Want & { slackUserId: string; applicationIds: string[] }>();
-    for (const person of everyone) {
-      if (!person.account) continue;
-      const { wanted } = wantedFor(person, ruleList, overridesBy.get(person.app._id) || []);
-      for (const want of wanted.values()) {
-        const key = grantKey(want.kind, want.targetId, person.account.id);
-        const entry = desired.get(key) || { ...want, reasons: [], slackUserId: person.account.id, applicationIds: [] };
-        entry.reasons.push(...want.reasons);
-        entry.applicationIds.push(person.app._id);
-        desired.set(key, entry);
-      }
+    for (const [slackUserId, apps] of byAccount(everyone)) {
+      const { wanted } = wantedForAccount(apps, ruleList, overridesBy);
+      for (const want of wanted.values()) desired.set(grantKey(want.kind, want.targetId, slackUserId), { ...want, slackUserId, applicationIds: apps.map(person => person.app._id) });
     }
     return { desired, ruleList, overridesBy };
   }
@@ -244,13 +262,13 @@ export function createSlackChannels({ collection, slack, now, logger, people, re
    * One pass: works out who should be where, reads the members of every channel and group involved,
    * then adds and removes within the per-run limits. Returns what it did.
    */
-  async function apply(client: SlackClient, everyone: SlackPerson[], members: SlackMember[], { force = false, confirmRemovals = false }: { force?: boolean; confirmRemovals?: boolean } = {}) {
-    const result = { added: 0, removed: 0, errors: 0, waiting: 0, paused: 0 };
+  async function apply(client: SlackClient, everyone: SlackPerson[], members: SlackMember[], { force = false, confirmRemovals = false, approvedBy = null }: { force?: boolean; confirmRemovals?: boolean; approvedBy?: { id: string; name: string } | null } = {}) {
+    const result = { added: 0, removed: 0, errors: 0, waiting: 0, removalsWaiting: 0, paused: 0 };
     const { desired } = await desiredState(everyone);
     const existing = await grants.find({}).limit(200_000).toArray() as unknown as Grant[];
     const managed = existing.filter(grant => grant.status !== "removed");
     if (!desired.size && !managed.length) {
-      await state.updateOne({ _id: "access" }, { $set: { appliedAt: new Date(now()) }, $unset: { removalsPaused: "", error: "" } }, { upsert: true });
+      await state.updateOne({ _id: "access" }, { $set: { appliedAt: new Date(now()) }, $unset: { removalsPaused: "", removalsApproved: "", error: "" } }, { upsert: true });
       return result;
     }
     const targets = await refreshTargets(client, force);
@@ -289,13 +307,20 @@ export function createSlackChannels({ collection, slack, now, logger, people, re
 
     // Removals: people the portal added who no longer qualify and are still there.
     const due = managed.filter(grant => grant.status === "added" && !desired.has(grant._id) && actual.get(targetKey(grant.kind, grant.targetId))?.has(grant.slackUserId));
-    const paused = due.length > REMOVAL_PAUSE_THRESHOLD && !confirmRemovals;
+    // An admin's approval covers the whole wave they saw, across the runs it takes; a bigger wave asks again.
+    const accessRow = await state.findOne({ _id: "access" });
+    const approved = typeof accessRow?.removalsApproved?.count === "number" ? accessRow.removalsApproved.count as number : 0;
+    const paused = due.length > REMOVAL_PAUSE_THRESHOLD && !confirmRemovals && !(approved && due.length <= approved);
+    const newlyApproved = confirmRemovals && due.length > REMOVAL_PAUSE_THRESHOLD;
+    if (newlyApproved) await record(approvedBy || SYNC_ACTOR, "slack.removalsApproved", "slack", { count: due.length });
     result.paused = paused ? due.length : 0;
     const groupChanges = new Map<string, { add: Set<string>; remove: Set<string> }>();
     const changesFor = (groupId: string) => { if (!groupChanges.has(groupId)) groupChanges.set(groupId, { add: new Set(), remove: new Set() }); return groupChanges.get(groupId)!; };
     let addsLeft = MAX_ADDS_PER_RUN, removalsLeft = paused ? 0 : MAX_REMOVALS_PER_RUN;
 
-    for (const [key, want] of desired) {
+    // New and waiting additions go first; failed ones are retried after them (and not before RETRY_AFTER_MS).
+    const ordered = [...desired].sort(([a], [b]) => Number(grantBy.get(a)?.status === "error") - Number(grantBy.get(b)?.status === "error"));
+    for (const [key, want] of ordered) {
       const tkey = targetKey(want.kind, want.targetId), inTarget = actual.get(tkey), grant = grantBy.get(key);
       if (!inTarget) {
         if (grant?.status !== "added" && grant?.status !== "preexisting" && grant?.status !== "left") { await setGrant(key, { status: "error", lastError: unreachable.get(tkey) || "Slack couldn't be reached." }); result.errors++; }
@@ -316,24 +341,25 @@ export function createSlackChannels({ collection, slack, now, logger, people, re
         result.errors++;
         continue;
       }
+      if (grant?.status === "error" && (grant.permanent || (grant.retryAt instanceof Date && grant.retryAt.getTime() > now()))) { result.errors++; continue; }
       if (addsLeft <= 0) { if (!grant) await setGrant(key, { status: "pending" }); result.waiting++; continue; }
       addsLeft--;
       if (want.kind === "usergroup") { changesFor(want.targetId).add.add(want.slackUserId); continue; }
       try {
         await client.invite(want.targetId, want.slackUserId);
         inTarget.add(want.slackUserId);
-        await setGrant(key, { status: "added", addedAt: at }, ["lastError", "removedAt"]);
+        await setGrant(key, { status: "added", addedAt: at }, ["lastError", "removedAt", "permanent", "retryAt"]);
         result.added++;
         const person = who(want.slackUserId);
         await record(SYNC_ACTOR, "slack.channelAdded", person.targetId, { ...person.detail, channel: targetName("channel", want.targetId, targets), why: want.reasons.includes("manual") ? "manual" : "rule" });
       } catch (error) {
-        await setGrant(key, { status: "error", lastError: slackAdvice(error) });
+        await setGrant(key, { status: "error", lastError: slackAdvice(error), permanent: error instanceof SlackError && PERMANENT_ADD_ERRORS.has(error.code), retryAt: new Date(now() + RETRY_AFTER_MS) });
         result.errors++;
       }
     }
 
     for (const grant of due) {
-      if (removalsLeft <= 0) { result.waiting++; continue; }
+      if (removalsLeft <= 0) { result.removalsWaiting++; continue; }
       if (grant.kind === "usergroup") { changesFor(grant.targetId).remove.add(grant.slackUserId); removalsLeft--; continue; }
       removalsLeft--;
       try {
@@ -354,6 +380,10 @@ export function createSlackChannels({ collection, slack, now, logger, people, re
       const groupName = targetName("usergroup", groupId, targets);
       try {
         const current = await client.userGroupMembers(groupId);
+        const fresh = new Set(current);
+        // Judged against the fresh list: someone already in was not added by the portal; someone already gone needs no removal.
+        for (const userId of [...change.add].filter(userId => fresh.has(userId))) { change.add.delete(userId); await setGrant(grantKey("usergroup", groupId, userId), { status: "preexisting" }, ["lastError", "permanent", "retryAt"]); }
+        for (const userId of [...change.remove].filter(userId => !fresh.has(userId))) { change.remove.delete(userId); await setGrant(grantKey("usergroup", groupId, userId), { status: "removed", removedAt: at }, ["lastError"]); }
         const next = new Set(current);
         for (const userId of change.add) next.add(userId);
         for (const userId of change.remove) next.delete(userId);
@@ -364,7 +394,7 @@ export function createSlackChannels({ collection, slack, now, logger, people, re
         const group = targets.groups.find(entry => entry.id === groupId);
         if (group) { group.userIds = [...next]; await state.updateOne({ _id: "usergroups" }, { $set: { groups: targets.groups } }); }
         for (const userId of change.add) {
-          await setGrant(grantKey("usergroup", groupId, userId), { status: "added", addedAt: at }, ["lastError", "removedAt"]);
+          await setGrant(grantKey("usergroup", groupId, userId), { status: "added", addedAt: at }, ["lastError", "removedAt", "permanent", "retryAt"]);
           result.added++;
           const person = who(userId);
           await record(SYNC_ACTOR, "slack.groupAdded", person.targetId, { ...person.detail, group: groupName });
@@ -378,7 +408,7 @@ export function createSlackChannels({ collection, slack, now, logger, people, re
         }
       } catch (error) {
         const advice = slackAdvice(error);
-        for (const userId of change.add) await setGrant(grantKey("usergroup", groupId, userId), { status: "error", lastError: advice });
+        for (const userId of change.add) await setGrant(grantKey("usergroup", groupId, userId), { status: "error", lastError: advice, permanent: error instanceof SlackError && PERMANENT_ADD_ERRORS.has(error.code), retryAt: new Date(now() + RETRY_AFTER_MS) });
         for (const userId of change.remove) await setGrant(grantKey("usergroup", groupId, userId), { lastError: advice });
         result.errors += change.add.size + change.remove.size;
       }
@@ -392,12 +422,16 @@ export function createSlackChannels({ collection, slack, now, logger, people, re
         if (inTarget && !inTarget.has(grant.slackUserId)) await setGrant(grant._id, { status: "removed", removedAt: at });
         continue;
       }
+      // Someone who left stays "left" even while nobody wants it, so switching a rule off and on doesn't push them back in.
+      if (grant.status === "left") continue;
       await grants.deleteOne({ _id: grant._id });
     }
     await grants.deleteMany({ status: "removed", removedAt: { $lt: new Date(now() - 90 * 86400_000) } });
+    await grants.deleteMany({ status: "left", updatedAt: { $lt: new Date(now() - LEFT_KEPT_MS) } });
+    const waveDone = !paused && result.removalsWaiting === 0;
     await state.updateOne({ _id: "access" }, {
-      $set: { appliedAt: at, ...(paused ? { removalsPaused: due.length } : {}) },
-      $unset: { error: "", ...(paused ? {} : { removalsPaused: "" }) },
+      $set: { appliedAt: at, ...(paused ? { removalsPaused: due.length } : {}), ...(newlyApproved && !waveDone ? { removalsApproved: { count: due.length, at, by: approvedBy?.id ?? null, byName: approvedBy?.name ?? null } } : {}) },
+      $unset: { error: "", ...(paused ? {} : { removalsPaused: "" }), ...(waveDone ? { removalsApproved: "" } : {}) },
     }, { upsert: true });
     return result;
   }
@@ -419,17 +453,16 @@ export function createSlackChannels({ collection, slack, now, logger, people, re
     const [ruleList, overridesBy, grantRows] = await Promise.all([readRules(), overridesByApplication(), grants.find({ status: { $ne: "removed" } }).limit(200_000).toArray()]);
     const grantBy = new Map(grantRows.map(row => [row._id, row as unknown as Grant]));
     const out = new Map<string, { wanted: number; done: number; waiting: number; problems: number }>();
-    for (const person of everyone) {
-      if (!person.account) continue;
-      const { wanted } = wantedFor(person, ruleList, overridesBy.get(person.app._id) || []);
+    for (const [slackUserId, apps] of byAccount(everyone)) {
+      const { wanted } = wantedForAccount(apps, ruleList, overridesBy);
       const summary = { wanted: wanted.size, done: 0, waiting: 0, problems: 0 };
       for (const want of wanted.values()) {
-        const status = grantBy.get(grantKey(want.kind, want.targetId, person.account.id))?.status;
+        const status = grantBy.get(grantKey(want.kind, want.targetId, slackUserId))?.status;
         if (status === "added" || status === "preexisting") summary.done++;
         else if (status === "error") summary.problems++;
         else if (status !== "left") summary.waiting++;
       }
-      out.set(person.app._id, summary);
+      for (const person of apps) out.set(person.app._id, summary);
     }
     return out;
   }
@@ -572,19 +605,28 @@ export function createSlackChannels({ collection, slack, now, logger, people, re
     return person;
   }
 
+  /** Every application linked to the same Slack account as this one (just this one when it isn't linked). */
+  async function samePerson(person: SlackPerson) {
+    if (!person.account) return [person];
+    return (await people()).filter(entry => entry.account?.id === person.account!.id);
+  }
+
+  /** How many channel and group memberships the portal added for a Slack account (what unlinking it would take back). */
+  const addedCount = (slackUserId: string) => grants.countDocuments({ slackUserId, status: "added" });
+
   /** One intern's channels and groups: what they should have, why, and where it stands. */
   async function access(params: Record<string, any>) {
     const person = await personFor(stringValue(params.applicationId));
-    const [ruleList, overridesBy, targets] = await Promise.all([readRules(), overridesByApplication(), readTargets()]);
-    const own = overridesBy.get(person.app._id) || [];
-    const { wanted, excluded } = wantedFor(person, ruleList, own);
+    const [ruleList, overridesBy, targets, apps] = await Promise.all([readRules(), overridesByApplication(), readTargets(), samePerson(person)]);
+    // The person, not just this application: a Slack account gets what all their applications want.
+    const { wanted, excluded } = person.account ? wantedForAccount(apps, ruleList, overridesBy) : wantedFor(person, ruleList, overridesBy.get(person.app._id) || []);
     const ruleNames = new Map(ruleList.map(rule => [rule._id, rule.name]));
     const grantRows = person.account ? await grants.find({ slackUserId: person.account.id }).toArray() as unknown as Grant[] : [];
     const grantBy = new Map(grantRows.map(row => [targetKey(row.kind, row.targetId), row]));
     // Everything that's wanted, excluded by hand, or still on record.
     const keys = new Set<string>([...wanted.keys(), ...excluded, ...grantRows.filter(row => row.status !== "removed").map(row => targetKey(row.kind, row.targetId))]);
     const ruleWants = new Set<string>();
-    for (const rule of rulesFor(person, ruleList)) for (const key of [...rule.channelIds.map(targetId => targetKey("channel", targetId)), ...rule.userGroupIds.map(targetId => targetKey("usergroup", targetId))]) ruleWants.add(key);
+    for (const rule of apps.flatMap(entry => rulesFor(entry, ruleList))) for (const key of [...rule.channelIds.map(targetId => targetKey("channel", targetId)), ...rule.userGroupIds.map(targetId => targetKey("usergroup", targetId))]) ruleWants.add(key);
     const items = [...keys].map(key => {
       const { kind, targetId } = splitKey(key), want = wanted.get(key), grant = grantBy.get(key);
       const status = excluded.has(key) ? (grant?.status === "added" ? "removing" : "excluded")
@@ -612,9 +654,12 @@ export function createSlackChannels({ collection, slack, now, logger, people, re
       if (problem) throw new DomainError("CONFLICT", problem);
       if (kind === "channel" && targets.channels.find(entry => entry.id === targetId)?.isGeneral) throw new DomainError("INVALID_REQUEST", "Everyone is already in the general channel.");
     }
-    const ruleList = await readRules();
-    const ruleWants = rulesFor(person, ruleList).some(rule => (kind === "channel" ? rule.channelIds : rule.userGroupIds).includes(targetId));
+    const [ruleList, apps] = await Promise.all([readRules(), samePerson(person)]);
+    const ruleWants = apps.flatMap(entry => rulesFor(entry, ruleList)).some(rule => (kind === "channel" ? rule.channelIds : rule.userGroupIds).includes(targetId));
     const overrideId = `${person.app._id}#${targetKey(kind, targetId)}`, at = new Date(now());
+    // Exceptions and additions on the person's other applications for this target are replaced by this decision.
+    const others = apps.filter(entry => entry.app._id !== person.app._id).map(entry => `${entry.app._id}#${targetKey(kind, targetId)}`);
+    if (others.length) await overrides.deleteMany({ _id: { $in: others } });
     if (on && ruleWants) await overrides.deleteOne({ _id: overrideId });
     else if (on) await overrides.updateOne({ _id: overrideId }, { $set: { applicationId: person.app._id, kind, targetId, mode: "add", by: actor.id, byName: actor.name, on: at } }, { upsert: true });
     else if (ruleWants) await overrides.updateOne({ _id: overrideId }, { $set: { applicationId: person.app._id, kind, targetId, mode: "remove", by: actor.id, byName: actor.name, on: at } }, { upsert: true });
@@ -629,6 +674,22 @@ export function createSlackChannels({ collection, slack, now, logger, people, re
     return access({ applicationId: person.app._id });
   }
 
+  /** "#name" of each channel the portal put someone in (or found them in). */
+  async function channelNamesFor(slackUserId: string) {
+    const [rows, targets] = await Promise.all([grants.find({ slackUserId, kind: "channel", status: { $in: ["added", "preexisting"] } }).toArray(), readTargets()]);
+    return rows.map(row => targets.channels.find(channel => channel.id === row.targetId)).filter((channel): channel is SlackChannel => Boolean(channel) && !channel!.isArchived).map(channel => `#${channel.name}`).sort();
+  }
+
+  /** The channels the portal put someone in (or found them in), with links that open Slack, for their own portal. */
+  async function channelsFor(slackUserId: string, workspaceUrl: string) {
+    const [rows, targets] = await Promise.all([grants.find({ slackUserId, kind: "channel", status: { $in: ["added", "preexisting"] } }).toArray(), readTargets()]);
+    return rows
+      .map(row => targets.channels.find(channel => channel.id === row.targetId))
+      .filter((channel): channel is SlackChannel => Boolean(channel) && !channel!.isArchived)
+      .map(channel => ({ name: `#${channel.name}`, url: `${workspaceUrl}archives/${channel.id}` }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+
   async function execute(method: string, params: Record<string, any>, actor: Principal): Promise<any> {
     if (method === "slack.targets") return listTargets(params);
     if (method === "slack.rules.list") return listRules(params, actor);
@@ -641,6 +702,6 @@ export function createSlackChannels({ collection, slack, now, logger, people, re
     throw new DomainError("INVALID_REQUEST", "Unknown Slack action.");
   }
 
-  return { initialize, supports: (method: string) => methods.has(method), execute, apply, problems, summaries, refreshTargets };
+  return { initialize, supports: (method: string) => methods.has(method), execute, apply, problems, summaries, refreshTargets, channelsFor, channelNamesFor, addedCount };
 }
 export type SlackChannels = ReturnType<typeof createSlackChannels>;

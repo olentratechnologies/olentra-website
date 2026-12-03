@@ -215,6 +215,8 @@ export function createSlackClient(config: SlackConfig, { fetcher = fetch as Slac
     },
     /** Slack replaces the group's whole member list with this one, so callers send everyone who should stay. */
     setUserGroupMembers: async (groupId: string, userIds: string[]) => { await call("usergroups.users.update", "Updating a Slack user group", { usergroup: groupId, users: userIds.join(",") }); },
+    /** Posts plain text (already escaped for Slack) to a channel the app is in, or to a person by user ID (the app's Messages tab). */
+    postMessage: async (channel: string, text: string) => { await call("chat.postMessage", "Sending a Slack message", { channel, text, unfurl_links: false, unfurl_media: false }); },
     async createUserGroup({ name, handle, description }: { name: string; handle: string; description?: string }) {
       const { body } = await call("usergroups.create", "Creating a Slack user group", { name, handle, description: description || undefined });
       const group = slackUserGroup(body.usergroup);

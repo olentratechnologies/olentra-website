@@ -20,6 +20,14 @@
 //   __mock?slack=0    Slack not connected yet (MOCK_SLACK=0 at start); slack=1 connects it again
 //   __mock?groups=0   the Slack plan has no user groups; groups=1 brings them back
 //   __mock?paused=34  removals wait for an admin ("Apply removals"); paused=0 lets them through
+//   __mock?link=expired  the workspace invite link has expired; link=expiring (3 days left),
+//                     link=valid (18 days left) or link=missing (no link saved) set it again
+//   __mock?email=0    the server can't send email, so invite emails are refused; email=1 sends again
+// With "Email the link automatically" on, the mock emails interns who are waiting every 30 seconds
+// (the real service does it every couple of minutes), and Sync now does it straight away.
+// Messages (the Messages tab) go from "sending" to done a few seconds after they're sent, one person at
+// a time; Lakshmi Priya's always fails, so a failed recipient can be seen. Kavya Menon finished and is
+// kept in Slack on purpose; "Keep in Slack on purpose" and "Undo" change that for anyone who finished.
 // Reload the dashboard after switching admin on. Other dashboard pages answer "not available".
 import { DEFAULT_ROLE_ID, softwareEngineerContent } from "../../backend/realtime-server/src/modules/programs/default-content.mjs";
 import { launchpadRoles } from "../../backend/realtime-server/src/modules/programs/launchpad-roles.mjs";
@@ -131,7 +139,7 @@ const dayFromNow = (days) => new Date(Date.now() + days * DAY).toISOString().sli
 const SLACK_URL = "https://olentra.slack.com/";
 const SLACK_OFF = "Slack isn't connected yet. Set SLACK_ENABLED, SLACK_BOT_TOKEN and SLACK_SIGNING_SECRET on the server (see docs/slack-integration.md).";
 /** Needs action first, as the service sorts them. */
-const SLACK_ORDER = { should_deactivate: 0, not_in_slack: 1, deactivated: 2, in_slack: 3 };
+const SLACK_ORDER = { should_deactivate: 0, not_in_slack: 1, invited: 2, deactivated: 3, kept: 4, in_slack: 5 };
 let slackSyncedAt = Date.now() - 3 * MINUTE;
 const slackIgnored = new Set(["U07TEST015"]);
 
@@ -152,6 +160,7 @@ const slackMembers = [
   { id: "U07STAF013", name: "Priya (HR)", realName: "Priya Raman", email: "priya.raman@olentra.example", staff: true },
   { id: "U07STAF014", name: "Karthik", realName: "Karthik Venkat", email: "karthik.v@olentra.example", staff: true },
   { id: "U07TEST015", name: "test-account", realName: "Slack Test", email: "slack-test@example.com" },
+  { id: "U07KAVY016", name: "Kavya Menon", realName: "Kavya Menon", email: "kavya.menon@example.com" },
 ];
 const DAY_MINUTES = 24 * 60;
 /** Interns who accepted an offer. `eligible` means still interning; `slackId` links them to a Slack member. `role` indexes allRoles. */
@@ -168,6 +177,10 @@ const slackInterns = [
   { applicationId: "APP-MOCK-0110", name: "Rajesh Murugan", email: "rajesh.murugan@example.com", role: 0, scheduleId: "full_time", batch: "Oct 2026", startOn: dayFromNow(-47), internStatus: "Dropped", eligible: false, slackId: "U07RAJE006", linkedBy: "email", linkedOn: ago(45 * DAY_MINUTES) },
   { applicationId: "APP-MOCK-0111", name: "Hariharan M", email: "hariharan.m@example.com", role: 0, scheduleId: "full_time", batch: "Sep 2026", startOn: dayFromNow(-78), internStatus: "Completed", eligible: false, slackId: "U07HARI007", linkedBy: "email", linkedOn: ago(77 * DAY_MINUTES) },
   { applicationId: "APP-MOCK-0112", name: "Veerakumar S", email: "veerakumar.s@example.com", role: 2, scheduleId: "part_time", batch: "Nov 2026", startOn: dayFromNow(-16), internStatus: "Active", eligible: true, slackId: "U07VEER008", linkedBy: "email", linkedOn: ago(15 * DAY_MINUTES) },
+  { applicationId: "APP-MOCK-0113", name: "Nandini Rao", email: "nandini.rao@example.com", role: 1, scheduleId: "part_time", batch: "Dec 2026", startOn: dayFromNow(9), internStatus: null, eligible: true, slackId: null },
+  { applicationId: "APP-MOCK-0114", name: "Pranav Shetty", email: "pranav.shetty@example.com", role: 0, scheduleId: "full_time", batch: "Dec 2026", startOn: dayFromNow(-2), internStatus: "Active", eligible: true, slackId: null },
+  // Finished, and hired: kept in Slack on purpose.
+  { applicationId: "APP-MOCK-0115", name: "Kavya Menon", email: "kavya.menon@example.com", role: 1, scheduleId: "full_time", batch: "Sep 2026", startOn: dayFromNow(-78), internStatus: "Completed", eligible: false, slackId: "U07KAVY016", linkedBy: "email", linkedOn: ago(77 * DAY_MINUTES), keep: true },
 ];
 
 const roleName = (index) => allRoles[index]?.content.name || "Software Engineer Intern";
@@ -179,15 +192,17 @@ const slackIso = () => (slackOn ? new Date(slackSyncedAt).toISOString() : null);
 
 function slackItem(intern) {
   const member = slackMember(intern.slackId);
+  const invite = slackInvites.get(intern.applicationId);
   let status;
-  if (!member) { if (!intern.eligible) return null; status = "not_in_slack"; }
+  if (!member) { if (!intern.eligible) return null; status = invite ? "invited" : "not_in_slack"; }
   else if (member.deleted) status = "deactivated";
-  else status = intern.eligible ? "in_slack" : "should_deactivate";
+  else status = intern.eligible ? "in_slack" : intern.keep ? "kept" : "should_deactivate";
   return {
     applicationId: intern.applicationId, name: intern.name, email: intern.email, program: roleName(intern.role), scheduleId: intern.scheduleId,
     batch: intern.batch, startOn: intern.startOn, internStatus: intern.internStatus, eligible: intern.eligible, status,
     slack: member ? { id: member.id, name: member.name, email: member.email, linkedBy: intern.linkedBy, linkedOn: intern.linkedOn, deactivated: Boolean(member.deleted) } : null,
     access: slackAccessSummary(intern),
+    invite: invite ? { sentAt: new Date(invite.sentAt).toISOString(), count: invite.count, auto: invite.auto } : null,
   };
 }
 
@@ -245,7 +260,7 @@ function slackOverview() {
     return {
       enabled: false, workspace: null, bot: null, scopes: { missing: [] }, userGroups: "unknown",
       events: { lastReceivedAt: null, pending: 0, failed: 0 }, sync: { syncedAt: null, error: null, failedAt: null },
-      counts: { members: 0, linked: 0, unmatched: 0 }, problems: [], eventsPath,
+      counts: { members: 0, linked: 0, unmatched: 0 }, problems: slackInviteProblems(), invite: slackOverviewInvite(), eventsPath,
     };
   }
   return {
@@ -265,7 +280,10 @@ function slackOverview() {
       { code: "missing_scopes", message: "The Slack app is missing a permission: usergroups:write. Add it under OAuth & Permissions, reinstall the app, then press Sync now." },
       ...(slackGroupsAvailable ? [] : [{ code: "user_groups_unavailable", message: "User groups need a paid Slack plan, so they're off. Channels still work." }]),
       ...slackAccessProblems(),
+      ...slackDeactivateProblems(),
+      ...slackInviteProblems(),
     ],
+    invite: slackOverviewInvite(),
     eventsPath,
   };
 }
@@ -282,7 +300,9 @@ const findIntern = (applicationId) => {
 function slackSync(params) {
   requireSlackOn();
   slackSyncedAt = Date.now();
-  return { syncedAt: slackIso(), members: slackMembers.filter((member) => !member.deleted).length, linked: 0, access: slackApply(params.confirmRemovals === true) };
+  const access = slackApply(params.confirmRemovals === true);
+  const delivered = slackSettleMessages();
+  return { syncedAt: slackIso(), members: slackMembers.filter((member) => !member.deleted).length, linked: 0, access, invited: slackAutoInvite(), messages: { ...delivered, welcomed: 0, farewells: 0 } };
 }
 
 function slackLink(params) {
@@ -296,11 +316,29 @@ function slackLink(params) {
   return { linked: true, applicationId: intern.applicationId, slackUserId: member.id };
 }
 
+/** Unlinking takes back what the portal added to the account at the next sync (unless the same person's other application is linked to it). */
 function slackUnlink(params) {
   const intern = findIntern(params.applicationId);
   if (!intern.slackId) throw new MockError("CONFLICT", "This intern has no linked Slack account.");
-  Object.assign(intern, { slackId: null, linkedBy: null, linkedOn: null });
-  return { unlinked: true, applicationId: intern.applicationId };
+  const slackId = intern.slackId;
+  const stillLinked = slackInterns.some((row) => row !== intern && row.slackId === slackId);
+  const removals = stillLinked ? 0 : [...slackGrants.entries()].filter(([key, grant]) => key.endsWith(`#${slackId}`) && grant.status === "added").length;
+  Object.assign(intern, { slackId: null, linkedBy: null, linkedOn: null, keep: false });
+  return { unlinked: true, applicationId: intern.applicationId, removals };
+}
+
+/** Finished interns still active in Slack and not kept on purpose. */
+function slackDeactivateProblems() {
+  const count = slackInterns.filter((intern) => { const member = slackMember(intern.slackId); return !intern.eligible && member && !member.deleted && !intern.keep; }).length;
+  if (!slackOn || !count) return [];
+  return [{ code: "deactivate_needed", message: `${count} ${count === 1 ? "intern has" : "interns have"} finished but ${count === 1 ? "is" : "are"} still active in Slack. Deactivate them in Slack admin (the Pro plan doesn't let the portal do it), or mark them "Kept on purpose".` }];
+}
+
+function slackKeep(params) {
+  const intern = slackInterns.find((row) => row.applicationId === params.applicationId);
+  if (!intern || !intern.slackId) throw new MockError("CONFLICT", "This intern has no linked Slack account.");
+  intern.keep = params.keep !== false;
+  return { applicationId: intern.applicationId, kept: intern.keep };
 }
 
 function slackIgnore(params) {
@@ -310,6 +348,244 @@ function slackIgnore(params) {
   if (ignored) slackIgnored.add(slackUserId);
   else slackIgnored.delete(slackUserId);
   return { slackUserId, ignored };
+}
+
+// ---- Slack invites: the workspace invite link and invite emails (slack-access.ts, phase 3) ----
+
+const INVITE_LINK = /^https:\/\/join\.slack\.com\/t\/[A-Za-z0-9-]+\/shared_invite\/[A-Za-z0-9_~.-]+\/?$/;
+const MOCK_INVITE_LINK = "https://join.slack.com/t/olentra/shared_invite/zt-2mockpreview-Q1w2E3r4T5y6U7i8O9p0";
+const LINK_WARNING_DAYS = 5;
+const MAX_INVITES = 50;
+const INVITE_REPEAT_MS = 10 * MINUTE;
+/** The service counts invite-link days in India time. */
+const indiaToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const addDays = (day, days) => new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
+const daysBetween = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY);
+let slackEmailOn = true;
+/** The saved invite settings (the link is made up and opens nothing). */
+const slackSettings = { inviteLink: MOCK_INVITE_LINK, expiresOn: addDays(indiaToday(), 18), autoInvite: false, updatedOn: ago(12 * DAY_MINUTES), updatedByName: "Preview Admin" };
+/** Invite emails queued, by application ID: Farhan was emailed twice by hand, Divya once automatically. */
+const slackInvites = new Map([
+  ["APP-MOCK-0108", { sentAt: Date.now() - 3 * DAY, count: 2, auto: false }],
+  ["APP-MOCK-0107", { sentAt: Date.now() - 26 * 60 * MINUTE, count: 1, auto: true }],
+]);
+
+/** __mock?link=valid|expiring|expired|missing */
+function setSlackLink(state) {
+  if (state === "missing") Object.assign(slackSettings, { inviteLink: "", expiresOn: "", autoInvite: false });
+  else if (["valid", "expiring", "expired"].includes(state)) Object.assign(slackSettings, { inviteLink: MOCK_INVITE_LINK, expiresOn: addDays(indiaToday(), state === "expired" ? -2 : state === "expiring" ? 3 : 18) });
+}
+/** The link works through its expiry date. */
+function slackLinkState() {
+  if (!slackSettings.inviteLink || !slackSettings.expiresOn) return "missing";
+  const left = daysBetween(indiaToday(), slackSettings.expiresOn);
+  return left < 0 ? "expired" : left < LINK_WARNING_DAYS ? "expiring" : "valid";
+}
+const slackLinkUsable = () => ["valid", "expiring"].includes(slackLinkState());
+function slackInviteView() {
+  return {
+    inviteLink: slackSettings.inviteLink || null, expiresOn: slackSettings.expiresOn || null, autoInvite: slackSettings.autoInvite, status: slackLinkState(),
+    daysLeft: slackSettings.expiresOn ? daysBetween(indiaToday(), slackSettings.expiresOn) : null, updatedOn: slackSettings.updatedOn, updatedByName: slackSettings.updatedByName,
+  };
+}
+/** Should be in Slack, aren't, and were never emailed the invite. */
+const slackNotInvited = () => slackInterns.filter((intern) => intern.eligible && intern.email && !slackMember(intern.slackId) && !slackInvites.has(intern.applicationId));
+const slackOverviewInvite = () => ({ ...slackInviteView(), notInvited: slackNotInvited().length, emailEnabled: slackEmailOn });
+
+function slackInviteProblems() {
+  const state = slackLinkState();
+  if (state === "expired") return [{ code: "invite_link_expired", message: `The Slack invite link stopped working after ${slackSettings.expiresOn}. Create a new one in Slack (Invite people → Copy invite link) and paste it under Invite link; invite emails wait until then.` }];
+  if (state === "expiring") return [{ code: "invite_link_expiring", message: `The Slack invite link stops working after ${slackSettings.expiresOn}. Create a new one in Slack and paste it under Invite link.` }];
+  return [];
+}
+
+/** Checks and saves like the service, with the same messages. The audit never holds the link. */
+function slackSaveSettings(params) {
+  const text = (value) => (typeof value === "string" ? value.trim() : "");
+  const inviteLink = text(params.inviteLink), expiresOn = text(params.expiresOn), autoInvite = params.autoInvite === true;
+  if (inviteLink && !INVITE_LINK.test(inviteLink)) throw new MockError("INVALID_REQUEST", "Paste the invite link from Slack. It starts with https://join.slack.com/t/ and contains /shared_invite/.");
+  if (inviteLink) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(expiresOn) || Number.isNaN(Date.parse(`${expiresOn}T00:00:00Z`))) throw new MockError("INVALID_REQUEST", "Enter the date the invite link stops working. Slack shows it when you create the link (30 days unless you changed it).");
+    const left = daysBetween(indiaToday(), expiresOn);
+    if (left < 0) throw new MockError("INVALID_REQUEST", "That date has already passed. Create a new invite link in Slack and paste it here.");
+    if (left > 400) throw new MockError("INVALID_REQUEST", "Choose a date within the next year.");
+  }
+  if (autoInvite && !inviteLink) throw new MockError("INVALID_REQUEST", "Add an invite link before turning on automatic invites.");
+  Object.assign(slackSettings, { inviteLink, expiresOn: inviteLink ? expiresOn : "", autoInvite, updatedOn: new Date().toISOString(), updatedByName: ADMIN.name });
+  return slackInviteView();
+}
+
+function slackQueueInvite(intern, auto) {
+  const last = slackInvites.get(intern.applicationId);
+  slackInvites.set(intern.applicationId, { sentAt: Date.now(), count: (last?.count || 0) + 1, auto });
+}
+
+/** Emails the invite link to chosen interns who should be in Slack and aren't yet (nothing is really sent). */
+function slackSendInvites(params) {
+  if (!slackEmailOn) throw new MockError("SERVICE_UNAVAILABLE", "This server can't send email.");
+  const state = slackLinkState();
+  if (!slackLinkUsable()) throw new MockError("CONFLICT", state === "missing" ? "Add the workspace invite link under Invite link on the Setup tab first." : "The invite link has expired. Create a new one in Slack and paste it on the Setup tab.");
+  const ids = [...new Set((Array.isArray(params.applicationIds) ? params.applicationIds : []).map((value) => (typeof value === "string" ? value.trim() : "")).filter(Boolean))];
+  if (!ids.length) throw new MockError("INVALID_REQUEST", "Choose who to invite to Slack.");
+  if (ids.length > MAX_INVITES) throw new MockError("INVALID_REQUEST", `Invite at most ${MAX_INVITES} people at a time.`);
+  const skipped = [];
+  let queued = 0;
+  for (const applicationId of ids) {
+    const intern = slackInterns.find((row) => row.applicationId === applicationId), last = slackInvites.get(applicationId);
+    const reason = !intern ? "not_found"
+      : !intern.eligible ? "not_interning"
+      : slackMember(intern.slackId) ? "in_slack"
+      : !intern.email ? "no_email"
+      : last && Date.now() - last.sentAt < INVITE_REPEAT_MS ? "just_sent"
+      : null;
+    if (reason) { skipped.push({ applicationId, reason }); continue; }
+    slackQueueInvite(intern, false);
+    queued++;
+  }
+  return { queued, skipped };
+}
+
+/** With automatic invites on, emails everyone waiting once (real accounts only; at most 50 a run). */
+function slackAutoInvite() {
+  if (!slackEmailOn || !slackSettings.autoInvite || !slackLinkUsable()) return 0;
+  const due = slackNotInvited();
+  for (const intern of due.slice(0, MAX_INVITES)) slackQueueInvite(intern, true);
+  return Math.min(due.length, MAX_INVITES);
+}
+
+// ---- Messages from the Slack app (slack-messages.ts, phase 4) ----
+
+const MESSAGE_MAX = 3000;
+const MESSAGE_MAX_RECIPIENTS = 200;
+const MESSAGE_PLACEHOLDERS = ["firstName", "fullName", "channels"];
+const DEFAULT_WELCOME = "Welcome to Olentra on Slack, {firstName}! You've been added to {channels}. Say hello there, and ask your mentor if you get stuck.";
+const DEFAULT_FAREWELL = "Thank you for interning with Olentra, {firstName}. Your internship has ended, so you'll be taken out of the intern channels soon. We wish you all the best!";
+/** Lakshmi's messages always fail, so the failed state can be seen. */
+const FAILING_USER = "U07LAKS009";
+const slackMessageSettings = {
+  welcome: { enabled: true, text: DEFAULT_WELCOME, since: ago(5 * DAY_MINUTES) },
+  farewell: { enabled: false, text: DEFAULT_FAREWELL, since: null },
+};
+const recipient = (applicationId, status, extra = {}) => {
+  const intern = slackInterns.find((row) => row.applicationId === applicationId);
+  return { applicationId, name: intern?.name || "", slackUserId: intern?.slackId || null, status, reason: null, error: null, ...extra };
+};
+/** Sent messages, newest last. */
+const slackMessageRows = [
+  {
+    id: "SLM-MOCK-01", kind: "dm", text: "Hi {firstName}, the Friday demo moves to 4 pm this week. Bring one thing you shipped!", channelId: null, channelName: null, status: "done", error: null,
+    createdOn: Date.now() - 2 * DAY, createdByName: "Preview Admin", doneOn: Date.now() - 2 * DAY + 9000,
+    recipients: [
+      recipient("APP-MOCK-0101", "sent"), recipient("APP-MOCK-0102", "sent"), recipient("APP-MOCK-0103", "sent"),
+      recipient("APP-MOCK-0105", "failed", { error: "Slack didn't accept the message after 3 tries (ratelimited). Try sending it again later." }),
+      recipient("APP-MOCK-0112", "skipped", { reason: "not_in_slack" }),
+    ],
+  },
+  { id: "SLM-MOCK-02", kind: "channel", text: "Reminder: timesheets for November are due on Monday.", channelId: "C07INTERNS", channelName: "interns", status: "done", error: null, createdOn: Date.now() - DAY, createdByName: "Preview Admin", doneOn: Date.now() - DAY + 2000, recipients: [] },
+];
+let slackMessageSeq = 2;
+
+/** Checks a text like the service, with the same messages. */
+function slackMessageText(value, label) {
+  const content = typeof value === "string" ? value.replace(/\r\n/g, "\n").trim() : "";
+  if (!content) throw new MockError("INVALID_REQUEST", `Write the ${label}.`);
+  if (content.length > MESSAGE_MAX) throw new MockError("INVALID_REQUEST", `Keep the ${label} under ${MESSAGE_MAX} characters.`);
+  const unknown = [...content.matchAll(/\{(\w+)\}/g)].map((match) => match[1]).filter((name) => !MESSAGE_PLACEHOLDERS.includes(name));
+  if (unknown.length) throw new MockError("INVALID_REQUEST", `{${unknown[0]}} isn't available. Use {firstName}, {fullName} or {channels}.`);
+  return content;
+}
+
+const iso = (value) => (value ? new Date(value).toISOString() : null);
+function slackMessageView(row, full) {
+  const counts = { sent: 0, failed: 0, pending: 0, skipped: 0 };
+  for (const entry of row.recipients) counts[entry.status]++;
+  return {
+    id: row.id, kind: row.kind, text: row.text, channel: row.kind === "channel" ? `#${row.channelName}` : null, status: row.status, error: row.error,
+    createdOn: iso(row.createdOn), createdByName: row.createdByName, doneOn: iso(row.doneOn),
+    counts: row.kind === "channel" ? { sent: row.status === "done" && !row.error ? 1 : 0, failed: row.error ? 1 : 0, pending: row.status === "sending" ? 1 : 0, skipped: 0 } : counts,
+    ...(full ? { recipients: row.recipients.map(({ applicationId, name, status, reason, error }) => ({ applicationId, name, status, reason, error })) } : {}),
+  };
+}
+
+/** Plays the part of the sync's delivery: a post 2.5 s after it was sent, people one by one from 1.5 s. */
+function slackSettleMessages() {
+  const result = { sent: 0, failed: 0 };
+  for (const row of slackMessageRows) {
+    if (row.status !== "sending") continue;
+    const elapsed = Date.now() - row.createdOn;
+    if (row.kind === "channel") {
+      if (elapsed > 2500) { Object.assign(row, { status: "done", doneOn: Date.now() }); result.sent++; }
+      continue;
+    }
+    let index = 0;
+    for (const entry of row.recipients) {
+      if (entry.status !== "pending") continue;
+      if (elapsed < 1500 + index++ * 700) break;
+      if (entry.slackUserId === FAILING_USER) { Object.assign(entry, { status: "failed", error: "Slack didn't accept the message after 3 tries (ratelimited). Try sending it again later." }); result.failed++; }
+      else { entry.status = "sent"; result.sent++; }
+    }
+    if (!row.recipients.some((entry) => entry.status === "pending")) Object.assign(row, { status: "done", doneOn: Date.now() });
+  }
+  return result;
+}
+
+const slackMessageSettingsView = () => ({
+  welcome: { ...slackMessageSettings.welcome }, farewell: { ...slackMessageSettings.farewell }, placeholders: [...MESSAGE_PLACEHOLDERS],
+});
+function slackMessagesOverview() {
+  slackSettleMessages();
+  return { ...slackMessageSettingsView(), recent: [...slackMessageRows].reverse().slice(0, 20).map((row) => slackMessageView(row, false)) };
+}
+
+/** Switching one on starts from now: only people linked (or finishing) afterwards get it. */
+function slackSaveMessageSettings(params) {
+  const next = {};
+  for (const [key, label] of [["welcome", "welcome message"], ["farewell", "farewell message"]]) {
+    const input = params[key] && typeof params[key] === "object" ? params[key] : {};
+    const current = slackMessageSettings[key], enabled = input.enabled === true;
+    next[key] = { enabled, text: input.text === undefined ? current.text : slackMessageText(input.text, label), since: enabled ? (current.enabled && current.since ? current.since : new Date().toISOString()) : null };
+  }
+  Object.assign(slackMessageSettings, next);
+  return slackMessageSettingsView();
+}
+
+function slackSendMessage(params) {
+  const text = slackMessageText(params.text, "message");
+  const id = `SLM-MOCK-${String(++slackMessageSeq).padStart(2, "0")}`;
+  const channelId = typeof params.channelId === "string" ? params.channelId.trim() : "";
+  if (channelId) {
+    if (/\{(firstName|fullName|channels)\}/.test(text)) throw new MockError("INVALID_REQUEST", "{firstName}, {fullName} and {channels} only work in messages to people, not in a channel post.");
+    const channel = slackChannels.find((entry) => entry.id === channelId);
+    if (!channel || channel.isArchived) throw new MockError("INVALID_REQUEST", "Choose a channel from the list.");
+    if (channel.isPrivate && !channel.botIsMember) throw new MockError("CONFLICT", `Invite @Olentra Portal to #${channel.name} in Slack first.`);
+    const row = { id, kind: "channel", text, channelId, channelName: channel.name, status: "sending", error: null, createdOn: Date.now(), createdByName: ADMIN.name, doneOn: null, recipients: [] };
+    slackMessageRows.push(row);
+    return slackMessageView(row, true);
+  }
+  const ids = [...new Set((Array.isArray(params.applicationIds) ? params.applicationIds : []).map((value) => (typeof value === "string" ? value.trim() : "")).filter(Boolean))];
+  if (!ids.length) throw new MockError("INVALID_REQUEST", "Choose who to message, or a channel.");
+  if (ids.length > MESSAGE_MAX_RECIPIENTS) throw new MockError("INVALID_REQUEST", `Message at most ${MESSAGE_MAX_RECIPIENTS} people at a time.`);
+  const seen = new Set();
+  const recipients = ids.map((applicationId) => {
+    const intern = slackInterns.find((row) => row.applicationId === applicationId);
+    if (!intern) return { applicationId, name: "", slackUserId: null, status: "skipped", reason: "not_found", error: null };
+    const member = slackMember(intern.slackId);
+    if (!member || member.deleted) return { applicationId, name: intern.name, slackUserId: null, status: "skipped", reason: "not_in_slack", error: null };
+    if (seen.has(member.id)) return { applicationId, name: intern.name, slackUserId: member.id, status: "skipped", reason: "duplicate", error: null };
+    seen.add(member.id);
+    return { applicationId, name: intern.name, slackUserId: member.id, status: "pending", reason: null, error: null };
+  });
+  if (!seen.size) throw new MockError("CONFLICT", "None of them are in Slack yet.");
+  const row = { id, kind: "dm", text, channelId: null, channelName: null, status: "sending", error: null, createdOn: Date.now(), createdByName: ADMIN.name, doneOn: null, recipients };
+  slackMessageRows.push(row);
+  return slackMessageView(row, true);
+}
+
+function slackMessageStatus(params) {
+  slackSettleMessages();
+  const row = slackMessageRows.find((entry) => entry.id === params.id);
+  if (!row) throw new MockError("NOT_FOUND", "This message couldn't be found (messages are kept 90 days).");
+  return slackMessageView(row, true);
 }
 
 // ---- Slack channels, user groups and access rules ----
@@ -461,7 +737,7 @@ function slackAccessProblems() {
 
 /** What Sync now does to channels and groups: adds what's waiting, retries failures, removes what nobody wants. */
 function slackApply(confirmRemovals) {
-  const result = { added: 0, removed: 0, errors: 0, waiting: 0, paused: 0 };
+  const result = { added: 0, removed: 0, errors: 0, waiting: 0, removalsWaiting: 0, paused: 0 };
   const desired = new Map();
   for (const intern of slackInterns) {
     const member = slackMember(intern.slackId);
@@ -473,15 +749,16 @@ function slackApply(confirmRemovals) {
   else {
     for (const key of due) slackGrants.delete(key);
     if (slackRemovalsPaused) {
-      // A confirmed wave goes 20 at a time; the rest follow at the next sync.
+      // One approval covers the whole wave: 20 now, the rest 20 a run at the next syncs.
       result.removed = Math.min(20, slackRemovalsPaused);
       slackRemovalsLeft = slackRemovalsPaused - result.removed;
-      result.waiting = slackRemovalsLeft;
       slackRemovalsPaused = 0;
     } else {
-      result.removed = due.length + slackRemovalsLeft;
-      slackRemovalsLeft = 0;
+      const batch = Math.min(20, slackRemovalsLeft);
+      result.removed = due.length + batch;
+      slackRemovalsLeft -= batch;
     }
+    result.removalsWaiting = slackRemovalsLeft;
   }
   for (const [key, want] of desired) {
     const grant = slackGrants.get(key);
@@ -693,6 +970,13 @@ const staffRequests = {
   "slack.usergroup.create": slackCreateUserGroup,
   "slack.access": slackAccess,
   "slack.access.set": slackSetAccess,
+  "slack.settings.save": slackSaveSettings,
+  "slack.invite.send": slackSendInvites,
+  "slack.keep": slackKeep,
+  "slack.messages": slackMessagesOverview,
+  "slack.messages.saveSettings": slackSaveMessageSettings,
+  "slack.message.send": slackSendMessage,
+  "slack.message.status": slackMessageStatus,
 };
 
 function reply(socket, method, params) {
@@ -718,8 +1002,12 @@ function cors(request) {
   };
 }
 const json = (request, body, status = 200) => Response.json(body, { status, headers: cors(request) });
+const mockState = () => ({
+  ok: true, mock: true, roles: roles().map((role) => role.id), open, admin: signedIn, slack: slackOn, userGroups: slackGroupsAvailable, removalsPaused: slackRemovalsPaused,
+  inviteLink: slackLinkState(), autoInvite: slackSettings.autoInvite, email: slackEmailOn,
+});
 
-Bun.serve({
+const server = Bun.serve({
   port,
   hostname: "127.0.0.1",
   fetch(request, server) {
@@ -747,11 +1035,13 @@ Bun.serve({
       if (query.has("slack")) slackOn = query.get("slack") !== "0";
       if (query.has("groups")) slackGroupsAvailable = query.get("groups") !== "0";
       if (query.has("paused")) slackRemovalsPaused = Math.max(0, Math.trunc(Number(query.get("paused"))) || 0);
+      if (query.has("link")) setSlackLink(query.get("link"));
+      if (query.has("email")) slackEmailOn = query.get("email") !== "0";
       // Tell connected pages to fetch the snapshot again, as the real service does after a change.
       server.publish("intern", JSON.stringify({ type: "event", event: "intern.changed" }));
-      return json(request, { ok: true, mock: true, roles: roles().map((role) => role.id), open, admin: signedIn, slack: slackOn, userGroups: slackGroupsAvailable, removalsPaused: slackRemovalsPaused });
+      return json(request, mockState());
     }
-    if (request.method === "GET" && pathname === "/") return json(request, { ok: true, mock: true, roles: roles().map((role) => role.id), open, admin: signedIn, slack: slackOn, userGroups: slackGroupsAvailable, removalsPaused: slackRemovalsPaused });
+    if (request.method === "GET" && pathname === "/") return json(request, mockState());
     return json(request, { ok: false, error: { code: "NOT_FOUND", message: "The preview service only serves the careers pages and the admin Slack page." } }, 404);
   },
   websocket: {
@@ -766,5 +1056,10 @@ Bun.serve({
     },
   },
 });
+
+/** Stands in for the service's slack-sync job: automatic invites, then "something changed" so pages reload. */
+setInterval(() => {
+  if (slackAutoInvite()) server.publish("intern", JSON.stringify({ type: "event", event: "intern.changed" }));
+}, 30_000);
 
 console.log(`Mock internship service on http://127.0.0.1:${port} — ${roleCount} role${roleCount === 1 ? "" : "s"}, applications ${open ? "open" : "closed"}, preview admin ${signedIn ? "signed in" : "off"}, Slack ${slackOn ? "connected" : "not connected"}.`);

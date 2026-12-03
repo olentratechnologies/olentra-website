@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Principal } from "./domain";
 import { createSlackAccess } from "../../src/modules/slack/slack-access";
-import { REMOVAL_PAUSE_THRESHOLD } from "../../src/modules/slack/slack-channels";
+import { REMOVAL_PAUSE_THRESHOLD, RETRY_AFTER_MS } from "../../src/modules/slack/slack-channels";
 import { SLACK_SCOPES, SlackError, slackMember, type SlackClient } from "../../src/modules/slack/slack-client";
 import { createMemoryDb } from "./memory-mongo";
 
@@ -92,13 +92,14 @@ function setup({ extra = 0, groupsAvailable = true } = {}) {
     groups: [{ id: "S0ENG", handle: "eng-interns", users: ["U0SAM"] }],
     groupsAvailable,
   });
-  const access = createSlackAccess({ collection: name => store.collection(name) as any, slack: workspace.client, teamId: "T1", now: () => Date.parse("2026-12-03T10:00:00Z"), logger: silent, nudgeDelayMs: null });
+  let clock = Date.parse("2026-12-03T10:00:00Z");
+  const access = createSlackAccess({ collection: name => store.collection(name) as any, slack: workspace.client, teamId: "T1", now: () => clock, logger: silent, nudgeDelayMs: null });
   const run = (params: Record<string, unknown>) => access.execute(params.method as string, params, admin);
   const saveRule = (rule: Record<string, unknown>) => access.execute("slack.rules.save", rule, admin);
   const sync = (params: Record<string, unknown> = {}) => access.execute("slack.sync", params, admin);
   const grant = (key: string) => store.collection("slack_grants").rows.find(row => row._id === key)?.status;
   const audit = (action: string) => store.collection("staff_audit").rows.filter(row => row.action === action);
-  return { store, workspace, access, run, saveRule, sync, grant, audit };
+  return { store, workspace, access, run, saveRule, sync, grant, audit, tick: (ms: number) => { clock += ms; } };
 }
 
 /** Rules: Software Engineer → #engineering and @eng-interns; everyone → #interns. */
@@ -216,11 +217,21 @@ test("failed additions are shown and tried again; Slack settings that block the 
   await env.sync();
   await env.access.execute("slack.targets", { refresh: true }, admin);
   env.workspace.fail.invite.set("C0INTERNS#U0ISHAN", "user_is_restricted");
+  env.workspace.fail.invite.set("C0INTERNS#U0DINA", "internal_error");
   await env.saveRule({ name: "Every intern", audience: {}, channelIds: ["C0INTERNS"] });
   await env.sync();
   expect(env.grant("channel:C0INTERNS#U0ISHAN")).toBe("error");
+  expect(env.grant("channel:C0INTERNS#U0DINA")).toBe("error");
   const ishan = await env.access.execute("slack.access", { applicationId: "ishan" }, admin);
   expect(ishan.items[0]).toMatchObject({ status: "error", lastError: expect.stringContaining("guest") });
+  // A passing failure is tried again ten minutes later; one that needs an admin waits for "Add again".
+  await env.sync();
+  expect(env.grant("channel:C0INTERNS#U0DINA")).toBe("error");
+  env.tick(RETRY_AFTER_MS + 1);
+  await env.sync();
+  expect(env.grant("channel:C0INTERNS#U0DINA")).toBe("added");
+  expect(env.grant("channel:C0INTERNS#U0ISHAN")).toBe("error");
+  await env.access.execute("slack.access.set", { applicationId: "ishan", kind: "channel", targetId: "C0INTERNS", on: true }, admin);
   await env.sync();
   expect(env.grant("channel:C0INTERNS#U0ISHAN")).toBe("added");
   // A workspace setting that stops apps removing people: the access stays and says why.
@@ -277,4 +288,77 @@ test("without user groups on the plan, rules can't use them and the plan is repo
   expect(targets).toMatchObject({ userGroupsAvailable: false, userGroups: [] });
   await expect(env.saveRule({ name: "Groups", userGroupIds: ["S0ENG"] })).rejects.toMatchObject({ code: "INVALID_REQUEST" });
   expect((await env.access.execute("slack.overview", {}, admin)).problems.map((problem: any) => problem.code)).toContain("user_groups_unavailable");
+});
+
+test("someone added to a user group in Slack after the saved copy is never treated as the portal's", async () => {
+  const env = setup();
+  await env.sync();
+  await env.access.execute("slack.targets", { refresh: true }, admin);
+  // Farah is put into @eng-interns by hand in Slack; the saved copy (up to 10 minutes old) doesn't know yet.
+  env.workspace.group("S0ENG").users.add("U0FARAH");
+  await env.saveRule({ name: "Engineers", audience: { programIds: ["software-engineer"] }, userGroupIds: ["S0ENG"] });
+  await env.access.reconcile({ quick: true });
+  expect(env.grant("usergroup:S0ENG#U0FARAH")).toBe("preexisting");
+  expect(env.audit("slack.groupAdded").map(row => row.targetId)).toEqual(["ishan"]);
+  env.store.collection("applications").rows.find(row => row._id === "farah")!.status = "Withdrawn";
+  await env.sync();
+  expect(env.workspace.group("S0ENG").users.has("U0FARAH")).toBe(true);
+});
+
+test("someone who left stays out when a rule is switched off and on again", async () => {
+  const env = setup();
+  await withRules(env);
+  env.workspace.channel("C0INTERNS").members.delete("U0DINA");
+  await env.sync();
+  const rules = await env.access.execute("slack.rules.list", {}, admin);
+  const everyone = rules.rules.find((rule: any) => rule.name === "Every intern");
+  await env.saveRule({ id: everyone.id, name: everyone.name, audience: everyone.audience, channelIds: ["C0INTERNS"], enabled: false });
+  await env.sync();
+  expect(env.grant("channel:C0INTERNS#U0DINA")).toBe("left");
+  await env.saveRule({ id: everyone.id, name: everyone.name, audience: everyone.audience, channelIds: ["C0INTERNS"], enabled: true });
+  await env.sync();
+  expect(env.workspace.calls.invite.filter(call => call === "C0INTERNS+U0DINA")).toHaveLength(1);
+});
+
+test("an admin's approval lets a whole removal wave through across runs, and is recorded", async () => {
+  const env = setup({ extra: REMOVAL_PAUSE_THRESHOLD + 15 });
+  await withRules(env);
+  const everyone = (await env.access.execute("slack.rules.list", {}, admin)).rules.find((rule: any) => rule.name === "Every intern");
+  await env.access.execute("slack.rules.delete", { id: everyone.id }, admin);
+  expect((await env.sync()).access.paused).toBe(REMOVAL_PAUSE_THRESHOLD + 19);
+  const first = await env.sync({ confirmRemovals: true });
+  expect(first.access).toMatchObject({ removed: 20, removalsWaiting: REMOVAL_PAUSE_THRESHOLD - 1, paused: 0 });
+  // The next automatic run carries on without asking again, and the approval ends with the wave.
+  expect((await env.sync()).access).toMatchObject({ removed: 20, paused: 0 });
+  await env.sync();
+  expect(env.workspace.calls.kick).toHaveLength(REMOVAL_PAUSE_THRESHOLD + 19);
+  expect(env.store.collection("slack_state").rows.find(row => row._id === "access")!.removalsApproved).toBeUndefined();
+  expect(env.audit("slack.removalsApproved").map(row => [row.actorName, row.detail.count])).toEqual([["Asha Admin", REMOVAL_PAUSE_THRESHOLD + 19]]);
+});
+
+test("one person with two applications: an exception on either applies to them, and both show the same", async () => {
+  const env = setup();
+  env.store.seed("applications", [{ _id: "farah-bd", name: "Farah Formal", email: "farah@intern.test", programId: "business-development", schedule: "part_time", status: "Joined", batch: "Batch 2" }]);
+  env.store.seed("offers", [{ _id: "o-farah-bd", applicationId: "farah-bd", status: "Accepted" }]);
+  env.store.seed("interns", [{ _id: "INT-farah-bd", applicationId: "farah-bd", status: "Completed" }]);
+  await withRules(env);
+  await env.saveRule({ name: "Alumni", audience: {}, channelIds: ["C0ALUMNI"], keepAfterEnd: true });
+  await env.sync();
+  expect(env.workspace.channel("C0ALUMNI").members.has("U0FARAH")).toBe(true);
+  // Taken out on her active application; the completed one's keep-after rule doesn't put her back.
+  await env.access.execute("slack.access.set", { applicationId: "farah", kind: "channel", targetId: "C0ALUMNI", on: false }, admin);
+  await env.sync();
+  expect(env.workspace.channel("C0ALUMNI").members.has("U0FARAH")).toBe(false);
+  const views = await Promise.all(["farah", "farah-bd"].map(applicationId => env.access.execute("slack.access", { applicationId }, admin)));
+  for (const view of views) expect(view.items.find((item: any) => item.id === "C0ALUMNI")).toMatchObject({ status: "excluded" });
+  expect(views[1].items.find((item: any) => item.id === "C0ENG")).toMatchObject({ status: "in" });
+});
+
+test("unlinking says how many memberships the portal will take back, and does", async () => {
+  const env = setup();
+  await withRules(env);
+  expect(await env.access.execute("slack.unlink", { applicationId: "ishan" }, admin)).toMatchObject({ removals: 3 });
+  await env.sync();
+  expect(env.workspace.calls.kick.sort()).toEqual(["C0ENG-U0ISHAN", "C0INTERNS-U0ISHAN"]);
+  expect(env.workspace.group("S0ENG").users.has("U0ISHAN")).toBe(false);
 });

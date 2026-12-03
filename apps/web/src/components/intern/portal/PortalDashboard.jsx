@@ -34,6 +34,7 @@ import { portalJourney } from "@/lib/intern/portal-journey.mjs";
 import LearningResources from "./LearningResources";
 import { MyTeamCard } from "./MyTeam";
 import WeeklyCheckin from "./WeeklyCheckin";
+import { SlackPortalCard } from "./SlackConnection";
 import badgeStyles from "./badges.module.css";
 import handbookStyles from "./handbook.module.css";
 import { HANDBOOK_HREF, useHandbookStatus } from "./HandbookStatus";
@@ -191,6 +192,7 @@ export default function PortalDashboard() {
           <a href={repository.invite.acceptUrl} target="_blank" rel="noopener noreferrer">Accept invite on GitHub <ArrowRight size={14} /></a>
         </Notice>
       )}
+      <SlackPortalCard />
       {canViewWork && <MyTeamCard team={data?.myTeam} />}
       <div className={styles.summaryGrid}>
         {[

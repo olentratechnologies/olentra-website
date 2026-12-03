@@ -101,7 +101,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   const quidloConfig = quidlo === undefined ? readQuidloConfig() : null;
   const quidloInvites = createQuidloInvites({ collection, quidlo: quidlo === undefined ? (quidloConfig ? createQuidloClient(quidloConfig) : null) : quidlo, logger });
   const slackConfig = slack === undefined ? readSlackConfig() : null;
-  const slackAccess = createSlackAccess({ collection, slack: slack === undefined ? (slackConfig ? createSlackClient(slackConfig) : null) : slack, teamId: slackConfig?.teamId ?? null, logger });
+  const slackAccess = createSlackAccess({ collection, slack: slack === undefined ? (slackConfig ? createSlackClient(slackConfig) : null) : slack, teamId: slackConfig?.teamId ?? null, logger, enqueue: payload => outbox.enqueue("applicantStatus", payload) });
   async function initialize() {
     await Promise.all([
       githubAccess.initialize(),
@@ -352,6 +352,13 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         if (!check) return { suppressed: true };
         handbook = check;
       }
+      // A Slack invitation carries the current invite link, and is dropped once they’re in Slack, have stopped interning or the link has expired.
+      let slackInvite: ApplicantStatusNotice["slack"];
+      if (status === "slack-invite") {
+        const check = await slackAccess.inviteCheck(applicationId);
+        if (!check) return { suppressed: true };
+        slackInvite = check;
+      }
       let pdfAttachment: { filename: string; content: Buffer; contentType: string } | undefined;
       if (["offer-accepted","offer-revision-accepted","direct-enrolled"].includes(status)) {
         const offer = schedule;
@@ -386,6 +393,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         ...(pdfAttachment ? { pdfAttachment } : {}),
         ...(assessment ? { assessment } : {}),
         ...(handbook ? { handbook } : {}),
+        ...(slackInvite ? { slack: slackInvite } : {}),
       });
       // The sender skips some emails on purpose (e.g. a selection that was undone); say so, so it isn't logged as sent.
       if ((delivered as { suppressed?: boolean } | undefined)?.suppressed) return { suppressed: true };
@@ -627,6 +635,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         ? (await applications.find({ _id: { $in: actor.applicationIds } }, { projection: { program: 1, programId: 1, status: 1, appliedOn: 1 } }).toArray()).map(row => ({ id: row._id, program: row.program, programId: row.programId, status: row.status, appliedOn: row.appliedOn, active: row._id === actor.applicationId }))
         : [];
       data.githubIntegration = { enabled: githubAccess.enabled, ...(actor?.role === "company" ? { installUrl: githubAccess.installUrl } : {}) };
+      // Interns see only their own Slack status, channels and (while they still need it) the invite link.
+      if (actor?.role === "intern") data.slackIntegration = await slackAccess.internView(actor);
       return { data, my: { applications: myApplications, application: actor?.role === "intern" ? data.applications[0] || null : null, intern: data.interns[0] || null, offer: data.offers[0] || null, interview: actor?.role === "intern" ? data.interviews[0] || null : null, onboarding: data.onboarding[0] || { applicationId: actor?.applicationId, status: "Not started", acknowledged: false }, projects: data.projects, tasks: data.tasks, submissions: data.submissions, certificates: data.certificates, messages: data.messages, notifications: data.notifications, resources: actor?.role === "intern" ? learning : [], hasPassword: await hasPasswordPromise, documentChecklist: actor?.role === "intern" ? (await publicData()).settings.onboardingDocuments : [] }, account: actor };
     }
     if (method === "application.submit" || method === "application.submitTest") {
