@@ -372,9 +372,9 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
     // Development machines can share the production database; they must not run its background work.
     const runJobs = backgroundJobsEnabled();
     if (!runJobs) logger.warn("Background jobs are off on this machine (not production). Queued emails, reminders and GitHub invites are handled by the production server. Set REALTIME_BACKGROUND_JOBS=on to run them here.");
-    const runLeasedJob: typeof runLeasedJobAlways = (...args) => runJobs ? runLeasedJobAlways(...args) : () => {};
-    const stopDirectWorker = directUploads ? runLeasedJob(jobLeases, "oci-upload-worker", 2000, () => directUploads.process(), error => logger.error("Upload worker failed", { error })) : () => {};
-    const stopDirectCleanup = directUploads ? runLeasedJob(jobLeases, "oci-upload-cleanup", 60_000, () => directUploads.cleanup(), error => logger.error("Upload cleanup failed", { error })) : () => {};
+    const runLeasedJob: typeof runLeasedJobAlways = (...args) => runJobs ? runLeasedJobAlways(...args) : async () => {};
+    const stopDirectWorker = directUploads ? runLeasedJob(jobLeases, "oci-upload-worker", 2000, () => directUploads.process(), error => logger.error("Upload worker failed", { error })) : async () => {};
+    const stopDirectCleanup = directUploads ? runLeasedJob(jobLeases, "oci-upload-cleanup", 60_000, () => directUploads.cleanup(), error => logger.error("Upload cleanup failed", { error })) : async () => {};
     const stopUploadCleanup = runLeasedJob(jobLeases, "orphaned-upload-cleanup", 60 * 60_000, () => removeOrphanedUploads(files as any, bucket), error => logger.error("Orphaned upload cleanup failed", { error }));
     const stopRetention = runLeasedJob(jobLeases, "applicant-retention", 6 * 60 * 60_000, () => domain.runRetention(), error => logger.error("Applicant retention run failed", { error }));
     const stopReminders = runLeasedJob(jobLeases, "reminders", 60 * 60_000, () => domain.runReminders(), error => logger.error("Reminder run failed", { error }));
@@ -385,18 +385,18 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
     domain.activity.start();
     const stopOutbox = runLeasedJob(jobLeases, "email-outbox", 2000, () => domain.processOutbox(), error => logger.error("Email outbox run failed", { error }));
     if (!domain.githubAccessEnabled) logger.warn("Automatic GitHub repository access is off: GITHUB_APP_* settings are not set");
-    const stopGithubAccess = domain.githubAccessEnabled ? runLeasedJob(jobLeases, "github-access", 2 * 60_000, () => domain.runGithubAccess(), error => logger.error("GitHub access run failed", { error })) : () => {};
+    const stopGithubAccess = domain.githubAccessEnabled ? runLeasedJob(jobLeases, "github-access", 2 * 60_000, () => domain.runGithubAccess(), error => logger.error("GitHub access run failed", { error })) : async () => {};
     // Quidlo: keeps invitation status current (invited → joined, removed inside Quidlo). Invites are only ever sent by an admin.
     if (!domain.quidloEnabled) logger.warn("Quidlo invites are off: QUIDLO_EMAIL and QUIDLO_PASSWORD are not set");
     // Zoom attendance: registers newly eligible interns for each active meeting series, hourly.
     if (!domain.zoomEnabled) logger.warn("Zoom attendance is off: ZOOM_ENABLED, ZOOM_ACCOUNT_ID, ZOOM_CLIENT_ID and ZOOM_CLIENT_SECRET are not all set");
-    const stopRegistrations = domain.zoomEnabled ? runLeasedJob(jobLeases, "zoom-registrations", 60 * 60_000, () => domain.runAttendanceSync(), error => logger.error("Zoom registration sync failed", { error })) : () => {};
+    const stopRegistrations = domain.zoomEnabled ? runLeasedJob(jobLeases, "zoom-registrations", 60 * 60_000, () => domain.runAttendanceSync(), error => logger.error("Zoom registration sync failed", { error })) : async () => {};
     // Zoom attendance, every minute: applies webhook events, creates the day's session (with its
     // expected attendees), recovers meetings whose end never arrived and runs the post-meeting syncs.
     // State lives in MongoDB (sessions carry nextSyncAt), so a restart loses nothing.
-    const stopAttendanceTick = domain.zoomEnabled ? runLeasedJob(jobLeases, "zoom-attendance", 60_000, () => domain.runAttendanceTick(), error => logger.error("Zoom attendance run failed", { error })) : () => {};
-    const stopAttendance = () => { stopRegistrations(); stopAttendanceTick(); };
-    const stopQuidloSync = domain.quidloEnabled ? runLeasedJob(jobLeases, "quidlo-sync", 10 * 60_000, () => domain.runQuidloSync(), error => logger.error("Quidlo sync failed", { error })) : () => {};
+    const stopAttendanceTick = domain.zoomEnabled ? runLeasedJob(jobLeases, "zoom-attendance", 60_000, () => domain.runAttendanceTick(), error => logger.error("Zoom attendance run failed", { error })) : async () => {};
+    const stopAttendance = async () => { await Promise.all([stopRegistrations(), stopAttendanceTick()]); };
+    const stopQuidloSync = domain.quidloEnabled ? runLeasedJob(jobLeases, "quidlo-sync", 10 * 60_000, () => domain.runQuidloSync(), error => logger.error("Quidlo sync failed", { error })) : async () => {};
     // AI resume review: off until GROQ_API_KEY is set; one resume at a time keeps within Groq's rate limits.
     const groqKey = process.env.GROQ_API_KEY?.trim();
     if (!groqKey) logger.warn("AI resume review is off: GROQ_API_KEY is not set");
@@ -415,7 +415,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
       analyze: (file, applicant, progress) => analyzeResume(file, applicant, groq, progress),
       // Only the reason is logged, never resume content.
       onManual: (applicationId, reason) => logger.warn("AI resume review needs a person", { applicationId, reason }),
-    }), error => logger.error("AI resume review run failed", { error })) : () => {};
+    }), error => logger.error("AI resume review run failed", { error })) : async () => {};
     const limiter = createRateLimiter(mongoAttemptStore(domain.collection("rate_limits")));
     await domain.collection("rate_limits").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
     const signinEmailTemplates = createSigninEmailTemplateSettings(domain.collection("email_template_settings"));
@@ -448,7 +448,8 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
       broadcastViewers,
       async close() {
         localStopped = true;
-        stopDirectWorker(); stopDirectCleanup(); stopOutbox(); stopGithubAccess(); stopQuidloSync(); stopAttendance(); stopAiReview(); stopUploadCleanup(); stopRetention(); stopReminders(); stopActivityRetention(); stopActivitySessions();
+        // Each job finishes its run in progress (briefly) and hands its lease back, so the next process picks it up at once.
+        await Promise.all([stopDirectWorker(), stopDirectCleanup(), stopOutbox(), stopGithubAccess(), stopQuidloSync(), stopAttendance(), stopAiReview(), stopUploadCleanup(), stopRetention(), stopReminders(), stopActivityRetention(), stopActivitySessions()]);
         await domain.activity.stop().catch(error => logger.warn("Intern activity could not be saved on shutdown", { error }));
         broadcastInsights.cancel(); broadcastViewers.cancel();
         await changes.close().catch(() => {});

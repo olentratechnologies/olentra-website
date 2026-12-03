@@ -96,16 +96,22 @@ export function createOutbox(rows: Collection<OutboxRow>, now: () => number = Da
 }
 export type Outbox = ReturnType<typeof createOutbox>;
 
+/** How long stopping a job waits for a run in progress before giving up on handing its lease back. */
+export const STOP_WAIT_MS = 5000;
+
 /**
  * Runs `task` every `intervalMs` on at most one server instance at a time,
- * using a lease row per job name. Returns a stop function.
+ * using a lease row per job name. Returns a stop function that, once any run in
+ * progress has finished, hands the lease back so the next server process (after a
+ * restart or deploy) runs the job straight away instead of waiting for the lease to
+ * expire. A run still going after `stopWaitMs` keeps its lease, so no other
+ * instance starts the same job while it might still be working.
  */
-export function runLeasedJob(leases: Collection<{ _id: string; until: Date; owner: string }>, name: string, intervalMs: number, task: () => Promise<unknown>, onError: (error: unknown) => void, now: () => number = Date.now) {
+export function runLeasedJob(leases: Collection<{ _id: string; until: Date; owner: string }>, name: string, intervalMs: number, task: () => Promise<unknown>, onError: (error: unknown) => void, now: () => number = Date.now, stopWaitMs = STOP_WAIT_MS) {
   const owner = randomUUID();
-  let stopped = false, running = false;
-  const tick = async () => {
-    if (stopped || running) return;
-    running = true;
+  let stopped = false;
+  let current: Promise<void> | null = null;
+  const run = async () => {
     try {
       const at = new Date(now());
       try {
@@ -120,10 +126,25 @@ export function runLeasedJob(leases: Collection<{ _id: string; until: Date; owne
       }
       await task();
     } catch (error) { onError(error); }
-    finally { running = false; }
   };
-  const timer = setInterval(() => void tick(), intervalMs);
+  const tick = () => {
+    if (stopped || current) return;
+    current = run().finally(() => { current = null; });
+  };
+  const timer = setInterval(tick, intervalMs);
   timer.unref?.();
-  void tick();
-  return () => { stopped = true; clearInterval(timer); };
+  tick();
+  return async () => {
+    stopped = true;
+    clearInterval(timer);
+    const busy = current;
+    if (busy) {
+      let wait: ReturnType<typeof setTimeout> | undefined;
+      const finished = await Promise.race([busy.then(() => true), new Promise<boolean>(resolve => { wait = setTimeout(() => resolve(false), stopWaitMs); })]);
+      clearTimeout(wait);
+      if (!finished) return;
+    }
+    // Only a lease this process holds is handed back; an expired date lets anyone take it at once.
+    await leases.updateOne({ _id: name, owner }, { $set: { until: new Date(0) } }).catch(() => {});
+  };
 }
