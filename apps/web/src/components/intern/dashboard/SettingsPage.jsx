@@ -12,10 +12,13 @@ import TemplatesSettings from "./TemplatesSettings";
 import ExtendApplications from "./ExtendApplications";
 import ResourcesSettings from "./ResourcesSettings";
 import ActivitySettings from "./ActivitySettings";
+import GithubAccountsPanel from "./GithubAccountsPanel";
 import { deadlineTime, formatDeadline, fromLocalInputValue, timeRemaining, toLocalInputValue } from "@/lib/intern/application-deadline.mjs";
 import { parseDuration, durationLabel } from "@/lib/intern/schedule.mjs";
 import { normalizeLeadDays } from "@/lib/intern/offer-policy.mjs";
 import { DEFAULT_INTERNSHIP_DURATION } from "@/lib/intern/opportunities.mjs";
+
+const SETTINGS_TABS = [{ id: "general", label: "General" }, { id: "tracks", label: "Roles" }, { id: "notifications", label: "Notifications" }, { id: "templates", label: "Templates" }, { id: "learning", label: "Learning" }, { id: "activity", label: "Intern activity" }, { id: "github", label: "GitHub" }];
 
 const DEADLINE_PRESETS = [
   { label: "+7 days", days: 7 },
@@ -101,6 +104,8 @@ const RETENTION_OPTIONS = [
 export default function SettingsPage() {
   const { data, commands, notify, updateSettings } = useDashboard();
   const [tab, setTab] = useState("general");
+  // Other pages link straight to a section, for example ?tab=github from "Add repository".
+  useEffect(() => { const wanted = new URLSearchParams(window.location.search).get("tab"); if (SETTINGS_TABS.some(item => item.id === wanted)) setTab(wanted); }, []);
   const [batch, setBatch] = useState(data.settings.defaultBatch || "");
   const [leadDays, setLeadDays] = useState(normalizeLeadDays(data.settings.onboardingLeadDays));
   const [name, setName] = useState(data.settings.programName || "Olentra Internship Program");
@@ -138,8 +143,8 @@ export default function SettingsPage() {
   function edit(setter, value) { setter(value); setSaved(false); setError(""); }
   return <div className={ui.page}>
     <PageHeader title="Settings" description="Configure your internship program"/>
-    <Tabs label="Settings sections" value={tab} onChange={value => { setTab(value); setSaved(false); setError(""); }} items={[{ id: "general", label: "General" }, { id: "tracks", label: "Roles" }, { id: "notifications", label: "Notifications" }, { id: "templates", label: "Templates" }, { id: "learning", label: "Learning" }, { id: "activity", label: "Intern activity" }]}/>
-    {tab === "activity" ? <ActivitySettings commands={commands} notify={notify}/> : tab === "learning" ? <ResourcesSettings programs={data.programs.filter(program => program.status !== "draft")} commands={commands} notify={notify}/> : tab === "templates" ? <TemplatesSettings commands={commands} notify={notify}/> : tab === "tracks" ? <Panel className={`${styles.settingsPanel} ${styles.settingsForm}`}><div className={styles.sectionHeading}><span><Layers size={19}/></span><div><h2>Internship roles</h2><p>Fee, stipend and applications for each role. Draft roles are listed too, so their fee and stipend are ready before you publish them. To change a role’s text, add a new role or archive one, open <Link href="/intern/dashboard/roles">Internship roles</Link>.</p></div></div><div className={styles.trackCards}>{data.programs.filter(program => program.status !== "archived").map(program => <TrackSettings key={program.id} program={program} configure={commands.configureProgram} notify={notify}/>)}</div><p className={styles.helper}><ShieldCheck size={15}/> Existing application and intern records remain available if applications are paused. The program must also be enabled in General.</p></Panel> : <form onSubmit={save} className={styles.settingsForm}><Panel className={styles.settingsPanel}>
+    <Tabs label="Settings sections" value={tab} onChange={value => { setTab(value); setSaved(false); setError(""); }} items={SETTINGS_TABS}/>
+    {tab === "github" ? <GithubAccountsPanel commands={commands} notify={notify}/> : tab === "activity" ? <ActivitySettings commands={commands} notify={notify}/> : tab === "learning" ? <ResourcesSettings programs={data.programs.filter(program => program.status !== "draft")} commands={commands} notify={notify}/> : tab === "templates" ? <TemplatesSettings commands={commands} notify={notify}/> : tab === "tracks" ? <Panel className={`${styles.settingsPanel} ${styles.settingsForm}`}><div className={styles.sectionHeading}><span><Layers size={19}/></span><div><h2>Internship roles</h2><p>Fee, stipend and applications for each role. Draft roles are listed too, so their fee and stipend are ready before you publish them. To change a role’s text, add a new role or archive one, open <Link href="/intern/dashboard/roles">Internship roles</Link>.</p></div></div><div className={styles.trackCards}>{data.programs.filter(program => program.status !== "archived").map(program => <TrackSettings key={program.id} program={program} configure={commands.configureProgram} notify={notify}/>)}</div><p className={styles.helper}><ShieldCheck size={15}/> Existing application and intern records remain available if applications are paused. The program must also be enabled in General.</p></Panel> : <form onSubmit={save} className={styles.settingsForm}><Panel className={styles.settingsPanel}>
       {tab === "general" ? <><div className={styles.sectionHeading}><span><Settings2 size={19}/></span><div><h2>Program General Settings</h2><p>Manage the internship program and application intake.</p></div></div><div className={styles.switches}><Switch label="Enable Internship Program" description="Accept applications for the configured internship program." checked={programEnabled} onChange={value => edit(setProgramEnabled, value)}/></div>
       <fieldset className={styles.compensationFieldset} aria-describedby="compensation-help compensation-availability">
         <legend>Internship type</legend>

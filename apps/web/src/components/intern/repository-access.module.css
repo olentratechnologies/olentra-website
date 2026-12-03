@@ -136,6 +136,11 @@ a.handle { color: var(--ad-link, #2465d4); font-weight: 600; }
 .confirmBody strong { font-size: .85rem; }
 .confirmBody p { margin: 0; font-size: .78rem; line-height: 1.5; color: var(--ad-muted, #5f6f86); }
 .confirmActions { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .2rem; }
+.linkAccount { grid-column: 1 / -1; display: flex; gap: .65rem; align-items: flex-start; padding: .8rem .85rem; border: 1px solid var(--ad-blue-border, #c7daf6); border-radius: .85rem; color: var(--ad-text, #101828); background: var(--ad-blue-soft, #e8effb); animation: pop .16s ease-out; }
+.linkAccount > svg { flex: none; margin-top: .1rem; color: var(--ad-link, #2465d4); }
+.linkField { display: grid; gap: .3rem; max-width: 22rem; font-size: .75rem; font-weight: 600; color: var(--ad-text, #101828); }
+.linkField input { min-width: 0; padding: .5rem .65rem; font: inherit; font-size: .85rem; font-weight: 400; color: inherit; background: var(--ad-field, #fff); border: 1px solid var(--ad-border, #adc1dd); border-radius: .5rem; }
+.linkField input:focus-visible { outline: 2px solid var(--ad-focus, #0064ed); outline-offset: 1px; }
 
 /* ---- Menus and popovers (rendered in a portal, above the dialog) ---- */
 .menu, .popover {

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { generateKeyPairSync, createVerify } from "node:crypto";
-import { createGithubAccess, MAX_REVOCATIONS_PER_RUN, ROLE_CHECK_MS } from "../../src/modules/github/github-access";
+import { createGithubAccess, githubLogin, MAX_REVOCATIONS_PER_RUN, ROLE_CHECK_MS } from "../../src/modules/github/github-access";
 import { createGithubApp, parseGithubRepo, readGithubConfig } from "../../src/modules/github/github-app";
 import { internLinks } from "../../src/modules/lifecycle/lifecycle.service";
 
@@ -73,8 +73,16 @@ function fakeDb() {
 
 // ---- A fake GitHub that records what it was asked to do. ----
 // Collaborators are "owner/repo:login", optionally "=role" (Write by default).
-function fakeGithub({ installed = ["olentra/api"], collaborators = [] as string[], ownerType = "Organization" } = {}) {
+function fakeGithub({ installed = ["olentra/api"], collaborators = [] as string[], ownerType = "Organization", accounts = ["olentra", "olentra-org"], defaults = ["olentra", "olentra-org"] } = {}) {
   const members = new Map<string, string>(collaborators.map(item => { const [who, role] = item.split("="); return [who!, role || "push"]; }));
+  /** Accounts the app is installed on. */
+  const installations = accounts.map((login, index) => ({ id: index + 1, login, key: login.toLowerCase(), type: login.includes("org") ? "Organization" : "User", repositorySelection: "all", suspended: false, settingsUrl: `https://github.com/settings/installations/${index + 1}` }));
+  /** GitHub users that can be looked up by username. */
+  const users: Record<string, { id: number; login: string; type: string }> = { "svg-adnan": { id: 193729953, login: "svg-Adnan", type: "User" }, "asha-dev": { id: 42, login: "asha-dev", type: "User" }, "olentra-org": { id: 5, login: "Olentra-Org", type: "Organization" } };
+  /** Repositories moved to an account with its own installation: the old name is no longer covered. */
+  const movedAcross: Record<string, { fullName: string; ownerType: string }> = {};
+  /** Repositories looked for in the other accounts (reads, so not in `calls`). */
+  const lookups: string[] = [];
   const invites = new Map<number, { key: string; role: string }>();
   /** Roles GitHub reports no matter what is set, like an organization member's base role. */
   const sticky = new Map<string, string>();
@@ -83,7 +91,17 @@ function fakeGithub({ installed = ["olentra/api"], collaborators = [] as string[
   let next = 100;
   const key = (owner: string, repo: string, login: string) => `${owner}/${repo}:${login.toLowerCase()}`;
   return {
-    calls, members, invites, sticky,
+    calls, members, invites, sticky, installations, users, lookups,
+    /**
+     * Transfers a repository to another account that has its own installation, as when a personal
+     * repository moves to the organization: the app no longer sees the old name at all.
+     */
+    moveAcross(from: string, to: string, type = "Organization") {
+      movedAcross[from] = { fullName: to, ownerType: type };
+      installed.splice(installed.indexOf(from), 1);
+      installed.push(to.toLowerCase());
+      for (const [k, role] of [...members]) if (k.startsWith(`${from}:`)) { members.delete(k); members.set(`${to.toLowerCase()}${k.slice(from.length)}`, role); }
+    },
     accept(owner: string, repo: string, login: string) {
       const k = key(owner, repo, login), invite = [...invites.entries()].find(([, item]) => item.key === k);
       members.set(k, invite?.[1].role || "push");
@@ -96,8 +114,17 @@ function fakeGithub({ installed = ["olentra/api"], collaborators = [] as string[
       for (const [k, role] of [...members]) if (k.startsWith(`${from}:`)) { members.delete(k); members.set(`${to.toLowerCase()}${k.slice(from.length)}`, role); }
     },
     app: {
-      config: { slug: "olentra-intern-access" } as any,
+      config: { slug: "olentra-intern-access", companyAccounts: defaults.filter(login => login !== "olentra") } as any,
       resetCache() {},
+      owner: async () => "olentra",
+      defaultAccounts: async () => new Set(defaults),
+      installations: async () => installations,
+      findMoved: async (owner: string, repo: string, candidates: { id: number; key: string }[]) => {
+        lookups.push(`${owner}/${repo}`);
+        const found = movedAcross[`${owner}/${repo}`];
+        return found && candidates.some(candidate => candidate.key === found.fullName.split("/")[0]!.toLowerCase()) ? found : null;
+      },
+      lookupUser: async (login: string) => { const user = users[login.toLowerCase()]; return user ? { ...user, name: "", avatarUrl: "", url: `https://github.com/${user.login}` } : null; },
       installed: async (owner: string, repo: string) => installed.includes(`${owner}/${repo}`),
       repository: async (owner: string, repo: string) => ({ fullName: moved[`${owner}/${repo}`] || `${owner}/${repo}`, ownerType }),
       isCollaborator: async (owner: string, repo: string, login: string) => members.has(key(owner, repo, login)),
@@ -571,4 +598,195 @@ test("extra company accounts make an organization's repositories appear in the p
   const repositories = await app.companyRepositories();
   // Both company installations are read (this fake returns the same list for each); strangers never appear.
   expect([...new Set(repositories.map(item => `${item.fullName}:${item.ownerType}`))].sort()).toEqual(["Olentra-Org/api:Organization", "olentratech/old:User"]);
+});
+
+// ---- Several GitHub accounts: a personal account and an organization, chosen from the dashboard. ----
+
+test("staff see every account the app is installed on, and only admins choose which ones are used", async () => {
+  const github = fakeGithub({ accounts: ["olentra", "olentra-org", "stranger"], defaults: ["olentra"] });
+  const { access, audits, db } = setup({ github });
+  const list = async (actor: any = manager) => ((await access.execute("github.accounts", {}, actor)) as any);
+  const first = await list();
+  expect(first.canChange).toBe(false);
+  expect(first.installUrl).toContain("/apps/olentra-intern-access/installations/new");
+  expect(first.accounts.map((row: any) => `${row.key}:${row.enabled}:${row.type}`)).toEqual(["olentra:true:User", "olentra-org:false:Organization", "stranger:false:User"]);
+  expect(first.accounts[0]).toMatchObject({ appOwner: true, byDefault: "owner", chosen: null, installed: true, rolesSupported: false });
+  expect(first.accounts[1]).toMatchObject({ appOwner: false, byDefault: null, rolesSupported: true, settingsUrl: expect.stringContaining("/installations/2") });
+
+  await expect(access.execute("github.setAccount", { account: "olentra-org", enabled: true }, manager)).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(access.execute("github.accounts", {}, intern("a1"))).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(access.execute("github.setAccount", { account: "not an account!", enabled: true }, admin)).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  await expect(access.execute("github.setAccount", { account: "olentra-org", enabled: "yes" }, admin)).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+
+  const turnedOn: any = await access.execute("github.setAccount", { account: "Olentra-Org", enabled: true }, admin);
+  expect(turnedOn).toMatchObject({ account: "olentra-org", enabled: true });
+  expect(turnedOn.accounts.find((row: any) => row.key === "olentra-org")).toMatchObject({ enabled: true, chosen: true });
+  expect(db.rows("github_accounts").get("olentra-org")).toMatchObject({ enabled: true, updatedBy: "admin1" });
+  // Even the app owner's own account can be switched off.
+  await access.execute("github.setAccount", { account: "olentra", enabled: false }, admin);
+  expect((await list(admin)).accounts.map((row: any) => `${row.key}:${row.enabled}`)).toEqual(["olentra-org:true", "olentra:false", "stranger:false"]);
+  expect((await list(admin)).canChange).toBe(true);
+  expect(audits()).toEqual(["github.accountEnabled", "github.accountDisabled"]);
+});
+
+test("an account that is switched on but doesn't have the app yet is listed with what to do", async () => {
+  const github = fakeGithub({ accounts: ["olentra"], defaults: ["olentra"] });
+  const { access } = setup({ github });
+  await access.execute("github.setAccount", { account: "olentra-org", enabled: true }, admin);
+  const { accounts } = await access.execute("github.accounts", {}, manager) as any;
+  expect(accounts.map((row: any) => `${row.key}:${row.installed}`)).toEqual(["olentra:true", "olentra-org:false"]);
+  expect(accounts[1]).toMatchObject({ enabled: true, type: null, installationId: null, settingsUrl: null });
+});
+
+test("the picker lists repositories from every account that is switched on", async () => {
+  const github = fakeGithub({ accounts: ["olentra", "olentra-org"], defaults: ["olentra"] });
+  const asked: string[][] = [];
+  github.app.companyRepositories = async (accounts: Set<string>) => { asked.push([...accounts].sort()); return []; };
+  const { access } = setup({ github });
+  const first: any = await access.execute("github.repositories", {}, manager);
+  expect(asked).toEqual([["olentra"]]);
+  expect(first.accounts.map((row: any) => `${row.key}:${row.type}`)).toEqual(["olentra:User"]);
+  await access.execute("github.setAccount", { account: "olentra-org", enabled: true }, admin);
+  // Switching an account on or off empties the cache, so the picker shows the change straight away.
+  const second: any = await access.execute("github.repositories", {}, manager);
+  expect(asked).toEqual([["olentra"], ["olentra", "olentra-org"]]);
+  expect(second.accounts.map((row: any) => `${row.key}:${row.type}`)).toEqual(["olentra:User", "olentra-org:Organization"]);
+});
+
+test("repositories in an account that is switched off are left alone until it's back", async () => {
+  const { access, github, connect, project, db } = setup();
+  await connect("a1", "asha-dev", 42);
+  await access.reconcile();
+  expect(github.calls).toEqual(["invite olentra/api asha-dev push"]);
+  await access.execute("github.setAccount", { account: "olentra", enabled: false }, admin);
+  await access.reconcile();
+  // Nothing is cancelled or removed: the invite and its record stay as they are.
+  expect(github.calls).toEqual(["invite olentra/api asha-dev push"]);
+  expect([...db.rows("github_grants").keys()]).toEqual(["olentra/api#a1"]);
+  expect(project().links[0].github).toEqual({ installed: false, accountOff: true });
+  await access.execute("github.setAccount", { account: "olentra", enabled: true }, admin);
+  await access.reconcile();
+  expect(project().links[0].github).toEqual({ installed: true, ownerType: "Organization" });
+  expect(github.calls).toEqual(["invite olentra/api asha-dev push"]);
+});
+
+test("a repository moved to an account with its own installation is found there and stays managed", async () => {
+  const { access, github, connect, project, db, audits } = setup();
+  await connect("a1", "asha-dev", 42);
+  await access.reconcile();
+  github.accept("olentra", "api", "asha-dev");
+  await access.reconcile();
+  const calls = github.calls.length;
+
+  github.moveAcross("olentra/api", "Olentra-Org/api");
+  expect(await access.reconcile()).toMatchObject({ moved: 1 });
+  expect(github.lookups).toEqual(["olentra/api"]);
+  expect(project().links[0].url).toBe("https://github.com/Olentra-Org/api");
+  expect(project().links[0].github).toEqual({ installed: true, ownerType: "Organization" });
+  expect([...db.rows("github_grants").keys()]).toEqual(["olentra-org/api#a1"]);
+  expect(project().links[0].access.a1).toMatchObject({ status: "granted" });
+  expect(github.calls.slice(calls)).toEqual([]);
+  expect(audits()).toContain("github.repositoryMoved");
+});
+
+test("a moved repository is only looked for in accounts that are switched on, and not on every run", async () => {
+  const github = fakeGithub({ accounts: ["olentra", "olentra-org"], defaults: ["olentra"] });
+  const { access, connect, project } = setup({ github });
+  await connect("a1", "asha-dev", 42);
+  await access.reconcile();
+  github.moveAcross("olentra/api", "Olentra-Org/api");
+  await access.reconcile();
+  // The organization isn't used yet, so the move can't be confirmed there.
+  expect(project().links[0].url).toBe("https://github.com/Olentra/API");
+  expect(project().links[0].github).toEqual({ installed: false });
+  expect(github.lookups).toEqual([]);
+  await access.execute("github.setAccount", { account: "olentra-org", enabled: true }, admin);
+  expect(await access.reconcile()).toMatchObject({ moved: 1 });
+  expect(project().links[0].url).toBe("https://github.com/Olentra-Org/api");
+
+  // A repository that isn't anywhere the app can see is looked for again only after a while.
+  const other = setup({ github: fakeGithub(), repoUrl: "https://github.com/olentra/gone" });
+  await other.access.reconcile();
+  await other.access.reconcile();
+  expect(other.github.lookups).toEqual(["olentra/gone"]);
+  other.advance(31 * 60_000);
+  await other.access.reconcile();
+  expect(other.github.lookups).toEqual(["olentra/gone", "olentra/gone"]);
+});
+
+test("an admin can link an intern's GitHub username, and the sync then invites them", async () => {
+  const { access, github, project, db, audits } = setup();
+  const link = (login: string, applicationId = "a1", actor: any = admin) => access.execute("github.linkAccount", { applicationId, login }, actor);
+  await expect(link("svg-Adnan", "a1", manager)).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(link("not a name!")).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  await expect(link("nobody-here")).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(link("olentra-org")).rejects.toMatchObject({ code: "INVALID_REQUEST", message: expect.stringContaining("organization") });
+  await expect(link("svg-Adnan", "missing")).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+  expect(await link("https://github.com/svg-Adnan")).toMatchObject({ login: "svg-Adnan", affectedApplications: ["a1"] });
+  expect(db.rows("applications").get("a1").githubAccount).toEqual({ id: 193729953, login: "svg-Adnan", connectedOn: "2026-11-24T10:00:00.000Z", linkedByStaff: true });
+  expect([...db.rows("staff_audit").values()].find((row: any) => row.action === "github.accountLinked")).toMatchObject({ actorId: "admin1", detail: { applicationId: "a1", login: "svg-Adnan" } });
+  expect(db.rows("applications").get("a1").github).toBe("https://github.com/svg-Adnan");
+  await expect(link("@svg-adnan", "a2")).rejects.toMatchObject({ code: "CONFLICT" });
+
+  await access.reconcile();
+  expect(github.calls).toEqual(["invite olentra/api svg-Adnan push"]);
+  expect(project().links[0].access.a1).toMatchObject({ status: "invited", login: "svg-Adnan" });
+
+  expect(await access.execute("github.unlinkAccount", { applicationId: "a1" }, admin)).toMatchObject({ unlinked: true });
+  expect(db.rows("applications").get("a1").githubAccount).toBeUndefined();
+  await expect(access.execute("github.unlinkAccount", { applicationId: "a1" }, admin)).rejects.toMatchObject({ code: "CONFLICT" });
+  await expect(access.execute("github.unlinkAccount", { applicationId: "a1" }, manager)).rejects.toMatchObject({ code: "FORBIDDEN" });
+  expect(audits()).toEqual(["github.accountLinked", "github.invited", "github.accountUnlinked"]);
+  // Unlinking works like the intern disconnecting: the open invite is withdrawn on the next run.
+  await access.reconcile();
+  expect(github.calls).toEqual(["invite olentra/api svg-Adnan push", "cancel olentra/api 100"]);
+});
+
+test("GitHub usernames are read from a username, an @handle or a profile link", () => {
+  expect(githubLogin("svg-Adnan")).toBe("svg-Adnan");
+  expect(githubLogin(" @svg-Adnan ")).toBe("svg-Adnan");
+  expect(githubLogin("https://github.com/svg-Adnan/")).toBe("svg-Adnan");
+  expect(githubLogin("github.com/svg-Adnan?tab=repositories")).toBe("svg-Adnan");
+  for (const bad of ["", "-start", "end-", "two--hyphens", "a".repeat(40), "https://github.com/a/b", "https://gitlab.com/svg", 42]) expect(githubLogin(bad)).toBe("");
+});
+
+test("the GitHub client lists installations, finds moved repositories and looks up users", async () => {
+  const { privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const seen: string[] = [];
+  const fetcher = async (url: string, init: RequestInit = {}) => {
+    seen.push(`${url.replace("https://api.github.com", "")} ${(init.headers as any)?.Authorization || ""}`);
+    if (url.includes("/app/installations?")) return Response.json([
+      { id: 1, account: { login: "olentratech", type: "User" }, target_type: "User", repository_selection: "all" },
+      { id: 2, account: { login: "Olentra-Org", type: "Organization" }, target_type: "Organization", repository_selection: "selected", suspended_at: null },
+      { id: 3, account: { login: "paused-org", type: "Organization" }, target_type: "Organization", repository_selection: "all", suspended_at: "2026-01-01T00:00:00Z" },
+    ]);
+    const token = /\/app\/installations\/(\d+)\/access_tokens$/.exec(url);
+    if (token) return Response.json({ token: `t${token[1]}`, expires_at: "2099-01-01T00:00:00Z" }, { status: 201 });
+    // GitHub follows the old name for the installation that can see the repository now.
+    if (url.endsWith("/repos/olentratech/web")) return String((init.headers as any)?.Authorization) === "Bearer t2"
+      ? Response.json({ full_name: "Olentra-Org/web", owner: { login: "Olentra-Org", type: "Organization" } })
+      : new Response(null, { status: 404 });
+    if (url.endsWith("/repos/olentratech/same")) return Response.json({ full_name: "olentratech/same", owner: { login: "olentratech", type: "User" } });
+    if (url.endsWith("/users/svg-Adnan")) return Response.json({ id: 193729953, login: "svg-Adnan", type: "User", name: "Adnan", avatar_url: "https://avatars/x", html_url: "https://github.com/svg-Adnan" });
+    if (url.includes("/users/")) return new Response(null, { status: 404 });
+    throw new Error(`unexpected ${url}`);
+  };
+  const app = createGithubApp({ appId: "1", slug: "s", clientId: "c", clientSecret: "x", privateKey: privateKey.export({ type: "pkcs1", format: "pem" }).toString(), callbackUrl: "https://site/cb" }, fetcher as any);
+  const installs = await app.installations();
+  expect(installs.map(item => `${item.key}:${item.type}:${item.repositorySelection}:${item.suspended}`)).toEqual(["olentratech:User:all:false", "olentra-org:Organization:selected:false", "paused-org:Organization:all:true"]);
+  expect(installs[0]!.settingsUrl).toBe("https://github.com/settings/installations/1");
+  expect(installs[1]!.settingsUrl).toBe("https://github.com/organizations/Olentra-Org/settings/installations/2");
+  await app.installations();
+  expect(seen.filter(line => line.includes("/app/installations?"))).toHaveLength(1);
+
+  const candidates = installs.filter(item => !item.suspended);
+  expect(await app.findMoved("olentratech", "web", candidates)).toEqual({ fullName: "Olentra-Org/web", ownerType: "Organization" });
+  // The new home is now known, so later calls for it don't ask GitHub for the installation again.
+  expect(await app.installed("olentra-org", "web")).toBe(true);
+  expect(await app.findMoved("olentratech", "same", candidates)).toBeNull();
+  expect(await app.findMoved("olentratech", "web", [candidates[0]!])).toBeNull();
+
+  expect(await app.lookupUser("svg-Adnan")).toEqual({ id: 193729953, login: "svg-Adnan", type: "User", name: "Adnan", avatarUrl: "https://avatars/x", url: "https://github.com/svg-Adnan" });
+  expect(await app.lookupUser("nobody")).toBeNull();
 });

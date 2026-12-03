@@ -374,6 +374,13 @@ test("access levels need project management; history needs project read access",
   // Taking over hand-added GitHub access is admin-only.
   expect(() => authorizeStaff("github.adopt", {}, manager)).toThrow();
   expect(() => authorizeStaff("github.adopt", {}, admin)).not.toThrow();
+  // Project managers can see which GitHub accounts are used; only admins change them or link an intern's account.
+  expect(() => authorizeStaff("github.accounts", {}, manager)).not.toThrow();
+  expect(() => authorizeStaff("github.accounts", {}, reader)).toThrow();
+  for (const method of ["github.setAccount", "github.linkAccount", "github.unlinkAccount"]) {
+    expect(() => authorizeStaff(method, {}, manager)).toThrow();
+    expect(() => authorizeStaff(method, {}, admin)).not.toThrow();
+  }
 });
 
 test("interns who leave a project lose their per-intern access settings", () => {

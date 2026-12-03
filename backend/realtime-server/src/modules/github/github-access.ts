@@ -5,7 +5,7 @@ import { id } from "../../shared/ids";
 import type { Principal } from "../../shared/principal";
 import type { InternshipRow } from "../../infrastructure/database/collections";
 import { can, isAdmin } from "../access/policy";
-import { GithubError, parseGithubRepo, type GithubApp } from "./github-app";
+import { GithubError, parseGithubRepo, type GithubApp, type GithubInstallation } from "./github-app";
 import { civilToday } from "../programs/schedule.mjs";
 import { DEFAULT_ROLE, effectiveAccess, roleOf, roleRank } from "./repository-roles.mjs";
 
@@ -18,7 +18,20 @@ export const MAX_REVOCATIONS_PER_RUN = 20;
 export const ROLE_CHECK_MS = 30 * 60_000;
 /** A role changed on GitHub by hand is put back at most this often, so the sync never fights a setting it can't change. */
 export const ROLE_ENFORCE_MS = 24 * 3600_000;
+/** A repository the app can't see is looked for in the other accounts at most this often. */
+export const MOVE_CHECK_MS = 30 * 60_000;
 const STATE_TTL_MS = 10 * 60_000;
+/** A GitHub username: letters, digits and single hyphens, not at either end, at most 39 characters. */
+const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
+
+/** "svg-Adnan", "@svg-Adnan" or "https://github.com/svg-Adnan" → "svg-Adnan"; "" when it isn't a username. */
+export function githubLogin(value: unknown) {
+  let text = typeof value === "string" ? value.trim() : "";
+  const url = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([^/?#]+)\/?(?:[?#].*)?$/i.exec(text);
+  if (url) text = url[1]!;
+  text = text.replace(/^@/, "");
+  return GITHUB_LOGIN.test(text) ? text : "";
+}
 
 type Desired = { key: string; owner: string; repo: string; applicationId: string; login: string; githubUserId: number; role: string };
 type Logger = { warn: (message: string, fields?: Record<string, unknown>) => void; error: (message: string, fields?: Record<string, unknown>) => void };
@@ -26,6 +39,7 @@ type Logger = { warn: (message: string, fields?: Record<string, unknown>) => voi
 type OffReason = { reason: string; deliberate: boolean };
 
 const errorText = (error: unknown) => String((error as Error)?.message || error).slice(0, 300);
+const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
 
 /**
  * Keeps GitHub repository access in line with project teams. Each run compares
@@ -42,8 +56,12 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
 }) {
   const applications = collection("applications"), projects = collection("projects"), interns = collection("interns");
   const grants = collection("github_grants"), states = collection("github_states"), notifications = collection("notifications"), audit = collection("staff_audit");
-  const methods = new Set(["github.connectUrl", "github.connect", "github.disconnect", "github.resend", "github.repositories", "github.adopt"]);
-  let repositoryCache: { at: number; items: unknown[] } | null = null;
+  /** Which GitHub accounts the dashboard uses, as chosen by an admin: { _id: lower-case login, enabled }. */
+  const accountChoices = collection("github_accounts");
+  const methods = new Set(["github.connectUrl", "github.connect", "github.disconnect", "github.resend", "github.repositories", "github.adopt", "github.accounts", "github.setAccount", "github.linkAccount", "github.unlinkAccount"]);
+  let repositoryCache: { at: number; items: unknown[]; accounts: unknown[] } | null = null;
+  /** Repositories recently looked for in the other accounts and not found there: key → retry after. */
+  const notMoved = new Map<string, number>();
 
   async function initialize() {
     await Promise.all([
@@ -66,6 +84,43 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
   async function record(action: string, repository: string, detail: Row, actor?: Principal | null) {
     await audit.insertOne({ _id: id("AUD"), action, actorId: actor?.id || "github", actorName: actor?.name || "GitHub sync", targetId: repository, detail, createdAt: new Date(now()) } as any);
   }
+  function requireGithubForStaff() {
+    if (!github) throw new DomainError("SERVICE_UNAVAILABLE", "GitHub isn't connected on this server yet.");
+    return github;
+  }
+
+  /**
+   * The GitHub accounts whose repositories the dashboard manages: the app owner and
+   * GITHUB_COMPANY_ACCOUNTS unless an admin turned them off, plus every account an admin turned on.
+   */
+  async function enabledAccounts(app: GithubApp) {
+    const [defaults, rows] = await Promise.all([app.defaultAccounts(), accountChoices.find({}).toArray()]);
+    const choice = new Map(rows.map(row => [String(row._id), row.enabled === true]));
+    const enabled = new Set<string>();
+    for (const login of defaults) if (choice.get(login) !== false) enabled.add(login);
+    for (const [login, on] of choice) if (on) enabled.add(login);
+    return { enabled, defaults, choice };
+  }
+
+  /** Every account the app is installed on, plus accounts that are switched on but still need the app. */
+  async function accountList(app: GithubApp) {
+    const [{ enabled, defaults, choice }, installs, appOwner] = await Promise.all([enabledAccounts(app), app.installations(), app.owner()]);
+    const fromEnv = new Set((app.config.companyAccounts || []).map(login => login.toLowerCase()));
+    const describe = (key: string) => ({
+      enabled: enabled.has(key),
+      appOwner: key === appOwner,
+      /** Why it's on unless an admin says otherwise. */
+      byDefault: defaults.has(key) ? (key === appOwner ? "owner" : fromEnv.has(key) ? "env" : null) : null,
+      chosen: choice.has(key) ? choice.get(key)! : null,
+    });
+    const rows: Row[] = installs.map(item => ({ login: item.login, key: item.key, type: item.type, installed: true, installationId: item.id, repositorySelection: item.repositorySelection, suspended: item.suspended, settingsUrl: item.settingsUrl, rolesSupported: item.type === "Organization", ...describe(item.key) }));
+    for (const key of new Set([...enabled, ...defaults])) {
+      if (!installs.some(item => item.key === key)) rows.push({ login: key, key, type: null, installed: false, installationId: null, repositorySelection: null, suspended: false, settingsUrl: null, rolesSupported: null, ...describe(key) });
+    }
+    const rank = (row: Row) => (row.enabled ? 0 : 2) + (row.installed ? 0 : 1);
+    return rows.sort((a, b) => rank(a) - rank(b) || Number(b.appOwner) - Number(a.appOwner) || String(a.key).localeCompare(String(b.key)));
+  }
+  const installUrlOf = (app: GithubApp) => `https://github.com/apps/${app.config.slug}/installations/new`;
 
   async function execute(method: string, p: Record<string, any>, actor: Principal | null) {
     if (method === "github.connectUrl") {
@@ -102,13 +157,82 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
       const app = github;
       // A short cache keeps the picker fast; "refresh" picks up a repository created a moment ago.
       if (p.refresh === true || !repositoryCache || now() - repositoryCache.at > 60_000) {
-        try { repositoryCache = { at: now(), items: await app.companyRepositories() }; }
-        catch (error) {
+        if (p.refresh === true) app.resetCache();
+        try {
+          const { enabled } = await enabledAccounts(app);
+          const items = await app.companyRepositories(enabled);
+          const installs = await app.installations();
+          const accounts = installs.filter(item => enabled.has(item.key) && !item.suspended).map(item => ({ login: item.login, key: item.key, type: item.type, repositorySelection: item.repositorySelection, settingsUrl: item.settingsUrl }));
+          repositoryCache = { at: now(), items, accounts };
+        } catch (error) {
           logger.warn("Listing GitHub repositories failed", { error: String(error) });
           throw new DomainError("SERVICE_UNAVAILABLE", "GitHub repositories couldn't be loaded. Try again, or paste the repository link instead.");
         }
       }
-      return { repositories: repositoryCache.items, installUrl: `https://github.com/apps/${app.config.slug}/installations/new` };
+      return { repositories: repositoryCache.items, accounts: repositoryCache.accounts, installUrl: installUrlOf(app) };
+    }
+    if (method === "github.accounts") {
+      if (!can(actor, "projects.manage")) throw new DomainError("FORBIDDEN", "Your internship staff role does not allow this action.");
+      const app = requireGithubForStaff();
+      if (p.refresh === true) app.resetCache();
+      try { return { accounts: await accountList(app), installUrl: installUrlOf(app), canChange: isAdmin(actor) }; }
+      catch (error) {
+        logger.warn("Listing GitHub accounts failed", { error: String(error) });
+        throw new DomainError("SERVICE_UNAVAILABLE", "GitHub accounts couldn't be loaded. Try again in a minute.");
+      }
+    }
+    if (method === "github.setAccount") {
+      if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Only an internship admin can choose which GitHub accounts are used.");
+      const app = requireGithubForStaff();
+      const key = githubLogin(p.account).toLowerCase();
+      if (!key) throw new DomainError("INVALID_REQUEST", "Choose a GitHub account.");
+      if (typeof p.enabled !== "boolean") throw new DomainError("INVALID_REQUEST", "Choose whether to use this account.");
+      await accountChoices.updateOne({ _id: key }, { $set: { enabled: p.enabled, updatedAt: new Date(now()), updatedBy: actor!.id, updatedByName: actor!.name || "" } }, { upsert: true });
+      // The picker and the "moved?" lookups start again with the new set of accounts.
+      repositoryCache = null;
+      notMoved.clear();
+      await record(p.enabled ? "github.accountEnabled" : "github.accountDisabled", key, { account: key }, actor);
+      let accounts: Row[] | null = null;
+      try { accounts = await accountList(app); } catch (error) { logger.warn("Listing GitHub accounts failed", { error: String(error) }); }
+      return { account: key, enabled: p.enabled, accounts };
+    }
+    if (method === "github.linkAccount") {
+      if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Only an internship admin can link an intern’s GitHub account.");
+      const app = requireGithubForStaff();
+      const applicationId = text(p.applicationId), login = githubLogin(p.login);
+      if (!login) throw new DomainError("INVALID_REQUEST", "Enter the intern’s GitHub username, for example octocat.");
+      const application = await applications.findOne({ _id: applicationId }, { projection: { githubAccount: 1, github: 1 } });
+      if (!application) throw new DomainError("NOT_FOUND", "This intern wasn’t found.");
+      let user: Awaited<ReturnType<GithubApp["lookupUser"]>>;
+      try { user = await app.lookupUser(login); }
+      catch (error) {
+        logger.warn("Looking up a GitHub account failed", { login, error: String(error) });
+        throw new DomainError("SERVICE_UNAVAILABLE", "GitHub couldn’t be reached. Try again in a minute.");
+      }
+      if (!user) throw new DomainError("NOT_FOUND", `There’s no GitHub account called @${login}. Check the spelling.`);
+      if (user.type !== "User") throw new DomainError("INVALID_REQUEST", `@${user.login} is an organization. Link the intern’s own GitHub account.`);
+      const taken = await applications.findOne({ "githubAccount.id": user.id, _id: { $ne: applicationId } }, { projection: { _id: 1 } });
+      if (taken) throw new DomainError("CONFLICT", "This GitHub account is already connected to another intern.");
+      // Interns see this record, so who linked it stays in the staff audit log, not here.
+      const set: Row = { githubAccount: { id: user.id, login: user.login, connectedOn: new Date(now()).toISOString(), linkedByStaff: true } };
+      if (!application.github) set.github = `https://github.com/${user.login}`;
+      try { await applications.updateOne({ _id: applicationId }, { $set: set }); }
+      catch (error: any) {
+        if (error?.code === 11000) throw new DomainError("CONFLICT", "This GitHub account is already connected to another intern.");
+        throw error;
+      }
+      await record("github.accountLinked", `@${user.login}`, { applicationId, login: user.login, previous: application.githubAccount?.login || null }, actor);
+      return { login: user.login, name: user.name, avatarUrl: user.avatarUrl, url: user.url, affectedApplications: [applicationId] };
+    }
+    if (method === "github.unlinkAccount") {
+      if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Only an internship admin can unlink an intern’s GitHub account.");
+      const applicationId = text(p.applicationId);
+      const application = await applications.findOne({ _id: applicationId }, { projection: { githubAccount: 1 } });
+      if (!application) throw new DomainError("NOT_FOUND", "This intern wasn’t found.");
+      if (!application.githubAccount?.login) throw new DomainError("CONFLICT", "This intern has no GitHub account linked.");
+      await applications.updateOne({ _id: applicationId }, { $unset: { githubAccount: "" } });
+      await record("github.accountUnlinked", `@${application.githubAccount.login}`, { applicationId, login: application.githubAccount.login }, actor);
+      return { unlinked: true, affectedApplications: [applicationId] };
     }
     if (method === "github.resend") {
       if (!can(actor, "projects.manage")) throw new DomainError("FORBIDDEN", "Your internship staff role does not allow this action.");
@@ -127,7 +251,6 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
     if (method === "github.adopt") {
       if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Only an internship admin can manage access that was added by hand on GitHub.");
       requireGithub();
-      const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
       const applicationId = text(p.applicationId), projectId = text(p.projectId), linkId = text(p.linkId);
       const project = await projects.findOne({ _id: projectId, team: applicationId }, { projection: { links: 1 } });
       if (!project) throw new DomainError("NOT_FOUND", "This intern isn't on the project team.");
@@ -156,15 +279,31 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
     const notices: Row[] = [];
     const notify = (applicationId: string, title: string, body: string) => notices.push({ _id: `NTF-${randomBytes(9).toString("hex")}`, recipientRole: "intern", applicationId, title, body, href: "/intern/portal/projects", createdOn: new Date(now()).toISOString() });
 
+    // Repositories in accounts the dashboard doesn't use are treated like ones without the app:
+    // nothing is invited, changed or removed there, and their records wait until the account is back.
+    const { enabled } = await enabledAccounts(app);
     const installed = new Map<string, boolean>();
     async function isInstalled(owner: string, repo: string) {
       const key = `${owner}/${repo}`;
-      if (!installed.has(key)) installed.set(key, await app.installed(owner, repo).catch(error => { logger.warn("GitHub installation check failed", { repo: key, error: String(error) }); return false; }));
+      if (!installed.has(key)) installed.set(key, enabled.has(owner) && await app.installed(owner, repo).catch(error => { logger.warn("GitHub installation check failed", { repo: key, error: String(error) }); return false; }));
       return installed.get(key)!;
+    }
+    let installs: Promise<GithubInstallation[]> | null = null;
+    const installations = () => installs ??= app.installations().catch(error => { logger.warn("Listing GitHub App installations failed", { error: String(error) }); return [] as GithubInstallation[]; });
+    /** The app is installed on this account but an admin turned the account off. */
+    const accountOff = async (owner: string) => !enabled.has(owner) && (await installations()).some(item => item.key === owner);
+    /** For a repository the app can't see: has it moved into another account the dashboard uses? */
+    async function movedElsewhere(owner: string, repo: string) {
+      const key = `${owner}/${repo}`;
+      if ((notMoved.get(key) || 0) > now()) return null;
+      const candidates = (await installations()).filter(item => !item.suspended && enabled.has(item.key) && item.key !== owner);
+      const found = candidates.length ? await app.findMoved(owner, repo, candidates).catch(error => { logger.warn("Looking for a moved GitHub repository failed", { repo: key, error: String(error) }); return null; }) : null;
+      if (!found) notMoved.set(key, now() + MOVE_CHECK_MS);
+      return found;
     }
 
     const projectRows = await projects.find({ "links.kind": "repository" }, { projection: { team: 1, links: 1, name: 1 } }).toArray();
-    const ownerTypes = await followMoves(projectRows, isInstalled, installed, stats);
+    const ownerTypes = await followMoves(projectRows, isInstalled, installed, stats, movedElsewhere, enabled);
 
     const memberIds = [...new Set(projectRows.flatMap(project => project.team || []))];
     const [activeRows, accountRows, grantRows] = await Promise.all([
@@ -337,7 +476,7 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
       await save();
     }
 
-    await syncProjects(projectRows, desired, accounts, isInstalled, ownerTypes);
+    await syncProjects(projectRows, desired, accounts, isInstalled, ownerTypes, accountOff);
     for (const want of newlyGranted) notify(want.applicationId, "Repository access granted", `You now have ${roleOf(want.role).label} access to ${want.owner}/${want.repo} on GitHub.`);
     if (notices.length) await notifications.insertMany(notices as any);
     if (stats.errors) logger.warn("GitHub access run finished with errors", stats);
@@ -349,7 +488,7 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
    * were transferred or renamed: their links get the new address and their grants move
    * with them, so interns stay managed instead of looking like people added by hand.
    */
-  async function followMoves(projectRows: Row[], isInstalled: (owner: string, repo: string) => Promise<boolean>, installed: Map<string, boolean>, stats: { moved: number }) {
+  async function followMoves(projectRows: Row[], isInstalled: (owner: string, repo: string) => Promise<boolean>, installed: Map<string, boolean>, stats: { moved: number }, movedElsewhere: (owner: string, repo: string) => Promise<{ fullName: string; ownerType: string } | null>, enabled: Set<string>) {
     const ownerTypes = new Map<string, string>();
     const repositories = new Map<string, { owner: string; repo: string }>();
     for (const project of projectRows) for (const link of project.links || []) {
@@ -357,16 +496,21 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
       if (repo) repositories.set(`${repo.owner}/${repo.repo}`, repo);
     }
     for (const [key, { owner, repo }] of repositories) {
-      if (!await isInstalled(owner, repo)) continue;
-      let details: { fullName: string; ownerType: string };
-      try { details = await github!.repository(owner, repo); }
-      catch (error) { logger.warn("Reading a GitHub repository failed", { repo: key, error: String(error) }); continue; }
+      let details: { fullName: string; ownerType: string } | null;
+      if (await isInstalled(owner, repo)) {
+        try { details = await github!.repository(owner, repo); }
+        catch (error) { logger.warn("Reading a GitHub repository failed", { repo: key, error: String(error) }); continue; }
+      } else {
+        // Moved to an account with its own installation (a personal repository transferred to the organization).
+        details = await movedElsewhere(owner, repo);
+        if (!details) continue;
+      }
       const moved = parseGithubRepo(`https://github.com/${details.fullName}`);
       if (!moved) continue;
       const next = `${moved.owner}/${moved.repo}`;
       ownerTypes.set(next, details.ownerType);
       if (next === key) continue;
-      installed.set(next, true);
+      installed.set(next, enabled.has(moved.owner) && await github!.installed(moved.owner, moved.repo).catch(() => false));
       stats.moved++;
       for (const project of projectRows) {
         const set: Row = {}, arrayFilters: Row[] = [];
@@ -393,7 +537,7 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
   }
 
   /** Mirrors GitHub state into each repository link so the portal and dashboard show it. Writes only on change. */
-  async function syncProjects(projectRows: Row[], desired: Map<string, Desired>, accounts: Map<string, Row>, isInstalled: (owner: string, repo: string) => Promise<boolean>, ownerTypes: Map<string, string>) {
+  async function syncProjects(projectRows: Row[], desired: Map<string, Desired>, accounts: Map<string, Row>, isInstalled: (owner: string, repo: string) => Promise<boolean>, ownerTypes: Map<string, string>, accountOff: (owner: string) => Promise<boolean>) {
     const latest = new Map((await grants.find({}).toArray()).map(row => [row._id, row]));
     for (const project of projectRows) {
       // Links are addressed by id, not position, so a link edited meanwhile is never confused with another.
@@ -405,8 +549,9 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
         if (!repo) continue;
         const appInstalled = await isInstalled(repo.owner, repo.repo);
         const ownerType = appInstalled ? ownerTypes.get(`${repo.owner}/${repo.repo}`) ?? link.github?.ownerType : undefined;
+        const off = !appInstalled && await accountOff(repo.owner);
         const before = Object.keys(set).length;
-        if (link.github?.installed !== appInstalled || (link.github?.ownerType ?? null) !== (ownerType ?? null)) set[`${target}.github`] = { installed: appInstalled, ...(ownerType ? { ownerType } : {}) };
+        if (link.github?.installed !== appInstalled || (link.github?.ownerType ?? null) !== (ownerType ?? null) || Boolean(link.github?.accountOff) !== off) set[`${target}.github`] = { installed: appInstalled, ...(ownerType ? { ownerType } : {}), ...(off ? { accountOff: true } : {}) };
         for (const applicationId of project.team || []) {
           const key = grantKey(repo.owner, repo.repo, applicationId), grant = latest.get(key), account = accounts.get(applicationId);
           const previous = link.access?.[applicationId];

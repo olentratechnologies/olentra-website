@@ -46,7 +46,7 @@ export function GithubConnectionPanel() {
           <div className={styles.accountText}>
             <strong>GitHub</strong>
             <p>{account
-              ? <>Connected as <strong>@{account.login}</strong>. Invites to your project repositories go to this account.</>
+              ? <>Connected as <strong>@{account.login}</strong>{account.linkedByStaff ? ", linked for you by the Olentra team" : ""}. Invites to your project repositories go to this account.{account.linkedByStaff ? " If it isn’t yours, disconnect it and connect your own." : ""}</>
               : repository.stage === "connect"
                 ? <>{repository.project.name} uses a GitHub repository. Connect your account to get invited automatically.</>
                 : "Used to give you access to your project repositories. Connect it once for your whole internship."}</p>

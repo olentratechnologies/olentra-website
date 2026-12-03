@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { BookOpen, Building2, CalendarClock, Check, Clock, ExternalLink, Github, Link2, Lock, Mail, Palette, Pause, Pencil, Plus, RefreshCw, Server, ShieldAlert, SquareKanban, Trash2, Users } from "lucide-react";
+import { BookOpen, Building2, CalendarClock, Check, Clock, ExternalLink, Github, Link2, Lock, Mail, Palette, Pause, Pencil, Plus, RefreshCw, Server, ShieldAlert, SquareKanban, Trash2, UserRound, Users } from "lucide-react";
 import { useInternship } from "./InternshipProvider";
 import { RepositoryAccessPanel } from "./RepositoryAccessPanel";
 import { GITHUB_RETURN_KEY, repositoryAccess, safeReturnPath } from "@/lib/intern/repository-access.mjs";
@@ -326,25 +326,44 @@ const timeAgo = value => {
   return days < 1 ? "updated today" : days < 30 ? `updated ${days}d ago` : `updated ${new Date(value).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}`;
 };
 
-/** Searchable list of the company's GitHub repositories. Choosing one pre-fills the link form. */
+/** Searchable list of the company's GitHub repositories, from every account in use. Choosing one pre-fills the link form. */
 export function RepositoryPicker({ existing, onChoose, onCancel, fetchRepositories }) {
-  const { commands } = useInternship();
+  const { commands, account } = useInternship();
+  const isAdmin = account?.role === "company" && account?.staffRole === "admin";
   const fetcher = fetchRepositories || commands.githubRepositories;
-  const [state, setState] = useState({ loading: true, error: "", items: [] });
+  const [state, setState] = useState({ loading: true, error: "", items: [], accounts: [] });
   const [search, setSearch] = useState("");
+  const [owner, setOwner] = useState("all");
   const load = useCallback(async refresh => {
     setState(current => ({ ...current, loading: true, error: "" }));
     const result = await fetcher(refresh);
-    setState(result.ok ? { loading: false, error: "", items: result.data.repositories || [] } : { loading: false, error: result.error || "GitHub repositories couldn't be loaded.", items: [] });
+    setState(result.ok ? { loading: false, error: "", items: result.data.repositories || [], accounts: result.data.accounts || [] } : { loading: false, error: result.error || "GitHub repositories couldn't be loaded.", items: [], accounts: [] });
   }, [fetcher]);
   useEffect(() => { void load(false); }, [load]);
   const term = search.trim().toLowerCase();
-  const items = state.items.filter(repo => !repo.archived && (!term || `${repo.name} ${repo.description}`.toLowerCase().includes(term)));
+  const ownerOf = repo => String(repo.owner || repo.fullName?.split("/")[0] || "").toLowerCase();
+  const live = state.items.filter(repo => !repo.archived);
+  // One chip per account in use; accounts with repositories but no listing (older servers) still get one.
+  const accounts = [...state.accounts];
+  for (const repo of live) if (!accounts.some(item => item.key === ownerOf(repo))) accounts.push({ key: ownerOf(repo), login: repo.owner, type: repo.ownerType });
+  const several = accounts.length > 1;
+  const shownOwner = several && accounts.some(item => item.key === owner) ? owner : "all";
+  const items = live.filter(repo => (shownOwner === "all" || ownerOf(repo) === shownOwner) && (!term || `${repo.fullName || repo.name} ${repo.description}`.toLowerCase().includes(term)));
   return <div className={styles.repoPicker}>
     <div className={styles.repoPickerHeader}>
       <strong>Choose a repository</strong>
       <button type="button" className={styles.ghost} disabled={state.loading} onClick={() => load(true)}><RefreshCw size={12} aria-hidden="true" /> Refresh</button>
     </div>
+    {several && <div className={styles.repoAccounts} role="group" aria-label="GitHub account">
+      <button type="button" aria-pressed={shownOwner === "all"} aria-label={`All accounts, ${live.length} ${live.length === 1 ? "repository" : "repositories"}`} onClick={() => setOwner("all")}>All accounts <span aria-hidden="true">{live.length}</span></button>
+      {accounts.map(item => {
+        const Icon = item.type === "Organization" ? Building2 : UserRound;
+        const count = live.filter(repo => ownerOf(repo) === item.key).length;
+        return <button key={item.key} type="button" aria-pressed={shownOwner === item.key} aria-label={`${item.login}, ${item.type === "Organization" ? "organization, every access level" : "personal account, Write only"}, ${count} ${count === 1 ? "repository" : "repositories"}`} title={item.type === "Organization" ? "Organization: every access level" : "Personal account: GitHub gives collaborators Write only"} onClick={() => setOwner(item.key)}>
+          <Icon size={12} aria-hidden="true" /> {item.login} <span aria-hidden="true">{count}</span>
+        </button>;
+      })}
+    </div>}
     <label className={styles.field}><span className={styles.srOnly}>Search repositories</span>
       <input type="search" value={search} autoFocus placeholder="Search your GitHub repositories…" onChange={event => setSearch(event.target.value)} />
     </label>
@@ -355,13 +374,16 @@ export function RepositoryPicker({ existing, onChoose, onCancel, fetchRepositori
           const added = existing.some(link => sameRepo(link.url, repo.url));
           return <li key={repo.fullName}>
             <button type="button" disabled={added} onClick={() => onChoose(repo)}>
-              <span className={styles.repoTitle}><Github size={14} aria-hidden="true" /> <strong>{repo.name}</strong><span className={styles.badge} data-tone="muted">{repo.private ? "Private" : "Public"}</span>{repo.ownerType && <span className={styles.badge} data-tone={repo.ownerType === "Organization" ? "blue" : "muted"} title={repo.ownerType === "Organization" ? "All access levels available" : "GitHub gives collaborators Write only"}>{repo.ownerType === "Organization" ? "Organization" : "Personal account"}</span>}{added && <span className={styles.badge} data-tone="green"><Check size={11} aria-hidden="true" /> Already added</span>}</span>
+              <span className={styles.repoTitle}><Github size={14} aria-hidden="true" /> <strong>{several && <span className={styles.repoOwner}>{repo.owner}/</span>}{repo.name}</strong><span className={styles.badge} data-tone="muted">{repo.private ? "Private" : "Public"}</span>{repo.ownerType && <span className={styles.badge} data-tone={repo.ownerType === "Organization" ? "blue" : "muted"} title={repo.ownerType === "Organization" ? "All access levels available" : "GitHub gives collaborators Write only"}>{repo.ownerType === "Organization" ? "Organization · all roles" : "Personal account · Write only"}</span>}{added && <span className={styles.badge} data-tone="green"><Check size={11} aria-hidden="true" /> Already added</span>}</span>
               {repo.description && <span className={styles.repoDescription}>{repo.description}</span>}
               {repo.updatedAt && <span className={styles.optional}>{timeAgo(repo.updatedAt)}</span>}
             </button>
           </li>;
         })}
-      </ul> : <p className={styles.optional}>{term ? "No repositories match this search." : "No repositories found in your GitHub account."}</p>)}
+      </ul> : <p className={styles.optional}>{term ? "No repositories match this search." : "No repositories found in the GitHub accounts in use."}</p>)}
+    {!state.loading && <p className={`${styles.optional} ${styles.pickerHint}`}>Missing a repository? {isAdmin
+      ? <>Switch on its account or choose which repositories the app can see in <Link href="/intern/dashboard/settings?tab=github">Settings → GitHub</Link>.</>
+      : "Ask an internship admin to switch on its GitHub account in Settings → GitHub."}</p>}
     <div className={styles.actions}>
       <button type="button" className={styles.ghost} onClick={onCancel}>Cancel</button>
       <button type="button" className={styles.secondary} onClick={() => onChoose(null)}>Paste a link instead</button>

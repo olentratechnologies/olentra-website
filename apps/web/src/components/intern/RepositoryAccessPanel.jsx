@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import * as Popover from "@radix-ui/react-popover";
-import { AlertTriangle, Bot, Building2, CalendarClock, Check, ChevronDown, Clock, History, Info, Lock, Mail, MoreHorizontal, Pause, Play, RefreshCw, RotateCcw, ShieldAlert, ShieldCheck, UserCheck, Users } from "lucide-react";
+import Link from "next/link";
+import { AlertTriangle, Bot, Building2, CalendarClock, Check, ChevronDown, Clock, Github, History, Info, Link2, Lock, Mail, MoreHorizontal, Pause, Play, PowerOff, RefreshCw, RotateCcw, ShieldAlert, ShieldCheck, Unlink, UserCheck, Users } from "lucide-react";
 import { useInternship } from "./InternshipProvider";
 import { civilToday } from "@/lib/intern/schedule.mjs";
 import { describeAudit } from "@/lib/intern/audit-labels.mjs";
@@ -15,6 +16,21 @@ const STATUS_ICONS = { granted: Check, invited: Mail, pending: Clock, waiting: C
 /** States worth a sentence under the row, not just a badge. */
 const EXPLAINED = new Set(["failed", "removed", "mismatch", "applying", "pausing", "ending", "waiting"]);
 
+const GITHUB_SETTINGS = "/intern/dashboard/settings?tab=github";
+/** owner and repo of a github.com link, as typed (for display and GitHub settings links). */
+function repositoryOf(url) {
+  try {
+    const parsed = new URL(url);
+    if (!/^(www\.)?github\.com$/i.test(parsed.hostname)) return null;
+    const [owner, repo] = parsed.pathname.split("/").filter(Boolean);
+    return owner && repo ? { owner, repo: repo.replace(/\.git$/i, "") } : null;
+  } catch { return null; }
+}
+/** The username in a GitHub profile link from the application form, for example https://github.com/svg-Adnan. */
+export function usernameFromProfile(value) {
+  const match = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([A-Za-z0-9-]{1,39})\/?(?:[?#].*)?$/i.exec(String(value || "").trim());
+  return match ? match[1] : "";
+}
 const initialsOf = member => member.initials || String(member.name || "?").split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase();
 const names = list => list.length === 1 ? list[0] : list.length === 2 ? `${list[0]} and ${list[1]}` : `${list.length} interns`;
 function timeAgo(value) {
@@ -45,8 +61,15 @@ export function RepositoryAccessPanel({ project, link, members, canEdit, automat
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState(null);
   const [bulkDate, setBulkDate] = useState(false);
+  /** The row whose GitHub account is being linked or unlinked. */
+  const [accountEdit, setAccountEdit] = useState(null);
+  /** GitHub accounts linked or unlinked here, shown until the project reloads: id → login, or null once unlinked. */
+  const [linked, setLinked] = useState({});
+  const repository = repositoryOf(link.url);
+  const canLinkAccounts = isAdmin && canEdit && githubEnabled;
 
-  const rows = members.map(member => {
+  const rows = members.map(original => {
+    const member = Object.hasOwn(linked, original.id) ? { ...original, githubAccount: linked[original.id] ? { login: linked[original.id] } : null } : original;
     const entry = link.access?.[member.id] || {};
     return { member, entry, status: accessStatus({ link, member, entry, today, automatic }) };
   });
@@ -84,6 +107,19 @@ export function RepositoryAccessPanel({ project, link, members, canEdit, automat
   }
   async function adopt(member) {
     await run(`row:${member.id}`, () => commands.githubAdopt(project.id, link.id, member.id), `The dashboard now manages ${member.name}’s access to ${link.label}.`);
+  }
+  /** Links a GitHub username to an intern who hasn't connected GitHub. Returns an error message, or "". */
+  async function linkAccount(member, login) {
+    const result = await commands.githubLinkAccount(member.id, login);
+    if (!result.ok) return result.error || "The GitHub account could not be linked.";
+    setLinked(current => ({ ...current, [member.id]: result.data.login }));
+    setAccountEdit(null);
+    onNotify?.(`Linked @${result.data.login} to ${member.name}.${automatic ? " GitHub invites go out within a few minutes; they still need to accept them." : ""}`);
+    return "";
+  }
+  async function unlinkAccount(member, login) {
+    const ok = await run(`row:${member.id}`, () => commands.githubUnlinkAccount(member.id), `Unlinked @${login} from ${member.name}.${automatic ? " Their access on GitHub is removed within a few minutes." : ""}`);
+    if (ok) { setLinked(current => ({ ...current, [member.id]: null })); setAccountEdit(null); }
   }
   async function setManual(member, granted) {
     const key = `row:${member.id}`;
@@ -139,12 +175,17 @@ export function RepositoryAccessPanel({ project, link, members, canEdit, automat
 
     {!supported && <div className={styles.notice} data-tone="info">
       <Building2 size={16} aria-hidden="true" />
-      <p><strong>Roles need a GitHub organization.</strong> This repository belongs to a personal GitHub account, so GitHub gives every collaborator Write access. Move it to an organization to use Read, Triage, Maintain or Admin. Pause and end dates still work. <a href={TRANSFER_HELP} target="_blank" rel="noopener noreferrer">How to transfer a repository<span className={styles.srOnly}> (opens in a new tab)</span></a></p>
+      <p><strong>Roles need a GitHub organization.</strong> This repository belongs to {repository ? <>the personal GitHub account <strong>{repository.owner}</strong></> : "a personal GitHub account"}, so GitHub gives every collaborator Write access. Transfer it to your organization to use Read, Triage, Maintain or Admin; interns stay managed after the move. Pause and end dates still work. {repository && canEdit && <><a href={`https://github.com/${repository.owner}/${repository.repo}/settings`} target="_blank" rel="noopener noreferrer">Transfer it on GitHub<span className={styles.srOnly}> (opens in a new tab)</span></a> · </>}<a href={TRANSFER_HELP} target="_blank" rel="noopener noreferrer">How to transfer a repository<span className={styles.srOnly}> (opens in a new tab)</span></a></p>
     </div>}
-    {githubEnabled && link.github?.installed === false && <div className={styles.notice} data-tone="warning">
-      <AlertTriangle size={16} aria-hidden="true" />
-      <p>The Olentra GitHub app isn’t installed on this repository, so invites aren’t automatic. The roles, pauses and end dates below are a record for you to apply on GitHub.{installUrl && canEdit ? <> <a href={installUrl} target="_blank" rel="noopener noreferrer">Install the app</a></> : null}</p>
-    </div>}
+    {githubEnabled && link.github?.installed === false && (link.github?.accountOff
+      ? <div className={styles.notice} data-tone="warning">
+        <PowerOff size={16} aria-hidden="true" />
+        <p>The GitHub account <strong>{repository?.owner || "that owns this repository"}</strong> is switched off for internships, so the dashboard doesn’t invite, change or remove anyone here. Records below are kept for when it’s back. {isAdmin ? <Link href={GITHUB_SETTINGS}>Switch it on in Settings → GitHub</Link> : "An internship admin can switch it on in Settings → GitHub."}</p>
+      </div>
+      : <div className={styles.notice} data-tone="warning">
+        <AlertTriangle size={16} aria-hidden="true" />
+        <p>The Olentra GitHub app isn’t installed on {repository ? <strong>{repository.owner}</strong> : "this repository’s account"}, or the account isn’t switched on, so invites aren’t automatic. The roles, pauses and end dates below are a record for you to apply on GitHub.{installUrl && canEdit ? <> <a href={installUrl} target="_blank" rel="noopener noreferrer">Install the app</a></> : null}{isAdmin ? <>{installUrl && canEdit ? ", then check" : " Check"} <Link href={GITHUB_SETTINGS}>Settings → GitHub</Link>.</> : null}</p>
+      </div>)}
     {automatic && <p className={styles.hint}><Bot size={13} aria-hidden="true" /> Invites, role changes and removals happen automatically, usually within two minutes. Access is removed when an intern leaves the project or their internship ends.</p>}
 
     {confirm?.where === "header" && <ElevatedConfirm confirm={confirm} onCancel={() => setConfirm(null)} />}
@@ -219,6 +260,8 @@ export function RepositoryAccessPanel({ project, link, members, canEdit, automat
                         : <DropdownMenu.Item className={styles.menuItem} onSelect={() => override(`row:${member.id}`, [member.id], { paused: true }, `Paused ${member.name}’s access to ${link.label}.${later}`)}><Pause size={14} aria-hidden="true" /> Pause access</DropdownMenu.Item>}
                       {canResend && <DropdownMenu.Item className={styles.menuItem} onSelect={() => resend(member)}><RefreshCw size={14} aria-hidden="true" /> Resend invite</DropdownMenu.Item>}
                       {canAdopt && <DropdownMenu.Item className={styles.menuItem} onSelect={() => adopt(member)}><UserCheck size={14} aria-hidden="true" /> Manage from the dashboard</DropdownMenu.Item>}
+                      {canLinkAccounts && !member.githubAccount?.login && <DropdownMenu.Item className={styles.menuItem} onSelect={() => setAccountEdit({ id: member.id, kind: "link" })}><Link2 size={14} aria-hidden="true" /> Link GitHub account…</DropdownMenu.Item>}
+                      {canLinkAccounts && member.githubAccount?.login && <DropdownMenu.Item className={styles.menuItem} onSelect={() => setAccountEdit({ id: member.id, kind: "unlink" })}><Unlink size={14} aria-hidden="true" /> Unlink GitHub account</DropdownMenu.Item>}
                       {hasOverride && <>
                         <DropdownMenu.Separator className={styles.menuSeparator} />
                         <DropdownMenu.Item className={styles.menuItem} onSelect={() => override(`row:${member.id}`, [member.id], "reset", `${member.name} is back to the repository default.${later}`)}><RotateCcw size={14} aria-hidden="true" /> Reset to repository default</DropdownMenu.Item>
@@ -227,8 +270,20 @@ export function RepositoryAccessPanel({ project, link, members, canEdit, automat
                   </DropdownMenu.Portal>
                 </DropdownMenu.Root>}
               </div>
-              {(EXPLAINED.has(status.kind) || status.handAdded) && <p className={styles.detail} data-tone={status.tone}>{status.handAdded && status.kind === "granted" ? <><Info size={12} aria-hidden="true" /> {status.detail}{isAdmin ? " Use “Manage from the dashboard” in the row’s menu to take it over." : ""}</> : status.detail}</p>}
+              {(EXPLAINED.has(status.kind) || status.handAdded) && <p className={styles.detail} data-tone={status.tone}>{status.handAdded && status.kind === "granted" ? <><Info size={12} aria-hidden="true" /> {status.detail}{isAdmin ? " Use “Manage from the dashboard” in the row’s menu to take it over." : ""}</> : status.kind === "waiting" && canLinkAccounts ? `${status.detail} If they can’t, link their GitHub username from the row’s menu.` : status.detail}</p>}
               {confirm?.where === member.id && <ElevatedConfirm confirm={confirm} onCancel={() => setConfirm(null)} />}
+              {accountEdit?.id === member.id && accountEdit.kind === "link" && <LinkGithubForm member={member} onCancel={() => setAccountEdit(null)} onSave={login => linkAccount(member, login)} />}
+              {accountEdit?.id === member.id && accountEdit.kind === "unlink" && member.githubAccount?.login && <div className={styles.confirm} role="alertdialog" aria-label={`Unlink @${member.githubAccount.login}?`}>
+                <Unlink size={18} aria-hidden="true" />
+                <div className={styles.confirmBody}>
+                  <strong>Unlink @{member.githubAccount.login} from {member.name}?</strong>
+                  <p>The dashboard stops treating this GitHub account as theirs: access it gave on GitHub is removed within a few minutes, until they connect GitHub again or you link another account.</p>
+                  <div className={styles.confirmActions}>
+                    <button type="button" className={styles.ghostButton} disabled={rowBusy} onClick={() => setAccountEdit(null)}>Cancel</button>
+                    <button type="button" className={styles.dangerButton} disabled={rowBusy} onClick={() => unlinkAccount(member, member.githubAccount.login)}>{rowBusy ? "Unlinking…" : "Unlink account"}</button>
+                  </div>
+                </div>
+              </div>}
             </li>;
           })}
         </ul>}
@@ -314,6 +369,43 @@ function BulkMenu({ count, supported, isAdmin, disabled, pausedCount, activeCoun
 }
 
 /** Spelled-out confirmation before Maintain or Admin, which can change or delete the repository. */
+/** Staff link an intern's GitHub username when the intern can't connect GitHub themselves. */
+function LinkGithubForm({ member, onCancel, onSave }) {
+  const suggested = usernameFromProfile(member.github);
+  const [value, setValue] = useState(suggested);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const input = useRef(null);
+  // The menu that opened this is still closing (and holding focus) during this render.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => input.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  async function submit(event) {
+    event.preventDefault();
+    if (!value.trim()) { setError("Enter their GitHub username."); return; }
+    setBusy(true); setError("");
+    try { const message = await onSave(value.trim()); if (message) setError(message); }
+    finally { setBusy(false); }
+  }
+  return <form className={styles.linkAccount} onSubmit={submit} aria-label={`Link a GitHub account to ${member.name}`} noValidate>
+    <Github size={18} aria-hidden="true" />
+    <div className={styles.confirmBody}>
+      <strong>Link {member.name}’s GitHub account</strong>
+      <p>For interns who can’t connect GitHub in their portal. Make sure the account is theirs: invites go to it, and they still accept them on GitHub.{suggested ? " Filled in from the GitHub profile on their application." : ""}</p>
+      <label className={styles.linkField}>
+        <span>GitHub username or profile link</span>
+        <input ref={input} value={value} placeholder="octocat" autoComplete="off" autoCapitalize="off" spellCheck={false} disabled={busy} onChange={event => { setValue(event.target.value); setError(""); }} />
+      </label>
+      {error && <p role="alert" className={styles.error}><AlertTriangle size={13} aria-hidden="true" /> {error}</p>}
+      <div className={styles.confirmActions}>
+        <button type="button" className={styles.ghostButton} disabled={busy} onClick={onCancel}>Cancel</button>
+        <button type="submit" className={styles.primaryButton} disabled={busy}>{busy ? "Linking…" : "Link account"}</button>
+      </div>
+    </div>
+  </form>;
+}
+
 function ElevatedConfirm({ confirm, onCancel }) {
   const role = roleOf(confirm.role);
   const [busy, setBusy] = useState(false);

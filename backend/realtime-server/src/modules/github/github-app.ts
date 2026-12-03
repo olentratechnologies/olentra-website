@@ -107,21 +107,53 @@ export function createGithubApp(config: GithubConfig, fetcher: GithubFetch = fet
     if (!ownerLogin) throw new GithubError("GitHub didn't return the app owner.", 502);
     return ownerLogin;
   }
-  /** The app owner plus any configured company accounts. */
-  async function companyAccounts() {
+  /** The accounts used when the dashboard hasn't chosen any: the app owner plus GITHUB_COMPANY_ACCOUNTS. */
+  async function defaultAccounts() {
     return new Set([await owner(), ...(config.companyAccounts || [])]);
   }
   const repositories = new Map<string, { fullName: string; ownerType: string }>();
 
+  let installationList: { at: number; items: GithubInstallation[] } | null = null;
+  /** Every account the app is installed on (a user or an organization), cached for a minute. */
+  async function listInstallations(maxPages = 10) {
+    if (installationList && now() - installationList.at < 60_000) return installationList.items;
+    const items: GithubInstallation[] = [];
+    for (let page = 1; page <= maxPages; page++) {
+      const response = await call(`/app/installations?per_page=100&page=${page}`, appJwt());
+      if (!response.ok) await failure(response, "Listing GitHub App installations");
+      const list = await response.json() as any[];
+      for (const item of list) {
+        const login = String(item.account?.login || "");
+        if (!item.id || !login) continue;
+        const type = item.account?.type === "Organization" || item.target_type === "Organization" ? "Organization" : "User";
+        items.push({
+          id: Number(item.id),
+          login,
+          key: login.toLowerCase(),
+          type,
+          repositorySelection: item.repository_selection === "selected" ? "selected" : "all",
+          suspended: Boolean(item.suspended_at),
+          settingsUrl: type === "Organization" ? `https://github.com/organizations/${login}/settings/installations/${item.id}` : `https://github.com/settings/installations/${item.id}`,
+        });
+      }
+      if (list.length < 100) break;
+    }
+    installationList = { at: now(), items };
+    return items;
+  }
+
   return {
     config,
-    /** Repositories the app can manage in the company account, newest activity first. */
-    async companyRepositories(maxPages = 10) {
-      const company = await companyAccounts();
-      const response = await call("/app/installations?per_page=100", appJwt());
-      if (!response.ok) await failure(response, "Listing GitHub App installations");
-      const list = await response.json() as { id: number; account?: { login?: string } }[];
-      const ours = list.filter(item => company.has(String(item.account?.login || "").toLowerCase()));
+    owner,
+    defaultAccounts,
+    installations: listInstallations,
+    /**
+     * Repositories the app can manage in the given accounts (lower-case logins; the default accounts
+     * when omitted), newest activity first. Suspended installations are skipped.
+     */
+    async companyRepositories(accounts?: Iterable<string>, maxPages = 10) {
+      const company = new Set([...(accounts ?? await defaultAccounts())].map(login => login.toLowerCase()));
+      const ours = (await listInstallations()).filter(item => company.has(item.key) && !item.suspended);
       const found: GithubRepository[] = [];
       for (const item of ours) {
         const token = await installationToken(item.id);
@@ -136,10 +168,45 @@ export function createGithubApp(config: GithubConfig, fetcher: GithubFetch = fet
           if ((body.repositories || []).length < 100) break;
         }
       }
-      return found.sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
+      const unique = new Map(found.map(repo => [repo.fullName.toLowerCase(), repo]));
+      return [...unique.values()].sort((a, b) => String(b.updatedAt || "").localeCompare(String(a.updatedAt || "")));
+    },
+    /**
+     * Where a repository went when the app can't see it under its old name, for example after a
+     * transfer from a personal account to an organization with its own installation. GitHub
+     * redirects the old name for anyone who can see the repository, so each installation is asked
+     * in turn. Only an answer from the installation of the account that now owns it counts.
+     */
+    async findMoved(owner: string, repo: string, candidates: { id: number; key: string }[]) {
+      const from = `${owner}/${repo}`.toLowerCase();
+      for (const candidate of candidates) {
+        const response = await call(`/repos/${owner}/${repo}`, await installationToken(candidate.id));
+        if (!response.ok) continue;
+        const body = await response.json() as { full_name?: string; owner?: { login?: string; type?: string } };
+        const fullName = String(body.full_name || "");
+        if (!fullName || fullName.toLowerCase() === from) continue;
+        if (String(body.owner?.login || "").toLowerCase() !== candidate.key) continue;
+        const details = { fullName, ownerType: body.owner?.type === "Organization" ? "Organization" : "User" };
+        repositories.set(fullName.toLowerCase(), details);
+        installations.set(fullName.toLowerCase(), candidate.id);
+        return details;
+      }
+      return null;
+    },
+    /** A GitHub user by username, or null when there's none. Used when staff link an intern's account. */
+    async lookupUser(login: string) {
+      const usable = (await listInstallations()).find(item => !item.suspended);
+      const response = usable
+        ? await call(`/users/${encodeURIComponent(login)}`, await installationToken(usable.id))
+        : await fetcher(`${API}/users/${encodeURIComponent(login)}`, { headers: { Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "olentra-intern-access" } });
+      if (response.status === 404) return null;
+      if (!response.ok) return failure(response, "Looking up the GitHub account");
+      const body = await response.json() as { id?: number; login?: string; type?: string; name?: string | null; avatar_url?: string; html_url?: string };
+      if (!body.id || !body.login) return null;
+      return { id: body.id, login: body.login, type: body.type === "Organization" ? "Organization" : body.type === "User" ? "User" : String(body.type || "User"), name: typeof body.name === "string" ? body.name.slice(0, 200) : "", avatarUrl: typeof body.avatar_url === "string" ? body.avatar_url : "", url: typeof body.html_url === "string" ? body.html_url : `https://github.com/${body.login}` };
     },
     /** Forget cached installations and repository details so changes on GitHub are picked up. */
-    resetCache() { installations.clear(); repositories.clear(); },
+    resetCache() { installations.clear(); repositories.clear(); installationList = null; },
     installed: async (owner: string, repo: string) => Boolean(await installation(owner, repo)),
     async isCollaborator(owner: string, repo: string, login: string) {
       const response = await call(`/repos/${owner}/${repo}/collaborators/${encodeURIComponent(login)}`, await repoToken(owner, repo));
@@ -227,4 +294,6 @@ export function createGithubApp(config: GithubConfig, fetcher: GithubFetch = fet
 }
 
 export type GithubRepository = { fullName: string; name: string; owner: string; ownerType: "Organization" | "User"; url: string; private: boolean; archived: boolean; description: string; updatedAt: string | null };
+/** One account (a user or an organization) the app is installed on. `key` is the lower-case login. */
+export type GithubInstallation = { id: number; login: string; key: string; type: "Organization" | "User"; repositorySelection: "all" | "selected"; suspended: boolean; settingsUrl: string };
 export type GithubApp = ReturnType<typeof createGithubApp>;

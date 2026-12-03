@@ -86,6 +86,15 @@
 .repoList button:disabled { cursor: default; opacity: .7; }
 .repoTitle { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .5rem; color: var(--ad-text, #101828); font-size: .9rem; overflow-wrap: anywhere; }
 .repoDescription { color: var(--ad-muted, #5f6f86); font-size: .8rem; overflow-wrap: anywhere; }
+.repoOwner { font-weight: 500; color: var(--ad-muted, #5f6f86); }
+.pickerHint { margin: 0; }
+.pickerHint a { color: var(--ad-link, #2465d4); font-weight: 600; }
+.repoAccounts { display: flex; flex-wrap: wrap; gap: .35rem; }
+.repoAccounts button { display: inline-flex; align-items: center; gap: .3rem; min-height: 1.9rem; padding: .2rem .7rem; border: 1px solid var(--ad-border, #d6deea); border-radius: 999px; color: var(--ad-muted, #5f6f86); background: var(--ad-panel, #fff); font: inherit; font-size: .78rem; font-weight: 600; cursor: pointer; }
+.repoAccounts button span { padding: 0 .35rem; border-radius: 999px; font-size: .7rem; background: var(--ad-panel-alt, #f4f7fb); }
+.repoAccounts button:hover { border-color: var(--ad-blue, #3866bd); color: var(--ad-text, #101828); }
+.repoAccounts button[aria-pressed="true"] { color: var(--ad-link, #2465d4); background: var(--ad-blue-soft, #e8effb); border-color: var(--ad-link, #2465d4); }
+.repoAccounts button:focus-visible { outline: 2px solid var(--ad-blue, #3866bd); outline-offset: 2px; }
 /* Intern checklist: connect GitHub → accept invite → open the repository. */
 .steps { display: grid; gap: .75rem; padding: .9rem 1rem; border: 1px solid var(--ad-blue-border, var(--ad-border, #c7daf6)); border-radius: .85rem; background: color-mix(in srgb, var(--ad-blue-soft, #e8effb) 55%, var(--ad-panel, #fff)); }
 .stepsHeader { display: flex; align-items: center; gap: .7rem; }
