@@ -28,6 +28,7 @@ export function resolveProgramSelection(selectedId, availableIds) {
 }
 
 export function programCompensationLabel(program) {
+  if (program?.payType === "commission") return "Commission-based · No fixed stipend";
   if (!configuredAmount(program?.stipend)) return "Stipend to be announced";
   return program.stipend === 0 ? "Unpaid · No stipend" : `Paid · Stipend ₹${program.stipend.toLocaleString("en-IN")}/month`;
 }

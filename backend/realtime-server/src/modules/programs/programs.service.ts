@@ -27,7 +27,7 @@ type Tx = <T>(key: string, actor: Principal | null, input: unknown, fn: (session
 export type RoleStatus = "draft" | "published" | "archived";
 type PublicSettings = () => Promise<Record<string, unknown>>;
 /** One published role as the careers pages receive it. */
-export type CatalogRole = { id: string; slug: string; name: string; order: number; enabled: boolean; fee: number | null; stipend: number | null; revision: number; publishedAt: string | null; content: Record<string, any>; duration: string | null; schedules: string[] };
+export type CatalogRole = { id: string; slug: string; name: string; order: number; enabled: boolean; fee: number | null; stipend: number | null; payType: string; revision: number; publishedAt: string | null; content: Record<string, any>; duration: string | null; schedules: string[] };
 /** `page` is the careers page's own published text (hero, why, prerequisites, general FAQ, contact). */
 export type RoleCatalog = { roles: CatalogRole[]; page: Record<string, any>; media: Record<string, MediaRef>; settings: Record<string, unknown>; generatedAt: string };
 
@@ -154,7 +154,7 @@ export function createPrograms({ collection, transact, publicSettings, onChange,
 
   const summary = (row: Row, card: Record<string, any> | null | undefined, counts: { applications?: number; interns?: number } = {}) => ({
     id: row._id, slug: row._id, name: String(row.name || row._id), status: roleStatus(row), order: Number(row.order ?? 0), version: Number(row.version ?? 1),
-    enabled: row.enabled === true, fee: row.fee ?? null, stipend: row.stipend ?? null,
+    enabled: row.enabled === true, fee: row.fee ?? null, stipend: row.stipend ?? null, payType: row.payType === "commission" ? "commission" : "stipend",
     publishedRevision: Number(row.publishedRevision || 0), publishedAt: iso(row.publishedAt), publishedBy: String(row.publishedByName || ""),
     updatedAt: iso(row.updatedAt), updatedBy: String(row.updatedByName || ""), hasUnpublishedChanges: row.draftDirty === true,
     draftName: String(card?.name || row.name || ""), summary: String(card?.summary || ""), art: String(card?.art || ""), accent: String(card?.accent || ""), coverImageId: String(card?.coverImageId || ""),
@@ -227,7 +227,7 @@ export function createPrograms({ collection, transact, publicSettings, onChange,
       const published = byId.get(row._id) ?? (row._id === DEFAULT_ROLE_ID ? softwareEngineerContent() : null);
       if (!published) return [];
       const terms = roleTerms(row);
-      return [{ id: row._id, slug: row._id, name: String(row.name || published.name), order: Number(row.order ?? 0), enabled: row.enabled === true, fee: row.fee ?? null, stipend: row.stipend ?? null, revision: Number(row.publishedRevision || 1), publishedAt: iso(row.publishedAt), content: published, duration: terms.duration, schedules: terms.schedules }];
+      return [{ id: row._id, slug: row._id, name: String(row.name || published.name), order: Number(row.order ?? 0), enabled: row.enabled === true, fee: row.fee ?? null, stipend: row.stipend ?? null, payType: row.payType === "commission" ? "commission" : "stipend", revision: Number(row.publishedRevision || 1), publishedAt: iso(row.publishedAt), content: published, duration: terms.duration, schedules: terms.schedules }];
     });
     // Only images that are public; a published role's images became public when it was published.
     const [roleMedia, pageMedia] = await Promise.all([mediaFor(roles.map(role => role.content), true), careers.publishedMedia(page)]);
@@ -244,7 +244,7 @@ export function createPrograms({ collection, transact, publicSettings, onChange,
     const page = await careers.preview(grant);
     if (page) return { ...page, settings: await publicSettings() };
     const [row, doc, settings] = await Promise.all([find(String(grant.programId)), contentOf(String(grant.programId)), publicSettings()]);
-    return { role: { id: row._id, slug: row._id, name: String(doc.draft?.name || row.name), order: Number(row.order ?? 0), enabled: row.enabled === true, fee: row.fee ?? null, stipend: row.stipend ?? null, status: roleStatus(row), revision: Number(row.publishedRevision || 0), content: doc.draft, preview: true, duration: roleTerms(row).duration, schedules: roleTerms(row).schedules }, media: await mediaFor([doc.draft]), settings };
+    return { role: { id: row._id, slug: row._id, name: String(doc.draft?.name || row.name), order: Number(row.order ?? 0), enabled: row.enabled === true, fee: row.fee ?? null, stipend: row.stipend ?? null, payType: row.payType === "commission" ? "commission" : "stipend", status: roleStatus(row), revision: Number(row.publishedRevision || 0), content: doc.draft, preview: true, duration: roleTerms(row).duration, schedules: roleTerms(row).schedules }, media: await mediaFor([doc.draft]), settings };
   }
 
   async function execute(method: string, params: Record<string, any>, actor: Principal | null, key: string): Promise<any> {
