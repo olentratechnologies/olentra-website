@@ -75,7 +75,7 @@ export default function RoleCard({ content, program, duration, media, mediaBase,
             )}
             <div>
               <dt>Stipend</dt>
-              <dd>{program?.stipend == null ? "To be announced" : program.stipend === 0 ? "Unpaid" : <><span>{money(program.stipend)}</span><span className={styles.trackPeriod}>/ month</span></>}</dd>
+              <dd>{program?.payType === "commission" ? "Commission-based" : program?.stipend == null ? "To be announced" : program.stipend === 0 ? "Unpaid" : <><span>{money(program.stipend)}</span><span className={styles.trackPeriod}>/ month</span></>}</dd>
             </div>
             <div>
               <dt>Program fee</dt>

@@ -21,7 +21,7 @@ export default function RoleSummaryCard({ id, content, program, duration, status
   const facts = [
     ["Duration", duration],
     ["Schedule", labels.schedule],
-    ["Stipend", program?.stipend == null ? "To be announced" : program.stipend === 0 ? "Unpaid" : `${money(program.stipend)} / month`],
+    ["Stipend", program?.payType === "commission" ? "Commission-based" : program?.stipend == null ? "To be announced" : program.stipend === 0 ? "Unpaid" : `${money(program.stipend)} / month`],
     ["Program fee", program?.fee == null ? "To be announced" : program.fee === 0 ? "No fee" : money(program.fee)],
   ].filter(([, value]) => value);
 

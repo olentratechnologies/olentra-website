@@ -115,7 +115,7 @@ export default function RolesPage() {
 
 function RoleTile({ role, canMove = false, moving = false, onUp, onDown }) {
   const terms = [
-    role.stipend == null ? "Stipend not set" : role.stipend === 0 ? "Unpaid" : `${money(role.stipend)}/month`,
+    role.payType === "commission" ? "Commission-based" : role.stipend == null ? "Stipend not set" : role.stipend === 0 ? "Unpaid" : `${money(role.stipend)}/month`,
     role.fee == null ? "Fee not set" : role.fee === 0 ? "No fee" : `Fee ${money(role.fee)}`,
   ];
   return (

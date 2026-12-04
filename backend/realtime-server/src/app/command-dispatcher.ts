@@ -212,7 +212,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   type PublicData = {
     opportunities: typeof INTERNSHIP_OPPORTUNITIES;
     organization: { name: string; legalName: string; website: string };
-    programs: { id: string; name: string; fee: number | null; stipend: number | null; enabled: boolean; status: RoleStatus; order: number; accent: string; duration: string | null; durationSpec: { quantity: number; unit: string } | null; schedules: string[] }[];
+    programs: { id: string; name: string; fee: number | null; stipend: number | null; payType: string; enabled: boolean; status: RoleStatus; order: number; accent: string; duration: string | null; durationSpec: { quantity: number; unit: string } | null; schedules: string[] }[];
     settings: { programEnabled: boolean; compensationMode: CompensationMode; maxStipend: number; defaultBatch: string; onboardingLeadDays: number; programName: string; applicationAlerts: boolean; weeklyDigest: boolean; reviewReminder: boolean; rejectionEmails: boolean; retentionDays: number | null; rubric: Criterion[]; onboardingDocuments: { id: string; label: string; required: boolean }[]; emailNotifications: boolean; integrations: Record<string, unknown>; applicationDeadline: string | null; deadlineExtension: PublicDeadlineExtension | null; duration: string; durationSpec: any; scheduleRevision: string };
   };
   let cachedPublicData: PublicData | null = null;
@@ -221,7 +221,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     // Only the operational fields: role content lives in its own collection and is read through the role catalog.
     const [rows, config] = await Promise.all([programs.find({}, { projection: { name: 1, fee: 1, stipend: 1, enabled: 1, status: 1, order: 1, accent: 1, terms: 1 } }).sort({ order: 1, _id: 1 }).toArray(), settings.findOne({ _id: "program" })]);
     const duration = normalizeInternshipDuration(config?.duration);
-    return { opportunities: { ...INTERNSHIP_OPPORTUNITIES, duration }, organization: { name: "Olentra", legalName: "Olentra Technologies Pvt. Ltd.", website: "/" }, programs: rows.map(row => ({ id: row._id, name: String(row.name || row._id), fee: row.fee ?? null, stipend: row.stipend ?? null, enabled: row.enabled === true, status: roleStatus(row), order: Number(row.order ?? 0), accent: typeof row.accent === "string" ? row.accent : "#2583ff", duration: roleTerms(row).duration, durationSpec: roleTerms(row).durationSpec, schedules: roleTerms(row).schedules })), settings: { programEnabled: !!config?.programEnabled, compensationMode: normalizeCompensationMode(config?.compensationMode), maxStipend: config?.maxStipend ?? 0, defaultBatch: config?.defaultBatch || "", onboardingLeadDays: normalizeLeadDays(config?.onboardingLeadDays), programName: config?.programName || "Olentra Internship Program", applicationAlerts: config?.applicationAlerts !== false, weeklyDigest: !!config?.weeklyDigest, reviewReminder: !!config?.reviewReminder, rejectionEmails: config?.rejectionEmails === true, retentionDays: typeof config?.retentionDays === "number" ? config.retentionDays : null, rubric: Array.isArray(config?.rubric) && config.rubric.length ? config.rubric : DEFAULT_RUBRIC, onboardingDocuments: Array.isArray(config?.onboardingDocuments) ? config.onboardingDocuments : [], durationSpec:parseDuration(config?.durationSpec||config?.duration), scheduleRevision:String(config?.scheduleRevision||config?.duration||""), emailNotifications: false, integrations: {}, applicationDeadline: normalizeDeadline(config?.applicationDeadline), deadlineExtension: activeDeadlineExtension(config), duration } };
+    return { opportunities: { ...INTERNSHIP_OPPORTUNITIES, duration }, organization: { name: "Olentra", legalName: "Olentra Technologies Pvt. Ltd.", website: "/" }, programs: rows.map(row => ({ id: row._id, name: String(row.name || row._id), fee: row.fee ?? null, stipend: row.stipend ?? null, payType: row.payType === "commission" ? "commission" : "stipend", enabled: row.enabled === true, status: roleStatus(row), order: Number(row.order ?? 0), accent: typeof row.accent === "string" ? row.accent : "#2583ff", duration: roleTerms(row).duration, durationSpec: roleTerms(row).durationSpec, schedules: roleTerms(row).schedules })), settings: { programEnabled: !!config?.programEnabled, compensationMode: normalizeCompensationMode(config?.compensationMode), maxStipend: config?.maxStipend ?? 0, defaultBatch: config?.defaultBatch || "", onboardingLeadDays: normalizeLeadDays(config?.onboardingLeadDays), programName: config?.programName || "Olentra Internship Program", applicationAlerts: config?.applicationAlerts !== false, weeklyDigest: !!config?.weeklyDigest, reviewReminder: !!config?.reviewReminder, rejectionEmails: config?.rejectionEmails === true, retentionDays: typeof config?.retentionDays === "number" ? config.retentionDays : null, rubric: Array.isArray(config?.rubric) && config.rubric.length ? config.rubric : DEFAULT_RUBRIC, onboardingDocuments: Array.isArray(config?.onboardingDocuments) ? config.onboardingDocuments : [], durationSpec:parseDuration(config?.durationSpec||config?.duration), scheduleRevision:String(config?.scheduleRevision||config?.duration||""), emailNotifications: false, integrations: {}, applicationDeadline: normalizeDeadline(config?.applicationDeadline), deadlineExtension: activeDeadlineExtension(config), duration } };
   }
   /**
    * What anonymous visitors and interns may see: tracks and whether they are
@@ -555,8 +555,10 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     }
     if (method === "program.configure") {
       company(actor);
-      const programId = str(params.programId), fee = Number(params.fee), stipend = Number(params.stipend);
+      const programId = str(params.programId), fee = Number(params.fee), stipend = Number(params.stipend), payType = params.payType === "commission" ? "commission" : "stipend";
       if (!["number", "string"].includes(typeof params.fee) || !["number", "string"].includes(typeof params.stipend) || str(String(params.fee)) === "" || str(String(params.stipend)) === "" || !programId || !Number.isSafeInteger(fee) || fee < 0 || !Number.isSafeInteger(stipend) || stipend < 0 || typeof params.enabled !== "boolean") throw new DomainError("INVALID_REQUEST", "Enter a valid program, fee and stipend.");
+      if (params.payType !== undefined && !["stipend", "commission"].includes(params.payType)) throw new DomainError("INVALID_REQUEST", "Choose a valid pay type.");
+      if (payType === "commission" && stipend !== 0) throw new DomainError("INVALID_REQUEST", "A commission-based role has no fixed stipend.");
       // Fee, stipend and the open switch apply at once (they aren't drafted), for any role that isn't archived.
       const checkRole = (row: Row | null) => {
         if (!row) throw new DomainError("NOT_FOUND", "Program not found.");
@@ -564,25 +566,25 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         if (roleStatus(row) === "draft" && params.enabled) throw new DomainError("CONFLICT", "Publish this role before accepting applications.");
         return row;
       };
-      const audited = (session: ClientSession, row: Row) => auditDecision(collection("staff_audit"), session, actor, "program.configured", row._id, { fee, stipend, enabled: params.enabled, before: { fee: row.fee ?? null, stipend: row.stipend ?? null, enabled: row.enabled === true } });
+      const audited = (session: ClientSession, row: Row) => auditDecision(collection("staff_audit"), session, actor, "program.configured", row._id, { fee, stipend, payType, enabled: params.enabled, before: { fee: row.fee ?? null, stipend: row.stipend ?? null, payType: row.payType ?? "stipend", enabled: row.enabled === true } });
       const result = await transact(key, actor, { method, params }, async session => {
         if (communications.supportsTransactionalBulk()) {
-          const row = checkRole(await programs.findOne({ _id: programId }, { session, projection: { name: 1, status: 1, fee: 1, stipend: 1, enabled: 1 } }));
+          const row = checkRole(await programs.findOne({ _id: programId }, { session, projection: { name: 1, status: 1, fee: 1, stipend: 1, payType: 1, enabled: 1 } }));
           await communications.bulkTransactionWrites(session, [
-            { namespace: programs.namespace, name: "updateOne", filter: { _id: programId }, update: { $set: { fee, stipend, enabled: params.enabled } } },
+            { namespace: programs.namespace, name: "updateOne", filter: { _id: programId }, update: { $set: { fee, stipend, payType, enabled: params.enabled } } },
             { namespace: settings.namespace, name: "updateOne", filter: { _id: "program" }, update: { $max: { maxStipend: stipend } } },
             { namespace: events.namespace, name: "insertOne", document: { _id: id("EVT"), type: "program.configure", public: true, applicationIds: [], createdAt: new Date() } },
           ]);
           await audited(session, row);
-          return { id: row._id, name: row.name, fee, stipend, enabled: params.enabled };
+          return { id: row._id, name: row.name, fee, stipend, payType, enabled: params.enabled };
         }
         const before = checkRole(await programs.findOne({ _id: programId }, { session }));
-        const row = await programs.findOneAndUpdate({ _id: programId }, { $set: { fee, stipend, enabled: params.enabled } }, { session, returnDocument: "after" });
+        const row = await programs.findOneAndUpdate({ _id: programId }, { $set: { fee, stipend, payType, enabled: params.enabled } }, { session, returnDocument: "after" });
         if (!row) throw new DomainError("NOT_FOUND", "Program not found.");
         await settings.updateOne({ _id: "program" }, { $max: { maxStipend: stipend } }, { session });
         await events.insertOne({ _id: id("EVT"), type: "program.configure", public: true, applicationIds: [], createdAt: new Date() }, { session });
         await audited(session, before);
-        return { id: row._id, name: row.name, fee: row.fee, stipend: row.stipend, enabled: row.enabled };
+        return { id: row._id, name: row.name, fee: row.fee, stipend: row.stipend, payType: row.payType, enabled: row.enabled };
       });
       invalidatePublicData();
       return result;

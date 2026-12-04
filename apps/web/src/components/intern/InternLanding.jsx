@@ -135,7 +135,7 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
   const heroImageRef = page.hero.imageId ? catalog?.media?.[page.hero.imageId] : null;
   const heroImage = heroImageRef ? mediaImage(heroImageRef) : null;
   const internshipDuration = (data.settings.duration || catalog?.settings?.duration || opportunities.duration || INTERNSHIP_OPPORTUNITIES.duration).replace(/\bcalendar\s+/gi, "").trim();
-  const cardPrograms = useMemo(() => data.programs.length ? data.programs : (catalog?.roles || []).map(({ id, name, fee, stipend, enabled, order, duration, schedules }) => ({ id, name, fee, stipend, enabled, order, duration, schedules, status: "published" })), [data.programs, catalog]);
+  const cardPrograms = useMemo(() => data.programs.length ? data.programs : (catalog?.roles || []).map(({ id, name, fee, stipend, payType, enabled, order, duration, schedules }) => ({ id, name, fee, stipend, payType, enabled, order, duration, schedules, status: "published" })), [data.programs, catalog]);
   const roles = useMemo(() => rolesForPrograms(cardPrograms, catalog?.roles), [cardPrograms, catalog]);
   const visibleRoles = roles.filter((role) => matchesCompensationMode(role.program, data.programs.length ? data.settings.compensationMode : catalog?.settings?.compensationMode));
   // Several roles show as compact cards that open each role's own page; one role keeps its full card.

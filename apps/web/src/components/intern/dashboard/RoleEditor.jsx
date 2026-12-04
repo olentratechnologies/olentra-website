@@ -182,7 +182,7 @@ function RoleWorkspace({ role, refresh }) {
     } finally { setBusy(false); }
   }
 
-  const program = { fee: role.fee, stipend: role.stipend, enabled: role.enabled };
+  const program = { fee: role.fee, stipend: role.stipend, payType: role.payType, enabled: role.enabled };
   // The role's own length when it has one, otherwise the shared length from Settings.
   const ownLength = role.terms?.durationSpec;
   const duration = (ownLength ? `${ownLength.quantity} ${ownLength.quantity === 1 ? String(ownLength.unit).replace(/s$/, "") : ownLength.unit}` : data.settings.duration || "2 months").replace(/\bcalendar\s+/gi, "").trim();
@@ -422,26 +422,30 @@ export function RoleHistory({ role, canRestore, busy, onRestore }) {
   );
 }
 
+const payModeOf = (r) => (r.payType === "commission" ? "commission" : r.stipend === 0 ? "unpaid" : "stipend");
+
 /** Fee, stipend and the applications switch: these apply immediately, not through the draft. */
 function LiveSettings({ role, canChange, onSaved }) {
   const { commands, notify } = useDashboard();
   const [fee, setFee] = useState(role.fee ?? "");
+  const [payMode, setPayMode] = useState(payModeOf(role));
   const [stipend, setStipend] = useState(role.stipend ?? "");
   const [enabled, setEnabled] = useState(Boolean(role.enabled));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  useEffect(() => { setFee(role.fee ?? ""); setStipend(role.stipend ?? ""); setEnabled(Boolean(role.enabled)); }, [role.fee, role.stipend, role.enabled]);
-  const changed = String(fee) !== String(role.fee ?? "") || String(stipend) !== String(role.stipend ?? "") || enabled !== Boolean(role.enabled);
+  useEffect(() => { setFee(role.fee ?? ""); setStipend(role.stipend ?? ""); setPayMode(role.payType === "commission" ? "commission" : role.stipend === 0 ? "unpaid" : "stipend"); setEnabled(Boolean(role.enabled)); }, [role.fee, role.stipend, role.payType, role.enabled]);
+  const changed = String(fee) !== String(role.fee ?? "") || payMode !== payModeOf(role) || (payMode === "stipend" && String(stipend) !== String(role.stipend ?? "")) || enabled !== Boolean(role.enabled);
   const draft = role.status === "draft";
   async function save(event) {
     event.preventDefault();
-    if (fee === "" || stipend === "" || !Number.isSafeInteger(Number(fee)) || Number(fee) < 0 || !Number.isSafeInteger(Number(stipend)) || Number(stipend) < 0) { setError("Enter a whole amount of ₹0 or more for both."); return; }
+    if (payMode === "stipend" && !(Number(stipend) >= 1)) { setError("Enter a monthly stipend of at least ₹1, or choose Unpaid."); return; }
+    if (fee === "" || !Number.isSafeInteger(Number(fee)) || Number(fee) < 0 || !Number.isSafeInteger(Number(stipend)) || Number(stipend) < 0) { setError("Enter a whole amount of ₹0 or more for both."); return; }
     if (enabled && !role.enabled && !window.confirm(`Start accepting applications for ${role.name}? It shows an Apply button on the careers page straight away (while internship applications are open).`)) return;
     setBusy(true); setError("");
     try {
-      const result = await commands.configureProgram({ programId: role.id, fee: Number(fee), stipend: Number(stipend), enabled });
+      const result = await commands.configureProgram({ programId: role.id, fee: Number(fee), stipend: payMode === "stipend" ? Number(stipend) : 0, payType: payMode === "commission" ? "commission" : "stipend", enabled });
       if (!result.ok) { setError(result.error || "Couldn’t save."); return; }
-      notify(`${role.name}: applications ${enabled ? "open" : "closed"}, stipend and fee saved.`);
+      notify(`${role.name}: applications ${enabled ? "open" : "closed"}, pay and fee saved.`);
       await onSaved();
     } finally { setBusy(false); }
   }
@@ -452,7 +456,14 @@ function LiveSettings({ role, canChange, onSaved }) {
           <h2 className={styles.sideTitle}>Applications and pay</h2>
           <p className={styles.muted}>These change the careers page as soon as you save; they don’t wait for publishing.</p>
         </div>
-        <label className={styles.field}>Monthly stipend (₹)
+        <label className={styles.field}>Pay
+          <select value={payMode} disabled={!canChange} onChange={(event) => setPayMode(event.target.value)}>
+            <option value="unpaid">Unpaid</option>
+            <option value="stipend">Monthly stipend</option>
+            <option value="commission">Commission-based</option>
+          </select>
+        </label>
+        <label className={styles.field} style={payMode === "stipend" ? undefined : { display: "none" }}>Monthly stipend (₹)
           <input type="number" min="0" step="1" inputMode="numeric" value={stipend} disabled={!canChange} onChange={(event) => setStipend(event.target.value)} />
         </label>
         <label className={styles.field}>Program fee charged to the applicant (₹)
