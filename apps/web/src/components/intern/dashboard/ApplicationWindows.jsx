@@ -120,10 +120,10 @@ export default function ApplicationWindows({ settings, programs: livePrograms, c
               return <tr key={item.id}>
                 <td>
                   <strong className={styles.trackName}>{item.name}</strong>
-                  <small className={styles.mode}>{item.windowConfig?.mode === "custom" ? "Own window" : "Follows program deadline"}{window.extension ? ` · extended ${extensionLabel(window.extension)}` : ""}</small>
+                  <small className={styles.mode}>{item.windowConfig?.mode === "custom" ? "Own window" : "Follows program deadline"}{window.extension && live ? ` · extended ${extensionLabel(window.extension)}` : ""}</small>
                 </td>
                 <td><span className={styles.chip} data-tone={status.tone} title={status.hint}>{status.label}</span></td>
-                <td className={styles.time} title={window.opensAt ? short(window.opensAt) : undefined}>{window.phase === "off" || !window.opensAt ? (window.phase === "upcoming" || window.phase === "off" ? "—" : "Open") : compact(window.opensAt)}</td>
+                <td className={styles.time} title={window.opensAt ? short(window.opensAt) : undefined}>{window.opensAt ? compact(window.opensAt) : window.phase === "open" ? "Now" : "—"}</td>
                 <td className={styles.time} title={window.closesAt ? short(window.closesAt) : undefined}>{window.closesAt ? compact(window.closesAt) : "None"}</td>
                 <td>{item.applications ?? 0}</td>
                 <td>
