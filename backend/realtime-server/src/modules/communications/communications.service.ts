@@ -337,7 +337,9 @@ export function createCommunications({ collection, transact, tests = createTestD
       if (patch.onboardingLeadDays !== undefined) { const days = Number(patch.onboardingLeadDays); if (!Number.isInteger(days) || days < 0 || days > 30) throw new DomainError("INVALID_REQUEST", "Set an onboarding lead time of 0 to 30 days."); values.onboardingLeadDays = days; }
       if (patch.maxStipend !== undefined) { const amount = Number(patch.maxStipend); if (!Number.isSafeInteger(amount) || amount < 0 || amount > 1000000) throw new DomainError("INVALID_REQUEST", "Enter a valid stipend."); values.maxStipend = amount; }
       if (patch.emailNotifications === true || (patch.integrations && Object.values(patch.integrations).some(Boolean))) throw new DomainError("UNAVAILABLE", "Email notifications and external integrations are not configured.");
+      const windowChange = values.programEnabled !== undefined || patch.applicationDeadline !== undefined;
       return transact(key, account, { method, params }, async session => {
+        const windowBefore = windowChange ? await settings.findOne({ _id: "program" }, { session, projection: { programEnabled: 1, applicationDeadline: 1 } }) : null;
         const writes: ClientBulkWriteModel<Record<string, Row>>[] = [];
         if (patch.profile !== undefined) {
           const name = str(patch.profile?.name), email = str(patch.profile?.email ?? account.email).toLowerCase();
@@ -365,6 +367,12 @@ export function createCommunications({ collection, transact, tests = createTestD
           await Promise.all(ops);
           await changed(session, [], true);
         }
+        // Opening or closing the whole program, and its default deadline, are recorded like track windows.
+        if (windowChange) await auditDecision(collection("staff_audit"), session, account, "program.defaultsSet", "program", {
+          ...(values.programEnabled !== undefined ? { programEnabled: values.programEnabled } : {}),
+          ...(patch.applicationDeadline !== undefined ? { applicationDeadline: values.applicationDeadline } : {}),
+          before: { programEnabled: windowBefore?.programEnabled === true, applicationDeadline: windowBefore?.applicationDeadline ?? null },
+        });
         return true;
       });
     }

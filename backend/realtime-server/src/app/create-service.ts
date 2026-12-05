@@ -379,6 +379,8 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
     const stopDirectCleanup = directUploads ? runLeasedJob(jobLeases, "oci-upload-cleanup", 60_000, () => directUploads.cleanup(), error => logger.error("Upload cleanup failed", { error })) : async () => {};
     const stopUploadCleanup = runLeasedJob(jobLeases, "orphaned-upload-cleanup", 60 * 60_000, () => removeOrphanedUploads(files as any, bucket), error => logger.error("Orphaned upload cleanup failed", { error }));
     const stopRetention = runLeasedJob(jobLeases, "applicant-retention", 6 * 60 * 60_000, () => domain.runRetention(), error => logger.error("Applicant retention run failed", { error }));
+    // Tells staff when a track opens on schedule or reaches its deadline (whether it is open is always worked out live).
+    const stopTrackWindows = runLeasedJob(jobLeases, "track-windows", 60_000, () => domain.runTrackWindows(), error => logger.error("Track window check failed", { error }));
     const stopReminders = runLeasedJob(jobLeases, "reminders", 60 * 60_000, () => domain.runReminders(), error => logger.error("Reminder run failed", { error }));
     // Intern portal activity: delete what is older than the retention period, and close sessions a stopped server left open.
     const stopActivityRetention = runLeasedJob(jobLeases, "activity-retention", 60 * 60_000, () => domain.runActivityRetention(), error => logger.error("Intern activity retention run failed", { error }));
@@ -457,7 +459,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
       async close() {
         localStopped = true;
         // Each job finishes its run in progress (briefly) and hands its lease back, so the next process picks it up at once.
-        await Promise.all([stopDirectWorker(), stopDirectCleanup(), stopOutbox(), stopGithubAccess(), stopQuidloSync(), stopSlackSync(), stopAttendance(), stopAiReview(), stopUploadCleanup(), stopRetention(), stopReminders(), stopActivityRetention(), stopActivitySessions()]);
+        await Promise.all([stopDirectWorker(), stopDirectCleanup(), stopOutbox(), stopGithubAccess(), stopQuidloSync(), stopSlackSync(), stopAttendance(), stopAiReview(), stopUploadCleanup(), stopRetention(), stopReminders(), stopTrackWindows(), stopActivityRetention(), stopActivitySessions()]);
         await domain.activity.stop().catch(error => logger.warn("Intern activity could not be saved on shutdown", { error }));
         broadcastInsights.cancel(); broadcastViewers.cancel();
         await changes.close().catch(() => {});
@@ -503,8 +505,10 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
         if (url.pathname === SITE_FEATURES_PATH && request.method === "GET") return sendJson({ ok: true, data: await runtime.siteFeatures.read() }, origin);
         // The application window for the website's site-wide "applications extended" bar.
         if (url.pathname === "/intern/public/window" && request.method === "GET") {
-          const { settings } = await runtime.domain.execute("intern.public", {}, null, "") as { settings: { programEnabled: boolean; applicationDeadline: string | null; deadlineExtension: unknown } };
-          return sendJson({ ok: true, data: { programEnabled: settings.programEnabled, applicationDeadline: settings.applicationDeadline, deadlineExtension: settings.deadlineExtension } }, origin);
+          const { settings, programs } = await runtime.domain.execute("intern.public", {}, null, "") as { settings: { programEnabled: boolean; applicationDeadline: string | null; deadlineExtension: unknown }; programs: { id: string; name: string; window: { phase: string; opensAt: string | null; closesAt: string | null; extension: unknown } }[] };
+          // Each published track's own window, so the site can say which tracks are open and until when.
+          const roles = programs.map(({ id, name, window }) => ({ id, name, phase: window.phase, opensAt: window.opensAt, closesAt: window.closesAt, extension: window.extension }));
+          return sendJson({ ok: true, data: { programEnabled: settings.programEnabled, applicationDeadline: settings.applicationDeadline, deadlineExtension: settings.deadlineExtension, roles } }, origin);
         }
         // Published internship roles and the intake window, for the careers pages (server-rendered and cached).
         if (url.pathname === ROLE_CATALOG_PATH && request.method === "GET") {

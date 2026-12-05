@@ -597,3 +597,13 @@
   }
   .rubricList li > :first-child, .templateList li > div { grid-column: 1 / -1; }
 }
+.inlineLink {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--ad-blue, #2876ff);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}

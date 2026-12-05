@@ -29,11 +29,14 @@ function Picture({ image, alt, sizes, className, priority = false }) {
   return <img className={className} src={image.src} srcSet={image.srcSet} sizes={sizes} width={image.width} height={image.height} alt={alt} loading={priority ? "eager" : "lazy"} decoding="async" />;
 }
 
+/** "Sat, 12 Dec, 10:00 am IST": rendered on the server, so the time zone is stated. */
+const istDate = (iso) => `${new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} IST`;
+
 /**
  * One internship role's public page. Server-rendered from the role catalog; `open` says whether
  * the Apply button shows. A preview renders a draft the same way, marked as a preview.
  */
-export default function RolePage({ role, media = {}, duration, open, preview = false, mediaBase, otherRoles = [] }) {
+export default function RolePage({ role, media = {}, duration, open, opensAt = null, preview = false, mediaBase, otherRoles = [] }) {
   const content = role.content;
   const accent = content.accent && content.accent !== DEFAULT_ACCENT ? `color-mix(in srgb, ${content.accent} 72%, #0b1530)` : undefined;
   const cover = content.coverImageId ? mediaImage(media[content.coverImageId], mediaBase) : null;
@@ -43,7 +46,7 @@ export default function RolePage({ role, media = {}, duration, open, preview = f
   const facts = [content.labels?.workMode, isRemoteRole(content) && `Open to applicants in ${listNames(applicantCountries(content))}`, content.labels?.schedule, duration && `Duration: ${duration}`].filter(Boolean);
   const applyButton = open
     ? <a href={applyHref} className={styles.apply}>{content.ctaLabel || "Apply now"} <ArrowRight size={17} aria-hidden="true" /></a>
-    : <span className={styles.closed}>Not accepting applications right now</span>;
+    : <span className={styles.closed}>{opensAt ? `Applications open ${istDate(opensAt)}` : "Not accepting applications right now"}</span>;
 
   return (
     <main className={styles.page} style={{ ...roleAccentStyle(content.accent), ...(accent ? { "--accent": accent } : {}) }} id="main-content" data-theme="light">

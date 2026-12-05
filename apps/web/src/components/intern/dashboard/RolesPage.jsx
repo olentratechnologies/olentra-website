@@ -13,7 +13,7 @@ import MediaLibrary from "./MediaLibrary";
 import { hasStaffPermission } from "./staffAccess";
 import ReferenceArt from "../ReferenceArt";
 import { DEFAULT_ACCENT, roleSlugProblem, slugifyRole } from "@/lib/intern/roles.mjs";
-import { isApplicationWindowOpen } from "@/lib/intern/application-deadline.mjs";
+import { roleWindow } from "@/lib/intern/role-window.mjs";
 import common from "./pages.module.css";
 import styles from "./roles.module.css";
 
@@ -24,17 +24,21 @@ const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "
 const money = (amount) => `₹${Number(amount).toLocaleString("en-IN")}`;
 const plural = (count, one, many = `${one}s`) => `${count.toLocaleString("en-IN")} ${count === 1 ? one : many}`;
 
-/** Why a switched-on role still isn't taking applications: the program is off or the deadline passed. */
-function windowClosedReason(settings) {
+/** Why a switched-on role still isn't taking applications: the program is off, it hasn't opened yet, or its deadline passed. */
+function windowClosedReason(role, settings) {
   if (!settings) return null;
   if (!settings.programEnabled) return { label: "Switched on · program off", title: "This role is switched on, but the internship program is switched off in Settings, so the careers page shows it as closed." };
-  if (!isApplicationWindowOpen(settings)) return { label: "Switched on · deadline passed", title: "This role is switched on, but the application deadline has passed, so the careers page shows it as closed. Extend applications in Settings to reopen." };
+  // Lists carry the resolved window; a single role's detail carries what is saved.
+  const saved = role.window || (role.windowConfig?.mode === "custom" ? role.windowConfig : undefined);
+  const window = roleWindow({ status: "published", ...role, window: saved }, settings);
+  if (window.phase === "upcoming") return { label: `Opens ${when(window.opensAt)}`, title: "This role is scheduled to open. Change it in Settings → Application windows." };
+  if (window.phase === "closed") return { label: "Switched on · deadline passed", title: "This role's application deadline has passed, so the careers page shows it as closed. Extend or reopen it in Settings → Application windows." };
   return null;
 }
 
 export function RoleStatusChips({ role }) {
   const { data } = useDashboard();
-  const closed = role.enabled ? windowClosedReason(data?.settings) : null;
+  const closed = role.enabled ? windowClosedReason(role, data?.settings) : null;
   return (
     <span className={styles.chips}>
       {role.status === "draft" && <span className={styles.chip}>Draft</span>}

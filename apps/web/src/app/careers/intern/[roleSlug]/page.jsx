@@ -10,7 +10,8 @@ import { getRoleCatalog, getRolePreview } from "@/lib/intern/role-catalog.server
 import { DEFAULT_ROLE_ID, SOFTWARE_ENGINEER_CONTENT } from "@/lib/intern/roles.mjs";
 import { jobPostingSchema, roleAcceptsApplications, roleFaqSchema } from "@/lib/intern/job-posting.mjs";
 import { mediaImage } from "@/lib/intern/media-upload.mjs";
-import { matchesCompensationMode } from "@/lib/intern/program-availability.mjs";
+import { isProgramAvailable, matchesCompensationMode } from "@/lib/intern/program-availability.mjs";
+import { roleWindow } from "@/lib/intern/role-window.mjs";
 import dockStyles from "@/components/intern/mobile-dock.module.css";
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -61,6 +62,8 @@ export default async function RoleRoute({ params, searchParams }) {
   if (!loaded) notFound();
   const { role, media, settings, preview, others = [] } = loaded;
   const open = roleAcceptsApplications(role, settings);
+  const trackWindow = roleWindow({ status: "published", ...role }, settings);
+  const opensAt = !open && isProgramAvailable(role, settings) && trackWindow.phase === "upcoming" ? trackWindow.opensAt : null;
   const posting = preview ? null : jobPostingSchema(role, settings, { origin: siteConfig.url, organization: { name: companyInfo.name, logo: absoluteUrl(companyInfo.logo) } });
   const faq = roleFaqSchema(role.content);
   return (
@@ -69,7 +72,7 @@ export default async function RoleRoute({ params, searchParams }) {
       {!preview && <JsonLd data={breadcrumbSchema([{ name: "Internships", path: "/careers/intern" }, { name: role.content.name, path: `/careers/intern/${role.id}` }])} />}
       {posting && <JsonLd data={posting} />}
       {faq && !preview && <JsonLd data={faq} />}
-      <RolePage role={role} media={media} duration={durationOf({ duration: role.duration || settings?.duration })} open={open} preview={preview} otherRoles={others.map(({ id, content }) => ({ id, content: { name: content.name, subtitle: content.subtitle, art: content.art, accent: content.accent } }))} />
+      <RolePage role={role} media={media} duration={durationOf({ duration: role.duration || settings?.duration })} open={open} opensAt={opensAt} preview={preview} otherRoles={others.map(({ id, content }) => ({ id, content: { name: content.name, subtitle: content.subtitle, art: content.art, accent: content.accent } }))} />
       <Footer />
     </div>
   );

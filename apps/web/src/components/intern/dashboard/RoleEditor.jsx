@@ -474,6 +474,7 @@ function LiveSettings({ role, canChange, onSaved }) {
           Accept applications for this role
         </label>
         {draft && <small className={styles.muted}>Publish the role before opening it to applicants.</small>}
+        {!draft && <small className={styles.muted}>Its opening time, deadline and extensions are in <Link href="/intern/dashboard/settings?tab=windows">Settings → Application windows</Link>.</small>}
         {error && <p className={styles.error} role="alert">{error}</p>}
         {canChange && <Button type="submit" disabled={busy || !changed}>{busy ? "Saving…" : "Save"}</Button>}
       </form>

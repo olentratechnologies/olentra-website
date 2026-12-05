@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ArrowRight, TimerReset, X } from "lucide-react";
 import { useSiteFeatures } from "@olentra/site-features/react";
-import { deadlineTime, formatDeadline } from "@/lib/intern/application-deadline.mjs";
+import { deadlineTime, formatDeadline, publicRolePhase } from "@/lib/intern/application-deadline.mjs";
 import { leftLabel } from "./ExtendedWindowBanner";
 import { loadApplicationWindow } from "./useApplicationWindow";
 import styles from "./extended-window.module.css";
@@ -35,11 +35,17 @@ export default function ApplicationsExtendedBar() {
     return () => { live = false; clearInterval(timer); };
   }, [hidden]);
 
-  const extension = window_?.deadlineExtension;
-  const time = deadlineTime(window_?.applicationDeadline);
+  // Each track is extended on its own: show the open track whose deadline was extended
+  // (an older server sends only the program-wide extension).
+  const extendedRole = Array.isArray(window_?.roles)
+    ? window_.roles.find((role) => role.extension && role.extension.deadline === role.closesAt && publicRolePhase(role, window_.programEnabled, now) === "open") || null
+    : null;
+  const extension = Array.isArray(window_?.roles) ? extendedRole?.extension : window_?.deadlineExtension;
+  const deadline = Array.isArray(window_?.roles) ? extendedRole?.closesAt : window_?.applicationDeadline;
+  const time = deadlineTime(deadline);
   const active = Boolean(
     !hidden && window_?.programEnabled && features?.internships !== false && features?.applications !== false &&
-    extension && time !== null && extension.deadline === window_.applicationDeadline && time > now && dismissed !== extension.extendedOn,
+    extension && time !== null && extension.deadline === deadline && time > now && dismissed !== extension.extendedOn,
   );
   if (!active) return null;
 
@@ -52,10 +58,10 @@ export default function ApplicationsExtendedBar() {
     <div className={styles.bar} role="region" aria-label="Internship applications extended">
       <TimerReset size={16} aria-hidden="true" className={styles.barIcon} />
       <p>
-        <strong>Internship applications {extension.reopened ? "reopened" : "extended"}</strong>
+        <strong>{extendedRole ? `${extendedRole.name} applications` : "Internship applications"} {extension.reopened ? "reopened" : "extended"}</strong>
         <span> until {formatDeadline(time)} · {leftLabel(time, now)}</span>
       </p>
-      <Link href="/careers/intern#internship-application" className={styles.barLink}>Apply now <ArrowRight size={14} aria-hidden="true" /></Link>
+      <Link href={extendedRole ? `/careers/intern?role=${encodeURIComponent(extendedRole.id)}#internship-application` : "/careers/intern#internship-application"} className={styles.barLink}>Apply now <ArrowRight size={14} aria-hidden="true" /></Link>
       <button type="button" className={styles.barClose} onClick={dismiss} aria-label="Dismiss"><X size={15} /></button>
     </div>
   );

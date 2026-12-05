@@ -72,7 +72,17 @@ function quoted(preview) {
 }
 
 /** Plain-language lines for audit log rows. Unknown actions fall back to their raw name. */
+const istTime = (iso) => { const time = Date.parse(iso || ""); return Number.isFinite(time) ? `${new Date(time).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} IST` : null; };
+const windowText = (detail) => detail?.mode === "inherit" ? "following the program deadline" : `${detail?.opensAt ? `opening ${istTime(detail.opensAt)}` : "open now"}${detail?.closesAt ? `, closing ${istTime(detail.closesAt)}` : ", no deadline"}`;
+const track = (detail) => detail?.name || "a track";
+
 const LABELS = {
+  "program.launched": (detail) => `Opened ${track(detail)} for applications, ${windowText({ mode: "custom", ...detail })}`,
+  "program.windowSet": (detail) => detail?.enabled === false ? `Closed applications for ${track(detail)}` : `Set the application window for ${track(detail)}: ${windowText(detail)}`,
+  "program.windowExtended": (detail) => `${detail?.reopened ? "Reopened" : "Extended"} ${track(detail)} by ${detail?.amount ?? "?"} ${detail?.unit || ""}, until ${istTime(detail?.to) || "?"}`.replace(/\s+,/, ","),
+  "program.windowOpened": (detail) => `${track(detail)} opened on schedule`,
+  "program.windowClosed": (detail) => `${track(detail)} reached its deadline and closed`,
+  "program.defaultsSet": (detail) => [detail?.programEnabled !== undefined && (detail.programEnabled ? "Switched the internship program on" : "Switched the internship program off"), detail?.applicationDeadline !== undefined && (detail.applicationDeadline ? `Set the program deadline to ${istTime(detail.applicationDeadline)}` : "Removed the program deadline")].filter(Boolean).join("; ") || "Changed program settings",
   "application.status": (detail) => `Moved an application from ${detail?.from || "?"} to ${detail?.to || "?"}`,
   "offer.sent": () => "Sent an internship offer",
   "application.enrolledDirectly": () => "Enrolled an applicant directly",

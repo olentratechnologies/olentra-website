@@ -16,7 +16,31 @@ export function isDeadlinePassed(value, now = Date.now()) {
  * dashboard's settings) returns. A role also needs its own switch on to take applications.
  */
 export function isApplicationWindowOpen(window, now = Date.now()) {
-  return Boolean(window?.programEnabled) && !isDeadlinePassed(window.applicationDeadline, now);
+  if (!window?.programEnabled) return false;
+  // Each track has its own window: applications are open while any track is.
+  if (Array.isArray(window.roles)) return window.roles.some((role) => publicRolePhase(role, true, now) === "open");
+  return !isDeadlinePassed(window.applicationDeadline, now);
+}
+
+/**
+ * One track from /intern/public/window's `roles` list (phase, opensAt, closesAt), re-checked
+ * against the clock: "off", "upcoming", "open" or "closed".
+ */
+export function publicRolePhase(entry, programEnabled, now = Date.now()) {
+  if (!programEnabled || !entry || entry.phase === "off") return "off";
+  const opens = deadlineTime(entry.opensAt), closes = deadlineTime(entry.closesAt);
+  if (opens !== null && opens > now) return "upcoming";
+  if (closes !== null && closes <= now) return "closed";
+  return "open";
+}
+
+/** When the public window next changes by itself (a track opening or closing), as epoch ms; null if never. */
+export function nextApplicationWindowChange(window, now = Date.now()) {
+  const times = Array.isArray(window?.roles)
+    ? window.roles.flatMap((role) => [deadlineTime(role.opensAt), deadlineTime(role.closesAt)])
+    : [deadlineTime(window?.applicationDeadline)];
+  const future = times.filter((time) => time !== null && time > now);
+  return future.length ? Math.min(...future) : null;
 }
 
 /** Whole days, hours, minutes and seconds left until `time` (all zero once it has passed). */

@@ -40,7 +40,9 @@ import SuccessStories from "./SuccessStories";
 import InternFaq from "./InternFaq";
 import { durationSummary } from "@/lib/intern/faq-answers.mjs";
 import InternPrerequisites from "./InternPrerequisites";
-import ApplicationCountdown, { useDeadlineClosed } from "./ApplicationCountdown";
+import ApplicationCountdown from "./ApplicationCountdown";
+import useWindowClock from "./useWindowClock";
+import { nextRoleWindowChange, roleWindow, soonestOpenDeadline } from "@/lib/intern/role-window.mjs";
 import { REVIEW_DAYS, deadlineTime, formatDay, resultsBy } from "@/lib/intern/application-deadline.mjs";
 import { Feature, useSiteFeatures } from "@olentra/site-features/react";
 import { DRAFT_FIELDS, clearApplyDraft, readApplyDraft, writeApplyDraft } from "@/lib/intern/apply-draft.mjs";
@@ -141,21 +143,32 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
   // Several roles show as compact cards that open each role's own page; one role keeps its full card.
   const compactRoles = visibleRoles.length > 1 && Boolean(features["careers.roles"]);
   const roleDuration = (role) => (role.program.duration || internshipDuration).replace(/\bcalendar\s+/gi, "");
-  const availablePrograms = useMemo(() => data.programs.filter((program) => inviteMode ? isProgramOpenToInvite(program, data.settings) : isProgramAvailable(program, data.settings)), [data.programs, data.settings, inviteMode]);
+  // Each track has its own window (opening time and deadline, or the program's). The clock re-renders
+  // the page when one opens or closes by itself.
+  const windowNow = useWindowClock(inviteMode ? null : nextRoleWindowChange(data.programs, data.settings));
+  const trackWindows = useMemo(() => Object.fromEntries(data.programs.map((program) => [program.id, roleWindow(program, data.settings, windowNow)])), [data.programs, data.settings, windowNow]);
+  const availablePrograms = useMemo(() => data.programs.filter((program) => inviteMode ? isProgramOpenToInvite(program, data.settings) : isProgramAvailable(program, data.settings) && trackWindows[program.id]?.phase === "open"), [data.programs, data.settings, inviteMode, trackWindows]);
   const availableTrackIds = useMemo(() => availablePrograms.map((program) => program.id), [availablePrograms]);
   const soleAvailableProgram = availablePrograms.length === 1 ? availablePrograms[0] : null;
   const availableTrackIdsRef = useRef(availableTrackIds);
   availableTrackIdsRef.current = availableTrackIds;
-  const deadlineClosed = useDeadlineClosed(inviteMode ? null : data.settings.applicationDeadline);
+  const windowList = Object.values(trackWindows);
+  // Every track that was taking applications has reached its deadline (and none is open).
+  const deadlineClosed = !inviteMode && !availablePrograms.length && windowList.some((w) => w.phase === "closed");
+  const lastDeadline = deadlineClosed ? Math.max(...windowList.filter((w) => w.phase === "closed").map((w) => deadlineTime(w.closesAt) ?? 0)) : null;
+  // The next track to open, when none is open yet: "Applications for X open on …".
+  const upcomingTrack = !inviteMode && !availablePrograms.length ? data.programs.map((program) => ({ program, window: trackWindows[program.id] })).filter(({ window }) => window?.phase === "upcoming").sort((a, b) => deadlineTime(a.window.opensAt) - deadlineTime(b.window.opensAt))[0] || null : null;
+  const openDeadline = soonestOpenDeadline(availablePrograms, data.settings, windowNow);
   // An invite ignores the Applications switch and the deadline; the server checks the same.
   const canApply = inviteMode
     ? Boolean(inviteValid && featuresReady && features.internships && connected && data.opportunities && availablePrograms.length)
-    : Boolean(featuresReady && features.internships && features.applications && connected && data.opportunities && availablePrograms.length && !deadlineClosed);
+    : Boolean(featuresReady && features.internships && features.applications && connected && data.opportunities && availablePrograms.length);
   // Applications were closed on purpose (deadline passed, applications switched off or no track open),
   // as opposed to the service being unavailable or the form still loading.
-  const reviewing = !inviteMode && Boolean(connected && data.opportunities && (deadlineClosed || !features.applications || !availablePrograms.length));
+  const reviewing = !inviteMode && Boolean(connected && data.opportunities && (deadlineClosed || !features.applications || !availablePrograms.length) && !upcomingTrack);
   // An admin extended the window and it's still open: show the "extended window" banner.
-  const extendedWindow = !inviteMode && Boolean(canApply && data.settings.deadlineExtension && data.settings.deadlineExtension.deadline === data.settings.applicationDeadline);
+  const extendedTrack = canApply && !inviteMode ? availablePrograms.map((program) => trackWindows[program.id]).find((w) => w?.extension && w.extension.deadline === w.closesAt) || null : null;
+  const extendedWindow = Boolean(extendedTrack);
   // Until the live snapshot arrives the page can't say whether a role is open, so cards say nothing yet.
   const applyKnown = Boolean(connected && data.opportunities);
   const canApplyRef = useRef(canApply);
@@ -580,7 +593,7 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
       <BackgroundWaves />
       <main className={styles.main}>
         {preview && <p className={styles.previewBanner} role="status">Preview of unpublished careers page changes. Only people with this link can see it, and it expires 15 minutes after it was opened from the dashboard.</p>}
-        {extendedWindow && <ExtendedWindowBanner extension={data.settings.deadlineExtension} deadline={data.settings.applicationDeadline} />}
+        {extendedWindow && <ExtendedWindowBanner extension={extendedTrack.extension} deadline={extendedTrack.closesAt} />}
         <Feature name="careers.hero"><section
           className={`${styles.hero} ${extendedWindow ? styles.heroAfterNotice : ""}`}
           data-theme="light"
@@ -655,7 +668,8 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
                   program={role.program}
                   media={catalog?.media}
                   duration={roleDuration(role)}
-                  status={canApply && availableTrackIds.includes(role.id) ? "open" : applyKnown ? "closed" : "unknown"}
+                  status={canApply && availableTrackIds.includes(role.id) ? "open" : applyKnown ? (trackWindows[role.id]?.phase === "upcoming" ? "upcoming" : "closed") : "unknown"}
+                  opensAt={trackWindows[role.id]?.phase === "upcoming" ? trackWindows[role.id].opensAt : null}
                   detailsHref={`/careers/intern/${role.id}`}
                   onApply={(event) => applyForTrack(event, role.id)}
                 />
@@ -733,7 +747,7 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
           <Feature name="careers.faq">
             <InternFaq
               duration={internshipDuration}
-              deadline={data.settings.applicationDeadline}
+              deadline={openDeadline !== null ? new Date(openDeadline).toISOString() : data.settings.applicationDeadline}
               hideDeadline={inviteMode}
               items={page.faq.items}
               contactEmail={page.contactEmail}
@@ -1162,16 +1176,16 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
           : inviteMode ? featuresReady && <div className={styles.applicationClosed} id="internship-application" role="status">
             <h2>The application form isn't available right now</h2>
             <p>{!connected ? "The internship service is unavailable. Please try again shortly. Your invite link still works." : "The application form is being updated. Please try again shortly. Your invite link still works."}</p>
-          </div> : featuresReady && reviewing ? <ApplicationsUnderReview deadline={deadlineClosed ? deadlineTime(data.settings.applicationDeadline) : null} portal={features.portal} contactEmail={page.contactEmail} /> : featuresReady && <div className={styles.applicationClosed} id="internship-application" role="status">
+          </div> : featuresReady && reviewing ? <ApplicationsUnderReview deadline={deadlineClosed ? lastDeadline : null} portal={features.portal} contactEmail={page.contactEmail} /> : featuresReady && <div className={styles.applicationClosed} id="internship-application" role="status">
             <h2>Applications are currently closed</h2>
-            <p>{deadlineClosed && connected ? "The application deadline for this internship cycle has passed. Follow Olentra for the next intake." : !connected ? "The internship service is unavailable. Please try again shortly." : !data.opportunities ? "The application form is being updated. Please try again shortly." : "Please check back for the next internship intake."}</p>
+            <p>{upcomingTrack && connected ? `Applications for ${upcomingTrack.program.name} open on ${formatDay(deadlineTime(upcomingTrack.window.opensAt))}.` : deadlineClosed && connected ? "The application deadline for this internship cycle has passed. Follow Olentra for the next intake." : !connected ? "The internship service is unavailable. Please try again shortly." : !data.opportunities ? "The application form is being updated. Please try again shortly." : "Please check back for the next internship intake."}</p>
             {features.portal && <Link href="/intern/login?role=intern" className={styles.secondaryButton}>Existing intern? Sign in <ArrowRight size={15} /></Link>}
           </div>}
         </section>
       </main>
       {/* The extended-window banner has its own countdown, so the floating one would only cover it. */}
       {!inviteMode && data.settings.programEnabled && features.applications && !extendedWindow && (
-        <ApplicationCountdown deadline={data.settings.applicationDeadline} />
+        <ApplicationCountdown deadline={openDeadline !== null ? new Date(openDeadline).toISOString() : null} />
       )}
       {canApply && launchPhase !== "idle" && (
         <ApplicationLaunch

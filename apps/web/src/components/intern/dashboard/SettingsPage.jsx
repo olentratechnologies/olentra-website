@@ -9,7 +9,7 @@ import { isProgramAvailable, normalizeCompensationMode } from "@/lib/intern/prog
 import ui from "./pages.module.css";
 import styles from "./settings.module.css";
 import TemplatesSettings from "./TemplatesSettings";
-import ExtendApplications from "./ExtendApplications";
+import ApplicationWindows from "./ApplicationWindows";
 import ResourcesSettings from "./ResourcesSettings";
 import ActivitySettings from "./ActivitySettings";
 import GithubAccountsPanel from "./GithubAccountsPanel";
@@ -18,7 +18,7 @@ import { parseDuration, durationLabel } from "@/lib/intern/schedule.mjs";
 import { normalizeLeadDays } from "@/lib/intern/offer-policy.mjs";
 import { DEFAULT_INTERNSHIP_DURATION } from "@/lib/intern/opportunities.mjs";
 
-const SETTINGS_TABS = [{ id: "general", label: "General" }, { id: "tracks", label: "Roles" }, { id: "notifications", label: "Notifications" }, { id: "templates", label: "Templates" }, { id: "learning", label: "Learning" }, { id: "activity", label: "Intern activity" }, { id: "github", label: "GitHub" }];
+const SETTINGS_TABS = [{ id: "general", label: "General" }, { id: "windows", label: "Application windows" }, { id: "tracks", label: "Roles" }, { id: "notifications", label: "Notifications" }, { id: "templates", label: "Templates" }, { id: "learning", label: "Learning" }, { id: "activity", label: "Intern activity" }, { id: "github", label: "GitHub" }];
 
 const DEADLINE_PRESETS = [
   { label: "+7 days", days: 7 },
@@ -144,8 +144,8 @@ export default function SettingsPage() {
   return <div className={ui.page}>
     <PageHeader title="Settings" description="Configure your internship program"/>
     <Tabs label="Settings sections" value={tab} onChange={value => { setTab(value); setSaved(false); setError(""); }} items={SETTINGS_TABS}/>
-    {tab === "github" ? <GithubAccountsPanel commands={commands} notify={notify}/> : tab === "activity" ? <ActivitySettings commands={commands} notify={notify}/> : tab === "learning" ? <ResourcesSettings programs={data.programs.filter(program => program.status !== "draft")} commands={commands} notify={notify}/> : tab === "templates" ? <TemplatesSettings commands={commands} notify={notify}/> : tab === "tracks" ? <Panel className={`${styles.settingsPanel} ${styles.settingsForm}`}><div className={styles.sectionHeading}><span><Layers size={19}/></span><div><h2>Internship roles</h2><p>Fee, stipend and applications for each role. Draft roles are listed too, so their fee and stipend are ready before you publish them. To change a role’s text, add a new role or archive one, open <Link href="/intern/dashboard/roles">Internship roles</Link>.</p></div></div><div className={styles.trackCards}>{data.programs.filter(program => program.status !== "archived").map(program => <TrackSettings key={program.id} program={program} configure={commands.configureProgram} notify={notify}/>)}</div><p className={styles.helper}><ShieldCheck size={15}/> Existing application and intern records remain available if applications are paused. The program must also be enabled in General.</p></Panel> : <form onSubmit={save} className={styles.settingsForm}><Panel className={styles.settingsPanel}>
-      {tab === "general" ? <><div className={styles.sectionHeading}><span><Settings2 size={19}/></span><div><h2>Program General Settings</h2><p>Manage the internship program and application intake.</p></div></div><div className={styles.switches}><Switch label="Enable Internship Program" description="Accept applications for the configured internship program." checked={programEnabled} onChange={value => edit(setProgramEnabled, value)}/></div>
+    {tab === "windows" ? <ApplicationWindows settings={data.settings} programs={data.programs} commands={commands} notify={notify}/> : tab === "github" ? <GithubAccountsPanel commands={commands} notify={notify}/> : tab === "activity" ? <ActivitySettings commands={commands} notify={notify}/> : tab === "learning" ? <ResourcesSettings programs={data.programs.filter(program => program.status !== "draft")} commands={commands} notify={notify}/> : tab === "templates" ? <TemplatesSettings commands={commands} notify={notify}/> : tab === "tracks" ? <Panel className={`${styles.settingsPanel} ${styles.settingsForm}`}><div className={styles.sectionHeading}><span><Layers size={19}/></span><div><h2>Internship roles</h2><p>Fee, stipend and applications for each role. Draft roles are listed too, so their fee and stipend are ready before you publish them. To change a role’s text, add a new role or archive one, open <Link href="/intern/dashboard/roles">Internship roles</Link>.</p></div></div><div className={styles.trackCards}>{data.programs.filter(program => program.status !== "archived").map(program => <TrackSettings key={program.id} program={program} configure={commands.configureProgram} notify={notify}/>)}</div><p className={styles.helper}><ShieldCheck size={15}/> Existing application and intern records remain available if applications are paused. The program must also be enabled in General.</p></Panel> : <form onSubmit={save} className={styles.settingsForm}><Panel className={styles.settingsPanel}>
+      {tab === "general" ? <><div className={styles.sectionHeading}><span><Settings2 size={19}/></span><div><h2>Program General Settings</h2><p>Manage the internship program and application intake.</p></div></div><div className={styles.switches}><Switch label="Enable Internship Program" description="The master switch: when off, no track takes applications, whatever its window says." checked={programEnabled} onChange={value => edit(setProgramEnabled, value)}/></div>
       <fieldset className={styles.compensationFieldset} aria-describedby="compensation-help compensation-availability">
         <legend>Internship type</legend>
         <p id="compensation-help">Choose whether the program accepts applications based on its stipend. Free means no stipend; applicant fees are configured separately.</p>
@@ -159,7 +159,7 @@ export default function SettingsPage() {
       </fieldset>
       <div className={styles.divider}/>
       <section className={styles.deadlineBlock} aria-labelledby="deadline-heading">
-        <div className={styles.deadlineHead}><span><CalendarClock size={18}/></span><div><h3 id="deadline-heading" className={styles.subheading}>Application deadline</h3><p className={styles.helper}>Shown as a live countdown on the public careers page. New applications close automatically at this time.</p></div></div>
+        <div className={styles.deadlineHead}><span><CalendarClock size={18}/></span><div><h3 id="deadline-heading" className={styles.subheading}>Program deadline</h3><p className={styles.helper}>The default for tracks that follow the program. Tracks with their own window (Application windows tab) ignore it. Shown as a countdown on the careers page; applications close automatically at this time.</p></div></div>
         <div className={styles.deadlineControls}>
           <label className={ui.field}>Closes on (your local time)<input type="datetime-local" value={deadline} onChange={event => edit(setDeadline, event.target.value)}/></label>
           <div className={styles.deadlinePresets} role="group" aria-label="Quick deadline presets">
@@ -170,7 +170,7 @@ export default function SettingsPage() {
         {(() => { const summary = deadlineSummary(deadline, data.settings.applicationDeadline); return <p className={styles.deadlineStatus} data-tone={summary.tone} role="status">{summary.text}</p>; })()}
       </section>
       <div className={styles.divider}/>
-      <ExtendApplications settings={data.settings} programs={data.programs} commands={commands} notify={notify}/>
+      <p className={styles.helper}><CalendarClock size={15}/> To open, schedule, extend or close individual tracks, use the <button type="button" className={styles.inlineLink} onClick={() => setTab("windows")}>Application windows</button> tab.</p>
       <div className={styles.divider}/><h3 className={styles.subheading}>Internship duration</h3>
       <p className={styles.helper}>New offers use this duration. Each student's start date is chosen when preparing their offer. Issued offers keep their confirmed dates.</p>
       {!parseDuration(duration) && <p role="alert">The previous duration “{duration}” needs review. Choose a precise quantity and unit before sending new offers.</p>}

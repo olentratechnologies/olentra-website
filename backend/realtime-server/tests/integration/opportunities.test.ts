@@ -129,6 +129,12 @@ test("invalid schedules, the paid track and expired intake are refused without c
   await domain.collection("settings").updateOne({ _id: "program" }, { $set: { applicationDeadline: new Date(Date.now() - 1).toISOString() } });
   try { await expect(applicant.request("application.submit", payload, key())).rejects.toMatchObject({ code: "CLOSED" }); }
   finally { await domain.collection("settings").updateOne({ _id: "program" }, { $set: { applicationDeadline: null } }); }
+  // A track with its own window: closed by its own deadline, or not yet open, whatever the program says.
+  for (const window of [{ mode: "custom", opensAt: null, closesAt: new Date(Date.now() - 1).toISOString() }, { mode: "custom", opensAt: new Date(Date.now() + 3600_000).toISOString(), closesAt: null }]) {
+    await domain.collection("programs").updateOne({ _id: "software-engineer" }, { $set: { window } });
+    try { await expect(applicant.request("application.submit", payload, key())).rejects.toMatchObject({ code: "CLOSED" }); }
+    finally { await domain.collection("programs").updateOne({ _id: "software-engineer" }, { $unset: { window: "" } }); }
+  }
   expect(await domain.collection("applications").countDocuments({ email: payload.email })).toBe(0);
   expect(await domain.collection("files").findOne({ _id: file.resumeAttachmentId })).not.toHaveProperty("applicationId");
 }, 15000);

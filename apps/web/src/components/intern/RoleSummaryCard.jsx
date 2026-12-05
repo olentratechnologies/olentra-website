@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { roleAccentStyle } from "@/lib/intern/roles.mjs";
 import { mediaImage } from "@/lib/intern/media-upload.mjs";
+import { deadlineTime, formatDeadline } from "@/lib/intern/application-deadline.mjs";
 import RoleArt from "./RoleArt";
 import styles from "./role-summary.module.css";
 
@@ -11,9 +12,10 @@ const money = (amount) => `₹${amount.toLocaleString("en-IN")}`;
  * One internship role as a compact "showcase" card, for when the careers page lists several: the
  * role's artwork on a stage tinted with its colour, then its name, summary and four key terms,
  * with everything else on the role's own page.
- * `status` is "open" (Apply shows), "closed" (says so) or "unknown" while the page is still loading.
+ * `status` is "open" (Apply shows), "upcoming" (says when it opens, from `opensAt`), "closed" (says so)
+ * or "unknown" while the page is still loading.
  */
-export default function RoleSummaryCard({ id, content, program, duration, status = "unknown", applyHref = "#internship-application", onApply, detailsHref, media, mediaBase }) {
+export default function RoleSummaryCard({ id, content, program, duration, status = "unknown", opensAt = null, applyHref = "#internship-application", onApply, detailsHref, media, mediaBase }) {
   const coverRef = content.coverImageId ? media?.[content.coverImageId] : null;
   const cover = coverRef ? mediaImage(coverRef, mediaBase) : null;
   const labels = content.labels || {};
@@ -53,6 +55,7 @@ export default function RoleSummaryCard({ id, content, program, duration, status
               </a>
             )}
             {status === "closed" && <span className={styles.closed}>Applications closed</span>}
+            {status === "upcoming" && <span className={styles.closed}>{opensAt ? `Opens ${formatDeadline(deadlineTime(opensAt))}` : "Opening soon"}</span>}
             {detailsHref && (
               <Link href={detailsHref} className={styles.details} aria-label={`${content.name}: role details`}>
                 Details <ArrowUpRight size={16} aria-hidden="true" />

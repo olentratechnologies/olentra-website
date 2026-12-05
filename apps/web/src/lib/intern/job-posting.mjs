@@ -2,6 +2,7 @@
 // role's FAQPage. Pure functions so they can be tested without rendering.
 import { deadlineTime } from "./application-deadline.mjs";
 import { isProgramAvailable } from "./program-availability.mjs";
+import { roleWindow } from "./role-window.mjs";
 
 const DEFAULT_COUNTRIES = ["India"];
 /** Where applicants to the role may live (the role's Search & sharing setting; India if unset). */
@@ -25,10 +26,9 @@ export function plainText(markdown = "") {
     .trim();
 }
 
-/** Whether people can apply for this role right now, from the catalog's live values. */
+/** Whether people can apply for this role right now, from the catalog's live values and the role's own window. */
 export function roleAcceptsApplications(role, settings = {}, now = Date.now()) {
-  const deadline = deadlineTime(settings.applicationDeadline);
-  return Boolean(isProgramAvailable(role, settings) && (deadline === null || deadline > now));
+  return Boolean(isProgramAvailable(role, settings) && roleWindow({ status: "published", ...role }, settings, now).phase === "open");
 }
 
 /**
@@ -50,7 +50,8 @@ export function jobPostingSchema(role, settings = {}, { now = Date.now(), datePo
     // Google asks the description to say where remote applicants may be, matching applicantLocationRequirements.
     remote && `<p>This internship is fully remote and open to applicants located in ${escapeHtml(listNames(countries))}.</p>`,
   ].filter(Boolean).join("");
-  const deadline = deadlineTime(settings.applicationDeadline);
+  // The role's own deadline (or the program's, for a role that follows it).
+  const deadline = deadlineTime(roleWindow({ status: "published", ...role }, settings, now).closesAt);
   const locations = countries.map((name) => ({ "@type": "Country", name }));
   return {
     "@context": "https://schema.org",

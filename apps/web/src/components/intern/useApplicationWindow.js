@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { deadlineTime, isApplicationWindowOpen } from "@/lib/intern/application-deadline.mjs";
+import { isApplicationWindowOpen, nextApplicationWindowChange } from "@/lib/intern/application-deadline.mjs";
 
 const MAX_TIMEOUT = 2 ** 31 - 1;
 const FRESH_FOR_MS = 60_000;
@@ -29,7 +29,7 @@ export function loadApplicationWindow() {
 /**
  * Whether internship applications are open right now: "loading", "open", "closed", or
  * "unknown" when the internship service couldn't be reached. Switches to "closed" by
- * itself when the deadline passes while the page is open. Pass `enabled: false` to skip
+ * itself when a track opens or closes while the page is open. Pass `enabled: false` to skip
  * the request on pages that don't need it.
  */
 export function useApplicationWindow(enabled = true) {
@@ -41,7 +41,8 @@ export function useApplicationWindow(enabled = true) {
     void loadApplicationWindow().then((data) => { if (live) setState(data ? { status: "ready", window: data } : { status: "unknown", window: null }); });
     return () => { live = false; };
   }, [enabled]);
-  const deadline = deadlineTime(state.window?.applicationDeadline);
+  // A track opening or closing by itself (or the program deadline) flips the answer without a reload.
+  const deadline = nextApplicationWindowChange(state.window);
   useEffect(() => {
     if (deadline === null) return undefined;
     const left = deadline - Date.now();

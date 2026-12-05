@@ -29,10 +29,19 @@
 // a time; Lakshmi Priya's always fails, so a failed recipient can be seen. Kavya Menon finished and is
 // kept in Slack on purpose; "Keep in Slack on purpose" and "Undo" change that for anyone who finished.
 // Reload the dashboard after switching admin on. Other dashboard pages answer "not available".
+//
+// Each track has its own application window, kept in memory, worked out with the real service's rules:
+//   __mock?windows=mixed   Software Engineer open (3 weeks), Business Development opening in 90 seconds,
+//                          Social Media past its deadline, SEO switched off
+//   __mock?windows=inherit every track follows the program deadline (open=0/1), as before per-track windows
+//   __mock?windows=closed  every track switched off, as on production before the launch
+// Settings → Application windows (signed in as the preview admin) edits them: launch, edit, extend, close.
 import { DEFAULT_ROLE_ID, softwareEngineerContent } from "../../backend/realtime-server/src/modules/programs/default-content.mjs";
 import { launchpadRoles } from "../../backend/realtime-server/src/modules/programs/launchpad-roles.mjs";
 import { normalizeRoleContent } from "../../backend/realtime-server/src/modules/programs/role-content.mjs";
 import { defaultCareersContent } from "../../backend/realtime-server/src/modules/programs/careers-content.mjs";
+import { parseWindowPatch, resolveRoleWindow, storedWindow } from "../../backend/realtime-server/src/modules/programs/window.ts";
+import { planDeadlineExtension } from "../../backend/realtime-server/src/modules/programs/deadline.ts";
 import { INTERNSHIP_OPPORTUNITIES } from "../../backend/realtime-server/src/modules/programs/opportunities.mjs";
 import { durationLabel } from "../../backend/realtime-server/src/modules/programs/schedule.mjs";
 
@@ -55,6 +64,27 @@ const allRoles = [
   schedules: [...role.terms.schedules],
 }));
 const roles = () => allRoles.slice(0, roleCount);
+
+// ---- Per-track application windows ----
+/** Each role's switch, saved window and version, as the real `programs` rows hold them. */
+const trackState = Object.fromEntries(allRoles.map((role) => [role.id, { enabled: true, version: 1, window: undefined }]));
+function setWindows(preset) {
+  const iso = (ms) => new Date(Date.now() + ms).toISOString();
+  for (const [index, role] of allRoles.entries()) {
+    const state = trackState[role.id];
+    state.version += 1;
+    if (preset === "inherit") Object.assign(state, { enabled: true, window: undefined });
+    else if (preset === "closed") Object.assign(state, { enabled: false, window: undefined });
+    else if (preset === "mixed") Object.assign(state, [
+      { enabled: true, window: { mode: "custom", opensAt: null, closesAt: iso(21 * DAY), extension: null } },
+      { enabled: true, window: { mode: "custom", opensAt: iso(90_000), closesAt: iso(14 * DAY), extension: null } },
+      { enabled: true, window: { mode: "custom", opensAt: null, closesAt: iso(-DAY), extension: null } },
+      { enabled: false, window: undefined },
+    ][index]);
+  }
+}
+const trackRow = (role) => ({ _id: role.id, name: role.content.name, status: "published", fee: role.fee, ...trackState[role.id] });
+const trackWindow = (role) => resolveRoleWindow(trackRow(role), settings());
 let insightsRoles = null;
 
 /** Made-up extra roles, only for the insights panel's many-roles check. */
@@ -107,7 +137,7 @@ const settings = () => ({
   applicationDeadline: new Date(Date.now() + (open ? 14 * DAY : -DAY)).toISOString(), duration: SHARED_DURATION, deadlineExtension: null,
 });
 const catalog = () => ({
-  roles: roles().map(({ durationSpec, ...role }) => ({ ...role, name: role.content.name })),
+  roles: roles().map(({ durationSpec, ...role }) => ({ ...role, name: role.content.name, enabled: trackState[role.id].enabled, window: trackWindow(role) })),
   page: defaultCareersContent(), media: {}, settings: settings(), generatedAt: new Date().toISOString(),
 });
 const snapshot = (account = null) => ({
@@ -115,7 +145,7 @@ const snapshot = (account = null) => ({
   data: {
     organization: { name: "Olentra", legalName: "Olentra Technologies Pvt. Ltd.", website: "/" },
     opportunities: { ...INTERNSHIP_OPPORTUNITIES, duration: SHARED_DURATION },
-    programs: roles().map((role) => ({ id: role.id, name: role.content.name, fee: role.fee, stipend: role.stipend, enabled: role.enabled, status: "published", order: role.order, accent: role.content.accent, duration: role.duration, durationSpec: role.durationSpec, schedules: role.schedules })),
+    programs: roles().map((role) => ({ id: role.id, name: role.content.name, fee: role.fee, stipend: role.stipend, enabled: trackState[role.id].enabled, window: trackWindow(role), status: "published", order: role.order, accent: role.content.accent, duration: role.duration, durationSpec: role.durationSpec, schedules: role.schedules })),
     settings: settings(),
   },
 });
@@ -952,7 +982,33 @@ const requests = {
   "insights.unsubscribe": () => ({ ok: true }),
 };
 /** The dashboard frame and the Slack page, for the preview admin only. */
+const roleById = (id) => { const role = roles().find((entry) => entry.id === id); if (!role) throw new MockError("NOT_FOUND", "This internship role no longer exists."); return role; };
+const checkVersion = (role, params) => { if (Number(params.expectedVersion) !== trackState[role.id].version) throw new MockError("CONFLICT", "Someone else changed this role. Reload to see their changes, then try again."); };
+const changedTracks = () => server.publish("intern", JSON.stringify({ type: "event", event: "intern.changed" }));
 const staffRequests = {
+  // Settings → Application windows, with the real validation and extension rules.
+  "program.list": () => ({ max: 12, items: roles().map((role) => ({ id: role.id, slug: role.id, name: role.content.name, status: "published", order: role.order, version: trackState[role.id].version, enabled: trackState[role.id].enabled, fee: role.fee, stipend: role.stipend, applications: [180, 12, 9, 4][role.order] ?? 0, interns: 0, windowConfig: { ...storedWindow(trackRow(role)), extensions: [] }, window: trackWindow(role) })) }),
+  "program.setWindow": (params) => {
+    const role = roleById(String(params.id)); checkVersion(role, params);
+    const state = trackState[role.id];
+    Object.assign(state, { enabled: params.enabled === true, window: parseWindowPatch(params, storedWindow(trackRow(role))), version: state.version + 1 });
+    changedTracks(); return { id: role.id };
+  },
+  "program.extendWindow": (params) => {
+    const role = roleById(String(params.id)); checkVersion(role, params);
+    const state = trackState[role.id], before = storedWindow(trackRow(role));
+    const plan = planDeadlineExtension(before.mode === "custom" ? before.closesAt : settings().applicationDeadline, params.amount, params.unit, Date.now(), state.enabled);
+    Object.assign(state, { enabled: true, version: state.version + 1, window: { mode: "custom", opensAt: plan.reopened ? null : before.opensAt, closesAt: plan.deadline, extension: { ...plan, extendedOn: new Date().toISOString(), extendedBy: "Preview admin" } } });
+    changedTracks(); return { id: role.id };
+  },
+  "program.launch": (params) => {
+    const ids = Array.isArray(params.ids) ? params.ids : [];
+    if (!ids.length) throw new MockError("INVALID_REQUEST", "Choose at least one track to open.");
+    if (!params.closesAt) throw new MockError("INVALID_REQUEST", "Choose an application deadline for this launch.");
+    const window = parseWindowPatch({ mode: "custom", opensAt: params.opensAt, closesAt: params.closesAt }, storedWindow(null));
+    for (const id of ids) { const role = roleById(String(id)); Object.assign(trackState[role.id], { enabled: true, window, version: trackState[role.id].version + 1 }); }
+    changedTracks(); return { ids, opensAt: window.opensAt, closesAt: window.closesAt };
+  },
   "notification.list": () => ({ items: [], total: 0, page: 1, pageSize: 20 }),
   "email.progress": () => ({ active: false, since: null, total: 0, sent: 0, failed: 0, skipped: 0, groups: [] }),
   "slack.overview": slackOverview,
@@ -1005,6 +1061,7 @@ const json = (request, body, status = 200) => Response.json(body, { status, head
 const mockState = () => ({
   ok: true, mock: true, roles: roles().map((role) => role.id), open, admin: signedIn, slack: slackOn, userGroups: slackGroupsAvailable, removalsPaused: slackRemovalsPaused,
   inviteLink: slackLinkState(), autoInvite: slackSettings.autoInvite, email: slackEmailOn,
+  windows: Object.fromEntries(roles().map((role) => [role.id, trackWindow(role).phase])),
 });
 
 const server = Bun.serve({
@@ -1017,7 +1074,7 @@ const server = Bun.serve({
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(request) });
     if (request.method === "GET" && pathname === "/intern/public/catalog") return json(request, { ok: true, data: catalog() });
     // The intake window for the site-wide "applications extended" bar.
-    if (request.method === "GET" && pathname === "/intern/public/window") return json(request, { ok: true, data: (({ programEnabled, applicationDeadline, deadlineExtension }) => ({ programEnabled, applicationDeadline, deadlineExtension }))(settings()) });
+    if (request.method === "GET" && pathname === "/intern/public/window") return json(request, { ok: true, data: { ...(({ programEnabled, applicationDeadline, deadlineExtension }) => ({ programEnabled, applicationDeadline, deadlineExtension }))(settings()), roles: roles().map((role) => { const w = trackWindow(role); return { id: role.id, name: role.content.name, phase: w.phase, opensAt: w.opensAt, closesAt: w.closesAt, extension: w.extension }; }) } });
     if (request.method === "POST" && pathname === "/intern/auth/refresh") {
       return signedIn
         ? json(request, { ok: true, data: { account: ADMIN, token: ADMIN_TOKEN, expiresAt: new Date(Date.now() + 15 * MINUTE).toISOString() } })
@@ -1037,6 +1094,7 @@ const server = Bun.serve({
       if (query.has("paused")) slackRemovalsPaused = Math.max(0, Math.trunc(Number(query.get("paused"))) || 0);
       if (query.has("link")) setSlackLink(query.get("link"));
       if (query.has("email")) slackEmailOn = query.get("email") !== "0";
+      if (query.has("windows")) setWindows(query.get("windows"));
       // Tell connected pages to fetch the snapshot again, as the real service does after a change.
       server.publish("intern", JSON.stringify({ type: "event", event: "intern.changed" }));
       return json(request, mockState());

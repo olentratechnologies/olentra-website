@@ -15,6 +15,8 @@ import { durationLabel, parseDuration } from "./schedule.mjs";
 import { INTERN_SCHEDULES } from "./opportunities.mjs";
 import { randomUUID } from "node:crypto";
 import { CAREERS_METHODS, createCareersPage } from "./careers-page";
+import { nextWindowChange, parseWindowPatch, resolveRoleWindow, storedWindow, type PublicRoleWindow } from "./window";
+import { planDeadlineExtension } from "./deadline";
 
 /** The media library, as roles need it: image details for pages, and making images public on publish. */
 type MediaAccess = {
@@ -27,7 +29,7 @@ type Tx = <T>(key: string, actor: Principal | null, input: unknown, fn: (session
 export type RoleStatus = "draft" | "published" | "archived";
 type PublicSettings = () => Promise<Record<string, unknown>>;
 /** One published role as the careers pages receive it. */
-export type CatalogRole = { id: string; slug: string; name: string; order: number; enabled: boolean; fee: number | null; stipend: number | null; payType: string; revision: number; publishedAt: string | null; content: Record<string, any>; duration: string | null; schedules: string[] };
+export type CatalogRole = { id: string; slug: string; name: string; order: number; enabled: boolean; fee: number | null; stipend: number | null; payType: string; revision: number; publishedAt: string | null; content: Record<string, any>; duration: string | null; schedules: string[]; window: PublicRoleWindow };
 /** `page` is the careers page's own published text (hero, why, prerequisites, general FAQ, contact). */
 export type RoleCatalog = { roles: CatalogRole[]; page: Record<string, any>; media: Record<string, MediaRef>; settings: Record<string, unknown>; generatedAt: string };
 
@@ -35,6 +37,7 @@ export const PROGRAM_METHODS = [
   "program.list", "program.get", "program.revisions", "program.previewToken",
   "program.create", "program.saveDraft", "program.discardDraft", "program.restore", "program.reorder",
   "program.publish", "program.archive", "program.unarchive", "program.delete", "program.setTerms",
+  "program.setWindow", "program.extendWindow", "program.launch",
 ] as const;
 const PREVIEW_SECONDS = 15 * 60;
 const MAX_NOTE = 500;
@@ -78,7 +81,7 @@ export function createPrograms({ collection, transact, publicSettings, onChange,
   const programs = collection("programs"), contents = collection("program_content"), revisions = collection("program_revisions"), previews = collection("program_previews");
   const applications = collection("applications"), interns = collection("interns"), audit = collection("staff_audit"), events = collection("events");
   const methods = new Set<string>([...PROGRAM_METHODS, ...CAREERS_METHODS]);
-  let catalogCache: { data: RoleCatalog; etag: string } | null = null;
+  let catalogCache: { data: RoleCatalog; etag: string; expiresAt: number | null } | null = null;
 
   async function initialize() {
     await Promise.all([
@@ -152,7 +155,7 @@ export function createPrograms({ collection, transact, publicSettings, onChange,
 
   function invalidate() { catalogCache = null; }
 
-  const summary = (row: Row, card: Record<string, any> | null | undefined, counts: { applications?: number; interns?: number } = {}) => ({
+  const summary = (row: Row, card: Record<string, any> | null | undefined, counts: { applications?: number; interns?: number } = {}, settings?: unknown) => ({
     id: row._id, slug: row._id, name: String(row.name || row._id), status: roleStatus(row), order: Number(row.order ?? 0), version: Number(row.version ?? 1),
     enabled: row.enabled === true, fee: row.fee ?? null, stipend: row.stipend ?? null, payType: row.payType === "commission" ? "commission" : "stipend",
     publishedRevision: Number(row.publishedRevision || 0), publishedAt: iso(row.publishedAt), publishedBy: String(row.publishedByName || ""),
@@ -160,6 +163,9 @@ export function createPrograms({ collection, transact, publicSettings, onChange,
     draftName: String(card?.name || row.name || ""), summary: String(card?.summary || ""), art: String(card?.art || ""), accent: String(card?.accent || ""), coverImageId: String(card?.coverImageId || ""),
     applications: counts.applications ?? 0, interns: counts.interns ?? 0,
     terms: roleTerms(row),
+    // The track's own application window as saved, and (in lists) where it stands now.
+    windowConfig: { ...storedWindow(row), extensions: Array.isArray(row.window?.extensions) ? row.window.extensions.slice(-5) : [], updatedAt: iso(row.window?.updatedAt), updatedBy: String(row.window?.updatedByName || "") },
+    ...(settings ? { window: resolveRoleWindow(row, settings) } : {}),
   });
 
   async function find(programId: string, session?: ClientSession) {
@@ -188,6 +194,23 @@ export function createPrograms({ collection, transact, publicSettings, onChange,
   const after = <T>(result: T) => { invalidate(); onChange(); return result; };
   const careers = createCareersPage({ collection, transact, media, changed, after });
 
+
+  /** A role that can take a window change; opening it needs it published, with a fee set. */
+  function openable(row: Row, opening: boolean) {
+    const status = roleStatus(row);
+    if (status === "archived") throw new DomainError("CONFLICT", `Restore ${row.name} before changing its applications.`);
+    if (opening && status === "draft") throw new DomainError("CONFLICT", `Publish ${row.name} before accepting applications.`);
+    if (opening && row.fee == null) throw new DomainError("CONFLICT", `Set the fee and stipend for ${row.name} before opening it.`);
+    return row;
+  }
+  const windowAudit = (row: Row) => { const w = storedWindow(row); return { enabled: row.enabled === true, mode: w.mode, opensAt: w.opensAt, closesAt: w.closesAt }; };
+  const ist = (value: string) => new Date(value).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) + " IST";
+  const windowLine = (w: { mode: string; opensAt: string | null; closesAt: string | null }) =>
+    w.mode === "inherit" ? "Follows the program's deadline." : `${w.opensAt ? `Opens ${ist(w.opensAt)}` : "Open now"}${w.closesAt ? `, closes ${ist(w.closesAt)}` : ", no deadline"}.`;
+  async function activityNote(session: ClientSession, title: string, detail: string) {
+    await collection("activity").insertOne({ _id: id("ACT"), title, detail, applicationId: null, icon: "settings", tone: "blue", occurredOn: new Date().toISOString() }, { session });
+  }
+
   async function detail(programId: string) {
     const [row, doc, history, [counts]] = await Promise.all([
       find(programId), contentOf(programId),
@@ -215,7 +238,7 @@ export function createPrograms({ collection, transact, publicSettings, onChange,
 
   /** The published roles and the public intake window, for the careers pages. Cached until a role changes. */
   async function catalog() {
-    if (catalogCache) return catalogCache;
+    if (catalogCache && (catalogCache.expiresAt === null || Date.now() < catalogCache.expiresAt)) return catalogCache;
     const [rows, settings, page] = await Promise.all([
       programs.find({ status: { $nin: ["draft", "archived"] } }).sort({ order: 1, _id: 1 }).toArray(),
       publicSettings(),
@@ -227,12 +250,13 @@ export function createPrograms({ collection, transact, publicSettings, onChange,
       const published = byId.get(row._id) ?? (row._id === DEFAULT_ROLE_ID ? softwareEngineerContent() : null);
       if (!published) return [];
       const terms = roleTerms(row);
-      return [{ id: row._id, slug: row._id, name: String(row.name || published.name), order: Number(row.order ?? 0), enabled: row.enabled === true, fee: row.fee ?? null, stipend: row.stipend ?? null, payType: row.payType === "commission" ? "commission" : "stipend", revision: Number(row.publishedRevision || 1), publishedAt: iso(row.publishedAt), content: published, duration: terms.duration, schedules: terms.schedules }];
+      return [{ id: row._id, slug: row._id, name: String(row.name || published.name), order: Number(row.order ?? 0), enabled: row.enabled === true, fee: row.fee ?? null, stipend: row.stipend ?? null, payType: row.payType === "commission" ? "commission" : "stipend", revision: Number(row.publishedRevision || 1), publishedAt: iso(row.publishedAt), content: published, duration: terms.duration, schedules: terms.schedules, window: resolveRoleWindow(row, settings) }];
     });
     // Only images that are public; a published role's images became public when it was published.
     const [roleMedia, pageMedia] = await Promise.all([mediaFor(roles.map(role => role.content), true), careers.publishedMedia(page)]);
     const data: RoleCatalog = { roles, page, media: { ...roleMedia, ...pageMedia }, settings, generatedAt: new Date().toISOString() };
-    catalogCache = { data, etag: `"${digest(JSON.stringify({ roles, page, settings, media: data.media })).slice(0, 32)}"` };
+    // A track opening or closing by itself refreshes the catalog at that moment.
+    catalogCache = { data, etag: `"${digest(JSON.stringify({ roles, page, settings, media: data.media })).slice(0, 32)}"`, expiresAt: nextWindowChange(roles.map(role => role.window)) };
     return catalogCache;
   }
 
@@ -256,7 +280,8 @@ export function createPrograms({ collection, transact, publicSettings, onChange,
       const [rows, [counts]] = await Promise.all([programs.find({}).sort({ order: 1, _id: 1 }).toArray(), countsFor()]);
       const cards = rows.length ? await contents.find({ _id: { $in: rows.map(row => row._id) } }, { projection: { "draft.name": 1, "draft.summary": 1, "draft.art": 1, "draft.accent": 1, "draft.coverImageId": 1 } }).toArray() : [];
       const cardById = new Map(cards.map(doc => [doc._id, doc.draft]));
-      return { items: rows.map(row => summary(row, cardById.get(row._id) ?? (row._id === DEFAULT_ROLE_ID ? softwareEngineerContent() : null), counts?.[row._id])), max: MAX_ROLES };
+      const config = await collection("settings").findOne({ _id: "program" });
+      return { items: rows.map(row => summary(row, cardById.get(row._id) ?? (row._id === DEFAULT_ROLE_ID ? softwareEngineerContent() : null), counts?.[row._id], config ?? {})), max: MAX_ROLES };
     }
     if (method === "program.get") return detail(programId);
     if (method === "program.revisions") {
@@ -420,6 +445,83 @@ export function createPrograms({ collection, transact, publicSettings, onChange,
       return after(result);
     }
 
+
+    if (method === "program.setWindow") {
+      // One track's application window: its own opening time and deadline, or the program's; and its open switch.
+      const expected = versionOf(params);
+      if (typeof params.enabled !== "boolean") throw new DomainError("INVALID_REQUEST", "Say whether this track takes applications.");
+      const result = await transact(key, actor, { method, params }, async session => {
+        const current = openable(await find(programId, session), params.enabled);
+        const before = storedWindow(current);
+        const next = parseWindowPatch(params, before);
+        const window = { ...next, extensions: current.window?.extensions ?? [], updatedAt: new Date(), updatedByName: actor.name };
+        const row = await bump(programId, expected, { window, enabled: params.enabled, ...stamp(actor) }, session);
+        await auditDecision(audit, session, actor, "program.windowSet", programId, { name: current.name, enabled: params.enabled, mode: next.mode, opensAt: next.opensAt, closesAt: next.closesAt, before: windowAudit(current) });
+        await activityNote(session, params.enabled ? `${current.name}: application window updated` : `${current.name}: applications closed`, params.enabled ? windowLine(next) : `${actor.name} closed applications for this track.`);
+        await changed(session);
+        return summary(row, null);
+      });
+      return after(result);
+    }
+
+    if (method === "program.extendWindow") {
+      // Adds hours or days to one track's deadline. A closed track reopens, counted from now.
+      const expected = versionOf(params);
+      const result = await transact(key, actor, { method, params }, async session => {
+        const current = openable(await find(programId, session), true);
+        const before = storedWindow(current);
+        const config = await collection("settings").findOne({ _id: "program" }, { session });
+        const deadline = before.mode === "custom" ? before.closesAt : config?.applicationDeadline ?? null;
+        if (current.enabled === true && !deadline) throw new DomainError("INVALID_REQUEST", "This track is open with no deadline, so there's nothing to extend. Set a deadline instead.");
+        const plan = planDeadlineExtension(deadline, params.amount, params.unit, Date.now(), current.enabled === true);
+        const extension = { ...plan, extendedOn: new Date().toISOString(), extendedBy: actor.name || "Staff" };
+        const window = {
+          mode: "custom", opensAt: plan.reopened ? null : before.opensAt, closesAt: plan.deadline, extension,
+          extensions: [...(Array.isArray(current.window?.extensions) ? current.window.extensions : []), extension].slice(-20), updatedAt: new Date(), updatedByName: actor.name,
+        };
+        const row = await bump(programId, expected, { window, enabled: true, ...stamp(actor) }, session);
+        await auditDecision(audit, session, actor, "program.windowExtended", programId, { name: current.name, from: plan.previousDeadline, to: plan.deadline, amount: plan.amount, unit: plan.unit, reopened: plan.reopened });
+        const label = `${plan.amount} ${plan.amount === 1 ? plan.unit.slice(0, -1) : plan.unit}`;
+        await activityNote(session, `${current.name}: applications ${plan.reopened ? `reopened for ${label}` : `extended by ${label}`}`, `Open until ${ist(plan.deadline)}.`);
+        await changed(session);
+        return summary(row, null);
+      });
+      return after(result);
+    }
+
+    if (method === "program.launch") {
+      // Opens several tracks with one shared window (all of them, or just one), in one go.
+      const ids = Array.isArray(params.ids) ? [...new Set(params.ids.map((value: unknown) => str(value)).filter(Boolean))] as string[] : [];
+      if (!ids.length || ids.length > MAX_ROLES) throw new DomainError("INVALID_REQUEST", "Choose at least one track to open.");
+      if (!params.closesAt) throw new DomainError("INVALID_REQUEST", "Choose an application deadline for this launch.");
+      const next = parseWindowPatch({ mode: "custom", opensAt: params.opensAt, closesAt: params.closesAt }, storedWindow(null));
+      const result = await transact(key, actor, { method, params: { ids, opensAt: params.opensAt ?? null, closesAt: params.closesAt } }, async session => {
+        const rows = await programs.find({ _id: { $in: ids } }, { session }).toArray();
+        if (rows.length !== ids.length) throw new DomainError("NOT_FOUND", "One of these tracks no longer exists. Reload and try again.");
+        for (const row of rows) openable(row, true);
+        const now = new Date();
+        for (const row of rows) {
+          const window = { ...next, extension: null, extensions: row.window?.extensions ?? [], updatedAt: now, updatedByName: actor.name };
+          await programs.updateOne({ _id: row._id }, { $set: { window, enabled: true, ...stamp(actor) }, $inc: { version: 1 } }, { session });
+          await auditDecision(audit, session, actor, "program.launched", row._id, { name: row.name, opensAt: next.opensAt, closesAt: next.closesAt, before: windowAudit(row) });
+        }
+        // Launching means the program is open too: the master switch comes on if it was off.
+        const settings = collection("settings");
+        const config = await settings.findOne({ _id: "program" }, { session, projection: { programEnabled: 1 } });
+        if (config?.programEnabled !== true) {
+          if (actor.staffRole !== "admin") throw new DomainError("FORBIDDEN", "The internship program is switched off. Ask an admin to launch these tracks.");
+          await settings.updateOne({ _id: "program" }, { $set: { programEnabled: true } }, { session, upsert: true });
+          await auditDecision(audit, session, actor, "program.defaultsSet", "program", { programEnabled: true, before: { programEnabled: false }, via: "launch" });
+        }
+        const names = rows.map(row => String(row.name || row._id)).join(", ");
+        await activityNote(session, next.opensAt ? `Applications scheduled: ${names}` : `Applications opened: ${names}`, windowLine(next));
+        await collection("notifications").insertOne({ _id: id("NTF"), recipientRole: "company", applicationId: null, title: next.opensAt ? "Tracks scheduled to open" : "Tracks open for applications", body: `${actor.name} ${next.opensAt ? "scheduled" : "opened"} ${names}. ${windowLine(next)}`, href: "/intern/dashboard/settings", createdOn: now.toISOString() }, { session });
+        await changed(session);
+        return { ids, opensAt: next.opensAt, closesAt: next.closesAt };
+      });
+      return after(result);
+    }
+
     if (method === "program.reorder") {
       const ids = Array.isArray(params.ids) ? params.ids.map((value: unknown) => str(value)) : [];
       if (!ids.length || new Set(ids).size !== ids.length) throw new DomainError("INVALID_REQUEST", "List every role once, in the new order.");
@@ -437,5 +539,37 @@ export function createPrograms({ collection, transact, publicSettings, onChange,
     throw new DomainError("NOT_IMPLEMENTED", "Unsupported role operation.");
   }
 
-  return { initialize, seed, invalidate, catalog, preview, supports: (method: string) => methods.has(method), execute };
+  /**
+   * Runs every minute on one server: when a track opens at its scheduled time or reaches its
+   * deadline, staff get a notice and an activity entry, and every server refreshes its public
+   * data. It only records what happened; whether a track is open is always worked out live.
+   */
+  async function tickWindows(now = Date.now()) {
+    const [rows, config] = await Promise.all([
+      programs.find({ status: { $nin: ["draft", "archived"] } }, { projection: { name: 1, status: 1, enabled: 1, window: 1, windowPhase: 1 } }).toArray(),
+      collection("settings").findOne({ _id: "program" }),
+    ]);
+    let moved = false;
+    for (const row of rows) {
+      const window = resolveRoleWindow(row, config, now);
+      const last = typeof row.windowPhase === "string" ? row.windowPhase : null;
+      if (last === window.phase) continue;
+      // Compare-and-set, so a second server (or a rerun) never reports the same change twice.
+      const updated = await programs.updateOne({ _id: row._id, windowPhase: last ?? { $exists: false } }, { $set: { windowPhase: window.phase } });
+      if (!updated.modifiedCount) continue;
+      moved = true;
+      const name = String(row.name || row._id);
+      const opened = last === "upcoming" && window.phase === "open", closed = last === "open" && window.phase === "closed";
+      if (!opened && !closed) continue;
+      const title = opened ? `${name} is now open for applications` : `Applications closed for ${name}`;
+      const detail = opened ? (window.closesAt ? `Opened on schedule. Closes ${ist(window.closesAt)}.` : "Opened on schedule, with no deadline.") : "Its deadline passed.";
+      const at = new Date(now).toISOString();
+      await collection("notifications").insertOne({ _id: id("NTF"), recipientRole: "company", applicationId: null, title, body: detail, href: "/intern/dashboard/settings", createdOn: at });
+      await collection("activity").insertOne({ _id: id("ACT"), title, detail, applicationId: null, icon: "settings", tone: opened ? "green" : "blue", occurredOn: at });
+      await audit.insertOne({ _id: id("AUD"), action: opened ? "program.windowOpened" : "program.windowClosed", actorId: "system", actorName: "Schedule", targetId: row._id, detail: { name, opensAt: window.opensAt, closesAt: window.closesAt }, createdAt: new Date(now) });
+    }
+    if (moved) { await events.insertOne({ _id: id("EVT"), type: "program.changed", public: true, applicationIds: [], createdAt: new Date(now) }); after(null); }
+  }
+
+  return { initialize, seed, invalidate, catalog, preview, tickWindows, supports: (method: string) => methods.has(method), execute };
 }

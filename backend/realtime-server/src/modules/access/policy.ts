@@ -31,6 +31,8 @@ export function authorizeStaff(method: string, params: Record<string, any>, acto
     "program.publish": ["programs.view", "programs.edit", "programs.publish"], "program.archive": ["programs.view", "programs.edit", "programs.publish"], "program.unarchive": ["programs.view", "programs.edit", "programs.publish"],
     // Opening a role to applicants, and its fee and stipend, take effect immediately, like publishing.
     "program.configure": ["programs.view", "programs.edit", "programs.publish"], "program.setTerms": ["programs.view", "programs.edit", "programs.publish"],
+    // Each track's application window (opening time, deadline, extensions) and launching tracks together.
+    "program.setWindow": ["programs.view", "programs.edit", "programs.publish"], "program.extendWindow": ["programs.view", "programs.edit", "programs.publish"], "program.launch": ["programs.view", "programs.edit", "programs.publish"],
     // The careers page's own text: drafted and published like a role.
     "program.careers.get": ["programs.view"], "program.careers.previewToken": ["programs.view"],
     "program.careers.saveDraft": ["programs.view", "programs.edit"], "program.careers.discardDraft": ["programs.view", "programs.edit"], "program.careers.restore": ["programs.view", "programs.edit"],
