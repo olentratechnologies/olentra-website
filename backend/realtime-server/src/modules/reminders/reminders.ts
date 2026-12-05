@@ -32,7 +32,7 @@ export function isDigestTime(now: Date) {
 export async function runReminders({ collection, outbox, transact, now = new Date() }: { collection: (name: string) => Collection<Row>; outbox: Outbox; transact: Tx; now?: Date }) {
   const applications = collection("applications"), interviews = collection("interviews"), accounts = collection("accounts"), settings = collection("settings"), tasks = collection("tasks");
   const config = await settings.findOne({ _id: "program" }, { projection: { reviewReminder: 1, weeklyDigest: 1, lastDigestWeek: 1 } });
-  const sent = { interviews: 0, offers: 0, expired: 0, assessments: 0, reviews: 0, digests: 0 };
+  const sent = { interviews: 0, offers: 0, expired: 0, assessments: 0, publicAssignments: 0, reviews: 0, digests: 0 };
   const admins = async () => (await accounts.find({ role: "company", staffRole: "admin", disabled: { $ne: true } }, { projection: { email: 1, name: 1 } }).toArray()).filter(row => typeof row.email === "string" && row.email);
 
   const dueTasks = tasks.find({ status: "Todo", reminderDueAt: { $type: "string", $lte: now.toISOString() }, reminderQueued: { $ne: true } });
@@ -114,6 +114,21 @@ export async function runReminders({ collection, outbox, transact, now = new Dat
       return true;
     });
     if (queued) sent.assessments++;
+  }
+
+  // Public assignment reminders: once per assignment, the chosen number of hours before its deadline, if nothing is handed in.
+  const applicantAssignments = collection("applicant_assignments");
+  const assignmentsDue = await applicantAssignments.find({ dueAt: { $gt: nowIso, $lte: new Date(now.getTime() + 72 * 3600_000).toISOString() }, "reminder.enabled": true, reminderSentAt: { $exists: false }, "submission.submittedAt": { $exists: false }, review: { $exists: false } }).limit(500).toArray();
+  for (const row of assignmentsDue) {
+    if (Date.parse(String(row.dueAt)) - now.getTime() > Number(row.reminder?.hoursBefore || 4) * 3600_000) continue;
+    const key = createHash("sha256").update(`public-assignment-reminder:${row._id}:${row.dueAt}`).digest("hex");
+    const queued = await transact(key, null, { assignmentId: row._id, dueAt: row.dueAt }, async session => {
+      const claimed = await applicantAssignments.updateOne({ _id: row._id, dueAt: row.dueAt, reminderSentAt: { $exists: false } }, { $set: { reminderSentAt: nowIso } }, { session });
+      if (!claimed.modifiedCount) return false;
+      await outbox.enqueue("applicantStatus", { applicationId: String(row.applicationId), status: "public-assignment-reminder", assignmentInstanceId: String(row._id) }, session);
+      return true;
+    });
+    if (queued) sent.publicAssignments++;
   }
 
   // Review reminders: one email per reviewer listing what's waiting on them.

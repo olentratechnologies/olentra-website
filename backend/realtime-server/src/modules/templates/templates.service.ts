@@ -45,6 +45,11 @@ export function createTemplates({ collection, transact }: { collection: (name: s
           scheduledAt: "2030-01-15T10:00:00.000Z", meetingUrl: "https://example.test/interview", portalUrl: ["selected", "direct-enrolled", "instant-offer"].includes(definition.id) ? "https://example.test/intern/verify?token=sample-only" : "https://example.test/intern/portal",
           magicLinkUrl: "https://example.test/intern/verify?token=sample-only", certificateVerifyUrl: "https://example.test/certificates/verify/SAMPLE",
           linkedinShareUrl: definition.id === "offer-accepted" ? "https://www.linkedin.com/feed/?shareActive=true" : "https://www.linkedin.com/sharing/share-offsite/?url=sample", schedule: {durationLabel:"1 calendar month",startOn:"2030-01-24",endOn:"2030-02-23",expiresOn:"2030-01-20T18:29:59.000Z",workMode:"Remote",schedule:"Part-time"}, interviewId: "INTV-SAMPLE", sequence: 1, cancelReason: definition.id === "interview-cancelled" ? "The interviewer is unavailable." : "",
+          // A public assignment's emails show a sample assignment and link.
+          ...(definition.id.startsWith("public-assignment-") ? {
+            portalUrl: "https://example.test/careers/intern/assignment?token=sample-only",
+            assessment: { title: "Build a Professional 3D Website", dueAt: "2030-01-16T18:29:00.000Z", previousDueAt: "2030-01-15T18:29:00.000Z", handIn: "your GitHub repository and your live deployment", hours: 24, mode: "sent", allowChanges: true, ...(definition.id === "public-assignment-received" ? { submitted: true, items: [{ label: "GitHub repository", value: "https://github.com/alex/3d-site" }, { label: "Live deployment", value: "https://alex-3d.vercel.app" }] } : {}) },
+          } : {}),
         }, template);
         return preview;
       }

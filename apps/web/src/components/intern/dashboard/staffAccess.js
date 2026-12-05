@@ -10,6 +10,8 @@ export function canOpenInternSection(account, section) {
   switch (section) {
     case "dashboard": case "analytics": return can("overview.read");
     case "applications": return can("applications.read");
+    // Public assignments: reviewers see and score hand-ins; setting them up stays with admins.
+    case "public-assignments": return can("applications.read");
     case "interns": return can("interns.read");
     case "projects": return can("projects.read") || can("projects.summary");
     case "teams": return can("teams.read") || can("projects.read");

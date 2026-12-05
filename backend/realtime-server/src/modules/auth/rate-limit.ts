@@ -15,6 +15,10 @@ export const RATE_LIMITS = {
   upload: { ip: { limit: 10, windowMs: HOUR }, target: { limit: 60, windowMs: HOUR }, message: "Too many uploads. Please wait an hour and try again." },
   /** Opening a personal application invite link. */
   inviteCheck: { ip: { limit: 60, windowMs: 15 * MINUTE }, message: "Too many invite checks. Please wait 15 minutes and try again." },
+  /** Opening or starting a public assignment from its personal link. */
+  assignmentView: { ip: { limit: 120, windowMs: 15 * MINUTE }, message: "Too many requests. Please wait a few minutes and try again." },
+  /** Handing in a public assignment. `target` is the link's token. */
+  assignmentSubmit: { ip: { limit: 30, windowMs: HOUR }, target: { limit: 20, windowMs: HOUR }, message: "Too many hand-ins in a short time. Please wait a while and try again." },
   verifiedResume: { target: { limit: 3, windowMs: HOUR }, message: "Resume upload limit reached. Verify again to retry your application." },
 } as const;
 export type RateLimitName = keyof typeof RATE_LIMITS;

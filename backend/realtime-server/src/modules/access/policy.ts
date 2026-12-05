@@ -39,6 +39,9 @@ export function authorizeStaff(method: string, params: Record<string, any>, acto
     "program.careers.publish": ["programs.view", "programs.edit", "programs.publish"],
     // Careers images (uploads go through HTTP and check media.manage there).
     "media.list": ["programs.view"], "media.update": ["programs.view", "media.manage"], "media.delete": ["programs.view", "media.manage"],
+    // Public assignments: reviewers see and score hand-ins; setting up, sending, reminding and extending stay admin-only (not listed).
+    "publicAssignment.submissions": ["applications.read"], "publicAssignment.forApplication": ["applications.read"],
+    "publicAssignment.review": ["applications.read", "applications.review"], "publicAssignment.reopen": ["applications.read", "applications.review"],
     // Intern portal activity. Changing how long it is kept (activity.settings.save) stays admin-only.
     "activity.live": ["activity.read"], "activity.feed": ["activity.read"], "activity.history": ["activity.read"], "activity.timeline": ["activity.read"], "activity.export": ["activity.read"], "activity.settings.get": ["activity.read"],
   };

@@ -185,6 +185,10 @@ test("each role's page follows the Intern roles switch, and internships", () => 
     assert.equal(siteRouteStatus(url, { ...enabled, internships: false }), 404, url);
   }
   assert.equal(featureForPath("/careers/intern-extra/x"), null);
+  // An applicant's assignment page follows the internship program, even with role pages switched off.
+  assert.equal(featureForPath("/careers/intern/assignment?token=abc"), "internships");
+  assert.equal(siteRouteStatus("/careers/intern/assignment", { ...enabled, "careers.roles": false }), 200);
+  assert.equal(siteRouteStatus("/careers/intern/assignment", { ...enabled, internships: false }), 404);
 });
 
 test("the canonical careers internship route handles query, hash and trailing-slash forms without changing private prefixes", () => {

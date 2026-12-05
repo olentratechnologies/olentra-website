@@ -7,7 +7,7 @@ export const ROLE_SLUG_MIN = 3;
 export const ROLE_SLUG_MAX = 60;
 export const MAX_ROLES = 50;
 /** Words a role URL may not use, because they name pages or are likely to in future. */
-export const RESERVED_ROLE_SLUGS = ["admin", "api", "apply", "careers", "dashboard", "edit", "intern", "login", "new", "portal", "preview", "register", "roles", "verify"];
+export const RESERVED_ROLE_SLUGS = ["admin", "api", "apply", "assignment", "assignments", "careers", "dashboard", "edit", "intern", "login", "new", "portal", "preview", "register", "roles", "verify"];
 
 /**
  * A role's artwork. The `-3d` names are 3D glass pictures made for the internship roles (files in

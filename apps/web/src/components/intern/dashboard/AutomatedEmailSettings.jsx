@@ -9,10 +9,14 @@ import styles from "./settings.module.css";
 
 const message = error => typeof error === "string" ? error : error?.message || "Could not update this email.";
 
-export default function AutomatedEmailSettings({ commands, notify }) {
+/**
+ * Edits the automated emails. `only` limits it to some of them (for example the public assignment
+ * emails, edited from that section), with its own heading.
+ */
+export default function AutomatedEmailSettings({ commands, notify, only = null, title = "Automated emails", description = "The application-to-certificate emails sent by Olentra. Saved changes apply across the internship workspace." }) {
   const query = useInternQuery("automatedEmail.list", {});
-  const templates = query.data || [];
-  const [selectedId, setSelectedId] = useState("application-received");
+  const templates = (query.data || []).filter(item => !only || only.includes(item.id));
+  const [selectedId, setSelectedId] = useState(only?.[0] || "application-received");
   const selected = templates.find(item => item.id === selectedId);
   const [draft, setDraft] = useState(null);
   const [preview, setPreview] = useState(null);
@@ -50,7 +54,7 @@ export default function AutomatedEmailSettings({ commands, notify }) {
     finally { setBusy(""); }
   }
   return <Panel className={`${styles.settingsPanel} ${styles.settingsForm}`}>
-    <div className={styles.sectionHeading}><span><Mail size={19}/></span><div><h2>Automated emails</h2><p>The application-to-certificate emails sent by Olentra. Saved changes apply across the internship workspace.</p></div></div>
+    <div className={styles.sectionHeading}><span><Mail size={19}/></span><div><h2>{title}</h2><p>{description}</p></div></div>
     {query.loading && <p role="status">Loading email templates…</p>}
     {query.error && <p className={styles.error} role="alert">{message(query.error)} <Button variant="ghost" onClick={() => void query.refresh()}>Retry</Button></p>}
     {form && <>

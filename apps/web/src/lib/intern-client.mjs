@@ -116,6 +116,40 @@ export async function checkApplicationInvite(token, { fetchImpl = globalThis.fet
   }
 }
 
+/**
+ * A public assignment's page talks to the service with plain POSTs: the personal link's token goes in
+ * the body (never a URL the service logs), with no cookies. Handing in carries an idempotency key, so
+ * a retried request never hands in twice.
+ */
+async function postAssignment(path, body, { fetchImpl = globalThis.fetch, timeoutMs = 20000, idempotencyKey = "" } = {}) {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), timeoutMs);
+  try {
+    const response = await fetchImpl(`${endpoint()}${path}`, {
+      method: "POST",
+      credentials: "omit",
+      headers: { "Content-Type": "application/json", ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}) },
+      body: JSON.stringify(body),
+      signal: abort.signal,
+    });
+    let parsed = null;
+    try { parsed = await response.json(); } catch { /* non-JSON answer from a proxy */ }
+    if (!response.ok || !parsed?.ok) throw apiError(parsed?.error || (response.status >= 500 ? { code: "SERVICE_UNAVAILABLE" } : undefined));
+    return parsed.data;
+  } catch (error) {
+    if (error?.code) throw error;
+    throw apiError(undefined);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+/** Opens an assignment from its personal link (`{ token }`) or a staff preview (`{ preview }`). */
+export const openPublicAssignment = (credential, options) => postAssignment("/intern/assignments/view", credential, options);
+/** Starts the clock on an assignment that waits for the applicant to press Start. */
+export const startPublicAssignment = (token, options) => postAssignment("/intern/assignments/start", { token }, options);
+/** Hands in (or updates) an assignment. */
+export const submitPublicAssignment = (token, values, idempotencyKey, options) => postAssignment("/intern/assignments/submit", { token, ...values }, { ...options, idempotencyKey });
+
 // The public apply form submits with one plain HTTPS request (no WebSocket).
 // Retrying the same application reuses its Idempotency-Key, so a resend after a
 // network drop returns the original reference ID instead of creating a duplicate.

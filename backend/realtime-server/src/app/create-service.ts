@@ -1,5 +1,7 @@
 import { APPLICATIONS_PATH, createApplicationRoutes } from "../interfaces/http/applications.routes";
 import { INVITE_CHECK_PATH, createInviteRoutes } from "../interfaces/http/invites.routes";
+import { PUBLIC_ASSIGNMENT_PATHS, createPublicAssignmentRoutes } from "../interfaces/http/public-assignments.routes";
+import { PUBLIC_ASSIGNMENT_PUBLIC_METHODS } from "../modules/public-assignments/public-assignments";
 import { ZOOM_WEBHOOK_PATH, createZoomWebhookRoutes } from "../interfaces/http/zoom-webhook.routes";
 import { SLACK_EVENTS_PATH, createSlackEventRoutes } from "../interfaces/http/slack-events.routes";
 import { inviteUrl } from "../modules/invites/applicant-invites";
@@ -58,6 +60,7 @@ type InternshipRuntime = {
   fileRoutes: ReturnType<typeof createFilesRoutes>;
   applicationRoutes: ReturnType<typeof createApplicationRoutes>;
   inviteRoutes: ReturnType<typeof createInviteRoutes>;
+  publicAssignmentRoutes: ReturnType<typeof createPublicAssignmentRoutes>;
   mediaRoutes: ReturnType<typeof createMediaRoutes>;
   directUploads?: DirectUploads;
   limiter: RateLimiter;
@@ -195,6 +198,8 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
         if (notice.status === "offer-manual-reminder" || notice.status === "offer-extended") portalUrl = `${siteOrigin}/intern/portal/application`;
         if (notice.status === "onboarding-reminder") portalUrl = `${siteOrigin}/intern/portal/onboarding`;
         if (notice.status.startsWith("assessment-")) portalUrl = `${siteOrigin}/intern/portal/assignment`;
+        // A public assignment's personal link (a new token for every email; the page sends it back in a POST body).
+        if (notice.status.startsWith("public-assignment-")) portalUrl = notice.assignmentToken ? `${siteOrigin}/careers/intern/assignment?token=${encodeURIComponent(notice.assignmentToken)}` : `${siteOrigin}/careers/intern`;
         if (notice.status.startsWith("handbook-")) portalUrl = `${siteOrigin}/intern/portal/handbook`;
         if (["selected", "direct-enrolled", "instant-offer"].includes(notice.status)) {
           // The application this notice is about, not just any application with this email.
@@ -436,6 +441,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
     const slackRoutes = createSlackEventRoutes({ secret: domain.slackSigningSecret, teamId: domain.slackTeamId, ingest: delivery => domain.ingestSlackEvent(delivery), sendJson, logger });
     const mediaRoutes = createMediaRoutes({ verify: async token => (await auth.verify(token)).account, ingest: domain.mediaIngest, read: domain.mediaRead, sendJson, limiter });
     const inviteRoutes = createInviteRoutes({ execute: (method, params, actor) => domain.execute(method, params, actor), limiter, sendJson });
+    const publicAssignmentRoutes = createPublicAssignmentRoutes({ execute: (method, params, actor, key) => domain.execute(method, params, actor, key ?? ""), limiter, sendJson });
     const siteFeatures = createSiteFeatureStore(domain.collection("site_features") as any);
     const nextRuntime: InternshipRuntime = {
       auth,
@@ -446,6 +452,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
       fileRoutes,
       applicationRoutes,
       inviteRoutes,
+      publicAssignmentRoutes,
       mediaRoutes,
       directUploads,
       limiter,
@@ -539,6 +546,9 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
         if (url.pathname === SLACK_EVENTS_PATH && request.method === "POST") return await runtime.slackRoutes.receive(request);
         if (url.pathname === APPLICATIONS_PATH && request.method === "POST") return await runtime.applicationRoutes.submit(request, origin);
         if (url.pathname === INVITE_CHECK_PATH && request.method === "POST") return await runtime.inviteRoutes.check(request, origin, clientAddress(request, instance.requestIP(request)?.address, /^(true|1)$/i.test(process.env.REALTIME_TRUST_PROXY || "")));
+        // A public assignment's page: open, start and hand in with the personal link (rate-limited per address).
+        const assignmentRoute = request.method === "POST" ? (Object.entries(PUBLIC_ASSIGNMENT_PATHS).find(([, path]) => path === url.pathname)?.[0] as keyof typeof PUBLIC_ASSIGNMENT_PATHS | undefined) : undefined;
+        if (assignmentRoute) return await runtime.publicAssignmentRoutes[assignmentRoute](request, origin, clientAddress(request, instance.requestIP(request)?.address, /^(true|1)$/i.test(process.env.REALTIME_TRUST_PROXY || "")));
         if (url.pathname === RESUME_GRANT_PATH && request.method === "POST") return await runtime.fileRoutes.authorizeResume(request, origin);
         if (url.pathname === "/intern/files/config" && request.method === "GET") return sendJson({ ok: true, data: { directUploads: Boolean(runtime.directUploads) } }, origin);
         if (runtime.directUploads) {
@@ -649,6 +659,9 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
             const email = typeof request.params?.email === "string" ? request.params.email : null;
             await runtime.limiter.consume("apply", null, email);
             result = await runtime.domain.execute(request.method, request.params || {}, null, request.idempotencyKey);
+          } else if (PUBLIC_ASSIGNMENT_PUBLIC_METHODS.has(request.method)) {
+            // Only the assignment page's HTTP endpoints open assignments, so their rate limits always apply.
+            throw new DomainError("FORBIDDEN", "Open the assignment from the link in your email.");
           } else if (request.method === "invite.check") {
             // Same per-address limit as the HTTP check, so the socket isn't a way around it.
             await runtime.limiter.consume("inviteCheck", (socket.data as InternSocketData).address ?? null);

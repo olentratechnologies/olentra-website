@@ -20,6 +20,8 @@ async function unknownRole(request) {
   const match = ROLE_PATH.exec(request.nextUrl.pathname);
   if (!match || request.nextUrl.searchParams.has("preview")) return false;
   const slug = decodeURIComponent(match[1]);
+  // Not a role: an applicant's assignment page (its own route, reserved as a role address).
+  if (slug === "assignment") return false;
   let ids = await roleIds();
   // A role published in the last minute: check again before saying it doesn't exist.
   if (ids && !ids.has(slug)) ids = await roleIds(true);

@@ -44,6 +44,7 @@ import { createOutbox, OUTBOX_MAX_ATTEMPTS, PermanentOutboxError, type OutboxRow
 import { emailProgress } from "../modules/outbox/email-progress";
 import { createRejections } from "../modules/applications/rejections";
 import { assignmentHandIn, createAssessments, handedInItems } from "../modules/assessments/assessments";
+import { createPublicAssignments } from "../modules/public-assignments/public-assignments";
 import { createHandbooks, HANDBOOK_GATED_METHODS } from "../modules/handbooks/handbooks";
 import { createAttendanceSetup } from "../modules/attendance/attendance-setup";
 import { applicationScope, createTestDirectory, dataScope } from "../shared/test-scope";
@@ -122,6 +123,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       feedback.initialize(),
       outbox.initialize(),
       assessments.initialize(),
+      publicAssignments.initialize(),
       handbooks.initialize(),
       attendance.initialize(),
       emailLog.initialize(),
@@ -164,6 +166,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     await migrateLegacyPrograms(collection);
     // The original role gets its editable content and first revision (once).
     await internshipRoles.seed();
+    // The Software Engineer public assignment (once), after the roles exist.
+    await publicAssignments.seed();
     await backfillBatches(collection);
   }
   /** Adds LinkedIn keys to older applications and flags the ones that share a profile. */
@@ -350,6 +354,14 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         if (status === "assessment-extended" && (str(payload.dueAt) !== str(row.dueAt) || Date.parse(row.dueAt) <= Date.now())) return { suppressed: true };
         assessment = { title: str(row.title), dueAt: str(row.dueAt), handIn: assignmentHandIn(row), ...(row.previousDueAt ? { previousDueAt: str(row.previousDueAt) } : {}), ...(row.submission?.submittedAt ? { submitted: true } : {}), ...(row.submission ? { videoUrl: str(row.submission.videoUrl), liveUrl: str(row.submission.liveUrl), repoUrl: str(row.submission.repoUrl), late: Boolean(row.submission.late), items: handedInItems(row) } : {}) };
       }
+      // Public assignment emails carry a new personal link, and are dropped once they no longer apply.
+      let assignmentToken: string | undefined;
+      if (status.startsWith("public-assignment-")) {
+        const check = await publicAssignments.deliveryCheck(payload, application as Row);
+        if (!check) return { suppressed: true };
+        assessment = check.assessment;
+        assignmentToken = check.token;
+      }
       // Handbook emails name the handbook and are dropped once it's acknowledged, archived or no longer aimed at them.
       let handbook: ApplicantStatusNotice["handbook"];
       if (status.startsWith("handbook-")) {
@@ -397,6 +409,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         ...(certificateNumber ? { certificateNumber } : {}),
         ...(pdfAttachment ? { pdfAttachment } : {}),
         ...(assessment ? { assessment } : {}),
+        ...(assignmentToken ? { assignmentToken } : {}),
         ...(handbook ? { handbook } : {}),
         ...(slackInvite ? { slack: slackInvite } : {}),
       });
@@ -431,6 +444,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     update: (params, actor, key) => execute("application.update", params, actor, key),
   });
   const assessments = createAssessments({ collection, transact, enqueue: (payload, session) => outbox.enqueue("applicantStatus", payload, session) });
+  const publicAssignments = createPublicAssignments({ collection, transact, enqueue: (payload, session) => outbox.enqueue("applicantStatus", payload, session) });
   const handbooks = createHandbooks({ collection, transact, enqueue: (payload, session) => outbox.enqueue("applicantStatus", payload, session) });
   const zoomConfig = zoom === undefined ? readZoomConfig() : null;
   const zoomSetup = zoom ?? { client: zoomConfig ? createZoomClient(zoomConfig) : null, webhookSecret: zoomConfig?.webhookSecret ?? null, linkKey: zoomConfig?.linkKey ?? null };
@@ -467,6 +481,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     // Work waits until the intern has acknowledged every locking handbook aimed at them.
     if (actor?.role === "intern" && actor.applicationId && HANDBOOK_GATED_METHODS.has(method)) await handbooks.assertClear(actor.applicationId);
     if (assessments.supports(method)) return assessments.execute(method, params, actor, key);
+    if (publicAssignments.supports(method)) return publicAssignments.execute(method, params, actor, key);
     if (handbooks.supports(method)) return handbooks.execute(method, params, actor, key);
     if (attendance.supports(method)) return attendance.execute(method, params, actor, key);
     if (testAccounts.supports(method)) return testAccounts.execute(method, params, actor, key);
@@ -735,6 +750,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         await events.insertOne({ _id: id("EVT"), type: "application.created", applicationIds: [applicationId], createdAt: now }, { session });
         // Queued inside the transaction: it is sent only if the application commits.
         await outbox.enqueue("applicationConfirmation", { to: email, name, programName: program.name, applicationId }, session);
+        // The role's public assignment, if it goes automatically: saved and emailed with the application, or not at all.
+        await publicAssignments.assignOnApply({ _id: applicationId, programId, program: String(program.name || ""), name, email, test }, session);
         if (test) tests.invalidate();
         return received(applicationId);
       });

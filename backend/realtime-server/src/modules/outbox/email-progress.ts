@@ -11,6 +11,7 @@ import type { OutboxRow } from "./outbox";
  * receipts) aren't shown: staff didn't send them.
  */
 const HIDDEN_TYPES = ["magicLink", "applicationConfirmation"];
+// Emails an applicant's own action sends (`payload.quiet`), like an assignment emailed when they apply, aren't a staff send either.
 /** Older stuck rows aren't a run anyone is watching. */
 const MAX_RUN_MS = 6 * 3600_000;
 const MAX_ROWS = 5000;
@@ -48,12 +49,12 @@ export async function emailProgress(rows: Collection<OutboxRow>, params: { since
   const asked = typeof params.since === "string" ? Date.parse(params.since) : NaN;
   let start = Number.isFinite(asked) && asked >= floor && asked <= now ? asked : NaN;
   if (!Number.isFinite(start)) {
-    const [oldest] = await rows.find({ status: "pending", type: { $nin: HIDDEN_TYPES as any }, createdAt: { $gte: new Date(floor) } }, { projection: { createdAt: 1 } }).sort({ createdAt: 1 }).limit(1).toArray();
+    const [oldest] = await rows.find({ status: "pending", type: { $nin: HIDDEN_TYPES as any }, "payload.quiet": { $ne: "1" }, createdAt: { $gte: new Date(floor) } }, { projection: { createdAt: 1 } }).sort({ createdAt: 1 }).limit(1).toArray();
     if (!oldest) return idle;
     start = new Date(oldest.createdAt).getTime();
   }
   const run = await rows.find(
-    { createdAt: { $gte: new Date(start) }, type: { $nin: HIDDEN_TYPES as any } },
+    { createdAt: { $gte: new Date(start) }, type: { $nin: HIDDEN_TYPES as any }, "payload.quiet": { $ne: "1" } },
     { projection: { type: 1, payload: 1, status: 1, attempts: 1, lastError: 1, nextAttemptAt: 1 } },
   ).limit(MAX_ROWS).toArray();
   const result: EmailProgress = { ...idle, since: new Date(start).toISOString(), groups: [], errors: [] };

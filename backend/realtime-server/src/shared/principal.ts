@@ -20,11 +20,13 @@ export type ApplicantStatusNotice = {
   to: string;
   name: string;
   programName: string;
-  status: "instant-offer" | "direct-enrolled" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "assessment-assigned" | "assessment-reminder" | "assessment-extended" | "assessment-received" | "handbook-published" | "handbook-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate" | "slack-invite";
+  status: "instant-offer" | "direct-enrolled" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "assessment-assigned" | "assessment-reminder" | "assessment-extended" | "assessment-received" | "public-assignment-sent" | "public-assignment-reminder" | "public-assignment-extended" | "public-assignment-received" | "handbook-published" | "handbook-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate" | "slack-invite";
   certificateNumber?: string;
   schedule?: Record<string, any>;
   /** The Day-1 assignment, for assessment-* emails. */
-  assessment?: { title: string; dueAt: string; previousDueAt?: string; submitted?: boolean; videoUrl?: string; liveUrl?: string; repoUrl?: string; late?: boolean; handIn?: string; items?: { label: string; value: string }[] };
+  assessment?: { title: string; dueAt: string; previousDueAt?: string; submitted?: boolean; videoUrl?: string; liveUrl?: string; repoUrl?: string; late?: boolean; handIn?: string; items?: { label: string; value: string }[]; hours?: number; mode?: "sent" | "start"; allowChanges?: boolean };
+  /** A public assignment's personal link token, for public-assignment-* emails; the hook turns it into the link. */
+  assignmentToken?: string;
   /** The intern handbook, for handbook-* emails. */
   handbook?: { title: string; version: string; updated?: boolean; changeNote?: string };
   pdfAttachment?: { filename: string; content: Buffer; contentType: string };

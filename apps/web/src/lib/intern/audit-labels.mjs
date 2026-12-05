@@ -76,7 +76,19 @@ const istTime = (iso) => { const time = Date.parse(iso || ""); return Number.isF
 const windowText = (detail) => detail?.mode === "inherit" ? "following the program deadline" : `${detail?.opensAt ? `opening ${istTime(detail.opensAt)}` : "open now"}${detail?.closesAt ? `, closing ${istTime(detail.closesAt)}` : ", no deadline"}`;
 const track = (detail) => detail?.name || "a track";
 
+const assignmentName = (detail) => (detail?.title ? `“${detail.title}”` : "a public assignment");
+
 const LABELS = {
+  "publicAssignment.created": (detail) => `Created the public assignment ${assignmentName(detail)}`,
+  "publicAssignment.saved": (detail) => `Edited the public assignment ${assignmentName(detail)}${Array.isArray(detail?.fields) && detail.fields.length ? ` (${detail.fields.join(", ")})` : ""}`,
+  "publicAssignment.archived": (detail) => `Archived the public assignment ${assignmentName(detail)}`,
+  "publicAssignment.unarchived": (detail) => `Restored the public assignment ${assignmentName(detail)}`,
+  "publicAssignment.sent": (detail) => `Sent the public assignment ${assignmentName(detail)}`,
+  "publicAssignment.resent": (detail) => `Resent the link to ${assignmentName(detail)}`,
+  "publicAssignment.reminded": (detail) => `Reminded an applicant about ${assignmentName(detail)}`,
+  "publicAssignment.extended": (detail) => `Gave ${detail?.hours ?? "more"} more hours on ${assignmentName(detail)}`,
+  "publicAssignment.reviewed": (detail) => `Reviewed ${assignmentName(detail)}: ${detail?.decision || "?"}${Number.isFinite(Number(detail?.total)) && detail?.max ? ` (${detail.total}/${detail.max})` : ""}`,
+  "publicAssignment.reopened": (detail) => `Reopened the review of ${assignmentName(detail)}`,
   "program.launched": (detail) => `Opened ${track(detail)} for applications, ${windowText({ mode: "custom", ...detail })}`,
   "program.windowSet": (detail) => detail?.enabled === false ? `Closed applications for ${track(detail)}` : `Set the application window for ${track(detail)}: ${windowText(detail)}`,
   "program.windowExtended": (detail) => `${detail?.reopened ? "Reopened" : "Extended"} ${track(detail)} by ${detail?.amount ?? "?"} ${detail?.unit || ""}, until ${istTime(detail?.to) || "?"}`.replace(/\s+,/, ","),
@@ -226,4 +238,5 @@ export const AUDIT_FILTERS = [
   { id: "projects", label: "Projects & repositories" },
   { id: "integrations", label: "Integrations" },
   { id: "activity", label: "Intern activity access" },
+  { id: "publicAssignments", label: "Public assignments" },
 ];

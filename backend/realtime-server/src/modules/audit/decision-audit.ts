@@ -14,6 +14,8 @@ export const AUDIT_AREAS = {
   attendance: /^attendance\./,
   testAccounts: /^testAccount\./,
   programs: /^(program|media)\./,
+  /** Public assignments: setup, sending, reminders, extensions and reviews. */
+  publicAssignments: /^publicAssignment\./,
   projects: /^(project|github)\./,
   /** Staff opening, exporting or configuring the intern activity dashboard. */
   activity: /^activity\./,

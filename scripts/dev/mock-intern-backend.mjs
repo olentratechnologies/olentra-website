@@ -36,12 +36,22 @@
 //   __mock?windows=inherit every track follows the program deadline (open=0/1), as before per-track windows
 //   __mock?windows=closed  every track switched off, as on production before the launch
 // Settings → Application windows (signed in as the preview admin) edits them: launch, edit, extend, close.
+//
+// Public assignments run on the real module with an in-memory store: the seeded Software Engineer
+// assignment, sample applicants in every state (handed in, late, reviewed, opened, not opened, missed)
+// and two earlier applicants to send it to. The dashboard section and the applicant page both work:
+//   __mock?assignment=meera  returns a working personal link for that sample applicant (aarav, diya,
+//                            rohan, meera, kabir, sara), as the email would carry it
 import { DEFAULT_ROLE_ID, softwareEngineerContent } from "../../backend/realtime-server/src/modules/programs/default-content.mjs";
 import { launchpadRoles } from "../../backend/realtime-server/src/modules/programs/launchpad-roles.mjs";
 import { normalizeRoleContent } from "../../backend/realtime-server/src/modules/programs/role-content.mjs";
 import { defaultCareersContent } from "../../backend/realtime-server/src/modules/programs/careers-content.mjs";
 import { parseWindowPatch, resolveRoleWindow, storedWindow } from "../../backend/realtime-server/src/modules/programs/window.ts";
 import { planDeadlineExtension } from "../../backend/realtime-server/src/modules/programs/deadline.ts";
+import { createPublicAssignments, SEEDED_ASSIGNMENT_ID } from "../../backend/realtime-server/src/modules/public-assignments/public-assignments.ts";
+import { createMemoryDb } from "../../backend/realtime-server/tests/unit/memory-mongo.ts";
+import { AUTOMATED_EMAILS } from "../../backend/realtime-server/src/modules/email-templates/automated-templates.ts";
+import { createInternshipMailer } from "../../backend/realtime-server/src/infrastructure/email/mailer.ts";
 import { INTERNSHIP_OPPORTUNITIES } from "../../backend/realtime-server/src/modules/programs/opportunities.mjs";
 import { durationLabel } from "../../backend/realtime-server/src/modules/programs/schedule.mjs";
 
@@ -985,7 +995,48 @@ const requests = {
 const roleById = (id) => { const role = roles().find((entry) => entry.id === id); if (!role) throw new MockError("NOT_FOUND", "This internship role no longer exists."); return role; };
 const checkVersion = (role, params) => { if (Number(params.expectedVersion) !== trackState[role.id].version) throw new MockError("CONFLICT", "Someone else changed this role. Reload to see their changes, then try again."); };
 const changedTracks = () => server.publish("intern", JSON.stringify({ type: "event", event: "intern.changed" }));
+// ---- Public assignments (the real module, in memory) ----
+const assignments = (() => {
+  const memory = createMemoryDb();
+  const collection = (name) => memory.collection(name);
+  const module = createPublicAssignments({ collection, transact: async (_key, _actor, _input, run) => run({}), enqueue: async () => {} });
+  const ready = (async () => {
+    memory.seed("programs", allRoles.map((role, order) => ({ _id: role.id, name: role.content.name, status: "published", enabled: true, fee: 0, stipend: 0, order })));
+    const day = (offset) => new Date(Date.now() + offset * DAY).toISOString().slice(0, 10);
+    const people = [["aarav", "Aarav Sharma"], ["diya", "Diya Patel"], ["rohan", "Rohan Iyer"], ["meera", "Meera Nair"], ["kabir", "Kabir Singh"], ["sara", "Sara Khan"], ["ishaan", "Ishaan Gupta"], ["anaya", "Anaya Reddy"]];
+    memory.seed("applications", people.map(([id, name], index) => ({ _id: `OL-MOCK-${id.toUpperCase()}`, name, email: `${id}@example.com`, program: "Software Engineer Intern", programId: "software-engineer", status: index === 1 ? "Under Review" : "Applied", appliedOn: day(-index) })));
+    memory.seed("applications", [{ _id: "OL-MOCK-NEHA", name: "Neha Joshi", email: "neha@example.com", program: "Business Development Intern", programId: "business-development", status: "Applied", appliedOn: day(0) }]);
+    await module.seed();
+    await module.execute("publicAssignment.send", { assignmentId: SEEDED_ASSIGNMENT_ID, applicationIds: people.slice(0, 6).map(([id]) => `OL-MOCK-${id.toUpperCase()}`) }, ADMIN, "mock-send-0000000001");
+    const copy = (id) => collection("applicant_assignments").rows.find((row) => row.applicationId === `OL-MOCK-${id.toUpperCase()}`);
+    const iso = (hours) => new Date(Date.now() + hours * 3600_000).toISOString();
+    const handIn = (late = false) => ({ repoUrl: "https://github.com/example/3d-portfolio", liveUrl: "https://example-3d.vercel.app/", videoUrl: "https://www.loom.com/share/example", notes: "The contact form uses a Gmail app password stored in Railway variables.", submittedAt: iso(late ? -1 : -3), late, version: 1, firstSubmittedAt: iso(-3) });
+    Object.assign(copy("aarav"), { sentAt: iso(-20), dueAt: iso(4), openedAt: iso(-19), submission: handIn() });
+    Object.assign(copy("diya"), { sentAt: iso(-30), dueAt: iso(-6), openedAt: iso(-29), submission: handIn(), review: { scores: { frontend: 5, backend: 4, email: 5, deployment: 4, code: 4, communication: 5 }, total: 27, max: 30, notes: "Polished scene, clean Elysia API.", decision: "Qualified", reviewerId: ADMIN.id, reviewerName: ADMIN.name, reviewedAt: iso(-2) } });
+    Object.assign(copy("rohan"), { sentAt: iso(-10), dueAt: iso(14), openedAt: iso(-9) });
+    Object.assign(copy("meera"), { sentAt: iso(-1), dueAt: iso(23) });
+    Object.assign(copy("kabir"), { sentAt: iso(-40), dueAt: iso(-16) });
+    Object.assign(copy("sara"), { sentAt: iso(-28), dueAt: iso(-4), openedAt: iso(-27), submission: handIn(true) });
+  })();
+  /** A working personal link for a sample applicant, as their email would carry it. */
+  async function link(name) {
+    await ready;
+    const row = collection("applicant_assignments").rows.find((item) => item.applicationId === `OL-MOCK-${String(name).toUpperCase()}`);
+    const app = collection("applications").rows.find((item) => item._id === row?.applicationId);
+    if (!row || !app) return null;
+    const check = await module.deliveryCheck({ status: row.submission ? "public-assignment-received" : "public-assignment-sent", assignmentInstanceId: row._id, version: String(row.submission?.version || "") }, app);
+    // A received-email check makes no link; mint one the way a resend would.
+    const minted = check?.token ? check : await module.deliveryCheck({ status: "public-assignment-sent", assignmentInstanceId: row._id }, app);
+    return minted?.token ? `http://localhost:3000/careers/intern/assignment?token=${minted.token}` : null;
+  }
+  return { module, ready, link, memory };
+})();
+const mailer = createInternshipMailer("");
+
 const staffRequests = {
+  // The emails behind Public assignments → Emails (the real templates; saving isn't kept).
+  "automatedEmail.list": () => AUTOMATED_EMAILS.map((definition) => ({ ...definition, customized: false })),
+  "automatedEmail.preview": (params) => mailer.renderAutomated(String(params.id), { name: "Alex Kumar", programName: "Software Engineer Intern", portalUrl: "http://localhost:3000/careers/intern/assignment?token=sample-only", assessment: { title: "Build a Professional 3D Website", dueAt: new Date(Date.now() + DAY).toISOString(), previousDueAt: new Date().toISOString(), handIn: "your GitHub repository and your live deployment", hours: 24, mode: "sent", allowChanges: true, submitted: true, items: [{ label: "GitHub repository", value: "https://github.com/alex/3d-site" }] } }, { subject: String(params.subject || ""), body: String(params.body || "") }),
   // Settings → Application windows, with the real validation and extension rules.
   "program.list": () => ({ max: 12, items: roles().map((role) => ({ id: role.id, slug: role.id, name: role.content.name, status: "published", order: role.order, version: trackState[role.id].version, enabled: trackState[role.id].enabled, fee: role.fee, stipend: role.stipend, applications: [180, 12, 9, 4][role.order] ?? 0, interns: 0, windowConfig: { ...storedWindow(trackRow(role)), extensions: [] }, window: trackWindow(role) })) }),
   "program.setWindow": (params) => {
@@ -1035,12 +1086,20 @@ const staffRequests = {
   "slack.message.status": slackMessageStatus,
 };
 
-function reply(socket, method, params) {
+async function reply(socket, method, params) {
   try {
-    if (Object.hasOwn(requests, method)) return { ok: true, data: requests[method](params, socket) };
-    if (Object.hasOwn(staffRequests, method)) {
+    if (Object.hasOwn(requests, method)) return { ok: true, data: await requests[method](params, socket) };
+    if (Object.hasOwn(staffRequests, method) || method.startsWith("publicAssignment.")) {
       if (!adminOf(socket)) throw new MockError("FORBIDDEN", `Sign in as the preview admin first: open http://127.0.0.1:${port}/__mock?admin=1, then reload.`);
-      return { ok: true, data: staffRequests[method](params) };
+      // Public assignments: the real module, on the in-memory store.
+      if (method.startsWith("publicAssignment.")) {
+        await assignments.ready;
+        const data = await assignments.module.execute(method, params, ADMIN, `mock-${crypto.randomUUID().replaceAll("-", "")}`);
+        // Only real changes tell pages to reload (a read that did would make them reload forever).
+        if (!/\.(list|get|submissions|eligible|forApplication|previewToken)$/.test(method)) changedTracks();
+        return { ok: true, data };
+      }
+      return { ok: true, data: await staffRequests[method](params) };
     }
     return { ok: false, error: { code: "SERVICE_UNAVAILABLE", message: "Not available in the preview service." } };
   } catch (error) {
@@ -1073,6 +1132,21 @@ const server = Bun.serve({
     if (pathname === "/ws/intern" || pathname === "/ws" || (pathname === "/" && request.headers.get("upgrade"))) return server.upgrade(request, { data: { intern: pathname === "/ws/intern" } }) ? undefined : new Response("Expected a WebSocket.", { status: 426 });
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(request) });
     if (request.method === "GET" && pathname === "/intern/public/catalog") return json(request, { ok: true, data: catalog() });
+    // A public assignment's page: open, start and hand in with the personal link (the real module).
+    const assignmentRoute = request.method === "POST" ? { "/intern/assignments/view": "publicAssignment.view", "/intern/assignments/start": "publicAssignment.start", "/intern/assignments/submit": "publicAssignment.submit" }[pathname] : null;
+    if (assignmentRoute) {
+      return (async () => {
+        try {
+          await assignments.ready;
+          const body = await request.json().catch(() => ({}));
+          const data = await assignments.module.execute(assignmentRoute, body && typeof body === "object" ? body : {}, null, request.headers.get("idempotency-key") || `mock-${crypto.randomUUID().replaceAll("-", "")}`);
+          if (assignmentRoute === "publicAssignment.submit") changedTracks();
+          return json(request, { ok: true, data });
+        } catch (error) {
+          return json(request, { ok: false, error: { code: error.code || "INTERNAL", message: error.message || "The preview service failed." } }, error.code === "NOT_FOUND" ? 404 : error.code === "INVALID_REQUEST" ? 400 : 409);
+        }
+      })();
+    }
     // The intake window for the site-wide "applications extended" bar.
     if (request.method === "GET" && pathname === "/intern/public/window") return json(request, { ok: true, data: { ...(({ programEnabled, applicationDeadline, deadlineExtension }) => ({ programEnabled, applicationDeadline, deadlineExtension }))(settings()), roles: roles().map((role) => { const w = trackWindow(role); return { id: role.id, name: role.content.name, phase: w.phase, opensAt: w.opensAt, closesAt: w.closesAt, extension: w.extension }; }) } });
     if (request.method === "POST" && pathname === "/intern/auth/refresh") {
@@ -1095,6 +1169,7 @@ const server = Bun.serve({
       if (query.has("link")) setSlackLink(query.get("link"));
       if (query.has("email")) slackEmailOn = query.get("email") !== "0";
       if (query.has("windows")) setWindows(query.get("windows"));
+      if (query.has("assignment")) return assignments.link(query.get("assignment")).then((link) => json(request, link ? { ok: true, link } : { ok: false, error: "No such sample applicant." }));
       // Tell connected pages to fetch the snapshot again, as the real service does after a change.
       server.publish("intern", JSON.stringify({ type: "event", event: "intern.changed" }));
       return json(request, mockState());
@@ -1110,7 +1185,7 @@ const server = Bun.serve({
       try { message = JSON.parse(String(raw)); } catch { return; }
       if (message?.type !== "request" || typeof message.id !== "string") return;
       const params = message.params && typeof message.params === "object" ? message.params : {};
-      socket.send(JSON.stringify({ type: "response", id: message.id, ...reply(socket, message.method, params) }));
+      void reply(socket, message.method, params).then((result) => socket.send(JSON.stringify({ type: "response", id: message.id, ...result })));
     },
   },
 });

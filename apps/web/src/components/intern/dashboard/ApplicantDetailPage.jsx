@@ -51,6 +51,7 @@ import ApplicantScorePanel from "./ApplicantScorePanel";
 import { ScheduleBadge } from "./ScheduleSplit";
 import { scheduleLabel } from "@/lib/intern/schedule-split.mjs";
 import AiReviewPanel from "./AiReviewPanel";
+import PublicAssignmentPanel from "./PublicAssignmentPanel";
 import TemplatePicker from "./TemplatePicker";
 import { toEmbed } from "@/lib/intern/video-embed.mjs";
 import { useBookmarks } from "./useBookmarks";
@@ -639,6 +640,7 @@ export default function ApplicantDetailPage({ applicationId }) {
           </div>
           <IntroVideoPanel url={application.videoUrl} name={application.name} />
           <AiReviewPanel application={application} commands={commands} notify={notify} canReview={canReview} />
+          <PublicAssignmentPanel applicationId={application.id} />
           <ApplicantScorePanel applicationId={application.id} assignedTo={application.assignedTo} canReview={canReview} commands={commands} notify={notify} onAssigned={() => void commands.getApplication(application.id)} />
           {isAdmin && <ApplicantNextAction
             applicationId={applicationId}

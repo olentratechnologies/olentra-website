@@ -110,6 +110,8 @@ export function featureForPath(value = "/") {
   if (path === "/intern/register") return "applications";
   if (inPath("/intern/portal")) return "portal";
   if (path === "/careers/intern" || path === "/intern") return "internships";
+  // An applicant's assignment page belongs to the internship program, not to the role pages' switch.
+  if (path === "/careers/intern/assignment") return "internships";
   // A role's own page follows the "Intern roles" switch, which already depends on internships.
   if (path.startsWith("/careers/intern/")) return "careers.roles";
   return null;

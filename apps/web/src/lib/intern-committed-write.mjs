@@ -16,6 +16,8 @@ const backgroundWrites = new Set(["program.configure", "settings.update", "appli
   // Internship roles refresh their own pages; the workspace's role list follows in the background.
   "program.create", "program.saveDraft", "program.discardDraft", "program.restore", "program.reorder", "program.publish", "program.archive", "program.unarchive", "program.delete",
   "program.careers.saveDraft", "program.careers.discardDraft", "program.careers.restore", "program.careers.publish",
+  // Public assignments refresh their own lists and panels.
+  "publicAssignment.save", "publicAssignment.archive", "publicAssignment.previewToken", "publicAssignment.send", "publicAssignment.remind", "publicAssignment.extend", "publicAssignment.resend", "publicAssignment.review", "publicAssignment.reopen",
   // Opening a test account's portal changes nothing; deleting one refreshes its own page.
   "testAccount.portalLink", "testAccount.delete"]);
 const locallyReconciled = new Set(["program.configure", "settings.update"]);
