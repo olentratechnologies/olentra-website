@@ -86,6 +86,7 @@ export function createPublicAssignments({ collection, transact, enqueue }: {
       applicationId: app._id, programId: app.programId, program: app.program, name: app.name, email: app.email, test: app.test === true,
       title: definition.title, brief: definition.brief, deliverables: definition.deliverables, criteria: definition.criteria, checklist: definition.checklist,
       timer, acceptLate: definition.acceptLate !== false, allowChanges: definition.allowChanges !== false, reminder: definition.reminder || PUBLIC_ASSIGNMENT_DEFAULTS.reminder,
+      sampleVideo: definition.sampleVideo || null,
       sentAt, sentBy, tokenHashes: [],
       dueAt: timer.mode === "start" ? null : new Date(now.getTime() + hours(Number(timer.hours))).toISOString(),
       startBy: timer.mode === "start" ? new Date(now.getTime() + Number(timer.startWithinDays) * 86_400_000).toISOString() : null,
@@ -186,7 +187,7 @@ export function createPublicAssignments({ collection, transact, enqueue }: {
     return {
       id: row._id, title: row.title, brief: row.brief, programIds: row.programIds || [], autoSend: row.autoSend === true, archived: row.archived === true,
       timer: row.timer, acceptLate: row.acceptLate !== false, allowChanges: row.allowChanges !== false, reminder: row.reminder,
-      deliverables: row.deliverables, criteria: row.criteria, checklist: row.checklist, version: Number(row.version || 1),
+      deliverables: row.deliverables, criteria: row.criteria, checklist: row.checklist, sampleVideo: row.sampleVideo || null, version: Number(row.version || 1),
       updatedAt: iso(row.updatedAt), updatedBy: String(row.updatedByName || ""), ...(counts ? { counts } : {}),
     };
   }
@@ -199,7 +200,7 @@ export function createPublicAssignments({ collection, transact, enqueue }: {
     const started = phase !== "not-started" && phase !== "start-expired";
     return {
       ...base,
-      brief: started ? String(row.brief || "") : "", checklist: started ? row.checklist || [] : [],
+      brief: started ? String(row.brief || "") : "", checklist: started ? row.checklist || [] : [], sampleVideo: started ? row.sampleVideo || null : null,
       deliverables: (row.deliverables || []).map((item: any) => ({ id: item.id, label: item.label, type: item.type, required: item.required !== false, hint: item.hint || "" })),
       timer: { mode: timer.mode, hours: Number(timer.hours) }, acceptLate: row.acceptLate !== false, allowChanges: row.allowChanges !== false,
       sentAt: iso(row.sentAt), startBy: iso(row.startBy) || null, startedAt: iso(row.startedAt) || null, dueAt: iso(row.dueAt) || null, extendedAt: iso(row.extendedAt) || null,
@@ -540,7 +541,7 @@ export function createPublicAssignments({ collection, transact, enqueue }: {
     const mode = definition.timer?.mode === "start" ? "start" : "sent";
     const sample: Row = {
       _id: "preview", title: definition.title, brief: definition.brief, deliverables: definition.deliverables, checklist: definition.checklist, timer: definition.timer,
-      acceptLate: definition.acceptLate, allowChanges: definition.allowChanges, program: String(role?.name || ""), name: "",
+      acceptLate: definition.acceptLate, allowChanges: definition.allowChanges, sampleVideo: definition.sampleVideo || null, program: String(role?.name || ""), name: "",
       sentAt: now.toISOString(), dueAt: new Date(now.getTime() + hours(Number(definition.timer?.hours || 24))).toISOString(), startBy: mode === "start" ? new Date(now.getTime() + Number(definition.timer?.startWithinDays || 3) * 86_400_000).toISOString() : null,
     };
     return { ...applicantView(sample, "open", now), phase: "preview", canHandIn: false, canStart: false, previewMode: mode };

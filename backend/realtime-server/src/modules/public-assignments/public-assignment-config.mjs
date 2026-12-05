@@ -77,7 +77,28 @@ export function normalizePublicAssignmentSetup(input = {}) {
     if (error instanceof AssessmentConfigError) throw new PublicAssignmentConfigError(error.message);
     throw error;
   }
-  return { title, brief, programIds, autoSend, timer, acceptLate: input.acceptLate !== false, allowChanges: input.allowChanges !== false, reminder, ...config };
+  return { title, brief, programIds, autoSend, timer, acceptLate: input.acceptLate !== false, allowChanges: input.allowChanges !== false, reminder, sampleVideo: normalizeSampleVideo(input.sampleVideo), ...config };
+}
+
+/**
+ * An optional sample video shown above the brief: a video file on the website (a path under
+ * /videos/) or an https link (YouTube, Loom, Vimeo, Google Drive, or a direct video file).
+ */
+export function normalizeSampleVideo(value) {
+  const input = value && typeof value === "object" ? value : {};
+  const url = plain(input.url);
+  if (!url) return null;
+  const caption = plain(input.caption).replace(/\s+/g, " ");
+  if (caption.length > 200) throw new PublicAssignmentConfigError("Keep the sample video caption to 200 characters.");
+  if (url.length > 500) throw new PublicAssignmentConfigError("The sample video link is too long.");
+  if (url.startsWith("/")) {
+    if (!/^\/videos\/[A-Za-z0-9._/-]+\.(mp4|webm)$/i.test(url) || url.includes("..")) throw new PublicAssignmentConfigError("A sample video on the website must be a path like /videos/intern/sample.mp4.");
+    return { url, caption };
+  }
+  let parsed;
+  try { parsed = new URL(url); } catch { throw new PublicAssignmentConfigError("Enter a valid sample video link."); }
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password) throw new PublicAssignmentConfigError("The sample video link must start with https:// and have no username or password.");
+  return { url: parsed.toString(), caption };
 }
 
 const time = (value) => {

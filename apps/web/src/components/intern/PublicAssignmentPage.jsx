@@ -9,6 +9,7 @@ import { openPublicAssignment, startPublicAssignment, submitPublicAssignment } f
 import { ASSIGNMENT_TOKEN_RE, formatWhen, handInProblem, hoursLabel, linkErrorMessage } from "@/lib/intern/public-assignment.mjs";
 import ReferenceArt from "./ReferenceArt";
 import ApplicationCountdown from "./ApplicationCountdown";
+import { toEmbed } from "@/lib/intern/video-embed.mjs";
 import careers from "./intern.module.css";
 import styles from "./public-assignment.module.css";
 
@@ -43,6 +44,30 @@ const scrollTo = (id) => (event) => {
   event.preventDefault();
   target.scrollIntoView({ behavior: "smooth", block: "start" });
 };
+
+/** The assignment's sample video: a file on the site plays here; YouTube, Loom, Vimeo or Drive links embed. */
+function SampleVideo({ video }) {
+  const direct = video.url.startsWith("/") || /\.(mp4|webm)(\?|#|$)/i.test(video.url);
+  const embed = direct ? null : toEmbed(video.url);
+  return (
+    <section className={styles.sample} aria-labelledby="sample-heading">
+      <div className={styles.sectionHeading}>
+        <span className={styles.sampleEyebrow}><PlayCircle size={14} aria-hidden="true" /> Sample only</span>
+        <h2 id="sample-heading">See what it could look like</h2>
+        <p>{video.caption || "A sample for inspiration. Build your own version; you don’t need to copy it exactly."}</p>
+      </div>
+      <div className={styles.videoFrame}>
+        {direct ? (
+          <video src={`${video.url}#t=1`} controls playsInline preload="metadata" />
+        ) : embed ? (
+          <iframe src={embed.embedUrl} title="Sample video" loading="lazy" allow="autoplay; fullscreen; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />
+        ) : (
+          <a className={careers.secondaryButton} href={video.url} target="_blank" rel="noopener noreferrer">Watch the sample video <ArrowRight size={15} aria-hidden="true" /></a>
+        )}
+      </div>
+    </section>
+  );
+}
 
 function StatusCard({ icon: Icon = AlertTriangle, tone = "info", title, children }) {
   return (
@@ -229,6 +254,8 @@ export default function PublicAssignmentPage({ token = "", preview = "" }) {
             )}
           </section>
         )}
+
+        {started && data.sampleVideo?.url && <SampleVideo video={data.sampleVideo} />}
 
         {started && (
           <section id="brief" className={styles.workspace} aria-labelledby="brief-heading">

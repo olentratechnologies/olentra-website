@@ -1,0 +1,67 @@
+{
+  "title": "Assignment: Build an Interactive 3D Real-Estate Website",
+  "brief": "Thanks for applying to Olentra Technologies! This is your assignment. You have **24 hours** from when you receive it.\n\n## The idea\nBuild an **interactive 3D website for a luxury residential project**: the kind of site a premium real-estate developer would launch to sell apartments before they're built. Watch the **sample video** above to see the experience we mean, then build **your own version**. Invent your own project name, building and branding; you don't need to copy the sample exactly.\n\n## What the website should do\nWork through these in order. Get the first ones solid before adding polish.\n\n1. **3D hero:** a full-screen 3D scene of the building (for example two towers on a landscaped site) that visitors can rotate or orbit, with the project name, a one-line tagline, a top menu (About, Contact) and a **Book a viewing** button.\n2. **Floor picker:** choose a level (for example from a list on the side, or by hovering the building). The chosen floor **lights up on the 3D model**, with its name (\"Level 10\") and a **View floor plan** button.\n3. **Floor view:** a 3D or top-down view of that floor showing its apartments. **Hovering or tapping an apartment** shows a card with its type (for example \"3 Bed Corner\"), area, bedrooms, bathrooms, balconies and whether it's available.\n4. **Apartment plan:** a detailed floor plan of one apartment, with room labels, its key numbers and a **Book a viewing** button.\n5. **360° room tour:** a 360° view of at least **two rooms** (for example Living + Kitchen and Bedroom) that visitors can drag to look around, with tabs to switch rooms.\n6. **Contact / Book a viewing:** a form (name, email, phone, preferred date, message) that **sends a real email** through your backend.\n\n## Nice to have (only once the above works)\n- A day / sunset / night lighting switch\n- Smooth camera moves between the steps\n- Loading screen, mobile-friendly controls, and good performance on a normal laptop\n- An automatic confirmation email to the visitor\n\n## Tech stack (required)\n- **Frontend:** Next.js, with 3D using Three.js, React Three Fiber or similar\n- **Backend:** Bun with Elysia\n- **Contact form:** must send a real email through your Elysia backend over **SMTP using an app password** (for example a Gmail app password)\n\n## 3D models and images\nYou don't need to model everything yourself. Use simple geometry, free models (for example from Sketchfab or Poly Pizza; check the licence), free 360° images (for example Poly Haven), or AI-generated images. Say what you used and where it came from in your README.\n\n## Keep it secure\n- Keep the app password and every other secret in **environment variables**\n- **Never commit secrets** to your repository\n\n## Deploy it\nDeploy anywhere you like. **Vercel** is a good choice for the Next.js frontend; host the backend on any platform (for example Render, Railway or Fly.io). The live site must work, **including the contact form**.\n\n## What to hand in\n1. **Public GitHub repository link**, with a README covering setup, environment variables, deployment and the assets you used\n2. **Live website link**\n3. **Video walkthrough** (optional but recommended, 5–10 minutes): show the site, explain the architecture, how the contact email works and the decisions you made. Use YouTube (unlisted), Loom or Google Drive (anyone with the link can view).\n\n## AI tools\nYou may use **any AI tools** you like. Be ready to explain everything you hand in.\n\n## How we evaluate\n3D experience & interactions · Frontend quality & responsiveness · Backend (Bun + Elysia) & working contact email · Deployment · Code quality & README · Product thinking & polish\n\nGood luck. We're excited to see what you build!",
+  "sampleVideo": {
+    "url": "/videos/intern/3d-real-estate-sample.mp4",
+    "caption": "A sample of the experience we mean: a luxury apartment project with a 3D building, floor picker, apartment cards, floor plan and 360° room tour. Build your own version."
+  },
+  "deliverables": [
+    {
+      "id": "repoUrl",
+      "label": "GitHub repository",
+      "type": "github",
+      "required": true,
+      "hint": "A public repository with a README covering setup, environment variables, deployment and the assets you used."
+    },
+    {
+      "id": "liveUrl",
+      "label": "Live deployment",
+      "type": "website",
+      "required": true,
+      "hint": "The working site, including the Book a viewing form."
+    },
+    {
+      "id": "videoUrl",
+      "label": "Video walkthrough",
+      "type": "video",
+      "required": false,
+      "hint": "Optional: 5–10 minutes. Make sure anyone with the link can view it."
+    }
+  ],
+  "checklist": [
+    "3D building scene you can rotate (Next.js + Three.js / React Three Fiber)",
+    "Floor picker that lights up the chosen level",
+    "Floor view with apartment cards on hover or tap",
+    "Apartment floor plan with its key details",
+    "360° tour of at least two rooms",
+    "Book a viewing form sends a real email (Bun + Elysia, SMTP app password)",
+    "No secrets in the repo; README with setup, env vars, deployment and assets",
+    "Deployed and working, including the form"
+  ],
+  "criteria": [
+    {
+      "id": "experience",
+      "label": "3D experience & interactions"
+    },
+    {
+      "id": "frontend",
+      "label": "Frontend quality & responsiveness"
+    },
+    {
+      "id": "backend",
+      "label": "Backend (Bun + Elysia) & contact email"
+    },
+    {
+      "id": "deployment",
+      "label": "Deployment"
+    },
+    {
+      "id": "code",
+      "label": "Code quality & README"
+    },
+    {
+      "id": "polish",
+      "label": "Product thinking & polish"
+    }
+  ]
+}

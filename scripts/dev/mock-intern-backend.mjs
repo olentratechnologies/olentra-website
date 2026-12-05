@@ -52,6 +52,7 @@ import { createPublicAssignments, SEEDED_ASSIGNMENT_ID } from "../../backend/rea
 import { createMemoryDb } from "../../backend/realtime-server/tests/unit/memory-mongo.ts";
 import { AUTOMATED_EMAILS } from "../../backend/realtime-server/src/modules/email-templates/automated-templates.ts";
 import { createInternshipMailer } from "../../backend/realtime-server/src/infrastructure/email/mailer.ts";
+import realEstateAssignment from "./assignment-3d-real-estate.json" with { type: "json" };
 import { INTERNSHIP_OPPORTUNITIES } from "../../backend/realtime-server/src/modules/programs/opportunities.mjs";
 import { durationLabel } from "../../backend/realtime-server/src/modules/programs/schedule.mjs";
 
@@ -1007,6 +1008,9 @@ const assignments = (() => {
     memory.seed("applications", people.map(([id, name], index) => ({ _id: `OL-MOCK-${id.toUpperCase()}`, name, email: `${id}@example.com`, program: "Software Engineer Intern", programId: "software-engineer", status: index === 1 ? "Under Review" : "Applied", appliedOn: day(-index) })));
     memory.seed("applications", [{ _id: "OL-MOCK-NEHA", name: "Neha Joshi", email: "neha@example.com", program: "Business Development Intern", programId: "business-development", status: "Applied", appliedOn: day(0) }]);
     await module.seed();
+    // The sample video the live assignment uses, so the page's "Sample only" section can be previewed.
+    // The 3D real-estate assignment (scripts/dev/assignment-3d-real-estate.json), with its sample video.
+    Object.assign(collection("public_assignments").rows[0], realEstateAssignment);
     await module.execute("publicAssignment.send", { assignmentId: SEEDED_ASSIGNMENT_ID, applicationIds: people.slice(0, 6).map(([id]) => `OL-MOCK-${id.toUpperCase()}`) }, ADMIN, "mock-send-0000000001");
     const copy = (id) => collection("applicant_assignments").rows.find((row) => row.applicationId === `OL-MOCK-${id.toUpperCase()}`);
     const iso = (hours) => new Date(Date.now() + hours * 3600_000).toISOString();

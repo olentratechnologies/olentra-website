@@ -245,6 +245,42 @@
   line-height: 1.55;
 }
 
+.sample {
+  display: grid;
+  gap: 20px;
+}
+.sampleEyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  justify-self: start;
+  padding: 5px 12px;
+  border-radius: 999px;
+  color: #8a4b00;
+  background: #ffe9c7;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.videoFrame {
+  overflow: hidden;
+  border: 1px solid rgb(255 255 255 / 92%);
+  border-radius: 24px;
+  background: #0b1430;
+  box-shadow: 0 30px 70px -36px rgb(8 14 72 / 55%);
+}
+.videoFrame video,
+.videoFrame iframe {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  background: #0b1430;
+}
+.videoFrame > a {
+  margin: 28px;
+}
 .startCard {
   display: grid;
   justify-items: start;

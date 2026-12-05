@@ -100,6 +100,7 @@ test("applying to Software Engineer sends the assignment with a personal link; o
   expect(page).toMatchObject({ phase: "open", firstName: "Ana", program: "Software Engineer Intern", canHandIn: true, submission: null, timer: { mode: "sent", hours: 24 } });
   expect(page.brief).toContain("Bun with Elysia");
   expect(page.deliverables.map((item: any) => item.id)).toEqual(["repoUrl", "liveUrl", "videoUrl"]);
+  expect(page.sampleVideo).toBeNull();
   expect(copies()[0].openedAt).toBeTruthy();
   await rejects(view("x".repeat(43)), "NOT_FOUND");
   await rejects(view("not a token"), "NOT_FOUND");
@@ -313,6 +314,14 @@ test("erasing an applicant removes their assignment", async () => {
   expect(copies()).toHaveLength(0);
 });
 
+test("a sample video set on the assignment is copied to applicants and shown once started", async () => {
+  const { apply, copies, deliver, tokenFor, view } = setup({ assignment: { sampleVideo: { url: "/videos/intern/sample.mp4", caption: "Sample only" } } });
+  await apply();
+  expect(copies()[0].sampleVideo).toEqual({ url: "/videos/intern/sample.mp4", caption: "Sample only" });
+  await deliver();
+  expect((await view(tokenFor())).sampleVideo).toEqual({ url: "/videos/intern/sample.mp4", caption: "Sample only" });
+});
+
 test("a staff preview shows the page as applicants see it, without handing in", async () => {
   const { domain, ready } = setup();
   await ready;
@@ -352,6 +361,13 @@ test("setup rules, statuses and phases", () => {
   expect(applicantPhase({ dueAt: new Date(now + HOUR).toISOString() }, "Applied", now)).toBe("open");
   expect(applicantPhase({ dueAt: new Date(now + HOUR).toISOString() }, "Withdrawn", now)).toBe("closed");
   expect(canHandIn({ allowChanges: false, submission: { submittedAt: "x" } }, "open")).toBe(false);
+  // An optional sample video: a file on the website, or an https link.
+  expect(normalizePublicAssignmentSetup({ title: "T", brief: "B" }).sampleVideo).toBeNull();
+  expect(normalizePublicAssignmentSetup({ title: "T", brief: "B", sampleVideo: { url: "/videos/intern/sample.mp4", caption: " A  sample " } }).sampleVideo).toEqual({ url: "/videos/intern/sample.mp4", caption: "A sample" });
+  expect(normalizePublicAssignmentSetup({ title: "T", brief: "B", sampleVideo: { url: "https://youtu.be/abcdefg" } }).sampleVideo).toEqual({ url: "https://youtu.be/abcdefg", caption: "" });
+  expect(() => normalizePublicAssignmentSetup({ title: "T", brief: "B", sampleVideo: { url: "/videos/../secret.mp4" } })).toThrow("/videos/");
+  expect(() => normalizePublicAssignmentSetup({ title: "T", brief: "B", sampleVideo: { url: "http://x.test/v.mp4" } })).toThrow("https");
+  expect(() => normalizePublicAssignmentSetup({ title: "T", brief: "B", sampleVideo: { url: "javascript:alert(1)" } })).toThrow();
   expect(hoursLabel(24)).toBe("24 hours");
   expect(hoursLabel(72)).toBe("3 days");
   expect(hoursLabel(60)).toBe("2 days and 12 hours");

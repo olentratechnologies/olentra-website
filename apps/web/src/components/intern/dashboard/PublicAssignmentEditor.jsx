@@ -80,11 +80,13 @@ const blankSetup = (defaults) => ({
   title: "", brief: "", programIds: [], autoSend: false,
   timer: { ...defaults.timer }, acceptLate: defaults.acceptLate, allowChanges: defaults.allowChanges, reminder: { ...defaults.reminder },
   deliverables: defaults.deliverables.map((item) => ({ ...item })), criteria: defaults.criteria.map((item) => ({ ...item })), checklist: [...defaults.checklist],
+  sampleVideo: { url: "", caption: "" },
 });
 const setupOf = (assignment) => ({
   title: assignment.title, brief: assignment.brief, programIds: [...assignment.programIds], autoSend: assignment.autoSend,
   timer: { ...assignment.timer }, acceptLate: assignment.acceptLate, allowChanges: assignment.allowChanges, reminder: { ...assignment.reminder },
   deliverables: assignment.deliverables.map((item) => ({ ...item })), criteria: assignment.criteria.map((item) => ({ ...item })), checklist: [...assignment.checklist],
+  sampleVideo: { url: assignment.sampleVideo?.url || "", caption: assignment.sampleVideo?.caption || "" },
 });
 
 /** Move, remove and add rows of a list. */
@@ -194,6 +196,19 @@ function Editor({ id: initialId, onClose }) {
           ? <textarea className={own.briefInput} value={form.brief} maxLength={PUBLIC_ASSIGNMENT_LIMITS.brief} rows={22} onChange={(event) => set({ brief: event.target.value })} />
           : <div className={own.markdownPreview}><Markdown remarkPlugins={[remarkGfm]} components={markdownComponents} skipHtml>{form.brief || "_Nothing written yet._"}</Markdown></div>}
         <small className={common.muted}>{form.brief.length.toLocaleString("en-IN")} / {PUBLIC_ASSIGNMENT_LIMITS.brief.toLocaleString("en-IN")} characters</small>
+      </Panel>
+
+      <Panel className={own.section}>
+        <h2>Sample video (optional)</h2>
+        <p className={common.muted}>Shown above the brief as “Sample only”, to show applicants what the result could look like. Use a video on the website (for example /videos/intern/3d-real-estate-sample.mp4) or a YouTube, Loom, Vimeo or Google Drive link. Leave empty for none.</p>
+        <div className={own.grid}>
+          <label className={common.field}>Video link or path
+            <input value={form.sampleVideo.url} maxLength={500} onChange={(event) => setNested("sampleVideo", { url: event.target.value })} placeholder="/videos/intern/sample.mp4 or https://…" />
+          </label>
+          <label className={common.field}>Caption
+            <input value={form.sampleVideo.caption} maxLength={200} onChange={(event) => setNested("sampleVideo", { caption: event.target.value })} placeholder="A sample for inspiration. Build your own version." />
+          </label>
+        </div>
       </Panel>
 
       <Panel className={own.section}>
