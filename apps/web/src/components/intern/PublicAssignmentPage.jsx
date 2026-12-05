@@ -4,10 +4,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { AlertTriangle, ArrowRight, CalendarDays, Check, CheckCircle2, Clock3, FileText, Github, Globe, Link2, Lock, PlayCircle, Send, ShieldCheck, Sparkles, Timer, UserRoundCheck } from "lucide-react";
+import { AlertTriangle, ArrowRight, Check, CheckCircle2, Clock3, FileText, Github, Globe, Link2, Lock, PlayCircle, Send, ShieldCheck, Sparkles, UserRoundCheck } from "lucide-react";
 import { openPublicAssignment, startPublicAssignment, submitPublicAssignment } from "@/lib/intern-client.mjs";
 import { ASSIGNMENT_TOKEN_RE, formatWhen, handInProblem, hoursLabel, linkErrorMessage } from "@/lib/intern/public-assignment.mjs";
 import ReferenceArt from "./ReferenceArt";
+import ApplicationCountdown from "./ApplicationCountdown";
 import careers from "./intern.module.css";
 import styles from "./public-assignment.module.css";
 
@@ -26,16 +27,6 @@ const FIELD = {
 };
 const SUPPORT = "intern.support@olentratechnologies.com";
 
-function useNow(enabled) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (!enabled) return undefined;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [enabled]);
-  return now;
-}
-
 /** "Day-1 Assignment: Build a Professional 3D Website" → a label, the lead words and an accented ending, like the careers hero. */
 function splitTitle(title = "") {
   const colon = title.indexOf(":");
@@ -52,60 +43,6 @@ const scrollTo = (id) => (event) => {
   event.preventDefault();
   target.scrollIntoView({ behavior: "smooth", block: "start" });
 };
-
-/** The glass deadline card beside the hero: days, hours, minutes and seconds, like the careers countdown. */
-function DeadlineCard({ data, phase }) {
-  const counting = Boolean(data.dueAt) && (phase === "open" || phase === "late" || phase === "preview");
-  const now = useNow(counting);
-  const due = Date.parse(data.dueAt || "");
-  const ms = Number.isFinite(due) ? due - now : NaN;
-  const submitted = Boolean(data.submission);
-  const late = counting && ms < 0;
-  const soon = counting && ms >= 0 && ms < 4 * 3600_000;
-  const state = phase === "reviewed" || (submitted && !data.canHandIn) ? "done" : late || phase === "ended" || phase === "start-expired" || phase === "closed" ? "late" : soon ? "soon" : "open";
-  const status = phase === "reviewed" ? "Reviewed by the team"
-    : phase === "closed" ? "Closed"
-    : phase === "not-started" ? "Starts when you press Start"
-    : phase === "start-expired" ? "Start time passed"
-    : phase === "ended" ? "Deadline passed"
-    : late ? (submitted ? "Handed in late" : "Late hand-ins still accepted")
-    : submitted ? "Handed in · you can still update"
-    : soon ? "Due soon" : "Open for hand-in";
-  const total = Math.max(0, Number.isFinite(ms) ? ms : 0);
-  const units = [["Days", Math.floor(total / 86_400_000)], ["Hrs", Math.floor((total % 86_400_000) / 3600_000)], ["Min", Math.floor((total % 3600_000) / 60_000)], ["Sec", Math.floor((total % 60_000) / 1000)]];
-  const dateLine = data.dueAt ? formatWhen(data.dueAt) : data.startBy ? formatWhen(data.startBy) : "";
-  return (
-    <div className={styles.deadlineCard} data-state={state}>
-      <div className={styles.cardHeader}>
-        <span className={styles.emblem} aria-hidden="true"><Timer size={18} strokeWidth={1.8} /></span>
-        <div>
-          <span className={styles.cardTitle}>{phase === "not-started" ? "Time limit" : "Assignment deadline"}</span>
-          <span className={styles.cardStatus}><span className={styles.dot} aria-hidden="true" />{status}</span>
-        </div>
-      </div>
-      {phase === "not-started" ? (
-        <div className={styles.bigValue}><strong>{hoursLabel(data.timer?.hours)}</strong><small>once you press Start</small></div>
-      ) : counting && ms >= 0 ? (
-        <div className={styles.cardBody} role="timer" aria-live="off" aria-label={`${units[0][1]} days, ${units[1][1]} hours and ${units[2][1]} minutes left`}>
-          <span className={styles.caption}>Time left to hand in</span>
-          <span className={styles.units}>
-            {units.map(([label, value]) => (
-              <span key={label} className={styles.unit}><span className={styles.digits}>{String(value).padStart(2, "0")}</span><span className={styles.unitLabel}>{label}</span></span>
-            ))}
-          </span>
-        </div>
-      ) : (
-        <div className={styles.bigValue}><strong>{state === "done" ? "Handed in" : phase === "closed" ? "Closed" : "Deadline passed"}</strong><small>{late && data.canHandIn ? "You can still hand in; it will be marked late." : state === "done" ? "Thank you. The team will be in touch." : " "}</small></div>
-      )}
-      {dateLine && (
-        <div className={styles.cardFooter}>
-          <CalendarDays size={15} strokeWidth={1.8} aria-hidden="true" />
-          <span>{phase === "not-started" || (!data.dueAt && data.startBy) ? `Start by ${dateLine}` : `Due ${dateLine}`}</span>
-        </div>
-      )}
-    </div>
-  );
-}
 
 function StatusCard({ icon: Icon = AlertTriangle, tone = "info", title, children }) {
   return (
@@ -246,7 +183,6 @@ export default function PublicAssignmentPage({ token = "", preview = "" }) {
           </div>
           <div className={styles.heroVisual}>
             <ReferenceArt name="hero" className={styles.heroArt} />
-            {phase !== "closed" && <DeadlineCard data={data} phase={phase} />}
           </div>
         </div>
       </section>
@@ -360,6 +296,14 @@ export default function PublicAssignmentPage({ token = "", preview = "" }) {
           </section>
         )}
       </div>
+      {/* The deadline floats at the side of the screen, like the careers page's countdown. */}
+      {data.dueAt && ["open", "late", "preview"].includes(phase) && !(submission && !editable) && (
+        <ApplicationCountdown deadline={data.dueAt} labels={{
+          title: "Assignment deadline", closedTitle: "Assignment deadline", open: submission ? "Handed in · you can still update" : "Open for hand-in", soon: "Due soon",
+          closed: "Deadline passed", caption: "Time left to hand in", aria: "Assignment deadline", action: "to hand in", closesVerb: "Due",
+          closedSummary: data.acceptLate ? "You can still hand in; it will be marked late." : "The deadline for this assignment has passed.",
+        }} />
+      )}
     </main>
   );
 }

@@ -141,150 +141,6 @@
   mask-composite: intersect;
 }
 
-/* The glass deadline card, styled like the careers countdown. */
-.deadlineCard {
-  --accent: #315fe9;
-  --status: #22805c;
-  position: absolute;
-  right: 12px;
-  bottom: -8px;
-  z-index: 3;
-  width: min(300px, 100%);
-  padding: 18px;
-  border: 1px solid rgb(213 223 240 / 90%);
-  border-radius: 20px;
-  color: #17233e;
-  background: rgb(255 255 255 / 94%);
-  box-shadow: 0 18px 48px -14px rgb(32 57 105 / 28%), 0 2px 6px rgb(32 57 105 / 5%), inset 0 1px 0 #fff;
-  backdrop-filter: blur(20px);
-  animation: rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-}
-@keyframes rise {
-  from { transform: translateY(12px); }
-  to { transform: none; }
-}
-.deadlineCard[data-state="soon"] {
-  --status: #a56519;
-}
-.deadlineCard[data-state="late"] {
-  --status: #b42318;
-}
-.deadlineCard[data-state="done"] {
-  --status: #22805c;
-}
-.cardHeader {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.cardHeader > div {
-  display: grid;
-  gap: 4px;
-}
-.emblem {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border: 1px solid #e1e9fc;
-  border-radius: 11px;
-  color: var(--accent);
-  background: #f0f4ff;
-}
-.cardTitle {
-  font-size: 13.5px;
-  font-weight: 650;
-  letter-spacing: -0.015em;
-}
-.cardStatus {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--status);
-  font-size: 11.5px;
-  font-weight: 550;
-}
-.dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 18%, transparent);
-}
-.cardBody {
-  display: grid;
-  padding-block: 18px 16px;
-}
-.caption {
-  margin-bottom: 9px;
-  color: #62708a;
-  font-size: 11.5px;
-  font-weight: 500;
-}
-.units {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  padding: 12px 5px 10px;
-  border: 1px solid #e6ecf6;
-  border-radius: 12px;
-  background: linear-gradient(180deg, #f9fbff, #f2f5fc);
-}
-.unit {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 5px;
-}
-.unit + .unit::before {
-  content: ":";
-  position: absolute;
-  top: 2px;
-  left: -2px;
-  color: #b1bfd7;
-  font-size: 20px;
-  line-height: 1;
-}
-.digits {
-  font-size: 26px;
-  font-weight: 650;
-  line-height: 30px;
-  letter-spacing: -0.045em;
-  font-variant-numeric: tabular-nums;
-}
-.unit:last-child .digits {
-  color: var(--accent);
-}
-.unitLabel {
-  color: #62708a;
-  font-size: 11px;
-  font-weight: 500;
-}
-.bigValue {
-  display: grid;
-  gap: 4px;
-  padding-block: 18px 16px;
-}
-.bigValue strong {
-  font-size: 24px;
-  font-weight: 700;
-  letter-spacing: -0.03em;
-}
-.bigValue small {
-  color: #62708a;
-  font-size: 12.5px;
-  line-height: 1.45;
-}
-.cardFooter {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding-top: 14px;
-  border-top: 1px solid #edf1f8;
-  color: #4b5872;
-  font-size: 12.5px;
-}
-
 /* ---- Below the hero ---- */
 .content {
   display: grid;
@@ -746,12 +602,6 @@
     width: 100%;
     margin: 0;
   }
-  .deadlineCard {
-    position: relative;
-    right: auto;
-    bottom: auto;
-    margin-top: -60px;
-  }
   .steps {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -772,16 +622,11 @@
   .heroVisual {
     justify-items: stretch;
   }
-  .deadlineCard {
-    width: 100%;
-    margin-top: 0;
-  }
   .sectionHeading h2 {
     font-size: 28px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .deadlineCard,
   .spinner {
     animation: none;
   }

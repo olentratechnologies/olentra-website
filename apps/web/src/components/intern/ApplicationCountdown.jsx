@@ -75,12 +75,21 @@ function Unit({ value, label }) {
   );
 }
 
+/** The careers page's wording; other pages (an applicant's assignment) pass their own. */
+const DEFAULT_LABELS = {
+  title: "Application deadline", closedTitle: "Application status", open: "Applications open", soon: "Closing soon", closed: "Applications closed",
+  caption: "Time left to apply", aria: "Application deadline", action: "to apply", closesVerb: "Applications close",
+  /** When set, a passed deadline shows this line instead of the "reviewing applications" panel. */
+  closedSummary: null,
+};
+
 /**
  * The live application countdown as a floating dock along the left or
  * right edge of the screen. Drag it up or down, or across to the other edge;
  * it snaps to the nearer side on release.
  */
-export default function ApplicationCountdown({ deadline }) {
+export default function ApplicationCountdown({ deadline, labels: custom }) {
+  const labels = { ...DEFAULT_LABELS, ...custom };
   const { features } = useSiteFeatures();
   const time = deadlineTime(deadline);
   const [now, setNow] = useState(null);
@@ -215,11 +224,13 @@ export default function ApplicationCountdown({ deadline }) {
   const state = closed ? "closed" : urgent ? "urgent" : "open";
   const resultsDay = formatDay(resultsBy(time));
   const shared = closed && now >= resultsBy(time);
-  const spoken = shared
+  const spoken = closed && labels.closedSummary
+    ? labels.closedSummary
+    : shared
     ? `Applications closed ${when}. Results have been shared by email.`
     : closed
     ? `Applications closed ${when}. We're reviewing them, and results will be shared within ${REVIEW_DAYS} days, by ${resultsDay}.`
-    : `${left.days} days, ${left.hours} hours and ${left.minutes} minutes left to apply. Applications close ${when}.`;
+    : `${left.days} days, ${left.hours} hours and ${left.minutes} minutes left ${labels.action}. ${labels.closesVerb} ${when}.`;
 
   const style = drag
     ? { left: drag.x, top: drag.y }
@@ -242,8 +253,8 @@ export default function ApplicationCountdown({ deadline }) {
       data-dragging={drag ? true : undefined}
       data-footer-visible={footerVisible || undefined}
       style={style}
-      aria-label="Application deadline"
-      title={closed ? `Applications closed ${when} · Results by ${resultsDay}` : `Applications close ${when}`}
+      aria-label={labels.aria}
+      title={closed ? (labels.closedSummary || `Applications closed ${when} · Results by ${resultsDay}`) : `${labels.closesVerb} ${when}`}
       onPointerDown={onPointerDown}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
@@ -255,10 +266,10 @@ export default function ApplicationCountdown({ deadline }) {
         {!collapsed && <>
           <span className={styles.emblem} aria-hidden="true"><Timer size={18} strokeWidth={1.8} /></span>
           <div className={styles.heading}>
-            <span className={styles.title}>{closed ? "Application status" : "Application deadline"}</span>
+            <span className={styles.title}>{closed ? labels.closedTitle : labels.title}</span>
             <span className={styles.status}>
               <span className={styles.statusDot} aria-hidden="true" />
-              {closed ? "Applications closed" : urgent ? "Closing soon" : "Applications open"}
+              {closed ? labels.closed : urgent ? labels.soon : labels.open}
             </span>
           </div>
         </>}
@@ -273,6 +284,11 @@ export default function ApplicationCountdown({ deadline }) {
             <Lock size={20} strokeWidth={1.7} />
             <span>Closed</span>
           </span>
+        ) : labels.closedSummary ? (
+          <div className={styles.review} aria-hidden="true">
+            <span className={styles.reviewIcon}><Lock size={18} strokeWidth={1.8} /></span>
+            <div className={styles.reviewText}><strong>{labels.closed}</strong><span>{labels.closedSummary}</span></div>
+          </div>
         ) : (
           <div className={styles.review} aria-hidden="true">
             <span className={styles.reviewIcon}><ClipboardCheck size={18} strokeWidth={1.8} /></span>
@@ -294,7 +310,7 @@ export default function ApplicationCountdown({ deadline }) {
               </span>
             ) : (
               <>
-                <span className={styles.caption} aria-hidden="true">Time left to apply</span>
+                <span className={styles.caption} aria-hidden="true">{labels.caption}</span>
                 <span className={styles.units} aria-hidden="true">
                   <Unit value={left.days} label="Days" />
                   <Unit value={left.hours} label="Hrs" />
