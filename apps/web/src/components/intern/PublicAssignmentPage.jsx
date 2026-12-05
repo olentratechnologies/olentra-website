@@ -325,7 +325,7 @@ export default function PublicAssignmentPage({ token = "", preview = "" }) {
       </div>
       {/* The deadline floats at the side of the screen, like the careers page's countdown. */}
       {data.dueAt && ["open", "late", "preview"].includes(phase) && !(submission && !editable) && (
-        <ApplicationCountdown deadline={data.dueAt} labels={{
+        <ApplicationCountdown deadline={data.dueAt} urgentMs={4 * 3600_000} labels={{
           title: "Assignment deadline", closedTitle: "Assignment deadline", open: submission ? "Handed in · you can still update" : "Open for hand-in", soon: "Due soon",
           closed: "Deadline passed", caption: "Time left to hand in", aria: "Assignment deadline", action: "to hand in", closesVerb: "Due",
           closedSummary: data.acceptLate ? "You can still hand in; it will be marked late." : "The deadline for this assignment has passed.",

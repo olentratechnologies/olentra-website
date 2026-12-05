@@ -88,7 +88,7 @@ const DEFAULT_LABELS = {
  * right edge of the screen. Drag it up or down, or across to the other edge;
  * it snaps to the nearer side on release.
  */
-export default function ApplicationCountdown({ deadline, labels: custom }) {
+export default function ApplicationCountdown({ deadline, labels: custom, urgentMs = URGENT_MS }) {
   const labels = { ...DEFAULT_LABELS, ...custom };
   const { features } = useSiteFeatures();
   const time = deadlineTime(deadline);
@@ -216,7 +216,7 @@ export default function ApplicationCountdown({ deadline, labels: custom }) {
 
   const left = timeRemaining(time, now);
   const closed = left.total <= 0;
-  const urgent = !closed && left.total <= URGENT_MS;
+  const urgent = !closed && left.total <= urgentMs;
   const when = formatDeadline(time);
   const deadlineDate = new Date(time);
   const dateLabel = deadlineDate.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
