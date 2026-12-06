@@ -34,6 +34,7 @@ import { portalJourney } from "@/lib/intern/portal-journey.mjs";
 import LearningResources from "./LearningResources";
 import { MyTeamCard } from "./MyTeam";
 import WeeklyCheckin from "./WeeklyCheckin";
+import { DailyUpdate, useWorkStandards } from "./WorkStandards";
 import { SlackPortalCard } from "./SlackConnection";
 import badgeStyles from "./badges.module.css";
 import handbookStyles from "./handbook.module.css";
@@ -82,6 +83,7 @@ function BadgesRow({ my }) {
 
 export default function PortalDashboard() {
   const { ready, account, my, data } = useInternship();
+  const standards = useWorkStandards();
   if (!ready) return <Loading />;
   const application = my.application;
   const tasks = my.tasks || [];
@@ -317,6 +319,7 @@ export default function PortalDashboard() {
         </Panel>
       </div>
       <BadgesRow my={my} />
+      {my.intern?.status === "Active" && standards.policy && <DailyUpdate standards={standards} />}
       {my.intern?.status === "Active" && my.application?.id && <WeeklyCheckin applicationId={my.application.id} />}
       <LearningResources resources={my.resources} />
       {canViewWork && (my.projects || []).length > 0 && (

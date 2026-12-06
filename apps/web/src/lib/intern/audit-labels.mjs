@@ -8,6 +8,7 @@ const REVOKE_REASONS = {
   ended: "end date passed",
   leftProject: "left the project",
   internshipEnded: "internship ended",
+  internshipPaused: "internship paused",
   githubDisconnected: "disconnected GitHub",
   notSelected: "no longer selected for the repository",
   githubAccountChanged: "switched GitHub account",
@@ -221,6 +222,14 @@ const LABELS = {
   "activity.viewed": (detail) => `Opened live intern activity${detail?.testMode ? " (Test mode)" : ""}`,
   "activity.timelineViewed": (detail) => `Viewed ${detail?.name ? `${detail.name}’s` : "an intern’s"} portal activity`,
   "activity.exported": (detail) => `Exported intern activity (${detail?.kind === "summary" ? "per-intern summary" : "activity log"}, ${detail?.from || "?"} to ${detail?.to || "?"}, ${Number(detail?.rows) || 0} ${Number(detail?.rows) === 1 ? "row" : "rows"}${detail?.truncated ? ", cut at 10,000" : ""})`,
+  "warnings.policy": (detail) => `Set intern warnings to ${detail?.mode === "on" ? "On" : detail?.mode === "preview" ? "Preview" : "Off"} (${detail?.inactiveDays ?? "?"} working days without work${detail?.autoPause === false ? ", staff decide on pauses" : ", automatic pause after the final warning"})`,
+  "warnings.issued": (detail) => `Issued a ${["", "first", "second", "final"][Number(detail?.level)] || ""} warning`.replace("a  ", "a ") + (detail?.note ? quoted(detail.note) : ""),
+  "warnings.withdrawn": (detail) => `Withdrew a ${["", "first", "second", "final"][Number(detail?.level)] || ""} warning`.replace("a  ", "a ") + quoted(detail?.reason),
+  "warnings.paused": (detail) => `Paused an internship${quoted(detail?.note)}`,
+  "warnings.pauseRecommended": () => "Recommended pausing an internship",
+  "warnings.resumed": (detail) => `Resumed an internship${detail?.clear ? " and cleared its warnings" : ""}${quoted(detail?.note)}`,
+  "warnings.excused": (detail) => `Recorded leave until ${formatAccessDate(detail?.until) || detail?.until || "?"}${quoted(detail?.reason)}`,
+  "warnings.excuseEnded": () => "Ended an intern's leave",
   "activity.settingsChanged": (detail) => `Changed how long intern activity is kept from ${detail?.from ?? "?"} to ${detail?.to ?? "?"} days`,
 };
 
@@ -239,4 +248,5 @@ export const AUDIT_FILTERS = [
   { id: "integrations", label: "Integrations" },
   { id: "activity", label: "Intern activity access" },
   { id: "publicAssignments", label: "Public assignments" },
+  { id: "warnings", label: "Warnings & pauses" },
 ];

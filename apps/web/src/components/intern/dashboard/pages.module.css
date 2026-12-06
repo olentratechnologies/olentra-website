@@ -394,6 +394,10 @@
   background: var(--ad-danger-bg, #ffe0ea);
   color: var(--ad-danger, #d94b78);
 }
+.statusBadge[data-status="paused"] {
+  background: var(--ad-warning-bg, #fff0d8);
+  color: var(--ad-warning, #bd8b34);
+}
 .statusBadge[data-status="in-progress"] {
   background: var(--ad-panel-soft, #e1ebff);
   color: var(--ad-blue, #3574dd);

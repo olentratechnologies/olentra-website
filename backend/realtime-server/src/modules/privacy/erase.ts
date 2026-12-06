@@ -36,7 +36,7 @@ export async function eraseApplicant({ db, client, prefix, applicationId, before
       const application = await c("applications").findOne({ _id: applicationId }, opts);
       if (!application) throw new DomainError("NOT_FOUND", "Application not found.");
       if (testAccount && application.test !== true) throw new DomainError("FORBIDDEN", "Only test accounts can be deleted this way.");
-      if (!testAccount && await c("interns").findOne({ applicationId, status: "Active" }, opts)) throw new DomainError("CONFLICT", "End this internship before erasing the applicant's data.");
+      if (!testAccount && await c("interns").findOne({ applicationId, status: { $in: ["Active", "Paused"] } }, opts)) throw new DomainError("CONFLICT", "End this internship before erasing the applicant's data.");
       const email = String(application.email || "").toLowerCase();
       // An account goes with its last application. A person with applications to other roles
       // keeps their account; this application is just taken off it.
@@ -74,7 +74,7 @@ export async function eraseApplicant({ db, client, prefix, applicationId, before
         const only = storyPhotos.filter(id => !elsewhere.has(id));
         if (only.length) removed.media = (await c("media").updateMany({ _id: { $in: only }, deletedAt: { $exists: false } }, { $set: { deletedAt: new Date(), deletedBy: "erasure", visibility: "private", alt: "", caption: "", purgePending: true }, $unset: { consent: "" } }, opts)).modifiedCount;
       }
-      for (const name of ["offers", "offer_versions", "onboarding", "interns", "tasks", "submissions", "messages", "notifications", "stories", "interviews", "activity", "reviews", "checkins", "feedback", "resource_progress", "email_log", "activity_events", "activity_sessions", "activity_days", "slack_overrides", "slack_invites", "applicant_assignments"]) await wipe(name, { applicationId });
+      for (const name of ["offers", "offer_versions", "onboarding", "interns", "tasks", "submissions", "messages", "notifications", "stories", "interviews", "activity", "reviews", "checkins", "feedback", "resource_progress", "email_log", "activity_events", "activity_sessions", "activity_days", "slack_overrides", "slack_invites", "applicant_assignments", "warnings", "worklogs"]) await wipe(name, { applicationId });
       // Their acknowledgement of the portal activity notice goes with their account.
       await wipe("activity_notices", { _id: { $in: accountIds } });
       await wipe("certificates", { $or: [{ applicationId }, { internId: { $in: internIds } }] });

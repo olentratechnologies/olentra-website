@@ -387,6 +387,8 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
     // Tells staff when a track opens on schedule or reaches its deadline (whether it is open is always worked out live).
     const stopTrackWindows = runLeasedJob(jobLeases, "track-windows", 60_000, () => domain.runTrackWindows(), error => logger.error("Track window check failed", { error }));
     const stopReminders = runLeasedJob(jobLeases, "reminders", 60 * 60_000, () => domain.runReminders(), error => logger.error("Reminder run failed", { error }));
+    // Work standards: checked every 15 minutes, acts once per working day from 10:00 IST (off until an admin switches it on).
+    const stopWarnings = runLeasedJob(jobLeases, "intern-warnings", 15 * 60_000, () => domain.runWarnings(), error => logger.error("Intern warning check failed", { error }));
     // Intern portal activity: delete what is older than the retention period, and close sessions a stopped server left open.
     const stopActivityRetention = runLeasedJob(jobLeases, "activity-retention", 60 * 60_000, () => domain.runActivityRetention(), error => logger.error("Intern activity retention run failed", { error }));
     const stopActivitySessions = runLeasedJob(jobLeases, "activity-sessions", 2 * 60_000, () => domain.closeStaleActivitySessions(), error => logger.error("Closing stale intern portal sessions failed", { error }));
@@ -466,7 +468,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
       async close() {
         localStopped = true;
         // Each job finishes its run in progress (briefly) and hands its lease back, so the next process picks it up at once.
-        await Promise.all([stopDirectWorker(), stopDirectCleanup(), stopOutbox(), stopGithubAccess(), stopQuidloSync(), stopSlackSync(), stopAttendance(), stopAiReview(), stopUploadCleanup(), stopRetention(), stopReminders(), stopTrackWindows(), stopActivityRetention(), stopActivitySessions()]);
+        await Promise.all([stopDirectWorker(), stopDirectCleanup(), stopOutbox(), stopGithubAccess(), stopQuidloSync(), stopSlackSync(), stopAttendance(), stopAiReview(), stopUploadCleanup(), stopRetention(), stopReminders(), stopWarnings(), stopTrackWindows(), stopActivityRetention(), stopActivitySessions()]);
         await domain.activity.stop().catch(error => logger.warn("Intern activity could not be saved on shutdown", { error }));
         broadcastInsights.cancel(); broadcastViewers.cancel();
         await changes.close().catch(() => {});

@@ -37,6 +37,7 @@ import { createApplicantInvites } from "../modules/invites/applicant-invites";
 import { AI_APPLICATION_FIELDS, createAiReviews, isRecommendation } from "../modules/ai-review/ai-review.service";
 import { createResources } from "../modules/resources/resources.service";
 import { createCheckins } from "../modules/checkins/checkins.service";
+import { createWarnings, WARNING_EMAILS } from "../modules/warnings/warnings.service";
 import { createFeedback } from "../modules/feedback/feedback.service";
 import { DEFAULT_RUBRIC, createReviews, type Criterion } from "../modules/reviews/reviews.service";
 import { HAS_VIDEO_BACKFILL, applicationSort, hasVideoLink, videoFilter } from "../modules/applications/video-filter";
@@ -120,6 +121,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       aiReviews.initialize(),
       resources.initialize(),
       checkins.initialize(),
+      warnings.initialize(),
       feedback.initialize(),
       outbox.initialize(),
       assessments.initialize(),
@@ -376,6 +378,13 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         if (!check) return { suppressed: true };
         slackInvite = check;
       }
+      // Warning, pause and resume emails carry what happened, and are dropped once withdrawn or no longer true.
+      let warning: ApplicantStatusNotice["warning"];
+      if ((WARNING_EMAILS as string[]).includes(status)) {
+        const check = await warnings.deliveryCheck(applicationId, status, str(payload.warningId));
+        if (!check) return { suppressed: true };
+        warning = check;
+      }
       let pdfAttachment: { filename: string; content: Buffer; contentType: string } | undefined;
       if (["offer-accepted","offer-revision-accepted","direct-enrolled"].includes(status)) {
         const offer = schedule;
@@ -412,6 +421,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         ...(assignmentToken ? { assignmentToken } : {}),
         ...(handbook ? { handbook } : {}),
         ...(slackInvite ? { slack: slackInvite } : {}),
+        ...(warning ? { warning } : {}),
       });
       // The sender skips some emails on purpose (e.g. a selection that was undone); say so, so it isn't logged as sent.
       if ((delivered as { suppressed?: boolean } | undefined)?.suppressed) return { suppressed: true };
@@ -431,6 +441,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   const views = createViews({ collection, transact });
   const resources = createResources({ collection, transact });
   const checkins = createCheckins({ collection, transact });
+  // Work standards: daily lapse check, warnings, pauses and daily updates (docs/intern-warnings.md).
+  const warnings = createWarnings({ collection, transact, tests, enqueue: (payload, session) => outbox.enqueue("applicantStatus", payload, session), notice: payload => outbox.enqueue("notice", payload) });
   const feedback = createFeedback({ collection, transact });
   const staffManagement = createStaffManagement({ collection, transact, client });
   const internshipRoles = createPrograms({ collection, transact, media, publicSettings: async () => (await anonymousData()).settings, onChange: () => { cachedPublicData = null; } });
@@ -971,6 +983,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     if (aiReviews.supports(method)) return aiReviews.execute(method, params, actor, key);
     if (resources.supports(method)) return resources.execute(method, params, actor, key);
     if (checkins.supports(method)) return checkins.execute(method, params, actor, key);
+    if (warnings.supports(method)) return warnings.execute(method, params, actor, key);
     if (feedback.supports(method)) return feedback.execute(method, params, actor, key);
     if (method === "certificate.verify") {
       // Public check for a shared certificate link. Numbers are random UUIDs, so they can't be enumerated.
@@ -1251,5 +1264,5 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     const passwordHash = await Bun.password.hash(nextPassword, { algorithm: "argon2id" });
     return savePassword(user, passwordHash, user.sessionVersion ?? 1, "account.passwordChanged");
   }
-  return { recordEmail: (entry: Parameters<typeof emailLog.recordDirect>[0]) => emailLog.recordDirect(entry), readAutomatedEmailTemplate: templates.readAutomated, aiReviews, db, client, prefix, initialize, login, account, createTestStaff, bootstrapFirstAdmin: staffManagement.bootstrapFirstAdmin, execute, publicData, anonymousData, collection, invalidateAnalytics: communications.invalidateAnalytics, invalidatePublicData, roleCatalog: internshipRoles.catalog, runTrackWindows: (at?: number) => internshipRoles.tickWindows(at), rolePreview: internshipRoles.preview, configureMedia: media.configure, mediaIngest: media.ingest, mediaRead: media.read, mediaPurgePending: media.purgePending, resolveRole: staffManagement.resolveRole, resolveRoleSync: staffManagement.resolveRoleSync, setHooks, processOutbox, runGithubAccess: githubAccess.reconcile, githubAccessEnabled: githubAccess.enabled, runQuidloSync: quidloInvites.reconcile, quidloEnabled: quidloInvites.enabled, runSlackSync: () => slackAccess.reconcile(), slackEnabled: slackAccess.enabled, ingestSlackEvent: slackAccess.ingest, slackSigningSecret: slackConfig?.signingSecret ?? null, slackTeamId: slackConfig?.teamId ?? null,ingestZoomEvent: attendance.ingest, zoomWebhookSecret: zoomSetup.client ? zoomSetup.webhookSecret : null, runAttendanceSync: attendance.syncAll, runAttendanceTick: (at?: Date) => attendance.tick(at), zoomEnabled: attendance.enabled, runRetention, runReminders: remind, activity: activity.live, runActivityRetention: activity.runRetention, closeStaleActivitySessions: activity.closeStaleSessions, autoProvisionAccount, findApplicationByEmail, findUserByEmail, selfResetPassword, changePassword };
+  return { recordEmail: (entry: Parameters<typeof emailLog.recordDirect>[0]) => emailLog.recordDirect(entry), readAutomatedEmailTemplate: templates.readAutomated, aiReviews, db, client, prefix, initialize, login, account, createTestStaff, bootstrapFirstAdmin: staffManagement.bootstrapFirstAdmin, execute, publicData, anonymousData, collection, invalidateAnalytics: communications.invalidateAnalytics, invalidatePublicData, roleCatalog: internshipRoles.catalog, runTrackWindows: (at?: number) => internshipRoles.tickWindows(at), rolePreview: internshipRoles.preview, configureMedia: media.configure, mediaIngest: media.ingest, mediaRead: media.read, mediaPurgePending: media.purgePending, resolveRole: staffManagement.resolveRole, resolveRoleSync: staffManagement.resolveRoleSync, setHooks, processOutbox, runGithubAccess: githubAccess.reconcile, githubAccessEnabled: githubAccess.enabled, runQuidloSync: quidloInvites.reconcile, quidloEnabled: quidloInvites.enabled, runSlackSync: () => slackAccess.reconcile(), slackEnabled: slackAccess.enabled, ingestSlackEvent: slackAccess.ingest, slackSigningSecret: slackConfig?.signingSecret ?? null, slackTeamId: slackConfig?.teamId ?? null,ingestZoomEvent: attendance.ingest, zoomWebhookSecret: zoomSetup.client ? zoomSetup.webhookSecret : null, runAttendanceSync: attendance.syncAll, runAttendanceTick: (at?: Date) => attendance.tick(at), zoomEnabled: attendance.enabled, runRetention, runReminders: remind, runWarnings: (at?: Date) => warnings.run(at), activity: activity.live, runActivityRetention: activity.runRetention, closeStaleActivitySessions: activity.closeStaleSessions, autoProvisionAccount, findApplicationByEmail, findUserByEmail, selfResetPassword, changePassword };
 }

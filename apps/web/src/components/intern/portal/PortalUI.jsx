@@ -128,12 +128,16 @@ export function WorkGate({ children }) {
       <EmptyState
         icon={LockKeyhole}
         title={
-          my.intern?.status === "Dropped"
-            ? "Your project workspace is paused"
-            : "Your workspace is almost ready"
+          my.intern?.status === "Paused"
+            ? "Your internship is paused"
+            : my.intern?.status === "Dropped"
+              ? "Your project workspace is paused"
+              : "Your workspace is almost ready"
         }
         description={
-          my.intern?.status === "Dropped"
+          my.intern?.status === "Paused"
+            ? "Your tasks and repository access are on hold. Contact intern.support@olentratechnologies.com to discuss resuming your internship."
+            : my.intern?.status === "Dropped"
             ? "Contact the Olentra team through Messages if you need help with your internship status."
             : "Accept your offer and complete onboarding. Once the Olentra team approves your onboarding, your assigned projects and tasks will appear here."
         }

@@ -43,6 +43,10 @@ export function authorizeStaff(method: string, params: Record<string, any>, acto
     "publicAssignment.submissions": ["applications.read"], "publicAssignment.forApplication": ["applications.read"],
     "publicAssignment.review": ["applications.read", "applications.review"], "publicAssignment.reopen": ["applications.read", "applications.review"],
     // Intern portal activity. Changing how long it is kept (activity.settings.save) stays admin-only.
+    // Work standards: staff who see interns see their standing and daily updates; acting on it needs warnings.manage.
+    // Changing the policy (warnings.policy.save) stays admin-only.
+    "warnings.policy.get": ["interns.read"], "warnings.overview": ["interns.read"], "warnings.history": ["interns.read"], "warnings.check": ["interns.read"], "worklog.list": ["interns.read"],
+    "warnings.issue": ["interns.read", "warnings.manage"], "warnings.withdraw": ["interns.read", "warnings.manage"], "warnings.pause": ["interns.read", "warnings.manage"], "warnings.resume": ["interns.read", "warnings.manage"], "warnings.excuse": ["interns.read", "warnings.manage"],
     "activity.live": ["activity.read"], "activity.feed": ["activity.read"], "activity.history": ["activity.read"], "activity.timeline": ["activity.read"], "activity.export": ["activity.read"], "activity.settings.get": ["activity.read"],
   };
   if (method === "project.list") {

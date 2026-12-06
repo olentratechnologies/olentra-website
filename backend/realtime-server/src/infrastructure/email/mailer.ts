@@ -7,7 +7,7 @@ import type { SigninEmailTemplateVariant } from "../../modules/email-templates/s
 import { emailAction, emailMessage, emailOfferHelp, emailPanel, emailParagraph, emailSignOff, escapeEmailHtml as escapeHtml, offerHelpText, renderInternshipEmail, renderInternshipTextEmail } from "../../modules/email-templates/internship-email-layout.mjs";
 
 type SendResult = { ok: boolean; delivered: boolean; id?: string; error?: string };
-type ApplicantStatus = "instant-offer" | "direct-enrolled" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "assessment-assigned" | "assessment-reminder" | "assessment-extended" | "assessment-received" | "public-assignment-sent" | "public-assignment-reminder" | "public-assignment-extended" | "public-assignment-received" | "handbook-published" | "handbook-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate" | "slack-invite";
+type ApplicantStatus = "instant-offer" | "direct-enrolled" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "assessment-assigned" | "assessment-reminder" | "assessment-extended" | "assessment-received" | "public-assignment-sent" | "public-assignment-reminder" | "public-assignment-extended" | "public-assignment-received" | "handbook-published" | "handbook-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate" | "slack-invite" | "warning-first" | "warning-second" | "warning-final" | "internship-paused" | "internship-resumed";
 
 interface ApplicantStatusEmailOptions {
   to: string;
@@ -22,6 +22,7 @@ interface ApplicantStatusEmailOptions {
   handbook?: { title: string; version: string; updated?: boolean; changeNote?: string };
   pdfAttachment?: { filename: string; content: string | Buffer; contentType: string };
   slack?: { inviteUrl: string; expiresOn: string };
+  warning?: { level: number; label: string; reasons: string[]; nextStep: string; note: string; cleared: boolean; supportEmail: string; inactiveDays: number };
 }
 
 interface InterviewScheduledEmailOptions {
@@ -166,6 +167,7 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
       handbookTitle: String(options.handbook?.title || "Olentra Intern Handbook"),
       handbookVersion: String(options.handbook?.version || "1"),
       slackLinkExpiry: displayDate(options.slack?.expiresOn) === "To be confirmed in your offer" ? "the date shown in your candidate portal" : displayDate(options.slack?.expiresOn),
+      supportEmail: String(options.warning?.supportEmail || "intern.support@olentratechnologies.com"),
       ...scheduleDisplay(options.schedule),
     });
     if (resolved.greeting === "Hello,") {
@@ -193,7 +195,17 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
       details.push(`Handbook: ${options.handbook.title} (version ${options.handbook.version})`);
       if(options.handbook.updated&&options.handbook.changeNote)details.push(`What changed: ${options.handbook.changeNote}`);
     }
-    if(id !== "application-received" && id !== "rejected" && !id.startsWith("interview-") && !id.startsWith("assessment-") && !id.startsWith("public-assignment-") && !id.startsWith("handbook-") && id!=="signin") {
+    // Warnings, pauses and resumes list what happened and what comes next.
+    if((id.startsWith("warning-") || id.startsWith("internship-")) && options.warning) {
+      const warning=options.warning;
+      if(id.startsWith("warning-"))details.push(`${warning.label} (${warning.level} of 3)`);
+      if(warning.reasons.length)details.push(...warning.reasons.map((reason: string)=>`• ${reason}`));
+      else if(warning.note)details.push(id==="internship-resumed"?`Note from the team: ${warning.note}`:`Reason: ${warning.note}`);
+      if(id.startsWith("warning-"))details.push(`What to do now: open your portal today, start or move your tasks forward, and post a daily update. Keep making progress at least every ${warning.inactiveDays} working ${warning.inactiveDays===1?"day":"days"}.`,warning.nextStep);
+      if(id==="internship-paused")details.push("While your internship is paused you can't start tasks, submit work or post updates, and your repository access is suspended.",`To discuss resuming, write to ${warning.supportEmail}.`);
+      if(id==="internship-resumed")details.push(warning.cleared?"Your earlier warnings were cleared.":"Your earlier warnings still stand: one more lapse pauses your internship again.");
+    }
+    if(id !== "application-received" && id !== "rejected" && !id.startsWith("interview-") && !id.startsWith("assessment-") && !id.startsWith("public-assignment-") && !id.startsWith("handbook-") && !id.startsWith("warning-") && !id.startsWith("internship-") && id!=="signin") {
       const schedule=options.schedule;
       if(schedule?.startOn && schedule?.endOn) {
         if(schedule.historical)details.push("This message records an earlier offer version. Your current accepted terms are available in Certificates & Documents.");
@@ -284,6 +296,7 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
     if (id === "assessment-assigned" || id === "assessment-reminder" || id === "assessment-extended") buttons.push({ label: "Open my assignment", url: options.portalUrl });
     if (id === "public-assignment-sent" || id === "public-assignment-reminder" || id === "public-assignment-extended") buttons.push({ label: "Open the assignment", url: options.portalUrl });
     if (id === "onboarding-reminder") buttons.push({ label: "Complete my onboarding", url: options.portalUrl });
+    if (id.startsWith("warning-") || id.startsWith("internship-")) buttons.push({ label: "Open my portal", url: options.portalUrl });
     if (id === "handbook-published" || id === "handbook-reminder") buttons.push({ label: "Read the handbook", url: options.portalUrl });
     // An outside link: the workspace’s Slack invitation (checked again just before sending).
     if (id === "slack-invite" && options.slack?.inviteUrl) buttons.push({ label: "Join Olentra on Slack", url: options.slack.inviteUrl });

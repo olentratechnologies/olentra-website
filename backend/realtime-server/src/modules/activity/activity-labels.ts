@@ -58,6 +58,8 @@ export const ACTION_LABELS: Record<string, (context: ActionContext) => string> =
   "application.withdraw": () => "Withdrew the application",
   "handbook.acknowledge": () => "Acknowledged the handbook",
   "checkin.submit": () => "Submitted a weekly check-in",
+  "worklog.submit": () => "Posted a daily work update",
+  "warnings.acknowledge": () => "Acknowledged a warning",
   "feedback.submit": () => "Submitted feedback",
   "story.submit": () => "Submitted a success story",
   "message.send": () => "Sent a message to the internship team",

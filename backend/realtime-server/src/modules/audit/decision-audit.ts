@@ -21,6 +21,8 @@ export const AUDIT_AREAS = {
   activity: /^activity\./,
   /** Outside tools interns are added to: Quidlo and Slack. */
   integrations: /^(quidlo|slack)\./,
+  /** Work standards: warnings, leave, pauses, resumes and the policy. */
+  warnings: /^warnings\./,
 } as const;
 export type AuditArea = keyof typeof AUDIT_AREAS;
 

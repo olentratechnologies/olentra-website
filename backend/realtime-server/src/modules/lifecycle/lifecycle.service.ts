@@ -967,11 +967,12 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         const taskId = required(p.taskId, "task"), task = await tasks.findOne({ _id: taskId }, opts); if (!task) throw new DomainError("NOT_FOUND", "Task not found."); own(actor, task.applicationId); const intern = await active(task.applicationId, session); await touch(intern, session);
         if (!(await projects.findOne({ _id: task.projectId, team: task.applicationId }, opts))) throw new DomainError("FORBIDDEN", "You are no longer assigned to this project.");
         if (["Under review", "Approved"].includes(task.status)) throw new DomainError("CONFLICT", "This task is already submitted or approved.");
-        if (method === "task.start") { await tasks.updateOne({ _id: taskId }, { $set: { status: "In progress" } }, opts); return { id: taskId, applicationId: task.applicationId }; }
+        // startedOn and lastWorkedOn feed the work-standards check (modules/warnings).
+        if (method === "task.start") { await tasks.updateOne({ _id: taskId }, { $set: { status: "In progress", lastWorkedOn: now, ...(task.startedOn ? {} : { startedOn: now }) } }, opts); return { id: taskId, applicationId: task.applicationId }; }
         const notes = text(p.notes).slice(0, 10000), url = validUrl(p.url), attachmentId = text(p.attachmentId); if (!notes && !url && !attachmentId) throw new DomainError("INVALID_REQUEST", "Add submission notes, a work link, or an attachment.");
         if (attachmentId && !(await files.findOne({ _id: attachmentId, kind: "work", status: "ready", ownerApplicationId: task.applicationId }, opts))) throw new DomainError("FORBIDDEN", "Attachment does not belong to this account.");
         const version = (task.submissionVersion || 0) + 1; const submission: Row = { _id: newId("SUB"), taskId, applicationId: task.applicationId, version, notes, url, attachmentId: attachmentId || null, submittedOn: now, status: "Submitted", feedback: "", reviewedOn: null };
-        await tasks.updateOne({ _id: taskId }, { $set: { status: "Under review", submissionVersion: version } }, opts); await submissions.insertOne(submission, opts); return plain(submission);
+        await tasks.updateOne({ _id: taskId }, { $set: { status: "Under review", submissionVersion: version, lastWorkedOn: now } }, opts); await submissions.insertOne(submission, opts); return plain(submission);
       }
       if (method === "submission.review") {
         staff(actor); const submission = await submissions.findOne({ _id: required(p.id, "submission"), status: "Submitted" }, opts); if (!submission) throw new DomainError("CONFLICT", "This submission has already been reviewed.");
@@ -980,11 +981,13 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         const task = await tasks.findOne({ _id: submission.taskId, submissionVersion: submission.version, status: "Under review" }, opts); if (!task) throw new DomainError("CONFLICT", "Review the latest submission version.");
         const intern = await active(submission.applicationId, session); await touch(intern, session); if (!["Approved", "Changes requested"].includes(p.decision)) throw new DomainError("INVALID_REQUEST", "Choose a review decision."); const feedback = text(p.feedback).slice(0, 10000); if (p.decision === "Changes requested" && !feedback) throw new DomainError("INVALID_REQUEST", "Explain the requested changes.");
         const updated = await submissions.findOneAndUpdate({ _id: submission._id, status: "Submitted" }, { $set: { status: p.decision, feedback, reviewedOn: now, reviewerAccountId: actor!.id } }, { ...opts, returnDocument: "after" });
-        await tasks.updateOne({ _id: task._id }, { $set: { status: p.decision } }, opts); return plain(updated!);
+        await tasks.updateOne({ _id: task._id }, { $set: { status: p.decision, reviewedOn: now } }, opts); return plain(updated!);
       }
       if (method === "intern.update") {
         staff(actor); const intern = await interns.findOne({ _id: required(p.id, "intern") }, opts); if (!intern) throw new DomainError("NOT_FOUND", "Intern not found.");
-        const patch = p.patch || {}, next = patch.status || intern.status; if (!["Active", "Completed", "Dropped"].includes(next) || (intern.status === "Completed" && next !== "Completed")) throw new DomainError("CONFLICT", "This internship status cannot be changed.");
+        const patch = p.patch || {}, next = patch.status || intern.status; if (!["Active", "Completed", "Dropped", "Paused"].includes(next) || (intern.status === "Completed" && next !== "Completed")) throw new DomainError("CONFLICT", "This internship status cannot be changed.");
+        // Pausing and resuming go through Warnings & standing, which records why and tells the intern.
+        if (next !== intern.status && (next === "Paused" || (intern.status === "Paused" && next === "Active"))) throw new DomainError("CONFLICT", next === "Paused" ? "Pause the internship from Warnings & standing, so the reason is recorded and the intern is told." : "Resume the internship from Warnings & standing, so the intern is told.");
         if (next === "Completed" && !["Active", "Completed"].includes(intern.status)) throw new DomainError("CONFLICT", "Only active internships can be completed.");
         if (next === "Completed" && await tasks.findOne({ applicationId: intern.applicationId, required: true, status: { $ne: "Approved" } }, opts)) throw new DomainError("CONFLICT", "Approve every required task before completing this internship.");
         const updated = await interns.findOneAndUpdate({ _id: intern._id }, { $set: { status: next, ...(patch.batch !== undefined ? { batch: text(patch.batch).slice(0, 100) } : {}), ...(next === "Completed" ? { completedOn: intern.completedOn || day() } : {}) }, $inc: { revision: 1 } }, { ...opts, returnDocument: "after" }); return plain(updated!);

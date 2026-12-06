@@ -50,6 +50,7 @@ import { parseWindowPatch, resolveRoleWindow, storedWindow } from "../../backend
 import { planDeadlineExtension } from "../../backend/realtime-server/src/modules/programs/deadline.ts";
 import { createPublicAssignments, SEEDED_ASSIGNMENT_ID } from "../../backend/realtime-server/src/modules/public-assignments/public-assignments.ts";
 import { createMemoryDb } from "../../backend/realtime-server/tests/unit/memory-mongo.ts";
+import { createWarnings } from "../../backend/realtime-server/src/modules/warnings/warnings.service.ts";
 import { AUTOMATED_EMAILS } from "../../backend/realtime-server/src/modules/email-templates/automated-templates.ts";
 import { createInternshipMailer } from "../../backend/realtime-server/src/infrastructure/email/mailer.ts";
 import realEstateAssignment from "./assignment-3d-real-estate.json" with { type: "json" };
@@ -1037,6 +1038,66 @@ const assignments = (() => {
 })();
 const mailer = createInternshipMailer("");
 
+/**
+ * Interns and work standards (Interns page, Warnings & standing, Settings → Warnings): the real
+ * warnings module on an in-memory store, with four sample interns at different standings.
+ */
+const workStandards = (() => {
+  const memory = createMemoryDb();
+  const collection = (name) => memory.collection(name);
+  const module = createWarnings({ collection, transact: async (_key, _actor, _input, run) => run({}), enqueue: async () => {}, notice: async () => {} });
+  const iso = (days, hours = 0) => new Date(Date.now() + days * DAY + hours * 3600_000).toISOString();
+  const civil = (days) => iso(days).slice(0, 10);
+  const people = [
+    ["asha", "Asha Rao", "Active", { level: 0 }],
+    ["ravi", "Ravi Menon", "Active", { level: 1, lastWarningAt: iso(-3) }],
+    ["meera", "Meera Pillai", "Active", { level: 3, lastWarningAt: iso(-4), pauseRecommendedAt: null }],
+    ["kiran", "Kiran Das", "Paused", { level: 3, lastWarningAt: iso(-9), pausedAt: iso(-1), pausedReason: "No work for 2 working days after the final warning" }],
+    ["tara", "Tara Bose", "Active", { level: 0, excusedUntil: civil(3), excusedReason: "University exams" }],
+  ];
+  const id = (key) => `OL-MOCK-INT-${key.toUpperCase()}`;
+  memory.seed("settings", [{ _id: "warnings", mode: "preview", inactiveDays: 2, weekends: false, overdueGraceDays: 1, missedMeetings: 2, autoPause: true, rules: { notStarted: true, noActivity: true, overdue: true, changesPending: true, checkins: true, meetings: true }, supportEmail: "intern.support@olentratechnologies.com", enforcedSince: null, lastRun: { day: civil(-1), at: iso(-1), mode: "preview", checked: 5, due: 2, warned: 0, paused: 0, recommended: 0, failed: 0 } }]);
+  memory.seed("applications", people.map(([key, name], index) => ({ _id: id(key), name, email: `${key}@example.com`, program: index % 2 ? "Business Development Intern" : "Software Engineer Intern", programId: index % 2 ? "business-development" : "software-engineer", schedule: index % 2 ? "part_time" : "full_time", status: "Joined" })));
+  memory.seed("interns", people.map(([key, , status, standing], index) => ({ _id: `INT-MOCK-${key.toUpperCase()}`, applicationId: id(key), status, batch: "Dec 2026", startOn: civil(-20), joinedOn: civil(-20), mentorName: index === 1 ? "Priya (mentor)" : "", standing })));
+  memory.seed("tasks", [
+    { _id: "TASK-MOCK-1", applicationId: id("asha"), projectId: "PRJ-MOCK", title: "Landing page hero", status: "In progress", createdOn: iso(-6), dueOn: civil(4), startedOn: iso(-5), lastWorkedOn: iso(-1) },
+    { _id: "TASK-MOCK-2", applicationId: id("ravi"), projectId: "PRJ-MOCK", title: "Pricing table", status: "Todo", createdOn: iso(-7), dueOn: civil(-2) },
+    { _id: "TASK-MOCK-3", applicationId: id("meera"), projectId: "PRJ-MOCK", title: "Contact form API", status: "Changes requested", createdOn: iso(-10), dueOn: civil(1), reviewedOn: iso(-5) },
+    { _id: "TASK-MOCK-4", applicationId: id("kiran"), projectId: "PRJ-MOCK", title: "SEO audit", status: "Todo", createdOn: iso(-14), dueOn: civil(-6) },
+  ]);
+  memory.seed("checkins", people.flatMap(([key]) => [0, 1, 2].map((weeks) => ({ _id: `CHK-${key}-${weeks}`, applicationId: id(key), week: isoWeekOf(new Date(Date.now() - weeks * 7 * DAY)), submittedOn: iso(-weeks * 7) }))));
+  memory.seed("worklogs", [
+    { _id: `WLG-${id("asha")}-${civil(-1)}`, applicationId: id("asha"), day: civil(-1), summary: "Finished the hero animation and fixed the mobile layout. Next: wire the CTA.", taskId: "TASK-MOCK-1", taskTitle: "Landing page hero", hours: 5, link: "https://github.com/example/landing/pull/12", createdAt: iso(-1), updatedAt: iso(-1) },
+    { _id: `WLG-${id("asha")}-${civil(-2)}`, applicationId: id("asha"), day: civil(-2), summary: "Set up the hero section and the 3D canvas.", taskId: "TASK-MOCK-1", taskTitle: "Landing page hero", hours: 4, link: "", createdAt: iso(-2), updatedAt: iso(-2) },
+  ]);
+  const reason = (code, label, detail) => ({ code, label, detail });
+  memory.seed("warnings", [
+    { _id: "WRN-MOCK-R1", applicationId: id("ravi"), kind: "warning", level: 1, source: "automatic", status: "active", issuedAt: iso(-3), day: civil(-3), issuedBy: null, reasons: [reason("notStarted", "Task not started", "“Pricing table” was assigned more than 2 working days ago and hasn't been started.")], acknowledgedAt: iso(-3, 2), response: "Sorry, I was travelling. Starting today." },
+    ...[1, 2, 3].map((level) => ({ _id: `WRN-MOCK-M${level}`, applicationId: id("meera"), kind: "warning", level, source: level === 2 ? "manual" : "automatic", status: "active", issuedAt: iso(-12 + level * 2.5), day: civil(-12 + level * 2.5), issuedBy: level === 2 ? { id: ADMIN.id, name: "Preview Admin" } : null, note: level === 2 ? "You missed the sprint demo without telling anyone." : undefined, reasons: level === 2 ? [reason("manual", "Warning from the internship team", "You missed the sprint demo without telling anyone.")] : [reason("changesPending", "Requested changes not made", "Changes were requested on “Contact form API” more than 2 working days ago and it hasn't been resubmitted.")], acknowledgedAt: level < 3 ? iso(-11 + level * 2.5) : null })),
+    ...[1, 2, 3].map((level) => ({ _id: `WRN-MOCK-K${level}`, applicationId: id("kiran"), kind: "warning", level, source: "automatic", status: "active", issuedAt: iso(-16 + level * 2.5), day: civil(-16 + level * 2.5), issuedBy: null, reasons: [reason("noActivity", "No work reported", "No task started, work submitted, daily update or check-in, while 1 task waits for you.")], acknowledgedAt: null })),
+    { _id: "WRN-MOCK-KP", applicationId: id("kiran"), kind: "pause", source: "automatic", status: "active", issuedAt: iso(-1), day: civil(-1), issuedBy: null, reasons: [reason("overdue", "Task overdue", "“SEO audit” is past its due date and hasn't been submitted.")], acknowledgedAt: null },
+    { _id: "WRN-MOCK-TL", applicationId: id("tara"), kind: "excuse", source: "manual", status: "active", until: civil(3), note: "University exams", issuedAt: iso(-1), day: civil(-1), issuedBy: { id: ADMIN.id, name: "Preview Admin" }, reasons: [] },
+  ]);
+  /** `intern.list` for the Interns page: filters by status, pages, and counts like the real query. */
+  async function list(params = {}) {
+    const apps = new Map(collection("applications").rows.map((row) => [row._id, row]));
+    const all = collection("interns").rows.map((row) => ({ ...structuredClone(row), id: row._id, application: { ...apps.get(row.applicationId), id: row.applicationId }, projects: [{ id: "PRJ-MOCK", name: "Olentra website refresh", status: "In progress" }] }));
+    const statuses = Object.fromEntries(["Active", "Paused", "Completed", "Dropped"].map((status) => [status, all.filter((row) => row.status === status).length]).filter(([, count]) => count));
+    const wanted = String(params.status || "all").toLowerCase();
+    const rows = all.filter((row) => wanted === "all" || row.status.toLowerCase() === wanted).sort((a, b) => a.application.name.localeCompare(b.application.name));
+    const page = Math.max(1, Number(params.page) || 1), pageSize = Math.max(1, Number(params.pageSize) || 20);
+    return { items: rows.slice((page - 1) * pageSize, page * pageSize), total: rows.length, page, pageSize, counts: { statuses, programs: {} }, batches: ["Dec 2026"] };
+  }
+  return { module, list };
+})();
+function isoWeekOf(date) {
+  const day = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const weekday = day.getUTCDay() || 7;
+  day.setUTCDate(day.getUTCDate() + 4 - weekday);
+  const yearStart = new Date(Date.UTC(day.getUTCFullYear(), 0, 1));
+  return `${day.getUTCFullYear()}-W${String(Math.ceil(((day - yearStart) / DAY + 1) / 7)).padStart(2, "0")}`;
+}
+
 const staffRequests = {
   // The emails behind Public assignments → Emails (the real templates; saving isn't kept).
   "automatedEmail.list": () => AUTOMATED_EMAILS.map((definition) => ({ ...definition, customized: false })),
@@ -1065,6 +1126,8 @@ const staffRequests = {
     changedTracks(); return { ids, opensAt: window.opensAt, closesAt: window.closesAt };
   },
   "notification.list": () => ({ items: [], total: 0, page: 1, pageSize: 20 }),
+  "intern.list": (params) => workStandards.list(params),
+  "staff.mentors": () => [],
   "email.progress": () => ({ active: false, since: null, total: 0, sent: 0, failed: 0, skipped: 0, groups: [] }),
   "slack.overview": slackOverview,
   "slack.list": slackList,
@@ -1093,7 +1156,7 @@ const staffRequests = {
 async function reply(socket, method, params) {
   try {
     if (Object.hasOwn(requests, method)) return { ok: true, data: await requests[method](params, socket) };
-    if (Object.hasOwn(staffRequests, method) || method.startsWith("publicAssignment.")) {
+    if (Object.hasOwn(staffRequests, method) || method.startsWith("publicAssignment.") || method.startsWith("warnings.") || method.startsWith("worklog.")) {
       if (!adminOf(socket)) throw new MockError("FORBIDDEN", `Sign in as the preview admin first: open http://127.0.0.1:${port}/__mock?admin=1, then reload.`);
       // Public assignments: the real module, on the in-memory store.
       if (method.startsWith("publicAssignment.")) {
@@ -1101,6 +1164,12 @@ async function reply(socket, method, params) {
         const data = await assignments.module.execute(method, params, ADMIN, `mock-${crypto.randomUUID().replaceAll("-", "")}`);
         // Only real changes tell pages to reload (a read that did would make them reload forever).
         if (!/\.(list|get|submissions|eligible|forApplication|previewToken)$/.test(method)) changedTracks();
+        return { ok: true, data };
+      }
+      // Work standards: the real warnings module on the sample interns.
+      if (method.startsWith("warnings.") || method.startsWith("worklog.")) {
+        const data = await workStandards.module.execute(method, params, ADMIN, `mock-${crypto.randomUUID().replaceAll("-", "")}`);
+        if (!/\.(get|overview|history|list|mine)$/.test(method) && !(method === "warnings.check" && params.apply !== true)) changedTracks();
         return { ok: true, data };
       }
       return { ok: true, data: await staffRequests[method](params) };

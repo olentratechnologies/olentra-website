@@ -333,6 +333,9 @@ the careers page picture and photos of interns.
    work; authorized staff can request changes, and an admin approves the latest version.
 4. An admin completes the internship after required tasks are approved and issues
    the certificate. The certificate is created once and appears in the portal.
+   While the internship runs, a daily work-standards check warns interns whose
+   work stalls (three warnings, then the internship is paused); see
+   [Intern work standards](intern-warnings.md).
 5. Each side can use in-app messages and notifications. Configured email
    delivery sends sign-in links and workflow notices; unrelated third-party
    integrations remain unavailable.

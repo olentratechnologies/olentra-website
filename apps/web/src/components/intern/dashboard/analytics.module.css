@@ -852,3 +852,20 @@
 }
 
 .chartHeader, .chartHeaderRight, .legend { flex-wrap: wrap; }
+
+/* Interns: the Standing column opens Warnings & standing. */
+.standingButton {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.standingButton:focus-visible {
+  outline: 3px solid var(--ad-focus, #75a5ff);
+  border-radius: 999px;
+}
+.standingModal.standingModal {
+  width: min(760px, calc(100vw - 32px));
+}

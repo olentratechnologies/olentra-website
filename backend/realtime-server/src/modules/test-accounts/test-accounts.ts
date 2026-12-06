@@ -24,6 +24,7 @@ export const PORTAL_STATUSES = ["Selected", "Joined"];
 export function testStage({ application, offer, intern, onboarding, interview }: { application: Row; offer?: Row | null; intern?: Row | null; onboarding?: Row | null; interview?: Row | null }) {
   if (intern?.status === "Completed") return "Completed";
   if (intern?.status === "Dropped") return "Dropped";
+  if (intern?.status === "Paused") return "Paused";
   if (application.status === "Joined") return "Joined";
   if (["Rejected", "Declined", "Withdrawn"].includes(String(application.status))) return String(application.status);
   if (onboarding?.status === "Submitted") return "Onboarding submitted";

@@ -16,7 +16,7 @@ export function portalJourney({ application, offer, onboarding, intern }, now = 
       { label: "Offer received", done: received, status: "Awaiting offer" },
       { label: "Offer accepted", done: accepted, status: pending ? "Action required" : expired ? "Offer expired" : offer?.status === "Declined" ? "Offer declined" : "Coming up next", ...(pending ? { action: "Accept your offer", href: offerHref } : {}) },
       { label: "Onboarding", done: onboarding?.status === "Approved", status: accepted ? onboarding?.status === "Submitted" ? "Under review" : "Ready to complete" : "Accept your offer first" },
-      { label: "Internship", done: intern?.status === "Completed", status: intern?.status === "Active" ? startsLater ? `Starts ${displayDate(offer.startOn)}` : "In progress" : intern?.status === "Dropped" ? "Ended" : "Coming up next" },
+      { label: "Internship", done: intern?.status === "Completed", status: intern?.status === "Active" ? startsLater ? `Starts ${displayDate(offer.startOn)}` : "In progress" : intern?.status === "Paused" ? "Paused" : intern?.status === "Dropped" ? "Ended" : "Coming up next" },
     ],
   };
 }

@@ -338,11 +338,13 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
 
     const memberIds = [...new Set(projectRows.flatMap(project => project.team || []))];
     const [activeRows, accountRows, grantRows] = await Promise.all([
-      interns.find({ applicationId: { $in: memberIds }, status: "Active" }, { projection: { applicationId: 1 } }).toArray(),
+      interns.find({ applicationId: { $in: memberIds }, status: { $in: ["Active", "Paused"] } }, { projection: { applicationId: 1, status: 1 } }).toArray(),
       applications.find({ _id: { $in: memberIds }, githubAccount: { $exists: true } }, { projection: { githubAccount: 1 } }).toArray(),
       grants.find({}).toArray(),
     ]);
-    const active = new Set(activeRows.map(row => row.applicationId));
+    const active = new Set(activeRows.filter(row => row.status === "Active").map(row => row.applicationId));
+    // A paused internship (work standards) loses repository access until it resumes.
+    const paused = new Set(activeRows.filter(row => row.status === "Paused").map(row => row.applicationId));
     const accounts = new Map(accountRows.map(row => [row._id, row.githubAccount]));
     const desired = new Map<string, Desired>();
     const off = new Map<string, OffReason>();
@@ -359,6 +361,7 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
         const key = grantKey(repo.owner, repo.repo, applicationId);
         const access = effectiveAccess(link, applicationId, today), account = accounts.get(applicationId);
         if (!access.forIntern) { noteOff(key, "notSelected"); continue; }
+        if (paused.has(applicationId)) { noteOff(key, "internshipPaused", true); continue; }
         if (!active.has(applicationId)) { noteOff(key, "internshipEnded"); continue; }
         if (!account?.login) { noteOff(key, "githubDisconnected"); continue; }
         if (access.paused) { noteOff(key, "paused", true); continue; }
@@ -393,6 +396,7 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
             await record("github.revoked", `${row.owner}/${row.repo}`, { applicationId: row.applicationId, login: row.login, role: row.role || DEFAULT_ROLE, reason });
             if (reason === "paused") notify(row.applicationId, "Repository access paused", `Your access to ${row.owner}/${row.repo} is paused. Ask your mentor if you need it back.`);
             if (reason === "ended") notify(row.applicationId, "Repository access ended", `Your access to ${row.owner}/${row.repo} has ended.`);
+            if (reason === "internshipPaused") notify(row.applicationId, "Repository access paused", `Your access to ${row.owner}/${row.repo} is paused while your internship is paused. It comes back when your internship resumes.`);
           }
         }
         await grants.deleteOne({ _id: row._id });

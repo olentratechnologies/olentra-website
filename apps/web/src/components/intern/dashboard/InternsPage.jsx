@@ -37,6 +37,7 @@ import ui from "./pages.module.css";
 import styles from "./analytics.module.css";
 import TemplatePicker from "./TemplatePicker";
 import InternCheckins from "./InternCheckins";
+import { InternStanding, StandingBadge, WarningsOverview } from "./WorkStandards";
 import { ScheduleBadge, ScheduleBanner, ScheduleEntry, useScheduleView } from "./ScheduleSplit";
 import { scheduleLabel, scheduleParams } from "@/lib/intern/schedule-split.mjs";
 
@@ -70,6 +71,13 @@ function InternsWorkspace({ view, chooseView }) {
   const canApplications = hasStaffPermission(account, "applications.read");
   const canMessage = hasStaffPermission(account, "messages.interns");
   const [checkinsFor,setCheckinsFor] = useState(null);
+  // Warnings & standing for one intern; ?standing=<applicationId> (from a notification) opens it.
+  const [standingFor,setStandingFor] = useState(null);
+  const canStanding = isAdmin || hasStaffPermission(account, "interns.read");
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("standing");
+    if (wanted && canStanding) setStandingFor({ applicationId: wanted, name: "" });
+  }, [canStanding]);
   const [recipient,setRecipient] = useState(null), [subject,setSubject] = useState(""), [body,setBody] = useState(""), [sending,setSending] = useState(false), [messageError,setMessageError] = useState("");
   const messages = useInternHistory("messages", { applicationId: recipient?.applicationId, enabled: Boolean(recipient && canMessage), revision: data.messages });
   const [tab, setTab] = useState("all");
@@ -104,7 +112,7 @@ function InternsWorkspace({ view, chooseView }) {
     if (page > lastPage) setPage(lastPage);
   }, [listQuery.data, page, pageSize]);
   const interns = listing.items.map(intern => ({...intern.application,...intern,name:intern.application?.name || intern.name || "Intern",email:intern.application?.email || intern.email || "",programId:intern.application?.programId || intern.programId,program:intern.application?.program || intern.program,projects:intern.projects || []}));
-  const counts = summary ? { all: summary.total, active: summary.counts?.statuses?.Active || 0, completed: summary.counts?.statuses?.Completed || 0, dropped: summary.counts?.statuses?.Dropped || 0 } : {};
+  const counts = summary ? { all: summary.total, active: summary.counts?.statuses?.Active || 0, paused: summary.counts?.statuses?.Paused || 0, completed: summary.counts?.statuses?.Completed || 0, dropped: summary.counts?.statuses?.Dropped || 0 } : {};
   const batches = summary?.batches || [];
   const baseline = data.metrics?.find((metric) => metric.id === "joined");
   const metrics = [
@@ -227,6 +235,7 @@ function InternsWorkspace({ view, chooseView }) {
       </PageHeader>
       <StatCards items={metrics} />
       <QueryStatus query={summaryQuery} label="intern totals" compact/>
+      {canStanding && <WarningsOverview isAdmin={isAdmin} onOpen={(item) => setStandingFor({ applicationId: item.applicationId, name: item.name })} />}
       <div className={styles.internTabsRow}>
         <Tabs
           label="Intern status"
@@ -235,6 +244,7 @@ function InternsWorkspace({ view, chooseView }) {
           items={[
             { id: "all", label: "All", count: counts.all },
             { id: "active", label: "Active", count: counts.active },
+            { id: "paused", label: "Paused", count: counts.paused },
             { id: "completed", label: "Completed", count: counts.completed },
             { id: "dropped", label: "Dropped", count: counts.dropped },
           ]}
@@ -311,6 +321,7 @@ function InternsWorkspace({ view, chooseView }) {
                 <th>{sortable("Batch", "batch")}</th>
                 <th>{sortable("Project", "project")}</th>
                 <th>{sortable("Status", "status")}</th>
+                <th>Standing</th>
                 <th>Mentor</th>
                 <th className={styles.actionsHeading}>Actions</th>
               </tr>
@@ -357,6 +368,9 @@ function InternsWorkspace({ view, chooseView }) {
                     <StatusBadge status={intern.status} />
                   </td>
                   <td>
+                    {canStanding ? <button type="button" className={styles.standingButton} onClick={() => setStandingFor({ applicationId: intern.applicationId, name: intern.name })} aria-label={`Warnings and standing for ${intern.name}`}><StandingBadge intern={intern} /></button> : <StandingBadge intern={intern} />}
+                  </td>
+                  <td>
                     {isAdmin && mentors.length ? (
                       <select className={styles.mentorSelect} aria-label={`Mentor for ${intern.name}`} value={intern.mentorId || ""} onChange={(event) => void assignMentor(intern, event.target.value)}>
                         <option value="">No mentor</option>
@@ -373,7 +387,8 @@ function InternsWorkspace({ view, chooseView }) {
                         }] : []),
                         ...(canMessage ? [{label:"Message intern",onClick:()=>{setRecipient(intern);setSubject("");setBody("");setMessageError("")}}] : []),
                         {label:"Check-ins",onClick:()=>setCheckinsFor(intern)},
-                        ...(!isAdmin || intern.status === "Completed"
+                        ...(canStanding ? [{label: intern.status === "Paused" ? "Resume or review standing" : "Warnings & standing", onClick:()=>setStandingFor({ applicationId: intern.applicationId, name: intern.name })}] : []),
+                        ...(!isAdmin || ["Completed", "Paused"].includes(intern.status)
                           ? []
                           : [
                               {
@@ -432,6 +447,9 @@ function InternsWorkspace({ view, chooseView }) {
           <label className={ui.field}>Message<textarea required maxLength={3000} rows={4} value={body} onChange={event=>setBody(event.target.value)}/></label>
           {messageError && <p role="alert">{messageError}</p>}<div className={ui.formActions}><Button type="submit" disabled={sending}>{sending ? "Sending…" : "Send message"}</Button></div>
         </form>}
+      </Modal>
+      <Modal className={styles.standingModal} open={Boolean(standingFor)} onOpenChange={open=>{if(!open){setStandingFor(null);const query=new URLSearchParams(window.location.search);if(query.has("standing")){query.delete("standing");window.history.replaceState(null,"",`${window.location.pathname}${query.size?`?${query}`:""}`)}}}} title={`Warnings & standing${standingFor?.name ? `: ${standingFor.name}` : ""}`} description="Warnings, pauses, leave and daily updates. Interns see their warnings in their portal and by email.">
+        {standingFor && <InternStanding applicationId={standingFor.applicationId} commands={commands} notify={notify} onChanged={() => { void listQuery.refresh(); void summaryQuery.refresh(); }} />}
       </Modal>
       <Modal open={Boolean(checkinsFor)} onOpenChange={open=>{if(!open)setCheckinsFor(null)}} title={`${checkinsFor?.name || "Intern"}'s check-ins`} description="Recent weekly check-ins, newest first.">
         {checkinsFor && <InternCheckins applicationId={checkinsFor.applicationId} commands={commands} notify={notify}/>}

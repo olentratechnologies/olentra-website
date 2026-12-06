@@ -24,7 +24,7 @@ export const MAX_HANDBOOK_REMINDERS = 500;
 export const HANDBOOK_REMINDER_GAP_MS = 3600_000;
 export const HANDBOOK_SCHEDULES = ["full_time", "part_time"] as const;
 /** Intern actions that wait until every locking handbook is acknowledged. */
-export const HANDBOOK_GATED_METHODS = new Set(["assessment.submit", "onboarding.submit", "task.start", "submission.create"]);
+export const HANDBOOK_GATED_METHODS = new Set(["assessment.submit", "onboarding.submit", "task.start", "submission.create", "worklog.submit"]);
 const CLOSED_APPLICATION = ["Withdrawn", "Declined", "Rejected"];
 /** Invitation emails are queued in small transactions, so a big audience never makes one huge write. */
 const INVITE_CHUNK = 50;
@@ -119,7 +119,7 @@ export function createHandbooks({ collection, transact, enqueue }: {
       const applicationId = String(app._id), intern = internBy.get(applicationId), form = formBy.get(applicationId);
       if (!app.email || CLOSED_APPLICATION.includes(String(app.status)) || intern?.status === "Dropped") return [];
       if (!rowInScope(app, scope)) return [];
-      const stage: HandbookStage = intern?.status === "Completed" ? "Completed" : intern?.status === "Active" ? "Active intern" : form?.status === "Submitted" ? "Onboarding submitted" : "Offer accepted";
+      const stage: HandbookStage = intern?.status === "Completed" ? "Completed" : ["Active", "Paused"].includes(String(intern?.status)) ? "Active intern" : form?.status === "Submitted" ? "Onboarding submitted" : "Offer accepted";
       return [{ applicationId, name: String(app.name || ""), email: String(app.email), batch: text(intern?.batch) || text(app.batch), scheduleId: String(app.schedule || ""), program: String(app.program || ""), programId: String(app.programId || ""), stage, readOnly: stage === "Completed" }];
     }).sort(byName);
   }

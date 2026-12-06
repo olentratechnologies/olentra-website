@@ -51,6 +51,7 @@ import Celebration from "@/components/intern/Celebration";
 import useMilestoneCelebrations from "./useMilestoneCelebrations";
 import usePortalPresence from "./usePortalPresence";
 import ActivityNotice, { useActivityNotice } from "./ActivityNotice";
+import { StandingBanner, useWorkStandards } from "./WorkStandards";
 
 /** Copy and destination for each full-page milestone celebration. */
 function milestoneContent(item, firstName) {
@@ -140,6 +141,8 @@ export default function PortalShell({ children }) {
   // Portal presence (active/idle and page) for the staff activity view, after the intern acknowledges the notice.
   usePortalPresence();
   const activityNotice = useActivityNotice();
+  // Warnings and a paused internship show across the top of every page (see WorkStandards).
+  const standards = useWorkStandards();
   const { navigate, pendingPathname } = useWorkspaceNavigation(pathname);
   const visiblePathname = pendingPathname || pathname;
   const contentState = workspaceState || (!ready ? "loading" : null);
@@ -421,6 +424,7 @@ export default function PortalShell({ children }) {
           {pendingPathname || contentState ? <WorkspaceLoading pathname={pendingPathname || pathname} state={pendingPathname ? "loading" : contentState} onRetry={retryWorkspace} /> : (
             <>
               {/* The dashboard has its own "Start here" card; the handbook page is where it leads. */}
+              <StandingBanner standards={standards} />
               <AssignmentExtensionBanner key={assessmentPeek.data?.assessment?.extendedAt || "none"} assessment={assessmentPeek.data?.assessment} onOpen={visiblePathname === "/intern/portal/assignment" ? undefined : navigate} />
               {!["/intern/portal", "/intern/portal/handbook"].includes(visiblePathname) && <HandbookBanner status={handbook} onOpen={navigate} />}
               {children}
