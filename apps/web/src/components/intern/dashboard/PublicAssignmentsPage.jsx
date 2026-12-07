@@ -11,7 +11,7 @@ import { DeliveryBadge } from "./DeliveryStatus";
 import PublicAssignmentReview, { HAND_IN_ICONS, deadlineOf, handedIn, message, timeLeft, when } from "./PublicAssignmentReview";
 import PublicAssignmentSetup from "./PublicAssignmentEditor";
 import AutomatedEmailSettings from "./AutomatedEmailSettings";
-import { PUBLIC_ASSIGNMENT_DECISIONS, PUBLIC_ASSIGNMENT_STATUSES } from "@/lib/intern/public-assignment.mjs";
+import { PUBLIC_ASSIGNMENT_DECISIONS, PUBLIC_ASSIGNMENT_STATUSES, hoursLabel } from "@/lib/intern/public-assignment.mjs";
 import common from "./pages.module.css";
 import offerStyles from "./offers.module.css";
 import styles from "./assignments.module.css";
@@ -210,6 +210,10 @@ function SendToEarlier({ assignments, onClose, onSent }) {
   const rows = eligible.data?.items || [];
   const allPicked = rows.length > 0 && rows.every((row) => picked.has(row.applicationId));
   const chosen = assignments.find((entry) => entry.id === assignmentId);
+  // When each applicant's clock starts depends on the chosen assignment's timer.
+  const timing = chosen?.timer?.mode === "start"
+    ? `Each has ${chosen.timer.startWithinDays || 3} ${Number(chosen.timer.startWithinDays) === 1 ? "day" : "days"} to press Start, then ${hoursLabel(chosen.timer.hours || 24)} to hand in.`
+    : `Each gets their own deadline: ${hoursLabel(chosen?.timer?.hours || 24)} from the moment it’s sent.`;
   async function send() {
     setBusy(true);
     try {
@@ -228,7 +232,7 @@ function SendToEarlier({ assignments, onClose, onSent }) {
     } finally { setBusy(false); }
   }
   return (
-    <Modal open onOpenChange={(open) => { if (!open && !busy) onClose(); }} title="Send to earlier applicants" description="Applicants to the assignment’s roles who don’t have it yet and whose application is still open. Each gets their own deadline from the moment it’s sent." className={own.wideModal}>
+    <Modal open onOpenChange={(open) => { if (!open && !busy) onClose(); }} title="Send to earlier applicants" description={`Applicants to the assignment’s roles who don’t have it yet and whose application is still open. ${timing}`} className={own.wideModal}>
       {assignments.length > 1 && (
         <label className={common.field}>Assignment
           <select value={assignmentId} onChange={(event) => { setAssignmentId(event.target.value); setPicked(new Set()); }}>{assignments.map((entry) => <option key={entry.id} value={entry.id}>{entry.title}</option>)}</select>
