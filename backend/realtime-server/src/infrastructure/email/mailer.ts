@@ -7,7 +7,7 @@ import type { SigninEmailTemplateVariant } from "../../modules/email-templates/s
 import { emailAction, emailMessage, emailOfferHelp, emailPanel, emailParagraph, emailSignOff, escapeEmailHtml as escapeHtml, offerHelpText, renderInternshipEmail, renderInternshipTextEmail } from "../../modules/email-templates/internship-email-layout.mjs";
 
 type SendResult = { ok: boolean; delivered: boolean; id?: string; error?: string };
-type ApplicantStatus = "instant-offer" | "direct-enrolled" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "assessment-assigned" | "assessment-reminder" | "assessment-extended" | "assessment-received" | "public-assignment-sent" | "public-assignment-reminder" | "public-assignment-extended" | "public-assignment-received" | "handbook-published" | "handbook-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate" | "slack-invite" | "warning-first" | "warning-second" | "warning-final" | "internship-paused" | "internship-resumed";
+type ApplicantStatus = "instant-offer" | "direct-enrolled" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "assessment-assigned" | "assessment-reminder" | "assessment-extended" | "assessment-received" | "public-assignment-sent" | "public-assignment-reminder" | "public-assignment-not-opened" | "public-assignment-halfway" | "public-assignment-last-hour" | "public-assignment-start-nudge" | "public-assignment-extended" | "public-assignment-second-chance" | "public-assignment-received" | "handbook-published" | "handbook-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate" | "slack-invite" | "warning-first" | "warning-second" | "warning-final" | "internship-paused" | "internship-resumed";
 
 interface ApplicantStatusEmailOptions {
   to: string;
@@ -144,6 +144,13 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
     if (assignment.mode === "start") return `Start it whenever you’re ready before ${deadline || "the date on the assignment page"}. Once you press Start, you have ${limit} to hand in.`;
     return `You have ${limit}, until ${deadline || "the deadline shown on the assignment page"}.`;
   }
+  /** "about 12 hours", "about 3 days", "less than an hour": what's left until a deadline, as the email goes. */
+  function timeLeft(dueAt: string | undefined) {
+    const ms = Date.parse(String(dueAt || "")) - Date.now();
+    if (!Number.isFinite(ms)) return "some time";
+    if (ms < 3_600_000) return "less than an hour";
+    return `about ${hoursLabel(Math.round(ms / 3_600_000))}`;
+  }
   const OFFER_HELP_EMAILS = new Set<string>(["offer", "instant-offer", "offer-manual-reminder", "offer-extended", "offer-reminder"]);
   const LEGACY_LATER_START = "Would you like to start on a later date? Email us at intern.support@olentratechnologies.com with the date you’d like to join, and we’ll let you know whether we can adjust your schedule. You can also write to us at the same address with any other questions about your offer.";
   function renderAutomated(id: AutomatedEmailId, options: Record<string, any>, template: EmailTemplate = emailDefinition(id)) {
@@ -164,6 +171,7 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
       previousAssignmentDeadline: formatDeadline(options.assessment?.previousDueAt) || "your earlier deadline",
       assignmentHours: hoursLabel(options.assessment?.hours || 24),
       assignmentTiming: assignmentTiming(options.assessment),
+      timeLeft: timeLeft(options.assessment?.dueAt),
       handbookTitle: String(options.handbook?.title || "Olentra Intern Handbook"),
       handbookVersion: String(options.handbook?.version || "1"),
       slackLinkExpiry: displayDate(options.slack?.expiresOn) === "To be confirmed in your offer" ? "the date shown in your candidate portal" : displayDate(options.slack?.expiresOn),
@@ -186,6 +194,7 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
     if(id.startsWith("public-assignment-")&&options.assessment) {
       const assignment=options.assessment;
       if(id==="public-assignment-received")details.push(...(assignment.items||[]).map((item: { label: string; value: string })=>`${item.label}: ${item.value}`),...(assignment.late?["Handed in after the deadline."]:[]),...(assignment.allowChanges&&!assignment.late?["You can update your hand-in from the assignment page until the deadline."]:[]));
+      else if(id==="public-assignment-second-chance")details.push(...(assignment.previousDueAt?[`Missed deadline: ${formatDeadline(assignment.previousDueAt)}`]:[]),`${assignment.mode==="start"?"Start by":"New deadline"}: ${formatDeadline(assignment.dueAt)}`,"This is a one-time extension. There won’t be another.");
       else if(id==="public-assignment-extended")details.push(...(assignment.previousDueAt?[`Previous deadline: ${formatDeadline(assignment.previousDueAt)}`]:[]),`${assignment.mode==="start"?"Start by":"New deadline"}: ${formatDeadline(assignment.dueAt)}`,...(assignment.submitted&&assignment.allowChanges?["You’ve already handed in. You can update your hand-in until the new deadline."]:[]));
       else if(assignment.mode==="start")details.push(`Start by: ${formatDeadline(assignment.dueAt)}`,`Time limit once you start: ${hoursLabel(assignment.hours||24)}`);
       else details.push(`Due: ${formatDeadline(assignment.dueAt)}`);
@@ -294,7 +303,7 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
     // One button only: straight to the offer.
     if (id === "offer-extended") buttons.push({ label: "Review & accept my offer", url: options.portalUrl });
     if (id === "assessment-assigned" || id === "assessment-reminder" || id === "assessment-extended") buttons.push({ label: "Open my assignment", url: options.portalUrl });
-    if (id === "public-assignment-sent" || id === "public-assignment-reminder" || id === "public-assignment-extended") buttons.push({ label: "Open the assignment", url: options.portalUrl });
+    if (id.startsWith("public-assignment-") && id !== "public-assignment-received") buttons.push({ label: "Open the assignment", url: options.portalUrl });
     if (id === "onboarding-reminder") buttons.push({ label: "Complete my onboarding", url: options.portalUrl });
     if (id.startsWith("warning-") || id.startsWith("internship-")) buttons.push({ label: "Open my portal", url: options.portalUrl });
     if (id === "handbook-published" || id === "handbook-reminder") buttons.push({ label: "Read the handbook", url: options.portalUrl });

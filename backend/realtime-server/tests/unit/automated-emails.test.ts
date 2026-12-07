@@ -23,11 +23,11 @@ const options = { schedule: {durationLabel:"1 calendar month",startOn:"2030-01-2
 
 test("all default templates render required links and details, with no portal links before selection", () => {
   const mailer = createInternshipMailer("");
-  expect(AUTOMATED_EMAILS).toHaveLength(39);
+  expect(AUTOMATED_EMAILS).toHaveLength(44);
   for (const definition of AUTOMATED_EMAILS) {
     const template = validateEmailTemplate(definition.id, definition);
     const rendered = mailer.renderAutomated(definition.id, options, template);
-    expect(rendered.html).toContain(["offer-manual-reminder", "offer-extended", "offer-expired", "onboarding-reminder", "assessment-assigned", "assessment-reminder", "assessment-extended", "assessment-received", "public-assignment-sent", "public-assignment-reminder", "public-assignment-extended", "public-assignment-received", "handbook-published", "handbook-reminder", "slack-invite", "warning-first", "warning-second", "warning-final", "internship-paused", "internship-resumed"].includes(definition.id) ? "Hi Alex," : "Alex &lt;Kumar&gt;");
+    expect(rendered.html).toContain(["offer-manual-reminder", "offer-extended", "offer-expired", "onboarding-reminder", "assessment-assigned", "assessment-reminder", "assessment-extended", "assessment-received", "public-assignment-sent", "public-assignment-reminder", "public-assignment-not-opened", "public-assignment-halfway", "public-assignment-last-hour", "public-assignment-start-nudge", "public-assignment-second-chance", "public-assignment-extended", "public-assignment-received", "handbook-published", "handbook-reminder", "slack-invite", "warning-first", "warning-second", "warning-final", "internship-paused", "internship-resumed"].includes(definition.id) ? "Hi Alex," : "Alex &lt;Kumar&gt;");
     expect(rendered.html).toContain('bgcolor="#101827"');
     expect(rendered.html).toContain('bgcolor="#eaf0f6"');
     expect(rendered.html).not.toMatch(/<h1\b/i);
@@ -160,5 +160,16 @@ test("confirmed schedule is in both email bodies even when customized text omits
     expect(content).toContain("Tuesday, 24 November 2026");
     expect(content).toContain("Wednesday, 23 December 2026");
     expect(content).toContain("1 calendar month");
+  }
+});
+
+test("public assignment reminders say how much time is left and carry the assignment button", () => {
+  const mailer = createInternshipMailer("");
+  const assessment = { title: "Build a site", dueAt: new Date(Date.now() + 12 * 3_600_000 + 60_000).toISOString(), handIn: "your repository", hours: 24, mode: "sent" as const };
+  for (const id of ["public-assignment-not-opened", "public-assignment-halfway", "public-assignment-last-hour", "public-assignment-start-nudge"] as const) {
+    const definition = AUTOMATED_EMAILS.find(item => item.id === id)!;
+    const rendered = mailer.renderAutomated(id, { ...options, assessment: id === "public-assignment-start-nudge" ? { ...assessment, mode: "start" as const } : assessment }, validateEmailTemplate(id, definition));
+    expect(rendered.html).toContain("Open the assignment");
+    if (id !== "public-assignment-last-hour") expect(`${rendered.subject} ${rendered.text}`).toContain("about 12 hours");
   }
 });

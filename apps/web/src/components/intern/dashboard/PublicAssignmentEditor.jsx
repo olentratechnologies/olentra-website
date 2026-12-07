@@ -78,13 +78,13 @@ export default function PublicAssignmentSetup() {
 
 const blankSetup = (defaults) => ({
   title: "", brief: "", programIds: [], autoSend: false,
-  timer: { ...defaults.timer }, acceptLate: defaults.acceptLate, allowChanges: defaults.allowChanges, reminder: { ...defaults.reminder },
+  timer: { ...defaults.timer }, acceptLate: defaults.acceptLate, allowChanges: defaults.allowChanges, reminder: { ...defaults.reminder }, secondChance: { ...defaults.secondChance },
   deliverables: defaults.deliverables.map((item) => ({ ...item })), criteria: defaults.criteria.map((item) => ({ ...item })), checklist: [...defaults.checklist],
   sampleVideo: { url: "", caption: "" },
 });
 const setupOf = (assignment) => ({
   title: assignment.title, brief: assignment.brief, programIds: [...assignment.programIds], autoSend: assignment.autoSend,
-  timer: { ...assignment.timer }, acceptLate: assignment.acceptLate, allowChanges: assignment.allowChanges, reminder: { ...assignment.reminder },
+  timer: { ...assignment.timer }, acceptLate: assignment.acceptLate, allowChanges: assignment.allowChanges, reminder: { ...assignment.reminder }, secondChance: { enabled: true, hours: 24, ...assignment.secondChance },
   deliverables: assignment.deliverables.map((item) => ({ ...item })), criteria: assignment.criteria.map((item) => ({ ...item })), checklist: [...assignment.checklist],
   sampleVideo: { url: assignment.sampleVideo?.url || "", caption: assignment.sampleVideo?.caption || "" },
 });
@@ -248,6 +248,19 @@ function Editor({ id: initialId, onClose }) {
         {form.reminder.enabled && (
           <label className={`${common.field} ${own.narrow}`}>Hours before the deadline
             <input type="number" min={PUBLIC_ASSIGNMENT_LIMITS.minReminderHours} max={PUBLIC_ASSIGNMENT_LIMITS.maxReminderHours} value={form.reminder.hoursBefore} onChange={(event) => setNested("reminder", { hoursBefore: Number(event.target.value) })} />
+          </label>
+        )}
+        <label className={own.switchRow}>
+          <input type="checkbox" checked={form.reminder.ladder !== false} onChange={(event) => setNested("reminder", { ladder: event.target.checked })} />
+          <span><strong>Extra reminders</strong><small>{form.reminder.ladder !== false ? "Also emails them if they haven’t opened it yet, at the halfway mark, and in the last hour (and, in “Start” mode, if they haven’t started). Stops once they hand in; at most one every 2 hours." : "Only the reminder above."}</small></span>
+        </label>
+        <label className={own.switchRow}>
+          <input type="checkbox" checked={form.secondChance.enabled} onChange={(event) => setNested("secondChance", { enabled: event.target.checked })} />
+          <span><strong>Second chance</strong><small>{form.secondChance.enabled ? "If the deadline (or the time to start) passes with nothing handed in, it’s extended once automatically and they’re emailed that it’s a second chance." : "No automatic extension. You can still give more time by hand."}</small></span>
+        </label>
+        {form.secondChance.enabled && (
+          <label className={`${common.field} ${own.narrow}`}>Extra hours
+            <input type="number" min={PUBLIC_ASSIGNMENT_LIMITS.minSecondChanceHours} max={PUBLIC_ASSIGNMENT_LIMITS.maxSecondChanceHours} value={form.secondChance.hours} onChange={(event) => setNested("secondChance", { hours: Number(event.target.value) })} />
           </label>
         )}
       </Panel>

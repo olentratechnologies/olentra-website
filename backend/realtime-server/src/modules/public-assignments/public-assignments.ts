@@ -34,7 +34,7 @@ const KEEP_TOKENS = 10;
 const MANUAL_REMINDER_GAP_MS = 3600_000;
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 /** Email-log labels: the automated email names. */
-const LABELS: Record<string, string> = { "public-assignment-sent": "Public assignment", "public-assignment-reminder": "Public assignment reminder", "public-assignment-extended": "Public assignment extended" };
+const LABELS: Record<string, string> = { "public-assignment-sent": "Public assignment", "public-assignment-reminder": "Public assignment reminder", "public-assignment-not-opened": "Public assignment not opened", "public-assignment-halfway": "Public assignment halfway", "public-assignment-last-hour": "Public assignment last hour", "public-assignment-start-nudge": "Public assignment not started", "public-assignment-extended": "Public assignment extended", "public-assignment-second-chance": "Public assignment second chance" };
 
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 const iso = (value: unknown) => (value instanceof Date ? value.toISOString() : typeof value === "string" ? value : "");
@@ -85,7 +85,7 @@ export function createPublicAssignments({ collection, transact, enqueue }: {
       _id: `PAS-${randomUUID()}`, assignmentId: definition._id, revision: Number(definition.version || 1),
       applicationId: app._id, programId: app.programId, program: app.program, name: app.name, email: app.email, test: app.test === true,
       title: definition.title, brief: definition.brief, deliverables: definition.deliverables, criteria: definition.criteria, checklist: definition.checklist,
-      timer, acceptLate: definition.acceptLate !== false, allowChanges: definition.allowChanges !== false, reminder: definition.reminder || PUBLIC_ASSIGNMENT_DEFAULTS.reminder,
+      timer, acceptLate: definition.acceptLate !== false, allowChanges: definition.allowChanges !== false, reminder: definition.reminder || PUBLIC_ASSIGNMENT_DEFAULTS.reminder, secondChance: definition.secondChance || PUBLIC_ASSIGNMENT_DEFAULTS.secondChance,
       sampleVideo: definition.sampleVideo || null,
       sentAt, sentBy, tokenHashes: [],
       dueAt: timer.mode === "start" ? null : new Date(now.getTime() + hours(Number(timer.hours))).toISOString(),
@@ -121,8 +121,18 @@ export function createPublicAssignments({ collection, transact, enqueue }: {
     if (status === "public-assignment-received") {
       // Only the latest hand-in is confirmed.
       if (!submitted || text(payload.version) !== String(row.submission.version)) return null;
-    } else if (status === "public-assignment-reminder") {
+    } else if (status === "public-assignment-reminder" || status === "public-assignment-halfway" || status === "public-assignment-last-hour") {
       if (submitted || phase !== "open") return null;
+    } else if (status === "public-assignment-not-opened") {
+      // Dropped once they've opened it.
+      if (submitted || phase !== "open" || row.openedAt) return null;
+    } else if (status === "public-assignment-start-nudge") {
+      // Dropped once they've started.
+      if (submitted || phase !== "not-started") return null;
+    } else if (status === "public-assignment-second-chance") {
+      // Only while that new deadline stands and nothing is handed in.
+      const deadline = iso(row.dueAt) || iso(row.startBy);
+      if (submitted || text(payload.dueAt) !== deadline || !(Date.parse(deadline) > now)) return null;
     } else if (status === "public-assignment-extended") {
       const deadline = iso(row.dueAt) || iso(row.startBy);
       if (text(payload.dueAt) !== deadline || !(Date.parse(deadline) > now)) return null;
@@ -177,7 +187,7 @@ export function createPublicAssignments({ collection, transact, enqueue }: {
       name: String(app?.name || row.name || ""), email: String(app?.email || row.email || ""), program: String(app?.program || row.program || ""), programId: String(row.programId || ""),
       applicationStatus: String(app?.status || ""), test: row.test === true,
       sentAt: iso(row.sentAt), sentBy: String(row.sentBy || ""), dueAt: iso(row.dueAt) || null, startBy: iso(row.startBy) || null, startedAt: iso(row.startedAt) || null,
-      openedAt: iso(row.openedAt) || null, extendedAt: iso(row.extendedAt) || null, previousDueAt: iso(row.previousDueAt) || null, lastReminderAt: iso(row.lastManualReminderAt) || iso(row.reminderSentAt) || null,
+      openedAt: iso(row.openedAt) || null, extendedAt: iso(row.extendedAt) || null, previousDueAt: iso(row.previousDueAt) || null, secondChanceAt: iso(row.secondChanceAt) || null, lastReminderAt: [iso(row.lastManualReminderAt), iso(row.reminderSentAt), iso(row.lastAutoReminderAt)].filter(Boolean).sort().pop() || null,
       status: publicAssignmentStatus(row, now), submission: row.submission || null, review: row.review || null, delivery,
       deliverables: row.deliverables || [], criteria: row.criteria || [], timer: row.timer || PUBLIC_ASSIGNMENT_DEFAULTS.timer, acceptLate: row.acceptLate !== false, allowChanges: row.allowChanges !== false,
     };
@@ -186,7 +196,7 @@ export function createPublicAssignments({ collection, transact, enqueue }: {
   function definitionView(row: Row, counts?: { sent: number; submitted: number }) {
     return {
       id: row._id, title: row.title, brief: row.brief, programIds: row.programIds || [], autoSend: row.autoSend === true, archived: row.archived === true,
-      timer: row.timer, acceptLate: row.acceptLate !== false, allowChanges: row.allowChanges !== false, reminder: row.reminder,
+      timer: row.timer, acceptLate: row.acceptLate !== false, allowChanges: row.allowChanges !== false, reminder: row.reminder, secondChance: row.secondChance || PUBLIC_ASSIGNMENT_DEFAULTS.secondChance,
       deliverables: row.deliverables, criteria: row.criteria, checklist: row.checklist, sampleVideo: row.sampleVideo || null, version: Number(row.version || 1),
       updatedAt: iso(row.updatedAt), updatedBy: String(row.updatedByName || ""), ...(counts ? { counts } : {}),
     };
@@ -203,7 +213,7 @@ export function createPublicAssignments({ collection, transact, enqueue }: {
       brief: started ? String(row.brief || "") : "", checklist: started ? row.checklist || [] : [], sampleVideo: started ? row.sampleVideo || null : null,
       deliverables: (row.deliverables || []).map((item: any) => ({ id: item.id, label: item.label, type: item.type, required: item.required !== false, hint: item.hint || "" })),
       timer: { mode: timer.mode, hours: Number(timer.hours) }, acceptLate: row.acceptLate !== false, allowChanges: row.allowChanges !== false,
-      sentAt: iso(row.sentAt), startBy: iso(row.startBy) || null, startedAt: iso(row.startedAt) || null, dueAt: iso(row.dueAt) || null, extendedAt: iso(row.extendedAt) || null,
+      sentAt: iso(row.sentAt), startBy: iso(row.startBy) || null, startedAt: iso(row.startedAt) || null, dueAt: iso(row.dueAt) || null, extendedAt: iso(row.extendedAt) || null, secondChance: Boolean(row.secondChanceAt),
       submission: row.submission ? submissionView(row) : null,
       canHandIn: canHandIn(row, phase), canStart: phase === "not-started",
     };

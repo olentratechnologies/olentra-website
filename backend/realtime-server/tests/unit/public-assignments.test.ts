@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { createInternshipDomain, DomainError, type Principal } from "./domain";
 import { createMemoryDb } from "./memory-mongo";
 import { digest } from "../../src/shared/ids";
@@ -6,7 +6,7 @@ import { runReminders } from "../../src/modules/reminders/reminders";
 import { createOutbox } from "../../src/modules/outbox/outbox";
 import { createInternshipMailer } from "../../src/infrastructure/email/mailer";
 import { createPublicAssignments, SEEDED_ASSIGNMENT_ID } from "../../src/modules/public-assignments/public-assignments";
-import { applicantPhase, canHandIn, hoursLabel, normalizePublicAssignmentSetup, publicAssignmentStatus } from "../../src/modules/public-assignments/public-assignment-config.mjs";
+import { applicantPhase, canHandIn, hoursLabel, normalizePublicAssignmentSetup, publicAssignmentStatus, reminderSchedule, reminderStageDue, secondChanceDue } from "../../src/modules/public-assignments/public-assignment-config.mjs";
 import { createPublicAssignmentRoutes, PUBLIC_ASSIGNMENT_PATHS } from "../../src/interfaces/http/public-assignments.routes";
 import { DEFAULT_ASSESSMENT_BRIEF } from "../../src/modules/assessments/assessments";
 import { LAUNCHPAD_SEED_ID } from "../../src/modules/programs/launchpad-roles.mjs";
@@ -295,6 +295,128 @@ test("the hourly reminder goes once, the chosen hours before the deadline, if no
   expect((await runReminders({ collection, outbox, transact, now } as any)).publicAssignments).toBe(1);
   expect((await runReminders({ collection, outbox, transact, now } as any)).publicAssignments).toBe(0);
   expect((store.collection("test_outbox").rows as any[]).filter(row => row.payload.status === "public-assignment-reminder").map(row => row.payload.assignmentInstanceId)).toEqual([copies()[0]._id]);
+});
+
+describe("reminder ladder", () => {
+  const T0 = Date.parse("2030-01-01T00:00:00.000Z");
+  const at = (h: number) => new Date(T0 + h * HOUR).toISOString();
+  const sentRow = (extra: Record<string, unknown> = {}) => ({ sentAt: at(0), dueAt: at(24), timer: { mode: "sent", hours: 24 }, reminder: { enabled: true, hoursBefore: 4 }, acceptLate: true, ...extra });
+  const due = (row: any, h: number) => reminderStageDue(row, T0 + h * HOUR);
+
+  test("a 24-hour assignment: not opened, halfway, hours before, last hour", () => {
+    expect(reminderSchedule(sentRow()).map(s => [s.stage, (s.at - T0) / HOUR])).toEqual([["notOpened", 6], ["halfway", 12], ["final", 20], ["lastHour", 23]]);
+    expect(due(sentRow(), 5)).toBeNull();
+    expect(due(sentRow(), 6)).toMatchObject({ stage: "notOpened", status: "public-assignment-not-opened", skipped: [] });
+    expect(due(sentRow({ openedAt: at(1) }), 6)).toBeNull();
+    expect(due(sentRow({ openedAt: at(1) }), 12)).toMatchObject({ stage: "halfway", status: "public-assignment-halfway" });
+    expect(due(sentRow({ openedAt: at(1), remindersSent: { halfway: at(24) }, lastAutoReminderAt: at(12) }), 20)).toMatchObject({ stage: "final", status: "public-assignment-reminder" });
+    expect(due(sentRow({ openedAt: at(1), remindersSent: { halfway: at(24) }, reminderSentAt: at(20), lastAutoReminderAt: at(20) }), 23)).toMatchObject({ stage: "lastHour", status: "public-assignment-last-hour" });
+  });
+
+  test("overdue reminders send only the latest, earlier ones before a sent one are passed over, and 2 hours apart", () => {
+    expect(due(sentRow(), 13)).toMatchObject({ stage: "halfway", skipped: ["notOpened"] });
+    // On a short time limit the hours-before reminder comes first, so there's no halfway one after it.
+    const short = sentRow({ dueAt: at(6), timer: { mode: "sent", hours: 6 }, openedAt: at(0) });
+    expect(reminderSchedule(short).map(s => s.stage)).toEqual(["final"]);
+    expect(reminderSchedule(sentRow({ dueAt: at(8), timer: { mode: "sent", hours: 8 }, openedAt: at(0) })).map(s => s.stage)).toEqual(["final", "lastHour"]);
+    // A reminder before one already sent is passed over.
+    expect(due(sentRow({ reminderSentAt: at(20), lastAutoReminderAt: at(20) }), 22.5)).toBeNull();
+    // Within 2 hours of the last one (manual reminders count), nothing goes.
+    expect(due(sentRow({ openedAt: at(1), lastManualReminderAt: at(11) }), 12)).toBeNull();
+    expect(due(sentRow({ openedAt: at(1), lastManualReminderAt: at(11) }), 13)).toMatchObject({ stage: "halfway" });
+  });
+
+  test("nothing once handed in, reviewed or past the deadline; only the hours-before one with extra reminders off", () => {
+    expect(due(sentRow({ submission: { submittedAt: at(3) } }), 12)).toBeNull();
+    expect(due(sentRow({ review: { decision: "Qualified" } }), 12)).toBeNull();
+    expect(due(sentRow(), 25)).toBeNull();
+    expect(reminderSchedule(sentRow({ reminder: { enabled: true, hoursBefore: 4, ladder: false } })).map(s => s.stage)).toEqual(["final"]);
+    expect(reminderSchedule(sentRow({ reminder: { enabled: false, hoursBefore: 4, ladder: false } }))).toEqual([]);
+  });
+
+  test("an extension brings back the last-hour reminder, not the halfway one", () => {
+    const row = sentRow({ openedAt: at(1), dueAt: at(48), remindersSent: { halfway: at(24), lastHour: at(24) }, lastAutoReminderAt: at(23) });
+    expect(due(row, 30)).toBeNull();
+    expect(due(row, 44)).toMatchObject({ stage: "final" });
+    expect(due({ ...row, reminderSentAt: at(44), lastAutoReminderAt: at(44) }, 47)).toMatchObject({ stage: "lastHour" });
+  });
+
+  test("Start mode: reminded halfway through the days to start and a day before, until they start", () => {
+    const row = { sentAt: at(0), dueAt: null, startBy: at(72), timer: { mode: "start", hours: 24, startWithinDays: 3 }, reminder: { enabled: true, hoursBefore: 4 } };
+    expect(reminderSchedule(row).map(s => [s.stage, (s.at - T0) / HOUR])).toEqual([["startNudge", 36], ["startLastDay", 48]]);
+    expect(due(row, 36)).toMatchObject({ stage: "startNudge", status: "public-assignment-start-nudge" });
+    expect(due({ ...row, remindersSent: { startNudge: at(72) }, lastAutoReminderAt: at(36) }, 48)).toMatchObject({ stage: "startLastDay", status: "public-assignment-start-nudge" });
+    // Once started, the running-timer reminders take over (it was opened when started).
+    expect(reminderSchedule({ ...row, openedAt: at(40), startedAt: at(40), dueAt: at(64) }).map(s => s.stage)).toEqual(["halfway", "final", "lastHour"]);
+    expect(reminderSchedule({ ...row, startBy: at(24), timer: { mode: "start", hours: 24, startWithinDays: 1 } }).map(s => s.stage)).toEqual(["startNudge"]);
+  });
+});
+
+test("the hourly run sends each reminder once, keeps the deadline it belongs to, and drops it once they open the link", async () => {
+  const { apply, copies, store } = setup();
+  await apply();
+  const now = new Date();
+  // Sent 7 hours ago with a 24-hour limit, never opened: the "not opened" reminder is due.
+  copies()[0].sentAt = new Date(now.getTime() - 7 * HOUR).toISOString();
+  copies()[0].dueAt = new Date(now.getTime() + 17 * HOUR).toISOString();
+  const collection = (name: string) => name === "tasks" ? { find: () => [] } : store.db.collection(`test_${name}`) as any;
+  const outbox = createOutbox(collection("outbox"));
+  const transact = async (_k: string, _a: any, _i: any, fn: any) => fn({});
+  expect((await runReminders({ collection, outbox, transact, now } as any)).publicAssignments).toBe(1);
+  expect((await runReminders({ collection, outbox, transact, now: new Date(now.getTime() + 3 * HOUR) } as any)).publicAssignments).toBe(0);
+  const queued = (store.collection("test_outbox").rows as any[]).filter(row => String(row.payload.status).startsWith("public-assignment-") && row.payload.status !== "public-assignment-sent");
+  expect(queued.map(row => [row.payload.status, row.payload.stage])).toEqual([["public-assignment-not-opened", "notOpened"]]);
+  expect(copies()[0].remindersSent).toEqual({ notOpened: copies()[0].dueAt });
+  // Halfway, 5 hours later.
+  expect((await runReminders({ collection, outbox, transact, now: new Date(now.getTime() + 5 * HOUR) } as any)).publicAssignments).toBe(1);
+  expect(copies()[0].remindersSent.halfway).toBe(copies()[0].dueAt);
+});
+
+describe("second chance", () => {
+  const T0 = Date.parse("2030-01-01T00:00:00.000Z");
+  const at = (h: number) => new Date(T0 + h * HOUR).toISOString();
+  const row = (extra: Record<string, unknown> = {}) => ({ sentAt: at(0), dueAt: at(24), timer: { mode: "sent", hours: 24 }, acceptLate: true, ...extra });
+
+  test("once, after a missed deadline, for the chosen hours from now", () => {
+    expect(secondChanceDue(row(), "Applied", T0 + 23 * HOUR)).toBeNull();
+    expect(secondChanceDue(row(), "Applied", T0 + 25 * HOUR)).toEqual({ field: "dueAt", before: at(24), next: at(49), hours: 24 });
+    expect(secondChanceDue(row({ acceptLate: false, secondChance: { enabled: true, hours: 12 } }), "Applied", T0 + 25 * HOUR)).toMatchObject({ next: at(37) });
+    expect(secondChanceDue(row({ secondChanceAt: at(25) }), "Applied", T0 + 26 * HOUR)).toBeNull();
+  });
+
+  test("not when handed in, reviewed, closed, switched off, or missed long ago", () => {
+    expect(secondChanceDue(row({ submission: { submittedAt: at(25), late: true } }), "Applied", T0 + 26 * HOUR)).toBeNull();
+    expect(secondChanceDue(row({ review: { decision: "Not qualified" } }), "Applied", T0 + 26 * HOUR)).toBeNull();
+    expect(secondChanceDue(row(), "Rejected", T0 + 26 * HOUR)).toBeNull();
+    expect(secondChanceDue(row({ secondChance: { enabled: false, hours: 24 } }), "Applied", T0 + 26 * HOUR)).toBeNull();
+    expect(secondChanceDue(row(), "Applied", T0 + 73 * HOUR)).toBeNull();
+  });
+
+  test("Start mode: more time to start; reminders then count from the second chance", () => {
+    const start = { sentAt: at(0), dueAt: null, startBy: at(72), timer: { mode: "start", hours: 24, startWithinDays: 3 } };
+    expect(secondChanceDue(start, "Applied", T0 + 73 * HOUR)).toEqual({ field: "startBy", before: at(72), next: at(97), hours: 24 });
+    expect(reminderSchedule({ ...start, startBy: at(97), secondChanceAt: at(73), remindersSent: { startNudge: at(72) } }).map(s => [s.stage, (s.at - T0) / HOUR])).toEqual([["startNudge", 85]]);
+    expect(reminderSchedule(row({ dueAt: at(49), secondChanceAt: at(25), openedAt: at(1) })).map(s => [s.stage, (s.at - T0) / HOUR])).toEqual([["halfway", 37], ["final", 45], ["lastHour", 48]]);
+  });
+});
+
+test("the hourly run gives a missed assignment its second chance once, and emails them", async () => {
+  const { apply, copies, store } = setup();
+  await apply();
+  const now = new Date();
+  copies()[0].sentAt = new Date(now.getTime() - 25 * HOUR).toISOString();
+  copies()[0].dueAt = new Date(now.getTime() - HOUR).toISOString();
+  copies()[0].reminderSentAt = new Date(now.getTime() - 5 * HOUR).toISOString();
+  const missed = copies()[0].dueAt;
+  const collection = (name: string) => name === "tasks" ? { find: () => [] } : store.db.collection(`test_${name}`) as any;
+  const outbox = createOutbox(collection("outbox"));
+  const transact = async (_k: string, _a: any, _i: any, fn: any) => fn({});
+  expect((await runReminders({ collection, outbox, transact, now } as any)).secondChances).toBe(1);
+  expect(copies()[0]).toMatchObject({ previousDueAt: missed, dueAt: new Date(now.getTime() + 24 * HOUR).toISOString(), secondChanceAt: now.toISOString() });
+  expect(copies()[0].reminderSentAt).toBeUndefined();
+  expect((await runReminders({ collection, outbox, transact, now: new Date(now.getTime() + 30 * HOUR) } as any)).secondChances).toBe(0);
+  const emails = (store.collection("test_outbox").rows as any[]).filter(row => row.payload.status === "public-assignment-second-chance");
+  expect(emails.map(row => row.payload.dueAt)).toEqual([copies()[0].dueAt]);
 });
 
 test("test applications get test copies, kept apart from real ones", async () => {

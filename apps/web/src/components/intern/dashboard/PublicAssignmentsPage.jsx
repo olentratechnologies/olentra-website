@@ -17,7 +17,7 @@ import offerStyles from "./offers.module.css";
 import styles from "./assignments.module.css";
 import own from "./public-assignments.module.css";
 
-const EMAIL_IDS = ["public-assignment-sent", "public-assignment-reminder", "public-assignment-extended", "public-assignment-received"];
+const EMAIL_IDS = ["public-assignment-sent", "public-assignment-not-opened", "public-assignment-start-nudge", "public-assignment-halfway", "public-assignment-reminder", "public-assignment-last-hour", "public-assignment-second-chance", "public-assignment-extended", "public-assignment-received"];
 
 /**
  * Public assignments: take-home tasks emailed to applicants when they apply. Staff follow and review
@@ -33,7 +33,7 @@ export default function PublicAssignmentsPage() {
       <PageHeader title="Public assignments" description="Take-home assignments emailed to applicants as soon as they apply. They open a personal link (no account) and hand in on the website." />
       <Tabs items={tabs} value={tab} onChange={setTab} label="Public assignment sections" />
       {tab === "setup" && admin ? <PublicAssignmentSetup />
-        : tab === "emails" && admin ? <AutomatedEmailSettings commands={commands} notify={notify} only={EMAIL_IDS} title="Assignment emails" description="What applicants receive: the assignment with their personal link, the reminder, more time, and the confirmation when they hand in. The “Open the assignment” button and the details are added automatically." />
+        : tab === "emails" && admin ? <AutomatedEmailSettings commands={commands} notify={notify} only={EMAIL_IDS} title="Assignment emails" description="What applicants receive: the assignment with their personal link, the reminders (not opened, not started, halfway, hours before, last hour), the automatic second chance, more time, and the confirmation when they hand in. The “Open the assignment” button and the details are added automatically." />
         : <Submissions admin={admin} />}
     </div>
   );
@@ -141,7 +141,7 @@ function Submissions({ admin }) {
                         {when(deadline)}
                         {!item.dueAt && item.startBy && <small className={styles.muted}>Start by (not started)</small>}
                         {!item.submission && item.status !== "Reviewed" && <small className={styles.timeLeft} data-overdue={Date.parse(deadline) < now}>{timeLeft(deadline, now)}</small>}
-                        {item.extendedAt && <small className={styles.muted}>Extended</small>}
+                        {item.extendedAt && <small className={styles.muted}>{item.secondChanceAt ? "Second chance given" : "Extended"}</small>}
                       </td>
                       <td>
                         {item.submission ? (

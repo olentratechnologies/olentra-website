@@ -5,6 +5,7 @@ import type { Collection, Document } from "mongodb";
 import type { Outbox } from "../outbox/outbox";
 import { isoWeek } from "../checkins/weeks";
 import { ASSESSMENT_REMINDER_HOURS } from "../assessments/assessments";
+import { reminderDeadline, reminderStageDue, secondChanceDue, SECOND_CHANCE_WINDOW_MS } from "../public-assignments/public-assignment-config.mjs";
 
 type Tx = <T>(key: string, actor: Principal | null, input: unknown, fn: (session: ClientSession) => Promise<T>) => Promise<T>;
 type Row = Document & { _id: string };
@@ -26,13 +27,15 @@ export function isDigestTime(now: Date) {
  * - offer deadline reminders ~24 hours before an unanswered offer or revision closes (always on)
  * - an "offer expired" email once an unanswered offer's deadline passes (always on)
  * - a Day-1 assignment reminder ~4 hours before it's due, if nothing is handed in (always on)
+ * - a public assignment second chance: once, when the deadline passes with nothing handed in (per assignment)
+ * - public assignment reminders (not opened, halfway, hours before, last hour, not started), per the assignment's settings
  * - review reminders for applications waiting 3+ days (setting: reviewReminder)
  * - Monday digest for admins (setting: weeklyDigest)
  */
 export async function runReminders({ collection, outbox, transact, now = new Date() }: { collection: (name: string) => Collection<Row>; outbox: Outbox; transact: Tx; now?: Date }) {
   const applications = collection("applications"), interviews = collection("interviews"), accounts = collection("accounts"), settings = collection("settings"), tasks = collection("tasks");
   const config = await settings.findOne({ _id: "program" }, { projection: { reviewReminder: 1, weeklyDigest: 1, lastDigestWeek: 1 } });
-  const sent = { interviews: 0, offers: 0, expired: 0, assessments: 0, publicAssignments: 0, reviews: 0, digests: 0 };
+  const sent = { interviews: 0, offers: 0, expired: 0, assessments: 0, publicAssignments: 0, secondChances: 0, reviews: 0, digests: 0 };
   const admins = async () => (await accounts.find({ role: "company", staffRole: "admin", disabled: { $ne: true } }, { projection: { email: 1, name: 1 } }).toArray()).filter(row => typeof row.email === "string" && row.email);
 
   const dueTasks = tasks.find({ status: "Todo", reminderDueAt: { $type: "string", $lte: now.toISOString() }, reminderQueued: { $ne: true } });
@@ -116,16 +119,54 @@ export async function runReminders({ collection, outbox, transact, now = new Dat
     if (queued) sent.assessments++;
   }
 
-  // Public assignment reminders: once per assignment, the chosen number of hours before its deadline, if nothing is handed in.
-  const applicantAssignments = collection("applicant_assignments");
-  const assignmentsDue = await applicantAssignments.find({ dueAt: { $gt: nowIso, $lte: new Date(now.getTime() + 72 * 3600_000).toISOString() }, "reminder.enabled": true, reminderSentAt: { $exists: false }, "submission.submittedAt": { $exists: false }, review: { $exists: false } }).limit(500).toArray();
-  for (const row of assignmentsDue) {
-    if (Date.parse(String(row.dueAt)) - now.getTime() > Number(row.reminder?.hoursBefore || 4) * 3600_000) continue;
-    const key = createHash("sha256").update(`public-assignment-reminder:${row._id}:${row.dueAt}`).digest("hex");
-    const queued = await transact(key, null, { assignmentId: row._id, dueAt: row.dueAt }, async session => {
-      const claimed = await applicantAssignments.updateOne({ _id: row._id, dueAt: row.dueAt, reminderSentAt: { $exists: false } }, { $set: { reminderSentAt: nowIso } }, { session });
+  // Public assignment second chance: once, when the deadline (or time to start) passes with nothing handed in,
+  // it moves on by the assignment's chosen hours and they're told it's a second chance.
+  const assignmentsMissed = await collection("applicant_assignments").find({
+    "submission.submittedAt": { $exists: false }, review: { $exists: false }, secondChanceAt: { $exists: false },
+    $or: [{ dueAt: { $lte: nowIso, $gt: new Date(now.getTime() - SECOND_CHANCE_WINDOW_MS).toISOString() } }, { dueAt: null, startBy: { $lte: nowIso, $gt: new Date(now.getTime() - SECOND_CHANCE_WINDOW_MS).toISOString() } }],
+  }).limit(500).toArray();
+  const missedApps = assignmentsMissed.length ? new Map((await applications.find({ _id: { $in: assignmentsMissed.map(row => String(row.applicationId)) } }, { projection: { status: 1 } }).toArray()).map(row => [String(row._id), String(row.status || "")])) : new Map<string, string>();
+  for (const row of assignmentsMissed) {
+    const chance = secondChanceDue(row, missedApps.get(String(row.applicationId)) || "", now.getTime());
+    if (!chance) continue;
+    const key = createHash("sha256").update(`public-assignment-second-chance:${row._id}`).digest("hex");
+    const queued = await transact(key, null, { assignmentId: row._id, from: chance.before, to: chance.next }, async session => {
+      const claimed = await collection("applicant_assignments").updateOne(
+        { _id: row._id, [chance.field]: row[chance.field], secondChanceAt: { $exists: false }, "submission.submittedAt": { $exists: false }, review: { $exists: false } },
+        { $set: { [chance.field]: chance.next, previousDueAt: chance.before, extendedAt: nowIso, secondChanceAt: nowIso, lastAutoReminderAt: nowIso }, $unset: { reminderSentAt: "" } },
+        { session });
       if (!claimed.modifiedCount) return false;
-      await outbox.enqueue("applicantStatus", { applicationId: String(row.applicationId), status: "public-assignment-reminder", assignmentInstanceId: String(row._id) }, session);
+      await outbox.enqueue("applicantStatus", { applicationId: String(row.applicationId), status: "public-assignment-second-chance", assignmentInstanceId: String(row._id), dueAt: chance.next }, session);
+      return true;
+    });
+    if (queued) sent.secondChances++;
+  }
+
+  // Public assignment reminders, while nothing is handed in: not opened yet, halfway, the chosen hours
+  // before the deadline, the last hour, and (in "Start" mode) not started yet. One per run per applicant.
+  const applicantAssignments = collection("applicant_assignments");
+  const assignmentsOpen = await applicantAssignments.find({
+    "submission.submittedAt": { $exists: false }, review: { $exists: false },
+    $or: [{ dueAt: { $gt: nowIso, $lte: new Date(now.getTime() + 15 * DAY).toISOString() } }, { dueAt: null, startBy: { $gt: nowIso } }],
+  }).limit(1000).toArray();
+  for (const row of assignmentsOpen) {
+    const next = reminderStageDue(row, now.getTime());
+    if (!next) continue;
+    const deadline = reminderDeadline(row);
+    const key = createHash("sha256").update(next.stage === "final" ? `public-assignment-reminder:${row._id}:${row.dueAt}` : `public-assignment-${next.stage}:${row._id}:${deadline}`).digest("hex");
+    const queued = await transact(key, null, { assignmentId: row._id, stage: next.stage, deadline }, async session => {
+      const set: Record<string, string> = { lastAutoReminderAt: nowIso };
+      for (const stage of [...next.skipped, next.stage]) {
+        const value = stage === next.stage ? deadline : `skipped:${deadline}`;
+        if (stage === "final") set.reminderSentAt = nowIso; else set[`remindersSent.${stage}`] = value;
+      }
+      const claimed = await applicantAssignments.updateOne({
+        _id: row._id, dueAt: row.dueAt ?? null, startBy: row.startBy ?? null, "submission.submittedAt": { $exists: false },
+        lastAutoReminderAt: row.lastAutoReminderAt ?? { $exists: false },
+        ...(next.stage === "final" ? { reminderSentAt: { $exists: false } } : {}),
+      }, { $set: set }, { session });
+      if (!claimed.modifiedCount) return false;
+      await outbox.enqueue("applicantStatus", { applicationId: String(row.applicationId), status: next.status, assignmentInstanceId: String(row._id), stage: next.stage }, session);
       return true;
     });
     if (queued) sent.publicAssignments++;

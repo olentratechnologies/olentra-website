@@ -3,7 +3,7 @@
 // dashboard and the applicant page, so keep it dependency-free apart from the Day-1 config it builds on.
 import { AssessmentConfigError, DEFAULT_CHECKLIST, DEFAULT_CRITERIA, normalizeAssessmentConfig } from "../assessments/assessment-config.mjs";
 
-export const PUBLIC_ASSIGNMENT_LIMITS = { title: 160, brief: 20_000, minHours: 1, maxHours: 336, minStartDays: 1, maxStartDays: 30, minReminderHours: 1, maxReminderHours: 72, assignments: 20, roles: 12 };
+export const PUBLIC_ASSIGNMENT_LIMITS = { title: 160, brief: 20_000, minHours: 1, maxHours: 336, minStartDays: 1, maxStartDays: 30, minReminderHours: 1, maxReminderHours: 72, minSecondChanceHours: 1, maxSecondChanceHours: 168, assignments: 20, roles: 12 };
 export const TIMER_MODES = [
   { id: "sent", label: "When the email is sent", hint: "The deadline is the time it was sent plus the time limit." },
   { id: "start", label: "When they press Start", hint: "They read the instructions, then start the clock themselves (within a number of days)." },
@@ -26,7 +26,8 @@ export const PUBLIC_ASSIGNMENT_DEFAULTS = Object.freeze({
   timer: { mode: "sent", hours: 24, startWithinDays: 3 },
   acceptLate: true,
   allowChanges: true,
-  reminder: { enabled: true, hoursBefore: 4 },
+  reminder: { enabled: true, hoursBefore: 4, ladder: true },
+  secondChance: { enabled: true, hours: 24 },
 });
 
 export class PublicAssignmentConfigError extends Error {}
@@ -63,6 +64,12 @@ export function normalizePublicAssignmentSetup(input = {}) {
   const reminder = {
     enabled: reminderIn.enabled !== false,
     hoursBefore: whole(reminderIn.hoursBefore ?? PUBLIC_ASSIGNMENT_DEFAULTS.reminder.hoursBefore, PUBLIC_ASSIGNMENT_LIMITS.minReminderHours, PUBLIC_ASSIGNMENT_LIMITS.maxReminderHours, "the reminder (hours before the deadline)"),
+    ladder: reminderIn.ladder !== false,
+  };
+  const secondChanceIn = input.secondChance && typeof input.secondChance === "object" ? input.secondChance : {};
+  const secondChance = {
+    enabled: secondChanceIn.enabled !== false,
+    hours: whole(secondChanceIn.hours ?? PUBLIC_ASSIGNMENT_DEFAULTS.secondChance.hours, PUBLIC_ASSIGNMENT_LIMITS.minSecondChanceHours, PUBLIC_ASSIGNMENT_LIMITS.maxSecondChanceHours, "the second chance (hours)"),
   };
   if (reminder.enabled && reminder.hoursBefore >= timer.hours) throw new PublicAssignmentConfigError("Send the reminder fewer hours before the deadline than the time limit itself.");
 
@@ -77,7 +84,7 @@ export function normalizePublicAssignmentSetup(input = {}) {
     if (error instanceof AssessmentConfigError) throw new PublicAssignmentConfigError(error.message);
     throw error;
   }
-  return { title, brief, programIds, autoSend, timer, acceptLate: input.acceptLate !== false, allowChanges: input.allowChanges !== false, reminder, sampleVideo: normalizeSampleVideo(input.sampleVideo), ...config };
+  return { title, brief, programIds, autoSend, timer, acceptLate: input.acceptLate !== false, allowChanges: input.allowChanges !== false, reminder, secondChance, sampleVideo: normalizeSampleVideo(input.sampleVideo), ...config };
 }
 
 /**
@@ -157,4 +164,107 @@ export function hoursLabel(hours) {
   if (total <= 48) return `${total} ${total === 1 ? "hour" : "hours"}`;
   const days = Math.floor(total / 24), rest = total % 24;
   return `${days} ${days === 1 ? "day" : "days"}${rest ? ` and ${rest} ${rest === 1 ? "hour" : "hours"}` : ""}`;
+}
+
+const HOUR = 3_600_000;
+/** The least time between two automatic reminders (manual ones count too). */
+export const REMINDER_GAP_MS = 2 * HOUR;
+/** Each automatic reminder and the email it sends. `final` is the "hours before the deadline" one. */
+export const REMINDER_STAGE_STATUS = Object.freeze({
+  notOpened: "public-assignment-not-opened",
+  halfway: "public-assignment-halfway",
+  final: "public-assignment-reminder",
+  lastHour: "public-assignment-last-hour",
+  startNudge: "public-assignment-start-nudge",
+  startLastDay: "public-assignment-start-nudge",
+});
+
+/**
+ * The automatic reminders an applicant's assignment has, and when each is due:
+ * - while the timer runs: not opened yet (a quarter of the way in, at least 2 hours after it was sent),
+ *   halfway, the chosen hours before the deadline, and 1 hour before (for time limits of 8 hours or more)
+ * - "Start" mode before they start: halfway through the time they have to start, and a day before it closes
+ * With extra reminders switched off, only the "hours before the deadline" one.
+ */
+export function reminderSchedule(row) {
+  const reminder = row?.reminder || PUBLIC_ASSIGNMENT_DEFAULTS.reminder;
+  const ladder = reminder.ladder !== false;
+  const due = time(row?.dueAt), stages = [];
+  if (due !== null) {
+    // After a second chance, its reminders count from when it was given.
+    const chance = time(row?.secondChanceAt), began = [chance, time(row?.startedAt)].filter((value) => value !== null && value < due);
+    const start = began.length ? Math.max(...began) : time(row?.sentAt) ?? due - Number(row?.timer?.hours || 24) * HOUR;
+    const total = due - start;
+    const final = reminder.enabled !== false ? due - Number(reminder.hoursBefore || 4) * HOUR : due;
+    // "Not opened" and "halfway" only make sense before the "hours before" reminder (on short time limits they'd come after it).
+    if (ladder && !row?.openedAt) stages.push({ stage: "notOpened", at: start + Math.max(total / 4, 2 * HOUR) });
+    if (ladder) stages.push({ stage: "halfway", at: start + total / 2 });
+    if (stages.length) stages.splice(0, stages.length, ...stages.filter((item) => item.at < final));
+    if (reminder.enabled !== false) stages.push({ stage: "final", at: final });
+    if (ladder && total >= 8 * HOUR) stages.push({ stage: "lastHour", at: due - HOUR });
+    // The "hours before" reminder is kept even if the deadline was moved closer than that; the others fall inside the time limit.
+    return stages.filter((item) => item.at < due && (item.stage === "final" || item.at > start)).sort((a, b) => a.at - b.at);
+  }
+  const startBy = time(row?.startBy), chance = time(row?.secondChanceAt), sent = chance !== null && startBy !== null && chance < startBy ? chance : time(row?.sentAt);
+  if (!ladder || startBy === null || sent === null) return [];
+  const nudge = sent + (startBy - sent) / 2;
+  stages.push({ stage: "startNudge", at: nudge });
+  if (startBy - 24 * HOUR >= nudge + REMINDER_GAP_MS) stages.push({ stage: "startLastDay", at: startBy - 24 * HOUR });
+  return stages.filter((item) => item.at > sent && item.at < startBy);
+}
+
+/** The deadline a reminder belongs to: the hand-in deadline, or the start-by date before they start. */
+export const reminderDeadline = (row) => (row?.dueAt ? String(row.dueAt) : String(row?.startBy || ""));
+
+/**
+ * Whether a reminder was already sent (or passed over). Most go once per assignment; the last two
+ * before the deadline go again if the deadline is extended.
+ */
+export function reminderSent(row, stage) {
+  if (stage === "final") return Boolean(row?.reminderSentAt);
+  const value = row?.remindersSent?.[stage];
+  if (stage === "lastHour" || stage === "startLastDay") return typeof value === "string" && value.endsWith(reminderDeadline(row));
+  return Boolean(value);
+}
+
+/**
+ * The one automatic reminder to send now, if any, for an assignment with nothing handed in. When
+ * several are overdue (say, after a pause), only the latest goes and the earlier ones are passed
+ * over, and so is any that comes before one already sent. Nothing goes within 2 hours of the last reminder.
+ * Returns { stage, status, skipped: [earlier stages to mark as passed over] } or null.
+ */
+export function reminderStageDue(row, now = Date.now()) {
+  if (row?.submission?.submittedAt || row?.review) return null;
+  const phase = applicantPhase(row, "", now);
+  if (phase !== "open" && phase !== "not-started") return null;
+  // A reminder that comes before one already sent is passed over: it would arrive out of order.
+  const schedule = reminderSchedule(row);
+  let after = -1;
+  schedule.forEach((item, index) => { if (reminderSent(row, item.stage)) after = index; });
+  const due = schedule.slice(after + 1).filter((item) => item.at <= now);
+  if (!due.length) return null;
+  const last = Math.max(time(row?.lastAutoReminderAt) ?? 0, time(row?.lastManualReminderAt) ?? 0, time(row?.reminderSentAt) ?? 0);
+  if (now - last < REMINDER_GAP_MS) return null;
+  const pick = due[due.length - 1];
+  return { stage: pick.stage, status: REMINDER_STAGE_STATUS[pick.stage], skipped: due.slice(0, -1).map((item) => item.stage) };
+}
+
+/** A missed deadline older than this gets no second chance (so old assignments aren't reopened in bulk). */
+export const SECOND_CHANCE_WINDOW_MS = 48 * HOUR;
+
+/**
+ * The automatic second chance: once per assignment, when the deadline (or, in "Start" mode, the
+ * time to start) passes with nothing handed in, it moves on by the chosen hours, counted from now.
+ * Returns { field, before, next, hours } or null.
+ */
+export function secondChanceDue(row, applicationStatus, now = Date.now()) {
+  const settings = row?.secondChance || PUBLIC_ASSIGNMENT_DEFAULTS.secondChance;
+  if (settings.enabled === false || row?.secondChanceAt || row?.submission?.submittedAt || row?.review) return null;
+  const phase = applicantPhase(row, applicationStatus, now);
+  if (phase !== "late" && phase !== "ended" && phase !== "start-expired") return null;
+  const field = row?.dueAt ? "dueAt" : "startBy";
+  const before = time(row?.[field]);
+  if (before === null || before > now || now - before > SECOND_CHANCE_WINDOW_MS) return null;
+  const hours = Number(settings.hours || PUBLIC_ASSIGNMENT_DEFAULTS.secondChance.hours);
+  return { field, before: new Date(before).toISOString(), next: new Date(now + hours * HOUR).toISOString(), hours };
 }
