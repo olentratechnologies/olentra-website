@@ -125,3 +125,14 @@ export function siteOriginProblem(siteOrigin: string, env: NodeJS.ProcessEnv = p
   try { host = new URL(siteOrigin).hostname; } catch { return `INTERNSHIP_SITE_ORIGIN is not a valid URL: ${siteOrigin}`; }
   return /^(localhost|127\.|0\.0\.0\.0|\[::1\])/.test(host) ? `INTERNSHIP_SITE_ORIGIN points to ${siteOrigin}; emails would contain links that only work on this machine.` : null;
 }
+
+/**
+ * Whether applicant email domains are checked in DNS before an application is saved.
+ * On in production; EMAIL_DOMAIN_CHECK turns it on or off anywhere.
+ */
+export function emailDomainCheckEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const setting = (env.EMAIL_DOMAIN_CHECK || "").trim().toLowerCase();
+  if (/^(1|true|yes|on)$/.test(setting)) return true;
+  if (/^(0|false|no|off)$/.test(setting)) return false;
+  return env.NODE_ENV === "production";
+}

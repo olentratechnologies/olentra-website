@@ -24,6 +24,8 @@ import { DomainError } from "../shared/errors";
 import { logger } from "../infrastructure/observability/logger";
 import type { ApplicantStatusNotice, InternshipHooks, Principal } from "../shared/principal";
 import { digest, emailValue as emailOf, id, stringValue as str, token } from "../shared/ids";
+import { applicantEmailProblem } from "../shared/email-domain";
+import { emailDomainCheckEnabled } from "../config/env";
 
 export { DomainError } from "../shared/errors";
 export type { InternshipHooks, Principal } from "../shared/principal";
@@ -692,6 +694,12 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       const name = str(params.name), email = emailOf(params.email), programId = str(params.programId), fileId = str(params.resumeAttachmentId), fileToken = str(params.resumeAccessToken);
       if (name.length < 2 || name.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new DomainError("INVALID_REQUEST", "Enter your full name and a valid email address.");
       if (!fileId || !fileToken) throw new DomainError("INVALID_REQUEST", "Attach a resume before applying.");
+      // Typos such as gmail.con pass the shape check, and every email to them bounces unseen.
+      // Admins' test applications may use reserved test domains, so they skip this.
+      if (!test) {
+        const emailProblem = await applicantEmailProblem(email, { checkDns: emailDomainCheckEnabled() });
+        if (emailProblem) throw new DomainError("INVALID_REQUEST", emailProblem);
+      }
       // Each role says which profile links it requires, makes optional or hides (published form, else the draft's for a test).
       const form = await roleFormModes(programId);
       const take = (field: "linkedin" | "github" | "videoUrl") => form[field] === "hidden" ? "" : str(params[field]);
@@ -819,6 +827,77 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         await events.insertOne({ _id: id("EVT"), type: "application.bookmarked", applicationIds: ids, bookmarked, bookmarkedBy: actor!.id, createdAt: new Date() }, { session });
         return { updated: result.modifiedCount, bookmarked };
       });
+    }
+    if (method === "application.correctEmail") {
+      // Admin only (not in the staff permission map). Fixes a mistyped address
+      // (gmail.con, a missing letter) on every application this person made and
+      // on their account, then optionally re-sends the emails that bounced.
+      company(actor);
+      const applicationId = str(params.applicationId), newEmail = emailOf(params.email), expectedVersion = Number(params.expectedVersion);
+      const resend = (params.resend && typeof params.resend === "object" ? params.resend : {}) as Record<string, unknown>;
+      if (!Number.isSafeInteger(expectedVersion)) throw new DomainError("INVALID_REQUEST", "Refresh this page and try again.");
+      if (newEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) throw new DomainError("INVALID_REQUEST", "Enter the corrected email address.");
+      const problem = await applicantEmailProblem(newEmail, { checkDns: emailDomainCheckEnabled() });
+      if (problem) throw new DomainError("INVALID_REQUEST", problem.replace("Check your email address.", "Check the new address."));
+      const result = await transact(key, actor, { method, params }, async session => {
+        const now = new Date();
+        const application = await applications.findOne({ _id: applicationId }, { session });
+        if (!application) throw new DomainError("NOT_FOUND", "Application not found.");
+        if (Number(application.version) !== expectedVersion) throw new DomainError("CONFLICT", "The application changed. Refresh and try again.");
+        const oldEmail = emailOf(application.email);
+        if (oldEmail === newEmail) throw new DomainError("INVALID_REQUEST", "That is already their email address.");
+        // The same person's applications to other roles share the address, so they're corrected together.
+        const targets = await applications.find({ email: oldEmail }, { session, projection: { _id: 1, programId: 1, program: 1, status: 1, test: 1 } }).toArray();
+        const ids = targets.map(row => String(row._id));
+        // Slack, GitHub, Zoom and Quidlo were set up with the old address once someone joined.
+        if (targets.some(row => row.status === "Joined") || await collection("interns").findOne({ applicationId: { $in: ids } }, { session, projection: { _id: 1 } })) throw new DomainError("CONFLICT", "This person has joined the internship, and their Slack, GitHub and Zoom invitations used the old address. Correcting it here isn't supported yet.");
+        if (await users.findOne({ email: newEmail, role: "company" }, { session, projection: { _id: 1 } })) throw new DomainError("CONFLICT", "That address belongs to a staff account.");
+        const clash = await applications.findOne({ email: newEmail, programId: { $in: targets.map(row => row.programId) } }, { session, projection: { program: 1 } });
+        if (clash) throw new DomainError("CONFLICT", `${newEmail} has already applied${clash.program ? ` for ${clash.program}` : ""}. Delete one of the two applications first.`);
+        const holders = await users.find({ role: "intern", $or: [{ email: oldEmail }, { applicationId: { $in: ids } }, { applicationIds: { $in: ids } }] }, { session, projection: { _id: 1 } }).toArray();
+        const holderIds = holders.map(row => row._id);
+        if (await users.findOne({ email: newEmail, _id: { $nin: holderIds } }, { session, projection: { _id: 1 } })) throw new DomainError("CONFLICT", `Another account already uses ${newEmail}.`);
+        const entry = (index: number) => ({ id: id("HST"), title: "Email address corrected", detail: `Changed from ${oldEmail} to ${newEmail} by ${actor!.name || "an admin"}.`, date: new Date(now.getTime() + index).toISOString() });
+        for (const [index, row] of targets.entries()) await applications.updateOne({ _id: row._id }, { $set: { email: newEmail }, $inc: { version: 1 }, $push: { history: entry(index) } } as any, { session });
+        if (holderIds.length) {
+          await users.updateMany({ _id: { $in: holderIds } }, { $set: { email: newEmail } }, { session });
+          // Sign-ins made under the old address end.
+          await collection("sessions").deleteMany({ userId: { $in: holderIds } }, { session });
+        }
+        // Copies of the address: the public assignment and emails still waiting to go.
+        await collection("applicant_assignments").updateMany({ applicationId: { $in: ids } }, { $set: { email: newEmail } }, { session });
+        await collection("outbox").updateMany({ status: "pending", "payload.to": oldEmail }, { $set: { "payload.to": newEmail } }, { session });
+        // The addresses stay in the application's own timeline (erased with it), not in the audit log.
+        await auditDecision(collection("staff_audit"), session, actor, "application.emailCorrected", applicationId, { applications: ids.length });
+        const resent: string[] = [];
+        if (resend.confirmation === true) {
+          await outbox.enqueue("applicationConfirmation", { to: newEmail, name: str(application.name), programName: str(application.program), applicationId }, session);
+          resent.push("confirmation");
+        }
+        const statusEmail = ({ Shortlisted: "shortlisted", Selected: "selected" } as const)[String(application.status) as "Shortlisted" | "Selected"];
+        if (resend.status === true && statusEmail) {
+          await outbox.enqueue("applicantStatus", { applicationId, status: statusEmail }, session);
+          resent.push("status");
+        }
+        await events.insertOne({ _id: id("EVT"), type: "application.updated", applicationIds: ids, createdAt: now }, { session });
+        const updated = await applications.findOne({ _id: applicationId }, { session });
+        return { application: publicApplication(updated!, true), corrected: ids.length, resent };
+      });
+      // An assignment link goes in its own step: it refuses when the assignment is already handed in or past its deadline.
+      let assignment: string | null = null;
+      if (resend.assignment === true) {
+        const row = await collection("applicant_assignments").findOne({ applicationId }, { projection: { _id: 1 }, sort: { createdAt: -1 } });
+        if (!row) assignment = "They have no assignment to send.";
+        else {
+          try { await publicAssignments.execute("publicAssignment.resend", { id: String(row._id) }, actor, `${key}-assignment`); result.resent.push("assignment"); }
+          catch (error) { assignment = error instanceof DomainError ? error.message : "The assignment email couldn't be queued."; }
+        }
+      }
+      // An offer email is re-sent from Offers (reminder, or extend once it has expired), so the deadline is chosen there.
+      const offer = await collection("offers").findOne({ applicationId }, { projection: { status: 1, expiresOn: 1 } });
+      const offerNote = offer?.status === "Sent" ? (offer.expiresOn && offer.expiresOn <= new Date().toISOString() ? "Their offer has expired. Extend it from Offers to send it to the new address." : "Their offer is still open. Send a reminder from Offers so it reaches the new address.") : null;
+      communications.invalidateAnalytics();
+      return { ...result, assignment, offerNote };
     }
     if (method === "applicant.erase") {
       // Admin only (not in the staff permission map). The applicant's email

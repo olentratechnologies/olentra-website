@@ -102,6 +102,7 @@ const LABELS = {
   "onboarding.approved": () => "Approved onboarding",
   "certificate.issued": (detail) => `Issued certificate ${detail?.certificateNumber || ""}`.trim(),
   "applicant.erased": () => "Erased an applicant's data",
+  "application.emailCorrected": (detail) => `Corrected an applicant's email address${Number(detail?.applications) > 1 ? ` on ${detail.applications} applications` : ""}`,
   "staff.create": () => "Created a staff account",
   "staff.update": () => "Updated a staff account",
   "staff.resetPassword": () => "Reset a staff password",

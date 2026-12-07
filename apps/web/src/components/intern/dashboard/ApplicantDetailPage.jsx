@@ -46,6 +46,7 @@ import ResumeViewer from "./ResumeViewer";
 import { ApplicantNextAction, ApplicantSubmissions, ApplicantWorkflow } from "./CompanyWorkflow";
 import StaffAccountControls from "./StaffAccountControls";
 import EraseApplicantPanel from "./EraseApplicantPanel";
+import CorrectEmailPanel from "./CorrectEmailPanel";
 import InternActivityPanel from "./InternActivityPanel";
 import ApplicantScorePanel from "./ApplicantScorePanel";
 import { ScheduleBadge } from "./ScheduleSplit";
@@ -651,6 +652,7 @@ export default function ApplicantDetailPage({ applicationId }) {
 
       {tab === "overview" && isAdmin && <StaffAccountControls application={application} commands={commands} notify={notify}/>}
       {tab === "overview" && isAdmin && application.accountId && <Panel><h2 className={styles.panelHeading}>Staff-assisted password recovery</h2><p>Verify the applicant’s identity before setting a new password. Existing sessions will be signed out.</p><form className={styles.recoveryForm} onSubmit={async (event) => { event.preventDefault(); setRecoveryBusy(true); const result = await commands.resetPassword(application.accountId, recoveryPassword); setRecoveryBusy(false); if (!result.ok) { notify(result.error); return; } setRecoveryPassword(""); notify("Password reset. Share the new password securely with the applicant."); }}><label className={common.field}>New password<input type="password" minLength={12} maxLength={256} required value={recoveryPassword} onChange={event => setRecoveryPassword(event.target.value)} autoComplete="new-password" /></label><Button type="submit" disabled={recoveryBusy}>{recoveryBusy ? "Saving…" : "Reset password"}</Button></form></Panel>}
+      {tab === "overview" && isAdmin && <CorrectEmailPanel key={application.email} application={application} commands={commands} notify={notify}/>}
       {tab === "overview" && isAdmin && <EraseApplicantPanel application={application} commands={commands} notify={notify}/>}
 
       {tab === "application" && (

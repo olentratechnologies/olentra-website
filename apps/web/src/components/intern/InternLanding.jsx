@@ -47,6 +47,7 @@ import { REVIEW_DAYS, deadlineTime, formatDay, resultsBy } from "@/lib/intern/ap
 import { Feature, useSiteFeatures } from "@olentra/site-features/react";
 import { DRAFT_FIELDS, clearApplyDraft, readApplyDraft, writeApplyDraft } from "@/lib/intern/apply-draft.mjs";
 import { INTERNSHIP_OPPORTUNITIES } from "@/lib/intern/opportunities.mjs";
+import { suggestEmailFix } from "@/lib/intern/email-typos.mjs";
 
 const MAX_RESUME_BYTES = 5 * 1024 * 1024;
 
@@ -202,6 +203,10 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
   const uploadedResume = useRef(null);
   const resumeGrant = useRef(null);
   const nameInput = useRef(null);
+  const emailInput = useRef(null);
+  // "Did you mean gmail.com?" for a mistyped provider; the address the applicant chose to keep anyway.
+  const [emailSuggestion, setEmailSuggestion] = useState("");
+  const emailKept = useRef("");
   // Unfinished applications are kept in this browser only (never sent until
   // submitted), restored on the next visit and cleared after applying.
   const formRef = useRef(null);
@@ -327,6 +332,8 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
     setLinkedInError("");
     setGithubError("");
     setVideoError("");
+    setEmailSuggestion("");
+    emailKept.current = "";
     setSubmitError("");
     setAlreadyAppliedEmail("");
     setShowValidation(false);
@@ -355,6 +362,15 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
     if (name && !name.value.trim()) {
       name.setCustomValidity("Please enter your full name.");
       name.reportValidity();
+      return;
+    }
+    const emailField = emailInput.current;
+    const emailFix = emailField && !emailField.readOnly ? suggestEmailFix(emailField.value) : "";
+    if (emailFix && emailKept.current !== emailField.value.trim().toLowerCase()) {
+      // Ask once: a second submit with the same address goes ahead.
+      emailKept.current = emailField.value.trim().toLowerCase();
+      setEmailSuggestion(emailFix);
+      emailField.focus();
       return;
     }
     if (linkedInInput.current && !validateLinkedIn(linkedInInput.current)) {
@@ -807,6 +823,7 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
                     <label htmlFor="intern-email">
                       Email address <span>*</span>
                       <input
+                        ref={emailInput}
                         id="intern-email"
                         name="email"
                         type="email"
@@ -816,9 +833,29 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
                         maxLength={254}
                         defaultValue={inviteValid ? invite.email : undefined}
                         readOnly={inviteValid}
-                        aria-describedby={inviteValid ? "intern-email-invite" : undefined}
+                        aria-describedby={inviteValid ? "intern-email-invite" : emailSuggestion ? "intern-email-suggestion" : undefined}
+                        onInput={() => { if (emailSuggestion) setEmailSuggestion(""); }}
+                        onBlur={(event) => { if (!inviteValid) setEmailSuggestion(suggestEmailFix(event.currentTarget.value)); }}
                       />
                       {inviteValid && <span id="intern-email-invite" className={styles.inviteEmailHint}>Your invitation is linked to this email address.</span>}
+                      {!inviteValid && emailSuggestion && (
+                        <span id="intern-email-suggestion" className={styles.emailSuggestion} role="status">
+                          Did you mean <strong>{emailSuggestion}</strong>?{" "}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const field = emailInput.current;
+                              if (!field) return;
+                              field.value = emailSuggestion;
+                              setEmailSuggestion("");
+                              // Keeps the saved draft in step with the corrected address.
+                              field.dispatchEvent(new Event("input", { bubbles: true }));
+                            }}
+                          >
+                            Use it
+                          </button>
+                        </span>
+                      )}
                     </label>
                     {!soleAvailableProgram ? availableRoles.length <= ROLE_PICKER_CARDS ? (
                       <fieldset className={`${styles.scheduleField} ${styles.roleField}`}>

@@ -1355,6 +1355,9 @@
 .inviteStatusActions a, .inviteStatusActions button { margin-top: 0; cursor: pointer; }
 .inviteNotice strong { color: var(--ink); font-weight: 650; overflow-wrap: anywhere; }
 .inviteEmailHint { display: block; margin-top: 6px; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1.5; }
+.emailSuggestion { display: block; margin-top: 6px; color: #8a4b00; font-size: 12px; font-weight: 400; line-height: 1.5; }
+.emailSuggestion strong { font-weight: 600; word-break: break-all; }
+.emailSuggestion button { margin-left: 4px; padding: 0; border: 0; background: none; color: var(--accent, #2563eb); font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
 .formFields input[readonly] { background: #eef4ff; color: #304266; cursor: default; }
 @media (max-width: 640px) {
   .inviteStatus { padding-top: 96px; min-height: 0; }
