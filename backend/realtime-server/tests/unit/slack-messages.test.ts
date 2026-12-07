@@ -112,6 +112,28 @@ test("a farewell goes once when someone stops interning, and again if they come 
   expect(env.store.collection("staff_audit").rows.filter(row => row.action === "slack.farewellSent")).toHaveLength(2);
 });
 
+test("a farewell that fails is tried again in the next runs, up to the limit", async () => {
+  const env = setup();
+  await env.run("slack.messages.saveSettings", { farewell: { enabled: true, text: "Thanks {firstName}!" } });
+  await env.access.reconcile({ force: true });
+  env.store.collection("interns").rows.find(row => row.applicationId === "ishan")!.status = "Completed";
+  env.failures.set("U0ISHAN", ["ratelimited"]);
+  await env.access.reconcile({ force: true });
+  expect(env.sent).toEqual([]);
+  expect(env.app("ishan").slackAccount).toMatchObject({ farewellAttempts: 1 });
+  await env.access.reconcile({ force: true });
+  expect(env.sent).toEqual([{ channel: "U0ISHAN", text: "Thanks Ishan!" }]);
+  expect(env.app("ishan").slackAccount.farewellOn).toBeInstanceOf(Date);
+  expect(env.app("ishan").slackAccount.farewellAttempts).toBeUndefined();
+  // Farah's keeps failing: tried SEND_ATTEMPTS times, then given up.
+  env.store.collection("interns").rows.find(row => row.applicationId === "farah")!.status = "Dropped";
+  env.failures.set("U0FARAH", Array(SEND_ATTEMPTS + 2).fill("ratelimited"));
+  for (let run = 0; run < SEND_ATTEMPTS + 2; run++) await env.access.reconcile({ force: true });
+  expect(env.failures.get("U0FARAH")).toHaveLength(2);
+  expect(env.app("farah").slackAccount).toMatchObject({ farewellAttempts: SEND_ATTEMPTS });
+  expect(env.sent).toHaveLength(1);
+});
+
 test("messages to chosen interns and channel posts are delivered with a status for each person", async () => {
   const env = setup();
   await env.access.reconcile({ force: true });

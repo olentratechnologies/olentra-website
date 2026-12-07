@@ -496,8 +496,8 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
     if (linkStatus === "expired") problems.push({ code: "invite_link_expired", message: `The Slack invite link stopped working after ${settings.expiresOn}. Create a new one in Slack (Invite people → Copy invite link) and paste it under Invite link; invite emails wait until then.` });
     if (linkStatus === "expiring") problems.push({ code: "invite_link_expiring", message: `The Slack invite link stops working after ${settings.expiresOn}. Create a new one in Slack and paste it under Invite link.` });
     const memberEmails = new Set(snapshot.members.filter(member => !member.deleted && member.email).map(member => member.email as string));
-    const invitedIds = new Set((await invites.find({}, { projection: { _id: 1 } }).limit(50_000).toArray()).map(row => row._id));
-    const notInvited = everyone.filter(person => person.eligible && !person.account && person.email && rowInScope(person.app, scope) && !memberEmails.has(person.email) && !invitedIds.has(person.app._id)).length;
+    const inviteBy = new Map((await invites.find({}, { projection: { _id: 1, linkVersion: 1 } }).limit(50_000).toArray()).map(row => [row._id, row]));
+    const notInvited = everyone.filter(person => person.eligible && !person.account && person.email && rowInScope(person.app, scope) && !memberEmails.has(person.email) && needsLink(inviteBy.get(person.app._id), settings)).length;
     return {
       enabled: Boolean(slack),
       workspace: workspace?.teamId ? { id: text(workspace.teamId), name: text(workspace.name), domain: text(workspace.url).replace(/^https?:\/\//, "").replace(/\.slack\.com\/?$/, "").replace(/\/$/, ""), url: text(workspace.url), checkedAt: iso(workspace.checkedAt) } : null,
@@ -618,6 +618,8 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
     return inviteView(await readSettings());
   }
 
+  /** Never sent the link, or sent one that has since been replaced (a link lasts 30 days, so the old one may no longer work). */
+  const needsLink = (invite: Document | undefined, settings: InviteSettings) => !invite || (Number(invite.linkVersion) || 0) < settings.linkVersion;
   const memberEmailsOf = (members: SlackMember[]) => new Set(members.filter(member => !member.deleted && member.email).map(member => member.email as string));
 
   async function queueInvite(person: Person, settings: InviteSettings, actor: { id: string; name: string }, auto: boolean) {
@@ -660,15 +662,16 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
 
   /**
    * With automatic invites on, each run emails the link once to interns who should be in Slack, aren't,
-   * and were never sent it (real accounts only; at most MAX_INVITES_PER_REQUEST a run).
+   * and were never sent the current link: a new link saved on the Setup tab goes once to everyone still
+   * waiting (real accounts only; at most MAX_INVITES_PER_REQUEST a run).
    */
   async function autoInvite() {
     if (!enqueue) return 0;
     const settings = await readSettings();
     if (!settings.autoInvite || !usable(linkState(settings))) return 0;
-    const [everyone, snapshot, inviteRows] = await Promise.all([people(), readMembers(), invites.find({}, { projection: { _id: 1 } }).limit(50_000).toArray()]);
-    const memberEmails = memberEmailsOf(snapshot.members), invited = new Set(inviteRows.map(row => row._id));
-    const due = everyone.filter(person => person.eligible && !person.account && person.email && person.app.test !== true && !memberEmails.has(person.email) && !invited.has(person.app._id));
+    const [everyone, snapshot, inviteRows] = await Promise.all([people(), readMembers(), invites.find({}, { projection: { _id: 1, linkVersion: 1 } }).limit(50_000).toArray()]);
+    const memberEmails = memberEmailsOf(snapshot.members), inviteBy = new Map(inviteRows.map(row => [row._id, row]));
+    const due = everyone.filter(person => person.eligible && !person.account && person.email && person.app.test !== true && !memberEmails.has(person.email) && needsLink(inviteBy.get(person.app._id), settings));
     for (const person of due.slice(0, MAX_INVITES_PER_REQUEST)) await queueInvite(person, settings, SYNC_ACTOR, true);
     return Math.min(due.length, MAX_INVITES_PER_REQUEST);
   }

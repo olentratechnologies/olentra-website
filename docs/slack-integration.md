@@ -87,7 +87,7 @@ Slack's Pro plan doesn't let an app invite people, so the portal emails them the
   - The email is the automated email "Slack invitation"; its wording can be changed under Settings → Automated emails. Its button is the invite link.
   - A second click within ten minutes is skipped.
   - Just before each email goes out, the portal checks again: it's dropped if the intern has joined Slack (or someone with their email has), stopped interning, or the link has expired.
-- **Automatic invites** (off until switched on): every couple of minutes, the sync emails the link once to each intern who should be in Slack, isn't, and was never sent it. Test accounts are left out, and at most 50 go out per run. Setup shows how many would get it before you switch it on.
+- **Automatic invites** (off until switched on): every couple of minutes, the sync emails the link once to each intern who should be in Slack, isn't, and was never sent the current link. Saving a new link sends it once more to everyone still waiting, since the old one may have expired. Test accounts are left out, and at most 50 go out per run. Setup shows how many would get it before you switch it on.
 - **Statuses:** the Interns tab shows **Invite sent** (with the date, how many times, and whether it was automatic) until they join.
 - **The intern's portal:**
   - A **Join our Slack** card with the button, while they need it. It asks them to sign up with the email the portal knows.
@@ -107,6 +107,7 @@ Messages come from the Olentra Portal app and show up under its **Messages** tab
 **Farewell message** (off until switched on):
 - Sent once when someone stops interning while they're in Slack: Completed, Dropped, or withdrew.
 - The portal notices this as a change between two runs, so people who had already finished before it was switched on don't get one.
+- A failed send is retried in the next runs, three times at most.
 - Someone made Active again and finishing again gets another.
 
 **Messages from admins:**
@@ -206,11 +207,9 @@ By hand instead: edit `.env`, then run `sudo systemctl restart olentra-realtime`
 3. Under **Subscribe to bot events**, add:
    - `team_join`
    - `user_change`
-   - `member_joined_channel`
-   - `member_left_channel`
    - `subteam_members_changed`
 
-   Phase 1 acts on the first two; the rest are for later phases.
+   The portal acts on the first two. Channel joins and leaves aren't subscribed: the sync re-reads channel members every run, and `member_joined_channel` would make Slack add the `mpim:read` permission.
 4. **Save Changes**, and reinstall the app if Slack asks.
 
 ### 4. Slack workspace settings
@@ -286,4 +285,4 @@ Slack stays off locally unless the `SLACK_*` variables are set. The local `.env`
 - **Guests:** Slack guests are matched like members and show a guest badge. They can be added to channels, but Slack doesn't allow them in user groups.
 - **A rule's channel becomes unusable** (archived, deleted, or the app was removed from a private channel): the rule and **Setup** say so. Nobody is removed from it.
 - **Slack settings block the app:** additions or removals show Slack's reason with the setting to change ("Channel Management", "User Groups"), and are retried every run.
-- **The workspace drops to the free plan:** Slack empties every user group. **Setup** says user groups aren't available, rules can't use them, and channels keep working.
+- **The workspace drops to the free plan:** Slack empties every user group. **Setup** says user groups aren't available, rules can't use them, and channels keep working. The group parts of rules are skipped quietly (not listed as failed additions) until a paid plan brings groups back.

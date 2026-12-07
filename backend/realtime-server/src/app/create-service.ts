@@ -408,8 +408,9 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
     const stopAttendanceTick = domain.zoomEnabled ? runLeasedJob(jobLeases, "zoom-attendance", 60_000, () => domain.runAttendanceTick(), error => logger.error("Zoom attendance run failed", { error })) : async () => {};
     const stopAttendance = async () => { await Promise.all([stopRegistrations(), stopAttendanceTick()]); };
     const stopQuidloSync = domain.quidloEnabled ? runLeasedJob(jobLeases, "quidlo-sync", 10 * 60_000, () => domain.runQuidloSync(), error => logger.error("Quidlo sync failed", { error })) : async () => {};
-    // Slack: applies events Slack sent (new joiners, profile changes), re-reads the member list every
-    // ten minutes and links interns to their Slack accounts by email. It never invites anyone.
+    // Slack, every two minutes: applies events Slack sent (new joiners, profile changes), re-reads the
+    // member list every ten minutes, links interns to their Slack accounts by email, applies the access
+    // rules, delivers messages and (only when switched on) emails the invite link.
     if (!domain.slackEnabled) logger.warn("Slack is off: SLACK_ENABLED, SLACK_BOT_TOKEN and SLACK_SIGNING_SECRET are not all set");
     const stopSlackSync = domain.slackEnabled ? runLeasedJob(jobLeases, "slack-sync", 2 * 60_000, () => domain.runSlackSync(), error => logger.error("Slack sync failed", { error })) : async () => {};
     // AI resume review: off until GROQ_API_KEY is set; one resume at a time keeps within Groq's rate limits.

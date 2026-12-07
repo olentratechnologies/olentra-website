@@ -135,7 +135,7 @@ export default function SlackInviteLink({ invite }) {
       <SlackSwitchRow
         label="Email the link automatically"
         help={trimmed
-          ? "When this is on, every couple of minutes the portal emails the link to interns who should be in Slack and haven’t been sent it yet, once each. Test accounts never get it automatically."
+          ? "When this is on, every couple of minutes the portal emails the link to interns who should be in Slack and haven’t been sent this link yet, once each. Saving a new link sends it once more to everyone still waiting. Test accounts never get it automatically."
           : "Add an invite link first. When this is on, the portal emails the link to interns who should be in Slack, once each."}
         checked={autoOn}
         onChange={(next) => { setAuto(next); setError(""); }}
@@ -143,7 +143,7 @@ export default function SlackInviteLink({ invite }) {
       />
       <p className={styles.waitingLine}>
         {waiting > 0
-          ? <><b>{slackCount(waiting, "intern")}</b> would get it now. They should be in Slack and haven’t been sent it yet.</>
+          ? <><b>{slackCount(waiting, "intern")}</b> would get it now. They should be in Slack and haven’t been sent this link yet.</>
           : "Every intern who should be in Slack has joined or been sent the invite."}
       </p>
       {invite.emailEnabled === false && (

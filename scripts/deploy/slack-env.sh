@@ -6,8 +6,12 @@
 #
 #   SLACK_TEAM_ID=T0123ABCD scripts/deploy/slack-env.sh        # production
 #   SLACK_ENV_HOST=ubuntu@other-host scripts/deploy/slack-env.sh
+#   SLACK_ENV_KEY=~/path/to/key scripts/deploy/slack-env.sh  # SSH key (default: ~/Documents/Ampere-private.key when it exists)
 set -euo pipefail
 host="${SLACK_ENV_HOST:-ubuntu@129.159.20.255}"
+key="${SLACK_ENV_KEY:-$HOME/Documents/Ampere-private.key}"
+ssh_opts=()
+[[ -f "$key" ]] && ssh_opts=(-i "$key")
 team="${SLACK_TEAM_ID:-}"
 
 read -rsp "Slack bot token (OAuth & Permissions → Bot User OAuth Token, starts with xoxb-): " token; echo
@@ -17,7 +21,7 @@ read -rsp "Slack signing secret (Basic Information → App Credentials → Signi
 [[ -z "$team" || "$team" =~ ^[TE][A-Z0-9]{2,}$ ]] || { echo "SLACK_TEAM_ID should look like T0123ABCD. Nothing was changed." >&2; exit 1; }
 
 echo "Saving the Slack settings on $host and restarting the realtime server…"
-ssh "$host" bash -s <<REMOTE
+ssh ${ssh_opts[@]+"${ssh_opts[@]}"} "$host" bash -s <<REMOTE
 set -euo pipefail
 env_file=\$HOME/olentra-website/backend/realtime-server/.env
 cp -p "\$env_file" "\$env_file.bak-\$(date +%Y%m%d%H%M%S)"

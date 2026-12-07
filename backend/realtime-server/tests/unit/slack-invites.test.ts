@@ -120,6 +120,28 @@ test("automatic invites email each real intern once, and only while switched on"
   expect(queued.map(payload => payload.applicationId)).toContain("new");
 });
 
+test("a new invite link goes once more to interns still waiting, never to anyone who already has it", async () => {
+  const { access, save, queued, send, tick } = setup();
+  await save({ inviteLink: LINK, expiresOn: "2027-01-02" });
+  await send(["ishan"]);
+  await save({ inviteLink: LINK, expiresOn: "2027-01-02", autoInvite: true });
+  await access.reconcile({ force: true });
+  // Ishan already has this link: only Rahul gets it.
+  expect(queued.map(payload => payload.applicationId)).toEqual(["ishan", "rahul"]);
+  // Saving the same link again changes nothing.
+  await save({ inviteLink: LINK, expiresOn: "2027-01-05", autoInvite: true });
+  await access.reconcile({ force: true });
+  expect(queued).toHaveLength(2);
+  // A month later the link is replaced: both are still waiting, so both get the new one, once.
+  tick(25 * 86_400_000);
+  await save({ inviteLink: `${LINK}x`, expiresOn: "2027-01-30", autoInvite: true });
+  expect((await access.execute("slack.overview", {}, admin)).invite.notInvited).toBe(2);
+  await access.reconcile({ force: true });
+  await access.reconcile({ force: true });
+  expect(queued.map(payload => payload.applicationId)).toEqual(["ishan", "rahul", "ishan", "rahul"]);
+  expect((await access.execute("slack.overview", {}, admin)).invite.notInvited).toBe(0);
+});
+
 test("interns see their own Slack status: the invite link while they need it, their channels once in", async () => {
   const { access, save, store } = setup();
   await access.reconcile({ force: true });

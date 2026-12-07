@@ -239,28 +239,34 @@ export function createSlackMessages({ collection, now, logger, people, record, n
     const current = new Set(everyone.filter(person => person.eligible && active(person)).map(person => person.account!.id));
     const previous = settings.eligibleUsers === null ? null : new Set(settings.eligibleUsers);
     let sent = 0;
+    // Farewells still owed (it failed, or this run's sending budget ran out): kept on the list so the next run tries again.
+    const owed = new Set<string>();
     if (previous) {
       // Interning again (a Dropped intern made Active): the next ending gets a farewell again.
-      for (const slackUserId of current) if (!previous.has(slackUserId)) await applications.updateMany({ "slackAccount.id": slackUserId, "slackAccount.farewellOn": { $exists: true } }, { $unset: { "slackAccount.farewellOn": "" } });
+      for (const slackUserId of current) if (!previous.has(slackUserId)) await applications.updateMany({ "slackAccount.id": slackUserId, $or: [{ "slackAccount.farewellOn": { $exists: true } }, { "slackAccount.farewellAttempts": { $exists: true } }] }, { $unset: { "slackAccount.farewellOn": "", "slackAccount.farewellAttempts": "", "slackAccount.farewellError": "" } });
       if (settings.farewell.enabled && settings.farewell.since) {
         for (const slackUserId of previous) {
           if (current.has(slackUserId)) continue;
           const person = everyone.find(entry => entry.account?.id === slackUserId && active(entry));
           const account = person?.app.slackAccount as Row | undefined;
-          if (!person || !account || account.farewellOn || !canSend()) continue;
+          if (!person || !account || account.farewellOn || (Number(account.farewellAttempts) || 0) >= SEND_ATTEMPTS) continue;
+          if (!canSend()) { owed.add(slackUserId); continue; }
           const at = new Date(now());
           try {
             await client.postMessage(slackUserId, fillMessage(settings.farewell.text, { name: text(person.app.name), channels: [] }));
-            await applications.updateMany({ "slackAccount.id": slackUserId }, { $set: { "slackAccount.farewellOn": at } });
+            await applications.updateMany({ "slackAccount.id": slackUserId }, { $set: { "slackAccount.farewellOn": at }, $unset: { "slackAccount.farewellAttempts": "", "slackAccount.farewellError": "" } });
             await record(SYNC_ACTOR, "slack.farewellSent", person.app._id, { name: text(person.app.name), slackUserId });
             sent++;
           } catch (error) {
+            const attempts = (Number(account.farewellAttempts) || 0) + 1;
+            await applications.updateMany({ "slackAccount.id": slackUserId }, { $set: { "slackAccount.farewellAttempts": attempts, "slackAccount.farewellError": message(error) } });
+            if (attempts < SEND_ATTEMPTS && !(error instanceof SlackError && PERMANENT.has(error.code))) owed.add(slackUserId);
             logger.warn("Slack farewell message failed", { applicationId: person.app._id, error: message(error) });
           }
         }
       }
     }
-    const next = [...current].sort();
+    const next = [...new Set([...current, ...owed])].sort();
     if (!previous || next.length !== previous.size || next.some(slackUserId => !previous.has(slackUserId))) await state.updateOne({ _id: "messages" }, { $set: { eligibleUsers: next } }, { upsert: true });
     return sent;
   }

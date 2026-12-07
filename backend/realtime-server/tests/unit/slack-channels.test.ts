@@ -18,10 +18,11 @@ function fakeWorkspace({ members, channels, groups = [] as FakeGroup[], groupsAv
   const groupState = new Map(groups.map(group => [group.id, { ...group, users: new Set(group.users || []) }]));
   const calls = { join: [] as string[], invite: [] as string[], kick: [] as string[], setGroup: [] as string[] };
   const fail = { invite: new Map<string, string>(), kick: "" };
+  const plan = { groupsAvailable };
   const client = {
     authTest: async () => ({ teamId: "T1", team: "Olentra", url: "https://olentra.slack.com/", botUserId: "UBOT", botName: "olentra_portal", botId: "B1", scopes: [...SLACK_SCOPES] }),
     listMembers: async () => members.map(member => slackMember(member)!),
-    userGroupsAvailable: async () => groupsAvailable,
+    userGroupsAvailable: async () => plan.groupsAvailable,
     listChannels: async () => [...channelState.values()].map(channel => ({ id: channel.id, name: channel.name, isPrivate: channel.isPrivate === true, isArchived: false, isGeneral: channel.isGeneral === true, botIsMember: channel.botIsMember, memberCount: channel.members.size })),
     channelMembers: async (channelId: string) => [...channelState.get(channelId)!.members],
     joinChannel: async (channelId: string) => { calls.join.push(channelId); channelState.get(channelId)!.botIsMember = true; },
@@ -37,7 +38,7 @@ function fakeWorkspace({ members, channels, groups = [] as FakeGroup[], groupsAv
       channelState.get(channelId)!.members.delete(userId);
     },
     listUserGroups: async () => {
-      if (!groupsAvailable) throw new SlackError("Listing Slack user groups failed (paid_teams_only).", "paid_teams_only", 200);
+      if (!plan.groupsAvailable) throw new SlackError("Listing Slack user groups failed (paid_teams_only).", "paid_teams_only", 200);
       return [...groupState.values()].map(group => ({ id: group.id, handle: group.handle, name: group.handle, description: "", userIds: [...group.users], disabled: false }));
     },
     userGroupMembers: async (groupId: string) => [...groupState.get(groupId)!.users],
@@ -54,7 +55,7 @@ function fakeWorkspace({ members, channels, groups = [] as FakeGroup[], groupsAv
       return { id: group.id, handle, name, description: "", userIds: [], disabled: false };
     },
   } as unknown as SlackClient;
-  return { client, calls, fail, channel: (id: string) => channelState.get(id)!, group: (id: string) => groupState.get(id)! };
+  return { client, calls, fail, plan, channel: (id: string) => channelState.get(id)!, group: (id: string) => groupState.get(id)! };
 }
 
 /**
@@ -288,6 +289,25 @@ test("without user groups on the plan, rules can't use them and the plan is repo
   expect(targets).toMatchObject({ userGroupsAvailable: false, userGroups: [] });
   await expect(env.saveRule({ name: "Groups", userGroupIds: ["S0ENG"] })).rejects.toMatchObject({ code: "INVALID_REQUEST" });
   expect((await env.access.execute("slack.overview", {}, admin)).problems.map((problem: any) => problem.code)).toContain("user_groups_unavailable");
+});
+
+test("when the plan loses user groups, the group parts of rules are skipped, not reported as failures per intern", async () => {
+  const env = setup();
+  await withRules(env);
+  expect(env.grant("usergroup:S0ENG#U0FARAH")).toBe("added");
+  // A new engineer joins after the workspace dropped to the Free plan.
+  env.workspace.plan.groupsAvailable = false;
+  env.store.seed("applications", [{ _id: "neha", name: "Neha New", email: "neha@intern.test", programId: "software-engineer", schedule: "full_time", status: "Joined", batch: "Batch 1" }]);
+  env.store.seed("offers", [{ _id: "o-neha", applicationId: "neha", status: "Accepted" }]);
+  const result = await env.sync();
+  expect(result.access.errors).toBe(0);
+  expect(env.store.collection("slack_grants").rows.filter(row => row.status === "error")).toEqual([]);
+  const overview = await env.access.execute("slack.overview", {}, admin);
+  expect(overview.problems.map((problem: any) => problem.code)).toEqual(expect.arrayContaining(["user_groups_unavailable", "rule_targets"]));
+  expect(overview.problems.map((problem: any) => problem.code)).not.toContain("access_errors");
+  // The Interns tab counts channels only.
+  const farah = (await env.access.execute("slack.list", { pageSize: 100 }, admin)).items.find((item: any) => item.applicationId === "farah");
+  expect(farah.access).toMatchObject({ wanted: 2, problems: 0 });
 });
 
 test("someone added to a user group in Slack after the saved copy is never treated as the portal's", async () => {

@@ -322,6 +322,11 @@ export function createSlackChannels({ collection, slack, now, logger, people, re
     const ordered = [...desired].sort(([a], [b]) => Number(grantBy.get(a)?.status === "error") - Number(grantBy.get(b)?.status === "error"));
     for (const [key, want] of ordered) {
       const tkey = targetKey(want.kind, want.targetId), inTarget = actual.get(tkey), grant = grantBy.get(key);
+      // No user groups on this plan (the Free plan): Setup says so once, rather than a failure per intern and group.
+      if (want.kind === "usergroup" && !targets.groupsAvailable) {
+        if (grant?.status === "error" || grant?.status === "pending") await grants.deleteOne({ _id: key });
+        continue;
+      }
       if (!inTarget) {
         if (grant?.status !== "added" && grant?.status !== "preexisting" && grant?.status !== "left") { await setGrant(key, { status: "error", lastError: unreachable.get(tkey) || "Slack couldn't be reached." }); result.errors++; }
         continue;
@@ -450,13 +455,15 @@ export function createSlackChannels({ collection, slack, now, logger, people, re
 
   /** Per application: how many channels and groups they should be in, are in, and couldn't be added to. */
   async function summaries(everyone: SlackPerson[]) {
-    const [ruleList, overridesBy, grantRows] = await Promise.all([readRules(), overridesByApplication(), grants.find({ status: { $ne: "removed" } }).limit(200_000).toArray()]);
+    const [ruleList, overridesBy, grantRows, groupRow] = await Promise.all([readRules(), overridesByApplication(), grants.find({ status: { $ne: "removed" } }).limit(200_000).toArray(), state.findOne({ _id: "usergroups" })]);
     const grantBy = new Map(grantRows.map(row => [row._id, row as unknown as Grant]));
+    // Without user groups on the plan, only channels count.
+    const groupsAvailable = groupRow?.available !== false;
     const out = new Map<string, { wanted: number; done: number; waiting: number; problems: number }>();
     for (const [slackUserId, apps] of byAccount(everyone)) {
-      const { wanted } = wantedForAccount(apps, ruleList, overridesBy);
-      const summary = { wanted: wanted.size, done: 0, waiting: 0, problems: 0 };
-      for (const want of wanted.values()) {
+      const wants = [...wantedForAccount(apps, ruleList, overridesBy).wanted.values()].filter(want => groupsAvailable || want.kind !== "usergroup");
+      const summary = { wanted: wants.length, done: 0, waiting: 0, problems: 0 };
+      for (const want of wants) {
         const status = grantBy.get(grantKey(want.kind, want.targetId, slackUserId))?.status;
         if (status === "added" || status === "preexisting") summary.done++;
         else if (status === "error") summary.problems++;
