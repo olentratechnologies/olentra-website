@@ -579,7 +579,7 @@ export default function ApplicantWorkspace({ applicationId }) {
                       </form>
                     </section>
                   )}
-                  <CorrectEmailPanel key={application.email} application={application} commands={commands} notify={notify} />
+                  <CorrectEmailPanel application={application} commands={commands} notify={notify} />
                   <div className={styles.danger}><EraseApplicantPanel application={application} commands={commands} notify={notify} /></div>
                 </div>
               )}

@@ -39,7 +39,8 @@ export function createEmailLog({ collection }: { collection: (name: string) => C
     if (!applicationId) return null;
     application ||= await applications.findOne({ _id: applicationId as any }, { projection: { email: 1 } });
     if (!application) return null;
-    const to = String(p.to || application.email || "");
+    // Where the email really went (noted while sending), else where it was addressed.
+    const to = String(p.sentTo || p.to || application.email || "");
     let label: string;
     switch (row.type) {
       case "applicationConfirmation": label = "Application received"; break;

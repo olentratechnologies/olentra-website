@@ -28,10 +28,12 @@ export default function CorrectEmailPanel({ application, commands, notify }) {
   const next = email.trim().toLowerCase();
   const nextTypo = next ? suggestEmailFix(next) : "";
   const statusLabel = STATUS_EMAIL[application.status];
+  // Saving the current address again repairs offer copies an earlier correction missed (the server says if there are none).
+  const repair = next === current;
 
   async function correct(event) {
     event.preventDefault();
-    if (!next || next === current || busy) return;
+    if (!next || busy) return;
     setBusy(true);
     setError("");
     setNotes([]);
@@ -39,7 +41,7 @@ export default function CorrectEmailPanel({ application, commands, notify }) {
       const result = await commands.correctEmail(application.id, next, application.version, { confirmation, assignment, status: Boolean(statusLabel) && statusEmail });
       if (!result.ok) { setError(typeof result.error === "string" ? result.error : result.error?.message || "Could not correct the email address."); return; }
       const { corrected, resent = [], assignment: assignmentProblem, offerNote } = result.data || {};
-      notify(`Email corrected to ${next}${corrected > 1 ? ` on ${corrected} applications` : ""}.${resent.length ? ` ${resent.length} email${resent.length === 1 ? "" : "s"} queued.` : ""}`);
+      notify(`${repair ? "Offer records now use" : "Email corrected to"} ${next}${corrected > 1 ? ` on ${corrected} applications` : ""}.${resent.length ? ` ${resent.length} email${resent.length === 1 ? "" : "s"} queued.` : ""}`);
       setEmail("");
       setNotes([assignment && assignmentProblem ? `Assignment not re-sent: ${assignmentProblem}` : "", offerNote || ""].filter(Boolean));
     } catch {
@@ -62,7 +64,7 @@ export default function CorrectEmailPanel({ application, commands, notify }) {
       </fieldset>
       {error && <p className={styles.panelError} role="alert">{error}</p>}
       {notes.map(note => <p key={note} className={styles.panelNote} role="status">{note}</p>)}
-      <Button type="submit" disabled={!next || next === current || busy}>{busy ? "Saving…" : "Correct email"}</Button>
+      <Button type="submit" disabled={!next || busy}>{busy ? "Saving…" : "Correct email"}</Button>
     </form>
   </Panel>;
 }

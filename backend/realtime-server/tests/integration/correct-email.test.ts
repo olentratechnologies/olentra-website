@@ -44,6 +44,8 @@ test("an admin corrects a mistyped address everywhere and re-sends what bounced"
   const { applicationId, email, accountId } = await applicant("Selected", { account: true });
   const other = await applicant("Applied", { programId: "seo", email });
   await domain.collection("outbox").insertOne({ _id: `MAIL-${randomUUID()}`, type: "notice", payload: { to: email }, status: "pending", attempts: 0, nextAttemptAt: new Date(), createdAt: new Date() } as any);
+  await domain.collection("offers").insertOne({ _id: `OFR-${randomUUID()}`, applicationId, status: "Accepted", email, pendingRevision: { version: 2, email } } as any);
+  await domain.collection("offer_versions").insertOne({ _id: `${applicationId}:1`, applicationId, version: 1, email } as any);
   const result = await domain.execute("application.correctEmail", { applicationId, email: fixed(email).toUpperCase(), expectedVersion: 1, resend: { confirmation: true, status: true } }, admin, key()) as any;
   expect(result).toMatchObject({ corrected: 2, resent: ["confirmation", "status"], assignment: null, offerNote: null });
   expect(result.application.email).toBe(fixed(email));
@@ -54,6 +56,9 @@ test("an admin corrects a mistyped address everywhere and re-sends what bounced"
   }
   expect((await domain.collection("accounts").findOne({ _id: accountId }))?.email).toBe(fixed(email));
   expect(await domain.collection("sessions").countDocuments({ userId: accountId })).toBe(0);
+  // Offer and "selected" emails go to the offer's own copy of the address.
+  expect(await domain.collection("offers").findOne({ applicationId })).toMatchObject({ email: fixed(email), pendingRevision: { email: fixed(email) } });
+  expect((await domain.collection("offer_versions").findOne({ applicationId }))?.email).toBe(fixed(email));
   expect(await domain.collection("outbox").countDocuments({ "payload.to": email })).toBe(0);
   expect(await domain.collection("outbox").countDocuments({ type: "applicationConfirmation", "payload.to": fixed(email), "payload.applicationId": applicationId })).toBe(1);
   expect(await domain.collection("outbox").countDocuments({ type: "applicantStatus", "payload.applicationId": applicationId, "payload.status": "selected" })).toBe(1);
@@ -82,4 +87,33 @@ test("an expired offer is pointed to Offers, and a missing assignment is reporte
   const result = await domain.execute("application.correctEmail", { applicationId, email: fixed(email), expectedVersion: 1, resend: { assignment: true } }, admin, key()) as any;
   expect(result.offerNote).toContain("Extend it from Offers");
   expect(result.assignment).toBe("They have no assignment to send.");
+});
+
+test("saving the current address again repairs offer copies a correction missed", async () => {
+  const good = `fixed-${randomUUID()}@gmail.com`;
+  const { applicationId } = await applicant("Selected", { email: good });
+  const run = () => domain.execute("application.correctEmail", { applicationId, email: good, expectedVersion: 1 }, admin, key());
+  await domain.collection("offers").insertOne({ _id: `OFR-${randomUUID()}`, applicationId, status: "Sent", email: good.replace(".com", ".con") } as any);
+  const result = await run() as any;
+  expect(result.corrected).toBe(1);
+  expect((await domain.collection("offers").findOne({ applicationId }))?.email).toBe(good);
+  expect((await domain.collection("applications").findOne({ _id: applicationId }))?.history).toHaveLength(0);
+  // Nothing left to repair: it's an ordinary "same address" mistake again.
+  await expect(domain.execute("application.correctEmail", { applicationId, email: good, expectedVersion: 2 }, admin, key())).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+});
+
+test("the email log records where an email really went, not the application's current address", async () => {
+  const sent: string[] = [];
+  domain.setHooks({ async sendApplicantStatus(notice: { to: string }) { sent.push(notice.to); }, async sendApplicationConfirmation(to: string) { sent.push(to); } } as any);
+  const good = `logged-${randomUUID()}@gmail.com`, stale = good.replace(".com", ".con");
+  const { applicationId } = await applicant("Selected", { email: good });
+  // An offer that still holds an old address: the "selected" email goes to that copy.
+  await domain.collection("offers").insertOne({ _id: `OFR-${randomUUID()}`, applicationId, status: "Sent", email: stale } as any);
+  await domain.collection("outbox").insertOne({ _id: `MAIL-${randomUUID()}`, type: "applicantStatus", payload: { applicationId, status: "selected" }, status: "pending", attempts: 0, nextAttemptAt: new Date(0), leaseUntil: null, createdAt: new Date() } as any);
+  await domain.collection("outbox").insertOne({ _id: `MAIL-${randomUUID()}`, type: "applicationConfirmation", payload: { applicationId, to: good, name: "Typo Person", programName: "Software Engineer Intern" }, status: "pending", attempts: 0, nextAttemptAt: new Date(0), leaseUntil: null, createdAt: new Date() } as any);
+  for (let i = 0; i < 5 && sent.length < 2; i++) await domain.processOutbox(50);
+  expect(sent).toContain(stale);
+  const log = await domain.collection("email_log").find({ applicationId }).toArray();
+  expect(log.find(row => row.label === "Selected")?.to).toBe(stale);
+  expect(log.find(row => row.label === "Application received")?.to).toBe(good);
 });

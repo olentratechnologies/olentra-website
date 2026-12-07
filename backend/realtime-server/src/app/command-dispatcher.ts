@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { parseDuration, durationLabel, legacyDuration } from "../modules/programs/schedule.mjs";
 import { isCurrentInterviewEmail } from "../modules/interviews/email-delivery";
 import { createCommunications } from "../modules/communications/communications.service";
@@ -27,6 +28,38 @@ import { digest, emailValue as emailOf, id, stringValue as str, token } from "..
 import { applicantEmailProblem } from "../shared/email-domain";
 import { emailDomainCheckEnabled } from "../config/env";
 
+
+/**
+ * The address an outbox email was actually handed to. Some emails go to a copy of the
+ * address (an offer's), so the email log records this rather than the application's
+ * current address.
+ */
+const deliveryRecipient = new AsyncLocalStorage<{ to: string }>();
+const recipientOf = (first: unknown) => {
+  const to = typeof first === "string" ? first : first && typeof first === "object" ? (first as { to?: unknown }).to : "";
+  return typeof to === "string" && to.includes("@") ? to.trim().toLowerCase() : "";
+};
+/** Wraps the email hooks so each call notes its recipient for the outbox row being sent. */
+function recordingRecipients<T>(hooks: T): T {
+  if (!hooks || typeof hooks !== "object") return hooks;
+  return new Proxy(hooks as object, {
+    get(target, prop, receiver) {
+      const value = Reflect.get(target, prop, receiver);
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]) => {
+        const store = deliveryRecipient.getStore(), to = recipientOf(args[0]);
+        if (store && to) store.to = to;
+        return value.apply(target, args);
+      };
+    },
+  }) as T;
+}
+/** Sends one outbox row and leaves the real recipient on it (as payload.sentTo) for the email log. */
+async function withRecipient<T>(row: { payload: Record<string, string> }, send: () => Promise<T>): Promise<T> {
+  const store = { to: "" };
+  try { return await deliveryRecipient.run(store, send); }
+  finally { if (store.to) row.payload = { ...row.payload, sentTo: store.to }; }
+}
 export { DomainError } from "../shared/errors";
 export type { InternshipHooks, Principal } from "../shared/principal";
 export { connectInternDatabase } from "../infrastructure/database/client";
@@ -92,8 +125,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   /** Slack client; read from SLACK_* when omitted. `null` turns the Slack integration off. */
   slack?: SlackClient | null;
 }) {
-  let activeHooks = hooks;
-  const setHooks = (h: InternshipHooks) => { activeHooks = h; };
+  let activeHooks = recordingRecipients(hooks);
+  const setHooks = (h: InternshipHooks) => { activeHooks = recordingRecipients(h); };
   const collection = (name: string) => db.collection<Row>(prefix + name);
   const users = collection("accounts"), credentials = collection("test_credentials"), applications = collection("applications"), programs = collection("programs"), files = collection("files"), commands = collection("commands");
   const settings = collection("settings"), events = collection("events");
@@ -845,20 +878,27 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         if (!application) throw new DomainError("NOT_FOUND", "Application not found.");
         if (Number(application.version) !== expectedVersion) throw new DomainError("CONFLICT", "The application changed. Refresh and try again.");
         const oldEmail = emailOf(application.email);
-        if (oldEmail === newEmail) throw new DomainError("INVALID_REQUEST", "That is already their email address.");
         // The same person's applications to other roles share the address, so they're corrected together.
         const targets = await applications.find({ email: oldEmail }, { session, projection: { _id: 1, programId: 1, program: 1, status: 1, test: 1 } }).toArray();
         const ids = targets.map(row => String(row._id));
+        // Offers keep their own copy of the address, and offer and "selected" emails go to it.
+        const offerCopy = { applicationId: { $in: ids }, email: { $ne: newEmail } };
+        // Saving the address the application already has only repairs copies a correction missed.
+        const repairOnly = oldEmail === newEmail;
+        if (repairOnly && !(await collection("offers").countDocuments(offerCopy, { session }) + await collection("offer_versions").countDocuments(offerCopy, { session }))) throw new DomainError("INVALID_REQUEST", "That is already their email address.");
         // Slack, GitHub, Zoom and Quidlo were set up with the old address once someone joined.
         if (targets.some(row => row.status === "Joined") || await collection("interns").findOne({ applicationId: { $in: ids } }, { session, projection: { _id: 1 } })) throw new DomainError("CONFLICT", "This person has joined the internship, and their Slack, GitHub and Zoom invitations used the old address. Correcting it here isn't supported yet.");
         if (await users.findOne({ email: newEmail, role: "company" }, { session, projection: { _id: 1 } })) throw new DomainError("CONFLICT", "That address belongs to a staff account.");
-        const clash = await applications.findOne({ email: newEmail, programId: { $in: targets.map(row => row.programId) } }, { session, projection: { program: 1 } });
+        const clash = await applications.findOne({ _id: { $nin: ids }, email: newEmail, programId: { $in: targets.map(row => row.programId) } }, { session, projection: { program: 1 } });
         if (clash) throw new DomainError("CONFLICT", `${newEmail} has already applied${clash.program ? ` for ${clash.program}` : ""}. Delete one of the two applications first.`);
         const holders = await users.find({ role: "intern", $or: [{ email: oldEmail }, { applicationId: { $in: ids } }, { applicationIds: { $in: ids } }] }, { session, projection: { _id: 1 } }).toArray();
         const holderIds = holders.map(row => row._id);
         if (await users.findOne({ email: newEmail, _id: { $nin: holderIds } }, { session, projection: { _id: 1 } })) throw new DomainError("CONFLICT", `Another account already uses ${newEmail}.`);
         const entry = (index: number) => ({ id: id("HST"), title: "Email address corrected", detail: `Changed from ${oldEmail} to ${newEmail} by ${actor!.name || "an admin"}.`, date: new Date(now.getTime() + index).toISOString() });
-        for (const [index, row] of targets.entries()) await applications.updateOne({ _id: row._id }, { $set: { email: newEmail }, $inc: { version: 1 }, $push: { history: entry(index) } } as any, { session });
+        if (!repairOnly) for (const [index, row] of targets.entries()) await applications.updateOne({ _id: row._id }, { $set: { email: newEmail }, $inc: { version: 1 }, $push: { history: entry(index) } } as any, { session });
+        else await applications.updateOne({ _id: applicationId }, { $inc: { version: 1 } }, { session });
+        for (const name of ["offers", "offer_versions"]) await collection(name).updateMany(offerCopy, { $set: { email: newEmail } }, { session });
+        await collection("offers").updateMany({ applicationId: { $in: ids }, "pendingRevision.email": { $exists: true, $ne: newEmail } }, { $set: { "pendingRevision.email": newEmail } }, { session });
         if (holderIds.length) {
           await users.updateMany({ _id: { $in: holderIds } }, { $set: { email: newEmail } }, { session });
           // Sign-ins made under the old address end.
@@ -867,8 +907,14 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         // Copies of the address: the public assignment and emails still waiting to go.
         await collection("applicant_assignments").updateMany({ applicationId: { $in: ids } }, { $set: { email: newEmail } }, { session });
         await collection("outbox").updateMany({ status: "pending", "payload.to": oldEmail }, { $set: { "payload.to": newEmail } }, { session });
+        for (const row of await collection("outbox").find({ status: "pending", "payload.applicationId": { $in: ids }, "payload.offerSnapshot": { $type: "string" } }, { session, projection: { payload: 1 } }).toArray()) {
+          try {
+            const pinned = JSON.parse(row.payload.offerSnapshot);
+            if (pinned && typeof pinned === "object" && pinned.email && pinned.email !== newEmail) await collection("outbox").updateOne({ _id: row._id }, { $set: { "payload.offerSnapshot": JSON.stringify({ ...pinned, email: newEmail }) } }, { session });
+          } catch { /* not a snapshot this code wrote */ }
+        }
         // The addresses stay in the application's own timeline (erased with it), not in the audit log.
-        await auditDecision(collection("staff_audit"), session, actor, "application.emailCorrected", applicationId, { applications: ids.length });
+        await auditDecision(collection("staff_audit"), session, actor, "application.emailCorrected", applicationId, { applications: ids.length, ...(repairOnly ? { repairedCopies: true } : {}) });
         const resent: string[] = [];
         if (resend.confirmation === true) {
           await outbox.enqueue("applicationConfirmation", { to: newEmail, name: str(application.name), programName: str(application.program), applicationId }, session);
@@ -1169,7 +1215,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   }
   /** Sends queued emails through the hooks; a hook that throws is retried later. */
   async function processOutbox(limit = 20) {
-    return outbox.process(async row => {
+    return outbox.process(row => withRecipient(row, async () => {
       const { to = "", name = "", programName = "", applicationId = "" } = row.payload;
       if (row.type === "applicationConfirmation") {
         if (!activeHooks?.sendApplicationConfirmation) throw new Error("No email sender is configured.");
@@ -1274,7 +1320,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       } else if (row.type === "applicantStatus") {
         return deliverApplicantStatus(String(row.payload.applicationId), row.payload.status as ApplicantStatusNotice["status"], row.payload.certificateNumber || undefined, row.payload.offerSnapshot, row.payload.force === "1", row.payload);
       } else throw new Error(`Unknown outbox type ${String(row.type)}`);
-    }, limit, (row, outcome, error) => emailLog.recordOutbox(row, outcome, error));
+    }), limit, (row, outcome, error) => emailLog.recordOutbox(row, outcome, error));
   }
   /**
    * The application to sign someone in with when only their email is known: the one furthest along
