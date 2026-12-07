@@ -4,7 +4,7 @@ export const founders = [
     id: "manideep",
     name: "Manideep Bethi",
     title: "Founder",
-    image: "/Founders Images/mani.jpg",
+    image: "/Founders Images/mani.png",
     mobileImage: null,
     alternateImage: null,
     imageAlt: "Portrait of Manideep Bethi",

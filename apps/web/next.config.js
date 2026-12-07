@@ -21,6 +21,12 @@ const nextConfig = {
         destination: '/about#founders',
         permanent: true,
       },
+      // Manideep's portrait moved from .jpg to .png; search engines still have the old address.
+      {
+        source: '/Founders%20Images/mani.jpg',
+        destination: '/Founders Images/mani.png',
+        permanent: true,
+      },
       // The company workspace is a separate app; keep old /dashboard links working.
       {
         source: '/dashboard/:path*',
