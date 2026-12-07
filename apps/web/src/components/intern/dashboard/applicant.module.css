@@ -1618,3 +1618,13 @@
   font-weight: 600;
   text-decoration: none;
 }
+
+/* An intern's resources on a project: as wide as the screen allows, so each person's repository access
+   (name, status, role, end date) sits on one line and the role comparison shows as a table. */
+.resourcesModal.resourcesModal {
+  width: min(1440px, calc(100vw - 48px));
+  max-width: none;
+}
+@media (max-width: 560px) {
+  .resourcesModal.resourcesModal { width: calc(100vw - 24px); }
+}

@@ -914,6 +914,7 @@ export default function ApplicantDetailPage({ applicationId }) {
         return (
           <Modal
             open={Boolean(project)}
+            className={styles.resourcesModal}
             onOpenChange={(open) => { if (!open) { setResourcesProjectId(null); void projectQuery.refresh(); } }}
             title={project ? `${project.name}: ${application.name.split(/\s+/)[0]}’s resources` : "Resources"}
             description={`The repositories and links ${application.name.split(/\s+/)[0]} can use on this project. Changes here affect only them; shared links are changed from the project page.`}
