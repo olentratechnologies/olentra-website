@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { BarChart3, CalendarCheck, CalendarDays, CalendarOff, CheckCircle2, CircleAlert, Fingerprint, Mail, Plus, RefreshCw, Settings2, Stethoscope, UserPlus } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { useInternQuery } from "../useInternQuery";
@@ -340,33 +340,50 @@ function ZoomEmailDialog({ series, intern, onClose, onSaved }) {
   );
 }
 
+// Mirrors JOIN_EVENTS in the backend's zoom-webhook.ts: the identity cards count these events only.
+const IDENTITY_JOIN_EVENTS = ["meeting.participant_joined", "meeting.participant_jbh_joined"];
+
 function IdentityCheck({ series }) {
   const query = useInternQuery("attendance.identity", { id: series.id });
   const data = query.data;
   const summary = data?.summary;
+  // The cards count joins only, so a match filter shows the joins behind that card's number.
+  const [match, setMatch] = useState("all");
+  const listRef = useRef(null);
+  const rows = (data?.items || []).filter((item) => match === "all" || (IDENTITY_JOIN_EVENTS.includes(item.event) && (
+    match === "none" ? !item.match : item.match?.by === (match === "registrant" ? "registrant ID" : "registered email"))));
+  const card = (value) => ({ active: match === value, onSelect: () => setMatch(match === value ? "all" : value) });
   return (
     <>
       <p className={styles.notice}>
         <Fingerprint size={16} /> Run a test meeting with at least three interns joining through their <strong>personal links</strong> from different devices (desktop and phone), each leaving and rejoining once. Every join should match an intern <strong>by registrant ID</strong>. Unmatched joins are kept, never dropped.
       </p>
-      <StatCards items={[
-        { id: "joins", label: "Joins received", value: summary ? summary.joins : "—", icon: "users", tone: "blue" },
-        { id: "registrant", label: "Matched by registrant ID", value: summary ? summary.byRegistrant : "—", icon: "check", tone: "green" },
-        { id: "email", label: "Matched by email only", value: summary ? summary.byEmail : "—", icon: "star", tone: "purple" },
-        { id: "unmatched", label: "Not matched", value: summary ? summary.unmatched : "—", icon: "clock", tone: "orange" },
+      <StatCards scrollTo={listRef} items={[
+        { id: "joins", label: "Joins received", value: summary ? summary.joins : "—", icon: "users", tone: "blue", active: match === "all", onSelect: () => setMatch("all") },
+        { id: "registrant", label: "Matched by registrant ID", value: summary ? summary.byRegistrant : "—", icon: "check", tone: "green", ...card("registrant") },
+        { id: "email", label: "Matched by email only", value: summary ? summary.byEmail : "—", icon: "star", tone: "purple", ...card("email") },
+        { id: "unmatched", label: "Not matched", value: summary ? summary.unmatched : "—", icon: "clock", tone: "orange", ...card("none") },
       ]} />
-      <Panel aria-busy={query.loading || query.refreshing}>
+      <Panel ref={listRef} aria-busy={query.loading || query.refreshing}>
         <div className={common.toolbar}>
           <p className={styles.muted}>{summary ? `${summary.withRegistrantId} of ${summary.joins} joins carried a registrant ID; ${summary.withEmail} carried an email.` : ""}</p>
-          <Button variant="ghost" onClick={() => void query.refresh()}><RefreshCw size={14} /> Refresh</Button>
+          <div className={common.filters}>
+            <select aria-label="Match" className={offerStyles.select} value={match} onChange={(event) => setMatch(event.target.value)}>
+              <option value="all">All events</option>
+              <option value="registrant">Joins matched by registrant ID</option>
+              <option value="email">Joins matched by email only</option>
+              <option value="none">Joins not matched</option>
+            </select>
+            <Button variant="ghost" onClick={() => void query.refresh()}><RefreshCw size={14} /> Refresh</Button>
+          </div>
         </div>
         <QueryStatus query={query} label="participant events" />
-        {data && !data.items.length ? <EmptyState title="No participant events yet" description="Once the webhook is set up, joins and leaves for this meeting appear here within seconds." /> : (
+        {data && !data.items.length ? <EmptyState title="No participant events yet" description="Once the webhook is set up, joins and leaves for this meeting appear here within seconds." /> : data && !rows.length ? <EmptyState title="No joins to show" description="No join matches this filter." /> : (
           <div className={common.tableWrap}>
             <table className={common.table}>
               <thead><tr><th>Received</th><th>Event</th><th>Zoom name · email</th><th>What Zoom sent</th><th>Matched to</th></tr></thead>
               <tbody>
-                {(data?.items || []).map((item) => (
+                {rows.map((item) => (
                   <tr key={item.id}>
                     <td><span className={styles.cellStack}>{when(item.receivedAt)}<small>meeting {item.meetingUuid}</small></span></td>
                     <td>{item.event.replace("meeting.participant_", "").replaceAll("_", " ")}{item.leaveReason && <small className={styles.muted}>{item.leaveReason}</small>}</td>

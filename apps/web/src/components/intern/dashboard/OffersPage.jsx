@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowDownToLine, ArrowUpRight, BellRing, CalendarPlus, ClipboardList, ExternalLink, FileText, MailX } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
@@ -16,6 +16,8 @@ import { DELIVERY_HELP, DELIVERY_LABELS, DELIVERY_ORDER, DeliveryBadge } from ".
 import OnboardingApprovals from "./OnboardingApprovals";
 
 const STATUSES = ["Open", "Accepted", "Declined", "Expired", "Withdrawn", "Superseded"];
+/** The "Declined or expired" card's filter. */
+const CLOSED = ["Declined", "Expired"];
 const TYPE_LABELS = { formal: "Formal offer", instant: "Instant offer", direct: "Direct enrolment" };
 const SORTS = [
   { id: "newest", label: "Newest first" },
@@ -73,6 +75,7 @@ function OffersWorkspace({ view, chooseView }) {
   const { account } = useDashboard();
   const isAdmin = account?.role === "company" && account?.staffRole === "admin";
   const [status, setStatus] = useState("all");
+  const listRef = useRef(null);
   const [type, setType] = useState("all");
   const [sort, setSort] = useState("newest");
   const [currentOnly, setCurrentOnly] = useState(false);
@@ -82,7 +85,7 @@ function OffersWorkspace({ view, chooseView }) {
   const pageSize = 25;
   const [letter, setLetter] = useState(null); // { row, url }
 
-  const params = { ...scheduleParams(view), search: debounced, ...(status === "all" ? {} : { status }), ...(type === "all" ? {} : { type }), sort, currentOnly };
+  const params = { ...scheduleParams(view), search: debounced, ...(status === "all" ? {} : { status: status === "closed" ? CLOSED : status }), ...(type === "all" ? {} : { type }), sort, currentOnly };
   const query = useInternQuery("offer.list", { ...params, page, pageSize }, { enabled: isAdmin });
   const totals = useInternQuery("offer.list", { ...scheduleParams(view), pageSize: 1 }, { enabled: isAdmin });
   const listing = query.data;
@@ -103,6 +106,8 @@ function OffersWorkspace({ view, chooseView }) {
   const tabItems = [{ id: "all", label: "All", count: counts.all }, ...STATUSES.map((value) => ({ id: value, label: value, count: counts.statuses?.[value] || 0 }))];
   const rows = listing?.items || [];
   const totalAll = totals.data?.counts?.all;
+  // A card filters the list below; clicking the active one again shows every offer.
+  const card = (id) => ({ active: status === id, onSelect: () => setStatus(status === id || id === "all" ? "all" : id) });
 
   return (
     <div className={common.page}>
@@ -111,13 +116,13 @@ function OffersWorkspace({ view, chooseView }) {
         <OfferExport params={params} disabled={!listing?.total} />
       </PageHeader>
       <QueryStatus query={totals} label="offer totals" compact />
-      <StatCards items={[
-        { id: "total", label: "Offers generated", value: totalAll ?? "—", icon: "users", tone: "blue" },
-        { id: "open", label: "Waiting for a decision", value: totals.data ? overall.Open || 0 : "—", icon: "clock", tone: "purple" },
-        { id: "accepted", label: "Accepted", value: totals.data ? overall.Accepted || 0 : "—", icon: "check", tone: "green" },
-        { id: "closed", label: "Declined or expired", value: totals.data ? (overall.Declined || 0) + (overall.Expired || 0) : "—", icon: "trophy", tone: "orange" },
+      <StatCards scrollTo={listRef} items={[
+        { id: "total", label: "Offers generated", value: totalAll ?? "—", icon: "users", tone: "blue", ...card("all") },
+        { id: "open", label: "Waiting for a decision", value: totals.data ? overall.Open || 0 : "—", icon: "clock", tone: "purple", ...card("Open") },
+        { id: "accepted", label: "Accepted", value: totals.data ? overall.Accepted || 0 : "—", icon: "check", tone: "green", ...card("Accepted") },
+        { id: "closed", label: "Declined or expired", value: totals.data ? (overall.Declined || 0) + (overall.Expired || 0) : "—", icon: "trophy", tone: "orange", ...card("closed") },
       ]} />
-      <Panel aria-busy={query.loading || query.refreshing}>
+      <Panel ref={listRef} aria-busy={query.loading || query.refreshing}>
         <Tabs items={tabItems} value={status} onChange={setStatus} label="Offer status" />
         <div className={common.toolbar}>
           <SearchBox value={search} onChange={setSearch} placeholder="Search name, email, college or application ID…" />

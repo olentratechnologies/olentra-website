@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import Markdown from "react-markdown";
 import { ArrowDownToLine, ArrowUpRight, BellRing, ClipboardList, ExternalLink, FilePenLine, Github, Globe, PlayCircle, Send, TimerReset } from "lucide-react";
@@ -28,6 +28,9 @@ const handedIn = (item) => (item.deliverables || [{ id: "videoUrl", label: "Vide
 
 const STATUSES = ["Not opened", "Opened", "Submitted", "Submitted late", "Missed", "Reviewed"];
 const DECISIONS = ["Qualified", "Not qualified", "On hold"];
+/** Summary-card filters that cover more than one status. */
+const STATUS_GROUPS = { waiting: ["Not opened", "Opened"], review: ["Submitted", "Submitted late"] };
+const statusMatches = (filter, value) => filter === "all" || (STATUS_GROUPS[filter] ? STATUS_GROUPS[filter].includes(value) : value === filter);
 const when = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "—");
 
 /** "5h 20m left" / "3h overdue" */
@@ -83,7 +86,7 @@ function AssignmentsWorkspace({ view, chooseView }) {
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(timer); }, []);
   const data = query.data;
   const items = useMemo(() => (data?.items || []).filter((item) =>
-    (status === "all" || item.status === status) &&
+    statusMatches(status, item.status) &&
     (decision === "all" || item.review?.decision === decision) &&
     (!term || `${item.name} ${item.email} ${item.program}`.toLowerCase().includes(term)),
   ), [data, status, decision, term]);
@@ -92,6 +95,9 @@ function AssignmentsWorkspace({ view, chooseView }) {
   const submittedCount = (counts.Submitted || 0) + (counts["Submitted late"] || 0);
   const tabs = [{ id: "all", label: "All", count: data?.total || 0 }, ...STATUSES.map((value) => ({ id: value, label: value, count: counts[value] || 0 }))];
   const selected = reviewing ? (data?.items || []).find((item) => item.id === reviewing) : null;
+  const listRef = useRef(null);
+  // One card at a time: a status card clears the decision filter, and Qualified clears the status filter.
+  const card = (id) => ({ active: status === id && decision === "all", onSelect: () => { setStatus(status === id && decision === "all" ? "all" : id); setDecision("all"); } });
 
   function exportRows() {
     // Each role's assignment has its own hand-in items and scoring criteria, so those columns come from the rows on screen.
@@ -111,13 +117,13 @@ function AssignmentsWorkspace({ view, chooseView }) {
         <Link href={`/intern/dashboard/offers${view === "all" ? "" : `?schedule=${view}`}`} className={styles.headerLink} title="Offers → Accepted → Send Day-1 assignment lets you pick who gets it">Pick who gets it <ArrowUpRight size={13} /></Link>
       </PageHeader>
       <QueryStatus query={query} label="assignments" compact />
-      <StatCards items={[
-        { id: "sent", label: "Assignments sent", value: data ? data.total : "—", icon: "users", tone: "blue" },
-        { id: "waiting", label: "Waiting for hand-in", value: data ? (counts["Not opened"] || 0) + (counts.Opened || 0) : "—", icon: "clock", tone: "purple" },
-        { id: "submitted", label: "To review", value: data ? submittedCount : "—", icon: "check", tone: "green" },
-        { id: "qualified", label: "Qualified", value: data ? data.decisions?.Qualified || 0 : "—", icon: "trophy", tone: "orange" },
+      <StatCards scrollTo={listRef} items={[
+        { id: "sent", label: "Assignments sent", value: data ? data.total : "—", icon: "users", tone: "blue", active: status === "all" && decision === "all", onSelect: () => { setStatus("all"); setDecision("all"); } },
+        { id: "waiting", label: "Waiting for hand-in", value: data ? (counts["Not opened"] || 0) + (counts.Opened || 0) : "—", icon: "clock", tone: "purple", ...card("waiting") },
+        { id: "submitted", label: "To review", value: data ? submittedCount : "—", icon: "check", tone: "green", ...card("review") },
+        { id: "qualified", label: "Qualified", value: data ? data.decisions?.Qualified || 0 : "—", icon: "trophy", tone: "orange", active: decision === "Qualified" && status === "all", onSelect: () => { const on = decision === "Qualified" && status === "all"; setStatus("all"); setDecision(on ? "all" : "Qualified"); } },
       ]} />
-      <Panel aria-busy={query.loading || query.refreshing}>
+      <Panel ref={listRef} aria-busy={query.loading || query.refreshing}>
         <Tabs items={tabs} value={status} onChange={setStatus} label="Assignment status" />
         <div className={common.toolbar}>
           <SearchBox value={search} onChange={setSearch} placeholder="Search name, email or role…" />

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowDownToLine, CircleAlert, Copy, ExternalLink, MessageSquare, Send, ShieldCheck, Unlink } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
@@ -50,6 +50,7 @@ async function listAll(commands, params) {
 export default function SlackInterns({ view, onView, enabled, invite, deactivate, onOpenSetup }) {
   const { commands, notify } = useDashboard();
   const [status, setStatus] = useState("all");
+  const listRef = useRef(null);
   const [search, setSearch] = useState("");
   const term = useInternSearch(search).trim();
   const [page, setPage] = useState(1);
@@ -170,6 +171,9 @@ export default function SlackInterns({ view, onView, enabled, invite, deactivate
     return "";
   }
 
+  // A card filters the list below (the "Not in Slack yet" card covers two tabs); clicking it again shows everyone.
+  const card = (id) => ({ active: status === id, onSelect: () => changeStatus(status === id ? "all" : id) });
+
   const tabItems = [
     { id: "all", label: "All", count: counts?.all },
     ...SLACK_STATUSES.map((id) => ({ id, label: SLACK_STATUS_TABS[id], count: counts ? counts.statuses?.[id] || 0 : undefined })),
@@ -177,12 +181,12 @@ export default function SlackInterns({ view, onView, enabled, invite, deactivate
 
   return (
     <>
-      <StatCards items={[
-        { id: "should_deactivate", label: "Ended · still in Slack", value: totals.data ? overall.should_deactivate || 0 : "—", icon: "users", tone: "orange" },
+      <StatCards scrollTo={listRef} items={[
+        { id: "should_deactivate", label: "Ended · still in Slack", value: totals.data ? overall.should_deactivate || 0 : "—", icon: "users", tone: "orange", ...card("should_deactivate") },
         // Not in Slack yet, whether or not they've been emailed the invite.
-        { id: "not_in_slack", label: overall.invited ? `Not in Slack yet · ${overall.invited} invited` : "Not in Slack yet", value: totals.data ? waitingOverall : "—", icon: "users", tone: "blue" },
-        { id: "in_slack", label: "In Slack", value: totals.data ? overall.in_slack || 0 : "—", icon: "check", tone: "green" },
-        { id: "deactivated", label: "Deactivated in Slack", value: totals.data ? overall.deactivated || 0 : "—", icon: "users", tone: "purple" },
+        { id: "not_in_slack", label: overall.invited ? `Not in Slack yet · ${overall.invited} invited` : "Not in Slack yet", value: totals.data ? waitingOverall : "—", icon: "users", tone: "blue", ...card("waiting") },
+        { id: "in_slack", label: "In Slack", value: totals.data ? overall.in_slack || 0 : "—", icon: "check", tone: "green", ...card("in_slack") },
+        { id: "deactivated", label: "Deactivated in Slack", value: totals.data ? overall.deactivated || 0 : "—", icon: "users", tone: "purple", ...card("deactivated") },
       ]} />
       <QueryStatus query={totals} label="Slack totals" compact />
       {deactivate && (
@@ -193,7 +197,7 @@ export default function SlackInterns({ view, onView, enabled, invite, deactivate
           {adminUrl && <a className={quidlo.external} href={adminUrl} target="_blank" rel="noreferrer">Open Slack admin <ExternalLink size={13} /></a>}
         </div>
       )}
-      <Panel aria-busy={query.loading || query.refreshing}>
+      <Panel ref={listRef} aria-busy={query.loading || query.refreshing}>
         <Tabs items={tabItems} value={status} onChange={changeStatus} label="Slack status" />
         <div className={common.toolbar}>
           <SearchBox value={search} onChange={changeSearch} placeholder="Search name, email, role or application ID…" />

@@ -127,7 +127,9 @@ const SORTS: Record<string, (a: OfferRow, b: OfferRow) => number> = {
 export function pageOfferRows(rows: OfferRow[], params: Record<string, any>) {
   const query = (typeof params.search === "string" ? params.search : "").trim().toLowerCase().slice(0, 120);
   const terms = query.split(/\s+/).filter(Boolean);
-  const status = OFFER_STATUSES.includes(params.status) ? params.status as OfferStatus : null;
+  // One status, or several (the dashboard's "Declined or expired" card); unknown values are ignored.
+  const wanted = (Array.isArray(params.status) ? params.status : [params.status]).filter((value: unknown): value is OfferStatus => OFFER_STATUSES.includes(value as OfferStatus));
+  const status = wanted.length ? new Set<OfferStatus>(wanted) : null;
   const type = OFFER_TYPES.includes(params.type) ? params.type as OfferType : null;
   const currentOnly = params.currentOnly === true || params.currentOnly === "true";
   const schedule = params.schedule === "full_time" || params.schedule === "part_time" ? params.schedule : null;
@@ -143,9 +145,9 @@ export function pageOfferRows(rows: OfferRow[], params: Record<string, any>) {
   const statuses: Record<string, number> = {}, types: Record<string, number> = {};
   for (const row of matching) {
     if (!type || row.type === type) statuses[row.status] = (statuses[row.status] || 0) + 1;
-    if (!status || row.status === status) types[row.type] = (types[row.type] || 0) + 1;
+    if (!status || status.has(row.status)) types[row.type] = (types[row.type] || 0) + 1;
   }
-  const filtered = matching.filter((row) => (!status || row.status === status) && (!type || row.type === type));
+  const filtered = matching.filter((row) => (!status || status.has(row.status)) && (!type || row.type === type));
   filtered.sort(SORTS[params.sort] || SORTS.newest);
   const pageSize = Math.max(1, Math.min(100, Math.floor(Number(params.pageSize) || 25)));
   const page = Math.max(1, Math.floor(Number(params.page) || 1));

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Ban, CheckCheck, Download, PencilLine, RefreshCw, RotateCcw, ShieldCheck, ShieldOff, UserCheck, UserX, Wifi } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { useInternQuery } from "../useInternQuery";
@@ -15,6 +15,9 @@ import styles from "./attendance.module.css";
 const TZ = "Asia/Kolkata";
 const CORRECTABLE = ["Present", "Late", "Partial", "Absent", "Excused"];
 const STATUS_FILTERS = ["Present", "Late", "Partial", "Absent", "Excused", "Pending", "Requires review", "Cancelled"];
+// The "Pending / review" card's filter: either status.
+const PENDING_OR_REVIEW = "pending_or_review";
+const statusMatches = (filter, value) => filter === value || (filter === PENDING_OR_REVIEW && (value === "Pending" || value === "Requires review"));
 const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString("en-IN", { timeZone: TZ, hour: "numeric", minute: "2-digit" }) : "—");
 const stamp = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { timeZone: TZ, day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "—");
 const day = (date) => (date ? new Date(`${date}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric" }) : "—");
@@ -109,6 +112,7 @@ function SessionDay({ sessionId, onChanged }) {
   const [cancelling, setCancelling] = useState(false);
   const [finalizing, setFinalizing] = useState(false);
   const [busy, setBusy] = useState("");
+  const listRef = useRef(null);
   const query = useInternQuery("attendance.session", { sessionId, ...(schedule === "all" ? {} : { schedule }) });
   const data = query.data;
   const session = data?.session;
@@ -132,7 +136,8 @@ function SessionDay({ sessionId, onChanged }) {
   }
   if (!data) return <Panel><QueryStatus query={query} label="meeting" /></Panel>;
   const counts = data.autoDecisions ? data.counts : data.calculated;
-  const items = data.items.filter((item) => status === "all" || item.effectiveStatus === status || item.calculatedStatus === status);
+  const items = data.items.filter((item) => status === "all" || statusMatches(status, item.effectiveStatus) || statusMatches(status, item.calculatedStatus));
+  const card = (value) => ({ active: status === value, onSelect: () => setStatus(status === value ? "all" : value) });
   const canSync = session.status !== "Cancelled";
   return (
     <>
@@ -158,18 +163,18 @@ function SessionDay({ sessionId, onChanged }) {
         </div>
       </Panel>
       {!data.autoDecisions && (data.final || live) && <p className={styles.notice}><ShieldOff size={16} /> Automatic decisions are off: the counts below are what the result {data.final ? "is" : "is heading for"}. Interns see Pending until you turn them on.</p>}
-      <StatCards items={[
-        { id: "expected", label: "Expected", value: data.expected, icon: "users", tone: "blue" },
-        { id: "present", label: "Present", value: counts.counts.Present, icon: "check", tone: "green" },
-        { id: "late", label: "Late", value: counts.counts.Late, icon: "clock", tone: "orange" },
-        { id: "partial", label: "Partial", value: counts.counts.Partial, icon: "clock", tone: "purple" },
-        { id: "absent", label: "Absent", value: counts.counts.Absent, icon: "users", tone: "pink" },
-        { id: "excused", label: "Excused", value: counts.counts.Excused, icon: "star", tone: "purple" },
-        { id: "pending", label: "Pending / review", value: counts.counts.Pending + counts.counts["Requires review"], icon: "clock", tone: "blue" },
+      <StatCards scrollTo={listRef} items={[
+        { id: "expected", label: "Expected", value: data.expected, icon: "users", tone: "blue", active: status === "all", onSelect: () => setStatus("all") },
+        { id: "present", label: "Present", value: counts.counts.Present, icon: "check", tone: "green", ...card("Present") },
+        { id: "late", label: "Late", value: counts.counts.Late, icon: "clock", tone: "orange", ...card("Late") },
+        { id: "partial", label: "Partial", value: counts.counts.Partial, icon: "clock", tone: "purple", ...card("Partial") },
+        { id: "absent", label: "Absent", value: counts.counts.Absent, icon: "users", tone: "pink", ...card("Absent") },
+        { id: "excused", label: "Excused", value: counts.counts.Excused, icon: "star", tone: "purple", ...card("Excused") },
+        { id: "pending", label: "Pending / review", value: counts.counts.Pending + counts.counts["Requires review"], icon: "clock", tone: "blue", ...card(PENDING_OR_REVIEW) },
         { id: "rate", label: live ? `Attendance % · ${data.connectedNow} in the meeting now` : "Attendance %", value: percent(counts.percent), icon: "trophy", tone: "green" },
       ]} />
       {data.unresolved.length > 0 && <Unresolved data={data} sessionId={sessionId} onChanged={after} />}
-      <Panel aria-busy={query.loading || query.refreshing}>
+      <Panel ref={listRef} aria-busy={query.loading || query.refreshing}>
         <div className={common.toolbar}>
           <p className={styles.muted}>{data.percentRule}</p>
           <div className={common.filters}>
@@ -181,6 +186,7 @@ function SessionDay({ sessionId, onChanged }) {
             <select aria-label="Status" className={offerStyles.select} value={status} onChange={(event) => setStatus(event.target.value)}>
               <option value="all">All statuses</option>
               {STATUS_FILTERS.map((value) => <option key={value} value={value}>{value}</option>)}
+              <option value={PENDING_OR_REVIEW}>Pending or requires review</option>
             </select>
             <Button variant="ghost" onClick={() => void refresh()}><RefreshCw size={14} /> Refresh</Button>
           </div>

@@ -63,55 +63,66 @@ export function Panel({ children, className = "", ...props }) {
     </section>
   );
 }
-export function StatCards({ items }) {
+const cardName = (label) => (typeof label === "string" ? label.toLowerCase() : "these");
+const SPARK_COLORS = { blue: "#2583ff", green: "#11b98b", purple: "#9954ff", orange: "#f4a249", pink: "#ee668e" };
+/**
+ * Summary cards. An item with `onSelect` is a button (`active` marks the card whose filter is on, and
+ * `scrollTo` is scrolled into view after a click, so the filtered list shows); one with `href` is a link
+ * to another page; anything else is a plain card.
+ */
+export function StatCards({ items, scrollTo = null }) {
+  const select = (item) => {
+    // A card that opens a dialog instead of filtering returns false, so the page behind doesn't scroll.
+    if (item.onSelect() === false) return;
+    const target = scrollTo?.current;
+    if (!target) return;
+    const reduce = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    const go = () => target.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+    // After the filter re-renders; and once more when the filtered list has loaded, since the page can be
+    // too short to scroll that far while it loads.
+    requestAnimationFrame(go);
+    setTimeout(() => { if (Math.abs(target.getBoundingClientRect().top) > 24) go(); }, 700);
+  };
   return (
     <div className={styles.statGrid}>
-      {items.map((item) => (
-        <article
-          className={styles.statCard}
-          data-tone={item.tone || "blue"}
-          key={item.id || item.label}
-        >
-          <MetricGlyph
-            type={item.icon || "users"}
-            tone={item.tone || "blue"}
-            className={styles.statGlyph}
-          />
-          <div>
-            <strong>
-              {typeof item.value === "number"
-                ? item.value.toLocaleString("en-US")
-                : item.value}
-            </strong>
-            <span>{item.label}</span>
-          </div>
-          {item.change != null && (
-            <small data-negative={item.change < 0}>
-              {item.change < 0 ? (
-                <ArrowDown size={12} />
-              ) : (
-                <ArrowUp size={12} />
-              )}{" "}
-              {item.change > 0 ? "+" : ""}
-              {item.change}%
-            </small>
-          )}
-          <div className={styles.statSpark}>
-            <Sparkline
-              values={item.trend || []}
-              color={
-                {
-                  blue: "#2583ff",
-                  green: "#11b98b",
-                  purple: "#9954ff",
-                  orange: "#f4a249",
-                  pink: "#ee668e",
-                }[item.tone] || "#2583ff"
-              }
-            />
-          </div>
-        </article>
-      ))}
+      {items.map((item) => {
+        const tone = item.tone || "blue";
+        const body = (
+          <>
+            <MetricGlyph type={item.icon || "users"} tone={tone} className={styles.statGlyph} />
+            <div>
+              <strong>{typeof item.value === "number" ? item.value.toLocaleString("en-US") : item.value}</strong>
+              <span>{item.label}</span>
+            </div>
+            {item.change != null && (
+              <small data-negative={item.change < 0}>
+                {item.change < 0 ? <ArrowDown size={12} /> : <ArrowUp size={12} />}{" "}
+                {item.change > 0 ? "+" : ""}
+                {item.change}%
+              </small>
+            )}
+            <div className={styles.statSpark}>
+              <Sparkline values={item.trend || []} color={SPARK_COLORS[tone] || SPARK_COLORS.blue} />
+            </div>
+          </>
+        );
+        const key = item.id || item.label;
+        if (item.onSelect) {
+          return (
+            <button type="button" key={key} className={`${styles.statCard} ${styles.statCardAction}`} data-tone={tone} data-active={item.active ? "true" : undefined} aria-pressed={Boolean(item.active)} title={item.hint || (item.active ? "Show all again" : `Show ${cardName(item.label)}`)} onClick={() => select(item)}>
+              {body}
+            </button>
+          );
+        }
+        if (item.href) {
+          return (
+            <Link key={key} href={item.href} className={`${styles.statCard} ${styles.statCardAction}`} data-tone={tone} title={item.hint || `Open ${cardName(item.label)}`}>
+              {body}
+            </Link>
+          );
+        }
+        return <article className={styles.statCard} data-tone={tone} key={key}>{body}</article>;
+      })}
     </div>
   );
 }

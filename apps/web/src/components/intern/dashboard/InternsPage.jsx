@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   ArrowDown,
@@ -81,6 +81,7 @@ function InternsWorkspace({ view, chooseView }) {
   const [recipient,setRecipient] = useState(null), [subject,setSubject] = useState(""), [body,setBody] = useState(""), [sending,setSending] = useState(false), [messageError,setMessageError] = useState("");
   const messages = useInternHistory("messages", { applicationId: recipient?.applicationId, enabled: Boolean(recipient && canMessage), revision: data.messages });
   const [tab, setTab] = useState("all");
+  const listRef = useRef(null);
   const [search, setSearch] = useState("");
   const [track, setTrack] = useState("all");
   const [batch, setBatch] = useState("all");
@@ -233,10 +234,14 @@ function InternsWorkspace({ view, chooseView }) {
           </Button>
         </div>
       </PageHeader>
-      <StatCards items={metrics} />
+      <StatCards scrollTo={listRef} items={metrics.map((metric) => {
+        // A card filters the list below to that status ("Total" shows everyone); clicking it again shows everyone.
+        const id = metric.id === "total" ? "all" : metric.id;
+        return { ...metric, active: tab === id, onSelect: () => updateFilter(setTab, tab === id ? "all" : id) };
+      })} />
       <QueryStatus query={summaryQuery} label="intern totals" compact/>
       {canStanding && <WarningsOverview isAdmin={isAdmin} onOpen={(item) => setStandingFor({ applicationId: item.applicationId, name: item.name })} />}
-      <div className={styles.internTabsRow}>
+      <div ref={listRef} className={styles.internTabsRow}>
         <Tabs
           label="Intern status"
           value={tab}

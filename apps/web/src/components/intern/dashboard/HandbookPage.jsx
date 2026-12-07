@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Archive, ArrowDownToLine, ArrowLeft, BellRing, BookOpen, Copy, Eye, FileUp, Lock, PenLine, Plus, RotateCcw, Send, Trash2, Users } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
@@ -454,7 +454,8 @@ function HandbookTracking({ handbook, view = "all" }) {
   const query = useInternQuery("handbook.tracking", { id: handbook.id, ...(schedule === "all" ? {} : { schedule }) });
   const data = query.data;
   const all = useMemo(() => data?.items || [], [data]);
-  const items = useMemo(() => all.filter((item) => (status === "all" || item.status === status) && (!term || `${item.name} ${item.email} ${item.batch}`.toLowerCase().includes(term))), [all, status, term]);
+  // "to_sign" is the "Still to sign" card: interns who must acknowledge and haven't yet.
+  const items = useMemo(() => all.filter((item) => (status === "all" || (status === "to_sign" ? !item.readOnly && item.status !== "Acknowledged" : item.status === status)) && (!term || `${item.name} ${item.email} ${item.batch}`.toLowerCase().includes(term))), [all, status, term]);
   const counts = data?.counts || {};
   const required = all.filter((item) => !item.readOnly);
   const signed = required.filter((item) => item.status === "Acknowledged").length;
@@ -465,6 +466,8 @@ function HandbookTracking({ handbook, view = "all" }) {
     const timer = setInterval(() => { void refresh(); }, 5000);
     return () => clearInterval(timer);
   }, [inFlight, refresh]);
+  const listRef = useRef(null);
+  const card = (id) => ({ active: status === id, onSelect: () => setStatus(status === id ? "all" : id) });
   const tabs = [{ id: "all", label: "All", count: data?.total || 0 }, ...TRACK_STATUSES.map((value) => ({ id: value, label: value, count: counts[value] || 0 }))];
 
   function exportRows() {
@@ -476,13 +479,13 @@ function HandbookTracking({ handbook, view = "all" }) {
   return (
     <>
       {handbook.status !== "Published" && <p className={styles.notice} data-tone="warning">{handbook.status === "Draft" ? "Not published yet: this is who will get it once you publish." : "Archived: interns can’t see it right now."}</p>}
-      <StatCards items={[
-        { id: "audience", label: "Interns it’s aimed at", value: data ? required.length : "—", icon: "users", tone: "blue" },
-        { id: "signed", label: handbook.requireAck ? "Acknowledged" : "Read to the end", value: data ? (handbook.requireAck ? signed : counts.Read || 0) : "—", icon: "check", tone: "green" },
-        { id: "waiting", label: "Still to sign", value: data ? (handbook.requireAck ? required.length - signed : 0) : "—", icon: "clock", tone: "orange" },
-        { id: "unopened", label: "Not opened yet", value: data ? counts["Not opened"] || 0 : "—", icon: "users", tone: "purple" },
+      <StatCards scrollTo={listRef} items={[
+        { id: "audience", label: "Interns it’s aimed at", value: data ? required.length : "—", icon: "users", tone: "blue", ...card("all") },
+        { id: "signed", label: handbook.requireAck ? "Acknowledged" : "Read to the end", value: data ? (handbook.requireAck ? signed : counts.Read || 0) : "—", icon: "check", tone: "green", ...card(handbook.requireAck ? "Acknowledged" : "Read") },
+        { id: "waiting", label: "Still to sign", value: data ? (handbook.requireAck ? required.length - signed : 0) : "—", icon: "clock", tone: "orange", ...(handbook.requireAck ? card("to_sign") : {}) },
+        { id: "unopened", label: "Not opened yet", value: data ? counts["Not opened"] || 0 : "—", icon: "users", tone: "purple", ...card("Not opened") },
       ]} />
-      <Panel aria-busy={query.loading || query.refreshing}>
+      <Panel ref={listRef} aria-busy={query.loading || query.refreshing}>
         <Tabs items={tabs} value={status} onChange={setStatus} label="Reading status" />
         <div className={common.toolbar}>
           <SearchBox value={search} onChange={setSearch} placeholder="Search name, email or batch…" />

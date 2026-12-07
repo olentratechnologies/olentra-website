@@ -167,7 +167,12 @@ function ApplicationsWorkspace({ view, chooseView }) {
   }, [connected, staffEvents]);
   const [search, setSearch] = useState("");
   const [track, setTrack] = useState("all");
-  const [status, setStatus] = useState("all");
+  // "?status=Shortlisted" (from a card on the Overview or Analytics page) opens the page filtered to that status.
+  const [status, setStatus] = useState(() => {
+    const wanted = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("status") : null;
+    return STATUSES.includes(wanted) ? wanted : "all";
+  });
+  const listRef = useRef(null);
   const [video, setVideo] = useState("all");
   const [batch, setBatch] = useState("all");
   // "?assignee=me" (from an assignment alert) opens the page filtered to my reviews.
@@ -859,10 +864,14 @@ function ApplicationsWorkspace({ view, chooseView }) {
         </FilterMenu>
       </PageHeader>
 
-      <StatCards items={metricItems} />
+      <StatCards scrollTo={listRef} items={metricItems.map((item) => {
+        // A card filters the list below to its status ("Total" shows everything); clicking it again shows everything.
+        const value = { "under-review": "Under Review", shortlisted: "Shortlisted", rejected: "Rejected" }[item.id] || "all";
+        return { ...item, active: status === value, onSelect: () => { setStatus(status === value ? "all" : value); setPage(1); } };
+      })} />
       <QueryStatus query={summaryQuery} label="application totals" compact/>
 
-      <Panel className={styles.applicationsPanel} aria-busy={listQuery.loading || listQuery.refreshing}>
+      <Panel ref={listRef} className={styles.applicationsPanel} aria-busy={listQuery.loading || listQuery.refreshing}>
         <div className={styles.applicationTabs}>
           <Tabs
             items={trackTabs}

@@ -61,6 +61,10 @@ test("filtering, counting, searching and paging", () => {
   expect(instant.counts.statuses).toEqual({ Accepted: 1 });
   expect(pageOfferRows(rows, { search: "ash" }).items.map((row) => row.id)).toEqual(["A:v1"]);
   expect(pageOfferRows(rows, { status: "Open" }).total).toBe(1);
+  // Several statuses at once (the "Declined or expired" card); unknown ones are ignored.
+  expect(pageOfferRows(rows, { status: ["Open", "Accepted"] }).total).toBe(2);
+  expect(pageOfferRows(rows, { status: ["Declined", "Expired"] }).total).toBe(0);
+  expect(pageOfferRows(rows, { status: ["Open", "Nope"] }).total).toBe(1);
   expect(pageOfferRows(rows, { pageSize: 1, page: 2 }).items.map((row) => row.id)).toEqual(["A:v1"]);
 });
 

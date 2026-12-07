@@ -1,3 +1,9 @@
+/** Where an applications metric card leads: the Applications page, filtered to that status. */
+export function applicationsHref(metricId) {
+  const status = { shortlisted: "Shortlisted", selected: "Selected", joined: "Joined" }[metricId];
+  if (metricId !== "applications" && !status) return null;
+  return status ? `/intern/dashboard/applications?status=${encodeURIComponent(status)}` : "/intern/dashboard/applications";
+}
 export function hasStaffPermission(account, permission) {
   return account?.role === "company" && (account.staffRole === "admin" || (Array.isArray(account.permissions) && account.permissions.includes(permission)));
 }

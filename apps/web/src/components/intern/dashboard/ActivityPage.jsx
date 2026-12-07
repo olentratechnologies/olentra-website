@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowUp, CircleCheck, Download, Pause, Play, ShieldCheck } from "lucide-react";
 import { useInternship } from "../InternshipProvider";
@@ -56,7 +56,8 @@ function LiveBadge({ status }) {
   return <span className={styles.liveBadge} data-status={status} role="status"><i aria-hidden="true" />{label}</span>;
 }
 
-function KpiCards({ live }) {
+/** Online and Idle filter the "In the portal now" list (clicking the active one shows all again); the rest are counts. */
+function KpiCards({ live, status, onStatus }) {
   const { counts, today } = live;
   const items = [
     { id: "online", label: "Online now", value: counts?.online, hint: "Using the portal", tone: "online" },
@@ -68,13 +69,16 @@ function KpiCards({ live }) {
   ];
   return (
     <ul className={styles.kpis} aria-label="Live counts">
-      {items.map(item => (
-        <li key={item.id} data-tone={item.tone}>
-          <span>{item.label}</span>
-          <strong>{item.value ?? "—"}</strong>
-          <small>{item.hint}</small>
-        </li>
-      ))}
+      {items.map(item => {
+        const body = <><span>{item.label}</span><strong>{item.value ?? "—"}</strong><small>{item.hint}</small></>;
+        if (item.id !== "online" && item.id !== "idle") return <li key={item.id} data-tone={item.tone}>{body}</li>;
+        const active = status === item.id;
+        return (
+          <li key={item.id} data-tone={item.tone} data-action="true" data-active={active ? "true" : undefined}>
+            <button type="button" className={styles.kpiButton} aria-pressed={active} title={active ? "Show everyone in the portal again" : `Show only ${item.id} interns`} onClick={() => onStatus(active ? "all" : item.id)}>{body}</button>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -134,8 +138,7 @@ function KindChips({ value, onChange }) {
   );
 }
 
-function LiveTab({ live, now, programs, linkable }) {
-  const [status, setStatus] = useState("all");
+function LiveTab({ live, now, programs, linkable, status, setStatus, panelRef }) {
   const [programId, setProgramId] = useState("all");
   const [search, setSearch] = useState("");
   const [kinds, setKinds] = useState(DEFAULT_KINDS);
@@ -148,7 +151,7 @@ function LiveTab({ live, now, programs, linkable }) {
   const waiting = frozen ? live.recent.filter(item => !frozen.some(seen => seen.id === item.id)).length : 0;
   return (
     <div className={styles.liveGrid}>
-      <Panel className={styles.livePanel}>
+      <Panel ref={panelRef} className={styles.livePanel}>
         <div className={styles.panelHead}>
           <h2>In the portal now <span className={styles.count}>{live.online.length}</span></h2>
           <div className={styles.filters}>
@@ -384,9 +387,19 @@ export default function ActivityPage() {
   // Names link to the applicant page only for staff who can open it.
   const linkable = hasStaffPermission(account, "applications.read");
   const [tab, setTab] = useState("live");
+  // The "In the portal now" status filter, here so the Online and Idle counts can set it.
+  const [liveStatus, setLiveStatus] = useState("all");
+  const livePanelRef = useRef(null);
   const now = useNow(15_000);
   const live = useLiveActivity({ enabled: allowed, channel: activityChannel, connected, testMode });
   const programs = useMemo(() => (data.programs || []).filter(program => program.status !== "draft"), [data.programs]);
+  const showLiveStatus = (value) => {
+    setLiveStatus(value);
+    setTab("live");
+    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    // After the Live tab renders, so the panel is there to scroll to.
+    requestAnimationFrame(() => livePanelRef.current?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" }));
+  };
   if (!allowed) return <div className={page.page}><PageHeader title="Live activity" /><Panel><p role="alert">Your internship role doesn’t include viewing intern activity. An internship admin can grant it in Staff &amp; Roles.</p></Panel></div>;
   return (
     <div className={`${page.page} ${styles.activity}`}>
@@ -397,9 +410,9 @@ export default function ActivityPage() {
         <ShieldCheck size={16} aria-hidden="true" />
         <span>Interns are told about this and acknowledge it in the portal. Only portal pages and portal actions are recorded: no keystrokes, screenshots or message text, and nothing outside the portal. Opening or exporting this page is recorded in the audit log.</span>
       </p>
-      <KpiCards live={live} />
+      <KpiCards live={live} status={tab === "live" ? liveStatus : "all"} onStatus={showLiveStatus} />
       <Tabs label="Activity views" value={tab} onChange={setTab} items={[{ id: "live", label: "Live" }, { id: "history", label: "History" }, { id: "log", label: "Activity log" }]} />
-      {tab === "live" && <LiveTab live={live} now={now} programs={programs} linkable={linkable} />}
+      {tab === "live" && <LiveTab live={live} now={now} programs={programs} linkable={linkable} status={liveStatus} setStatus={setLiveStatus} panelRef={livePanelRef} />}
       {tab === "history" && <HistoryTab programs={programs} commands={commands} notify={notify} now={now} linkable={linkable} />}
       {tab === "log" && <LogTab programs={programs} commands={commands} notify={notify} now={now} linkable={linkable} />}
       <p className={styles.footnote}>

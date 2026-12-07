@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import CompanyBrand from "@/components/intern/CompanyBrand";
 import {
@@ -52,6 +52,8 @@ export function CertificatesPage() {
   const [generationError, setGenerationError] = useState("");
   const [generating, setGenerating] = useState(false);
   const pageSize = 8;
+  const listRef = useRef(null);
+  const showTrack = (id) => { setTrack(track === id ? "all" : id); setPage(1); };
   const [eligiblePage, setEligiblePage] = useState(1);
   const [createdPreview, setCreatedPreview] = useState(null);
   const debouncedSearch = useInternSearch(search);
@@ -160,6 +162,7 @@ export function CertificatesPage() {
       <QueryStatus query={summaryQuery} label="certificate totals" compact/>
       {isAdmin && <QueryStatus query={eligibleCountQuery} label="certificate eligibility" compact/>}
       <StatCards
+        scrollTo={listRef}
         items={[
           {
             id: "issued",
@@ -167,6 +170,8 @@ export function CertificatesPage() {
             value: summary?.total ?? "—",
             icon: "trophy",
             tone: "blue",
+            active: track === "all",
+            onSelect: () => showTrack("all"),
           },
           ...(isAdmin ? [{
             id: "eligible",
@@ -174,6 +179,8 @@ export function CertificatesPage() {
             value: eligibleTotal ?? "—",
             icon: "check",
             tone: "green",
+            hint: "Generate certificates",
+            ...(eligibleCountQuery.data ? { onSelect: () => { openBulk(); return false; } } : {}),
           }] : []),
           // Certificates per role: the three roles with the most (with one role, that role).
           ...(data.programs || [])
@@ -181,10 +188,10 @@ export function CertificatesPage() {
             .map((program) => ({ program, count: summary?.counts?.programs?.[program.id] || 0 }))
             .sort((a, b) => b.count - a.count || (a.program.order ?? 0) - (b.program.order ?? 0))
             .slice(0, 3)
-            .map(({ program, count }) => ({ id: `role-${program.id}`, label: program.name, value: summary ? count : "—", icon: "users", tone: "purple" })),
+            .map(({ program, count }) => ({ id: `role-${program.id}`, label: program.name, value: summary ? count : "—", icon: "users", tone: "purple", active: track === program.id, onSelect: () => showTrack(program.id) })),
         ]}
       />
-      <Panel className={styles.certificatesPanel} aria-busy={listQuery.loading || listQuery.refreshing}>
+      <Panel ref={listRef} className={styles.certificatesPanel} aria-busy={listQuery.loading || listQuery.refreshing}>
         <div className={common.panelTitle}>
           <h2>
             <span className={styles.titleIcon}>

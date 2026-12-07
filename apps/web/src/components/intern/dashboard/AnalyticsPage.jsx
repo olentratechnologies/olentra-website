@@ -3,6 +3,7 @@
 import { useId, useMemo, useState } from "react";
 import { CalendarDays, ChevronDown, Maximize2, Search } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
+import { applicationsHref, hasStaffPermission } from "./staffAccess";
 import { EmptyState, Modal, PageHeader, Panel, StatCards, Tabs } from "./DashboardUI";
 import ui from "./pages.module.css";
 import FeedbackSummary from "./FeedbackSummary";
@@ -130,7 +131,8 @@ function ProgramPerformance({ months, role = "all", roleName = "All roles", larg
 }
 
 export default function AnalyticsPage() {
-  const { data } = useDashboard();
+  const { data, account } = useDashboard();
+  const canApplications = hasStaffPermission(account, "applications.read");
   const [tab, setTab] = useState("overview");
   const [range, setRange] = useState("6m");
   const [expanded, setExpanded] = useState(false);
@@ -157,7 +159,7 @@ export default function AnalyticsPage() {
   return <div className={ui.page}>
     <PageHeader title="Analytics" description="Insights from real internship records"><label className={styles.rangeSelect}><CalendarDays size={16}/><select value={range} onChange={event => setRange(event.target.value)} aria-label="Monthly chart date range"><option value="3m">Last 3 Months</option><option value="6m">Last 6 Months</option><option value="1y">Last 12 Months</option></select><ChevronDown size={14}/></label></PageHeader>
     <Tabs label="Analytics views" value={tab} onChange={setTab} items={[{ id: "overview", label: "Overview" }, { id: "statuses", label: "Application Status" }, { id: "skills", label: "Skills Analysis" }, { id: "feedback", label: "Feedback" }]}/>
-    <StatCards items={items}/>
+    <StatCards items={canApplications ? items.map(item => ({ ...item, href: applicationsHref(item.id) || undefined })) : items}/>
     {tab === "overview" && <div className={styles.analyticsGrid}><Panel className={styles.performancePanel}>{chartHeader}<ProgramPerformance months={months} role={role} roleName={roleName}/><div className={styles.chartFootnote}><span>Applications by calendar month</span><span>Totals above cover all time</span></div></Panel>{statusPanel}</div>}
     {tab === "statuses" && <div className={styles.analyticsGrid}>{statusPanel}<Panel className={styles.detailedFunnelPanel}><h2 className={styles.sectionTitle}>About these counts</h2><p className={styles.description}>These totals show current application statuses, including rejected and declined applications. They do not represent historical conversion rates.</p></Panel></div>}
     {tab === "feedback" && <FeedbackSummary/>}

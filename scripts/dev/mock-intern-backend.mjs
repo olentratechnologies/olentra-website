@@ -251,12 +251,14 @@ function slackItem(intern) {
 function slackList(params) {
   const terms = searchTerms(params.search);
   const schedule = params.schedule === "full_time" || params.schedule === "part_time" ? params.schedule : null;
-  const status = Object.hasOwn(SLACK_ORDER, params.status) ? params.status : null;
+  // "waiting": not in Slack yet, whether or not they've been sent the invite (the summary card).
+  const status = Object.hasOwn(SLACK_ORDER, params.status) || params.status === "waiting" ? params.status : null;
+  const inStatus = (item) => !status || item.status === status || (status === "waiting" && (item.status === "not_in_slack" || item.status === "invited"));
   const matching = slackInterns.map(slackItem).filter(Boolean)
     .filter((item) => (!schedule || item.scheduleId === schedule) && terms.every((term) => `${item.name} ${item.email} ${item.program} ${item.applicationId} ${item.slack?.name || ""} ${item.slack?.email || ""}`.toLowerCase().includes(term)));
   const statuses = {};
   for (const item of matching) statuses[item.status] = (statuses[item.status] || 0) + 1;
-  const filtered = matching.filter((item) => !status || item.status === status)
+  const filtered = matching.filter(inStatus)
     .sort((a, b) => SLACK_ORDER[a.status] - SLACK_ORDER[b.status] || String(a.startOn || "").localeCompare(String(b.startOn || "")) || a.name.localeCompare(b.name));
   const pageSize = Math.max(1, Math.min(100, Math.floor(Number(params.pageSize) || 25)));
   const page = Math.max(1, Math.floor(Number(params.page) || 1));

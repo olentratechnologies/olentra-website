@@ -28,7 +28,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
-import { hasStaffPermission } from "./staffAccess";
+import { applicationsHref, hasStaffPermission } from "./staffAccess";
 import { dashboardInsights, dashboardQuickActions } from "@/lib/intern/dashboard-insights.mjs";
 import { usePathname, useRouter } from "next/navigation";
 import { exportCsv } from "./DashboardUI";
@@ -251,31 +251,40 @@ export default function InternDashboard() {
           className={styles.metrics}
           aria-label="Internship program statistics"
         >
-          {metrics.map((metric) => (
-            <article
-              key={metric.id}
-              className={styles.metricCard}
-              data-tone={metric.tone}
-            >
-              <MetricGlyph
-                type={metric.icon}
-                tone={metric.tone}
-                className={styles.metricGlyph}
-              />
-              <div className={styles.metricText}>
-                <strong>{metric.value.toLocaleString("en-US")}</strong>
-                <span>{metric.label}</span>
-              </div>
-              {metric.change != null && <span className={styles.metricChange}><ArrowUp size={15} strokeWidth={2.5} /> +{metric.change}%</span>}
-              <div className={styles.sparkline}>
-                <Sparkline
-                  values={metric.trend}
-                  color={colors[metric.tone]}
-                  id={metric.id}
+          {metrics.map((metric) => {
+            const body = (
+              <>
+                <MetricGlyph
+                  type={metric.icon}
+                  tone={metric.tone}
+                  className={styles.metricGlyph}
                 />
-              </div>
-            </article>
-          ))}
+                <div className={styles.metricText}>
+                  <strong>{metric.value.toLocaleString("en-US")}</strong>
+                  <span>{metric.label}</span>
+                </div>
+                {metric.change != null && <span className={styles.metricChange}><ArrowUp size={15} strokeWidth={2.5} /> +{metric.change}%</span>}
+                <div className={styles.sparkline}>
+                  <Sparkline
+                    values={metric.trend}
+                    color={colors[metric.tone]}
+                    id={metric.id}
+                  />
+                </div>
+              </>
+            );
+            // A card opens Applications filtered to what it counts, for staff who can see applications.
+            const href = canApplications ? applicationsHref(metric.id) : null;
+            return href ? (
+              <Link key={metric.id} href={href} className={`${styles.metricCard} ${styles.metricCardLink}`} data-tone={metric.tone} title={`Open ${String(metric.label).toLowerCase()}`}>
+                {body}
+              </Link>
+            ) : (
+              <article key={metric.id} className={styles.metricCard} data-tone={metric.tone}>
+                {body}
+              </article>
+            );
+          })}
         </section>
 
         <div className={styles.dashboardGrid}>

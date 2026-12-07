@@ -109,6 +109,27 @@
 .kpis li[data-tone="idle"] { --tone: var(--ad-warning, #855000); }
 .kpis li[data-tone="offline"] { --tone: var(--ad-subtle, #5d6d92); }
 .kpis li[data-tone="purple"] { --tone: var(--ad-purple, #7722f5); }
+/* Online and Idle are buttons that filter "In the portal now"; the button fills the card. */
+.kpis li[data-action] { padding: 0; transition: border-color 0.15s ease, box-shadow 0.15s ease; }
+.kpiButton {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  padding: 14px 15px 13px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.kpiButton:focus-visible { outline: 2px solid var(--tone); outline-offset: -3px; }
+.kpis li[data-action]:hover { border-color: var(--tone); box-shadow: 0 6px 14px #517ddc22; }
+.kpis li[data-active="true"] { border-color: var(--tone); box-shadow: inset 0 0 0 1px var(--tone), 0 3px 6px #517ddc12; }
 .kpis span {
   color: var(--ad-muted, #46567c);
   font-size: 11.5px;

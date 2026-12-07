@@ -372,11 +372,13 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
   function page(all: SlackItem[], params: Record<string, any>) {
     const terms = stringValue(params.search).toLowerCase().slice(0, 120).split(/\s+/).filter(Boolean);
     const schedule = params.schedule === "full_time" || params.schedule === "part_time" ? params.schedule : null;
-    const status = SLACK_STATUSES.includes(params.status) ? params.status as SlackStatus : null;
+    // "waiting": not in Slack yet, whether or not they've been sent the invite (the dashboard's summary card).
+    const status = SLACK_STATUSES.includes(params.status) || params.status === "waiting" ? params.status as SlackStatus | "waiting" : null;
+    const inStatus = (item: SlackItem) => !status || item.status === status || (status === "waiting" && (item.status === "not_in_slack" || item.status === "invited"));
     const matching = all.filter(item => (!schedule || item.scheduleId === schedule) && terms.every(term => `${item.name} ${item.email} ${item.program} ${item.applicationId} ${item.slack?.name || ""} ${item.slack?.email || ""}`.toLowerCase().includes(term)));
     const statuses: Record<string, number> = {};
     for (const item of matching) statuses[item.status] = (statuses[item.status] || 0) + 1;
-    const filtered = matching.filter(item => !status || item.status === status);
+    const filtered = matching.filter(inStatus);
     filtered.sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || String(a.startOn || "").localeCompare(String(b.startOn || "")) || a.name.localeCompare(b.name));
     const pageSize = Math.max(1, Math.min(100, Math.floor(Number(params.pageSize) || 25)));
     const pageNumber = Math.max(1, Math.floor(Number(params.page) || 1));

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ExternalLink, RefreshCw, Send, UserMinus } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
@@ -70,6 +70,9 @@ export default function QuidloInvitesPage() {
 function QuidloWorkspace({ view, chooseView }) {
   const { commands, notify } = useDashboard();
   const [status, setStatus] = useState("all");
+  const listRef = useRef(null);
+  // A card filters the list below; clicking the active one again shows everyone.
+  const card = (id) => ({ active: status === id, onSelect: () => setStatus(status === id ? "all" : id) });
   const [search, setSearch] = useState("");
   const debounced = useInternSearch(search);
   const [page, setPage] = useState(1);
@@ -188,13 +191,13 @@ function QuidloWorkspace({ view, chooseView }) {
         </p>
       )}
       <QueryStatus query={totals} label="Quidlo totals" compact />
-      <StatCards items={[
-        { id: "not-invited", label: "Not invited yet", value: totals.data ? overall.not_invited || 0 : "—", icon: "users", tone: "blue" },
-        { id: "invited", label: "Invitation pending", value: totals.data ? overall.invited || 0 : "—", icon: "clock", tone: "purple" },
-        { id: "joined", label: "In Quidlo", value: totals.data ? overall.joined || 0 : "—", icon: "check", tone: "green" },
-        { id: "remove", label: "Should be removed", value: totals.data ? overall.should_remove || 0 : "—", icon: "trophy", tone: "orange" },
+      <StatCards scrollTo={listRef} items={[
+        { id: "not-invited", label: "Not invited yet", value: totals.data ? overall.not_invited || 0 : "—", icon: "users", tone: "blue", ...card("not_invited") },
+        { id: "invited", label: "Invitation pending", value: totals.data ? overall.invited || 0 : "—", icon: "clock", tone: "purple", ...card("invited") },
+        { id: "joined", label: "In Quidlo", value: totals.data ? overall.joined || 0 : "—", icon: "check", tone: "green", ...card("joined") },
+        { id: "remove", label: "Should be removed", value: totals.data ? overall.should_remove || 0 : "—", icon: "trophy", tone: "orange", ...card("should_remove") },
       ]} />
-      <Panel aria-busy={query.loading || query.refreshing}>
+      <Panel ref={listRef} aria-busy={query.loading || query.refreshing}>
         <Tabs items={tabItems} value={status} onChange={setStatus} label="Quidlo status" />
         <div className={common.toolbar}>
           <SearchBox value={search} onChange={setSearch} placeholder="Search name, email, program or application ID…" />

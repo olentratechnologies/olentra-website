@@ -85,6 +85,17 @@ test("invites go to interns who should be in Slack and aren't, once per click", 
   await expect(send(Array.from({ length: MAX_INVITES_PER_REQUEST + 1 }, (_, index) => `x${index}`))).rejects.toMatchObject({ code: "INVALID_REQUEST" });
 });
 
+test("the \"waiting\" filter lists everyone not in Slack yet, invited or not", async () => {
+  const { access, save, send } = setup();
+  await access.reconcile({ force: true });
+  await save({ inviteLink: LINK, expiresOn: "2027-01-02" });
+  await send(["ishan"]);
+  const ids = async (status: string) => (await access.execute("slack.list", { status, pageSize: 100 }, admin)).items.map((item: any) => item.applicationId).sort();
+  expect(await ids("invited")).toEqual(["ishan"]);
+  expect(await ids("not_in_slack")).toEqual(["rahul"]);
+  expect(await ids("waiting")).toEqual(["ishan", "rahul"]);
+});
+
 test("just before sending, the email is dropped if they've joined, stopped interning, or the link expired", async () => {
   const { access, save, tick } = setup();
   await access.reconcile({ force: true });
