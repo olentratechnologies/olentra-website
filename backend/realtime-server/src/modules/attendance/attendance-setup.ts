@@ -10,6 +10,7 @@ import { JOIN_EVENTS, maskEmail, participantFields, webhookDedupeKey } from "../
 import { createAttendanceRecords } from "./attendance-records";
 import { coversDate, localDate } from "./attendance-calculator";
 import { dataScope } from "../../shared/test-scope";
+import { batchParam } from "../programs/batches";
 export { coversDate };
 
 /**
@@ -427,8 +428,8 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
     }
     if (method === "attendance.registrations") {
       const row = await find();
-      const schedule = p.schedule === "full_time" || p.schedule === "part_time" ? p.schedule : null;
-      const everyone = (await members()).filter(member => eligibleFor(row, member) && (!schedule || member.scheduleId === schedule));
+      const schedule = p.schedule === "full_time" || p.schedule === "part_time" ? p.schedule : null, batch = batchParam(p.batch);
+      const everyone = (await members()).filter(member => eligibleFor(row, member) && (!schedule || member.scheduleId === schedule) && (!batch || member.batch === batch));
       const regs = await registrations.find({ seriesId: row._id }, { projection: { joinUrl: 0, attemptLog: 0 } }).toArray();
       const regBy = new Map(regs.map(reg => [String(reg.applicationId), reg]));
       const today = localDate(clock(), row.timezone);

@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useScope } from "../ScheduleSplit";
 import { BellRing, CalendarPlus, ChevronDown, CircleCheck, ClipboardList, MailX, ShieldCheck } from "lucide-react";
 import { useDashboard } from "../DashboardProvider";
 import { useInternQuery } from "../../useInternQuery";
 import { Button, Modal, SearchBox, StatusBadge } from "../DashboardUI";
 import { DELIVERY_HELP, DELIVERY_LABELS, DELIVERY_ORDER, DeliveryBadge } from "../DeliveryStatus";
 import OnboardingApprovals from "../OnboardingApprovals";
-import { scheduleLabel, scheduleParams } from "@/lib/intern/schedule-split.mjs";
+import { scheduleLabel } from "@/lib/intern/schedule-split.mjs";
 import { deliveryTally, searchItems } from "@/lib/intern/offers-model.mjs";
 import { Button as KitButton, IconButton, Pill, Skeleton, cx, formatNumber, kitStyles } from "../kit";
 import legacy from "../offers.module.css";
@@ -114,8 +115,10 @@ export function useChecklist(pickable) {
  * Everyone due starts ticked; anyone reminded in the last 24 hours can't be picked again yet.
  */
 function OnboardingReminders({ view }) {
+  // This page's batch (top bar) and schedule, for every list and bulk action below.
+  const scoped = useScope(view).params;
   const { commands, notify } = useDashboard();
-  const pending = useInternQuery("onboarding.pending", scheduleParams(view));
+  const pending = useInternQuery("onboarding.pending", scoped);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState("");
@@ -137,7 +140,7 @@ function OnboardingReminders({ view }) {
     if (!pending.data || !picked.length) return;
     setBusy(true);
     try {
-      const result = await commands.remindOnboardingAll({ ...scheduleParams(view), applicationIds: picked.map((item) => item.applicationId) });
+      const result = await commands.remindOnboardingAll({ ...scoped, applicationIds: picked.map((item) => item.applicationId) });
       if (!result.ok) { notify(typeof result.error === "string" ? result.error : "Couldn’t send the reminders."); return; }
       const { queued = 0, skipped = 0 } = result.data || {};
       notify(`Onboarding reminder queued for ${queued} ${queued === 1 ? "intern" : "interns"}.${skipped ? ` ${skipped} already reminded in the last 24 hours.` : ""} Delivery status appears in the list within a minute.`);
@@ -194,9 +197,11 @@ const deadlineLabel = (iso) => (iso ? new Date(iso).toLocaleDateString("en-IN", 
  * Each deadline moves by the chosen days from its own date; expired ones count from today.
  */
 function ExtendOffers({ view, onDone }) {
+  // This page's batch (top bar) and schedule, for every list and bulk action below.
+  const scoped = useScope(view).params;
   const { commands, notify } = useDashboard();
   const [days, setDays] = useState(3);
-  const listing = useInternQuery("offer.extendable", { ...scheduleParams(view), days });
+  const listing = useInternQuery("offer.extendable", { ...scoped, days });
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState("");
@@ -222,7 +227,7 @@ function ExtendOffers({ view, onDone }) {
     if (!listing.data || !chosenNow.length) return;
     setBusy(true);
     try {
-      const result = await commands.extendOffers({ ...scheduleParams(view), days, applicationIds: chosenNow.map((item) => item.applicationId) });
+      const result = await commands.extendOffers({ ...scoped, days, applicationIds: chosenNow.map((item) => item.applicationId) });
       if (!result.ok) { notify(typeof result.error === "string" ? result.error : "Couldn’t extend the offers."); return; }
       const { extended = 0, skipped = [] } = result.data || {};
       notify(`Extended ${extended} ${extended === 1 ? "offer" : "offers"} by ${days} ${days === 1 ? "day" : "days"} and emailed ${extended === 1 ? "the candidate" : "each candidate"}.${skipped.length ? ` ${skipped.length} skipped: ${skipped[0].reason}` : ""} Delivery status appears in the list within a minute.`);
@@ -290,8 +295,10 @@ const EXPIRED_HELP = { ...DELIVERY_HELP, skipped: "Not sent because the offer wa
  * "Offer expired" email to the ticked ones; anyone already told is shown but can't be picked.
  */
 function NotifyExpired({ view }) {
+  // This page's batch (top bar) and schedule, for every list and bulk action below.
+  const scoped = useScope(view).params;
   const { commands, notify } = useDashboard();
-  const listing = useInternQuery("offer.expiredNotices", scheduleParams(view));
+  const listing = useInternQuery("offer.expiredNotices", scoped);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState("");
@@ -312,7 +319,7 @@ function NotifyExpired({ view }) {
     if (!listing.data || !picked.length) return;
     setBusy(true);
     try {
-      const result = await commands.notifyExpiredOffers({ ...scheduleParams(view), applicationIds: picked.map((item) => item.applicationId) });
+      const result = await commands.notifyExpiredOffers({ ...scoped, applicationIds: picked.map((item) => item.applicationId) });
       if (!result.ok) { notify(typeof result.error === "string" ? result.error : "Couldn’t send the emails."); return; }
       const { notified = 0, skipped = [] } = result.data || {};
       notify(`“Offer expired” email queued for ${notified} ${notified === 1 ? "candidate" : "candidates"}.${skipped.length ? ` ${skipped.length} skipped: ${skipped[0].reason}` : ""}`);
@@ -372,8 +379,10 @@ const dueLabel = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { timeZon
  * all ticked. Each gets their own 24-hour deadline and the "Day-1 assignment" email.
  */
 function SendAssignment({ view }) {
+  // This page's batch (top bar) and schedule, for every list and bulk action below.
+  const scoped = useScope(view).params;
   const { commands, notify } = useDashboard();
-  const listing = useInternQuery("assessment.eligible", scheduleParams(view));
+  const listing = useInternQuery("assessment.eligible", scoped);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [search, setSearch] = useState("");
@@ -394,7 +403,7 @@ function SendAssignment({ view }) {
     if (!listing.data || !picked.length) return;
     setBusy(true);
     try {
-      const result = await commands.sendAssessments({ ...scheduleParams(view), applicationIds: picked.map((item) => item.applicationId) });
+      const result = await commands.sendAssessments({ ...scoped, applicationIds: picked.map((item) => item.applicationId) });
       if (!result.ok) { notify(typeof result.error === "string" ? result.error : "Couldn’t send the assignment."); return; }
       const { sent = 0, skipped = [], dueAt } = result.data || {};
       notify(`Day-1 assignment sent to ${sent} ${sent === 1 ? "intern" : "interns"}${dueAt ? `, due ${dueLabel(dueAt)}` : ""}.${skipped.length ? ` ${skipped.length} skipped: ${skipped[0].reason}` : ""} Track it on the Assignments page.`);

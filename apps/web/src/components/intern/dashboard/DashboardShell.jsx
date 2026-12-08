@@ -21,6 +21,7 @@ import WorkspaceLoading from "@/components/intern/WorkspaceLoading";
 import useWorkspaceNavigation from "@/components/intern/useWorkspaceNavigation";
 import { canOpenInternSection, hasStaffPermission } from "./staffAccess";
 import ProjectSummary from "./ProjectSummary";
+import { BatchPicker, BatchScopeProvider, useBatchScope } from "./BatchScope";
 
 const icons = {
   home: House,
@@ -99,7 +100,12 @@ function BackgroundWaves() {
   );
 }
 
+/** Batch → Full-time / Part-time → role: the batch is chosen once, in the top bar. */
 export default function DashboardShell({ children }) {
+  return <BatchScopeProvider><Shell>{children}</Shell></BatchScopeProvider>;
+}
+
+function Shell({ children }) {
   const { features, ready: featuresReady } = useSiteFeatures();
   const {
     data,
@@ -129,6 +135,7 @@ export default function DashboardShell({ children }) {
   const selectedSection = (pendingPathname || pathname).split("/")[3] || "dashboard";
   // Live "new application" alerts for staff who can read applications.
   const { connected, staffEvents, testMode, setTestMode } = useInternship();
+  const batchScope = useBatchScope();
   const [newApplications, setNewApplications] = useState(0);
   const [liveAlert, setLiveAlert] = useState(null);
   const sectionRef = useRef(selectedSection);
@@ -338,6 +345,7 @@ export default function DashboardShell({ children }) {
             )}
           </div>}
           <div className={styles.topbarActions}>
+            {workspaceReady && <BatchPicker canManage={account?.staffRole === "admin"} />}
             {account?.staffRole === "admin" && (
               <button type="button" role="switch" aria-checked={testMode} className={styles.testModeSwitch} data-on={testMode} onClick={() => setTestMode(!testMode)} title={testMode ? "Back to real interns" : "Work on test accounts only"}>
                 <FlaskConical size={16} aria-hidden="true" /><span>Test mode</span><i aria-hidden="true" />
@@ -441,7 +449,7 @@ export default function DashboardShell({ children }) {
           </div>
         )}
 
-        <div key={`${account?.id || "none"}:${account?.staffRole || ""}:${(account?.permissions || []).join(",")}:${testMode ? "test" : "real"}`}>
+        <div key={`${account?.id || "none"}:${account?.staffRole || ""}:${(account?.permissions || []).join(",")}:${testMode ? "test" : "real"}:${batchScope.scoped ? batchScope.batch : ""}`}>
           {!allowed ? <section role="alert" className={styles.popover}><h2>Access unavailable</h2><p>Your internship role does not have permission to open this page. Contact an internship admin if access is needed.</p></section> : pendingPathname || contentState ? <WorkspaceLoading pathname={pendingPathname || pathname} state={pendingPathname ? "loading" : contentState} onRetry={retryWorkspace} /> : section === "projects" && !can("projects.read") ? <ProjectSummary /> : children}
         </div>
       </main>

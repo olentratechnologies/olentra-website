@@ -5,6 +5,7 @@ import { DomainError } from "../../shared/errors";
 import type { Principal } from "../../shared/principal";
 import { isAdmin } from "../access/policy";
 import { auditDecision } from "../audit/decision-audit";
+import { batchParam, compareBatches } from "../programs/batches";
 
 /**
  * Intern handbooks: admins write a handbook (Markdown), aim it at batches and schedules, and publish
@@ -76,6 +77,11 @@ export function inAudience(handbook: Document, member: Pick<HandbookMember, "bat
 export function reachesSchedule(handbook: Document, schedule: string | null) {
   const schedules: string[] = handbook.audience?.schedules || [];
   return !schedule || !schedules.length || schedules.includes(schedule);
+}
+/** Whether a handbook reaches interns in this batch (no batch chosen, or aimed at every batch, means yes). */
+export function reachesBatch(handbook: Document, batch: string | null) {
+  const batches: string[] = handbook.audience?.batches || [];
+  return !batch || !batches.length || batches.includes(batch);
 }
 const otherSchedule = (schedule: string) => (schedule === "full_time" ? "part_time" : "full_time");
 const scheduleName = (schedule: string) => (schedule === "full_time" ? "Full-time" : "Part-time");
@@ -205,7 +211,7 @@ export function createHandbooks({ collection, transact, enqueue }: {
     const counts = new Map<string, number>();
     for (const name of [text(config?.defaultBatch), ...apps.map(row => text(row.batch)), ...internRows.map(row => text(row.batch))]) if (name) counts.set(name, 0);
     for (const member of everyone) if (member.batch) counts.set(member.batch, (counts.get(member.batch) || 0) + 1);
-    return [...counts].map(([name, count]) => ({ name, members: count })).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+    return [...counts].map(([name, count]) => ({ name, members: count })).sort((a, b) => compareBatches(a.name, b.name));
   }
 
   /** The latest handbook email per intern, from the outbox (which knows the handbook). */
@@ -359,11 +365,11 @@ export function createHandbooks({ collection, transact, enqueue }: {
     };
 
     if (method === "handbook.list") {
-      // With a schedule: only handbooks that reach it, counted over that schedule's interns.
-      const schedule = p.schedule === "full_time" || p.schedule === "part_time" ? p.schedule : null;
+      // With a schedule or batch: only handbooks that reach it, counted over its interns.
+      const schedule = p.schedule === "full_time" || p.schedule === "part_time" ? p.schedule : null, batch = batchParam(p.batch);
       const [all, everyone] = await Promise.all([handbooks.find({}).sort({ createdAt: 1 }).toArray(), members(undefined, undefined, dataScope(p, actor))]);
-      const rows = all.filter(row => reachesSchedule(row, schedule));
-      const people = schedule ? everyone.filter(member => member.scheduleId === schedule) : everyone;
+      const rows = all.filter(row => reachesSchedule(row, schedule) && reachesBatch(row, batch));
+      const people = everyone.filter(member => (!schedule || member.scheduleId === schedule) && (!batch || member.batch === batch));
       const best = rows.length ? await bestAcks({ handbookId: { $in: rows.map(row => row._id) } }) : new Map<string, Row>();
       const items = rows.map(row => {
         const audience = people.filter(member => !member.readOnly && inAudience(row, member));
@@ -495,9 +501,9 @@ export function createHandbooks({ collection, transact, enqueue }: {
     }
     if (method === "handbook.tracking") {
       const row = await find();
-      const schedule = p.schedule === "full_time" || p.schedule === "part_time" ? p.schedule : null;
+      const schedule = p.schedule === "full_time" || p.schedule === "part_time" ? p.schedule : null, batch = batchParam(p.batch);
       const all = await tracking(row, null, now.getTime(), undefined, dataScope(p, actor));
-      const items = schedule ? all.filter(item => item.scheduleId === schedule) : all;
+      const items = all.filter(item => (!schedule || item.scheduleId === schedule) && (!batch || item.batch === batch));
       const ids = items.map(item => item.applicationId);
       const [invites, reminders] = await Promise.all([deliveries(row._id, ids, "handbook-published"), deliveries(row._id, ids, "handbook-reminder")]);
       const counts: Record<string, number> = {};
@@ -512,7 +518,9 @@ export function createHandbooks({ collection, transact, enqueue }: {
       if (!chosen.length || chosen.length > MAX_HANDBOOK_REMINDERS) throw new DomainError("INVALID_REQUEST", `Choose who to remind (up to ${MAX_HANDBOOK_REMINDERS} at a time).`);
       return transact(key, actor, { method, params: p }, async session => {
         const row = await find(session);
-        const items = await tracking(row, chosen, now.getTime(), session, dataScope(p, actor));
+        // Chosen by ID in any schedule (as before), but never outside the page's batch.
+        const batch = batchParam(p.batch);
+        const items = (await tracking(row, chosen, now.getTime(), session, dataScope(p, actor))).filter(item => !batch || item.batch === batch);
         const found = new Set(items.map(item => item.applicationId));
         const skipped: { applicationId: string; reason: string }[] = chosen.filter(id => !found.has(id)).map(applicationId => ({ applicationId, reason: "Not in this handbook’s audience." }));
         const reminded: string[] = [];

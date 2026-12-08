@@ -178,7 +178,7 @@ function insights() {
 
 /** What the page shows a visitor: the program is on, everything is unpaid, and the deadline is two weeks away (or just passed). */
 const settings = () => ({
-  programEnabled: true, compensationMode: "free", programName: "Olentra Internship Program",
+  programEnabled: true, compensationMode: "free", programName: "Olentra Internship Program", defaultBatch: "Batch 2",
   applicationDeadline: new Date(Date.now() + (open ? 14 * DAY : -DAY)).toISOString(), duration: SHARED_DURATION, deadlineExtension: null,
 });
 const catalog = () => ({
@@ -263,22 +263,22 @@ const slackMembers = [
 const DAY_MINUTES = 24 * 60;
 /** Interns who accepted an offer. `eligible` means still interning; `slackId` links them to a Slack member. `role` indexes allRoles. */
 const slackInterns = [
-  { applicationId: "APP-MOCK-0101", name: "Asha Rao", email: "asha.rao@example.com", role: 0, scheduleId: "full_time", batch: "Nov 2026", startOn: dayFromNow(-16), internStatus: "Active", eligible: true, slackId: "U07ASHA001", linkedBy: "email", linkedOn: ago(15 * DAY_MINUTES) },
-  { applicationId: "APP-MOCK-0102", name: "Keerthana Subramanian", email: "keerthana.s@example.com", role: 1, scheduleId: "part_time", batch: "Nov 2026", startOn: dayFromNow(-16), internStatus: "Active", eligible: true, slackId: "U07KEER002", linkedBy: "email", linkedOn: ago(14 * DAY_MINUTES) },
-  { applicationId: "APP-MOCK-0103", name: "Anjan Gowda", email: "anjan.gowda@example.com", role: 0, scheduleId: "full_time", batch: "Nov 2026", startOn: dayFromNow(-16), internStatus: "Active", eligible: true, slackId: "U07ANJN003", linkedBy: "staff", linkedOn: ago(9 * DAY_MINUTES) },
-  { applicationId: "APP-MOCK-0104", name: "Ishika Kapoor", email: "ishika.kapoor@example.com", role: 2, scheduleId: "part_time", batch: "Dec 2026", startOn: dayFromNow(-2), internStatus: "Active", eligible: true, slackId: "U07ISHK004", linkedBy: "email", linkedOn: ago(2 * DAY_MINUTES) },
-  { applicationId: "APP-MOCK-0105", name: "Lakshmi Priya", email: "lakshmi.priya@example.com", role: 0, scheduleId: "full_time", batch: "Dec 2026", startOn: dayFromNow(-2), internStatus: "Active", eligible: true, slackId: "U07LAKS009", linkedBy: "email", linkedOn: ago(26 * 60) },
-  { applicationId: "APP-MOCK-0106", name: "Ashwin Ganesh", email: "ashwin.ganesh@example.com", role: 0, scheduleId: "full_time", batch: "Dec 2026", startOn: dayFromNow(-2), internStatus: "Active", eligible: true, slackId: null },
-  { applicationId: "APP-MOCK-0107", name: "Divya Nair", email: "divya.nair@example.com", role: 3, scheduleId: "part_time", batch: "Dec 2026", startOn: dayFromNow(5), internStatus: null, eligible: true, slackId: null },
-  { applicationId: "APP-MOCK-0108", name: "Farhan Ali", email: "farhan.ali@example.com", role: 0, scheduleId: "full_time", batch: "Dec 2026", startOn: dayFromNow(5), internStatus: null, eligible: true, slackId: null },
-  { applicationId: "APP-MOCK-0109", name: "Meera Iyer", email: "meera.iyer@example.com", role: 1, scheduleId: "part_time", batch: "Oct 2026", startOn: dayFromNow(-47), internStatus: "Completed", eligible: false, slackId: "U07MEER005", linkedBy: "email", linkedOn: ago(46 * DAY_MINUTES) },
-  { applicationId: "APP-MOCK-0110", name: "Rajesh Murugan", email: "rajesh.murugan@example.com", role: 0, scheduleId: "full_time", batch: "Oct 2026", startOn: dayFromNow(-47), internStatus: "Dropped", eligible: false, slackId: "U07RAJE006", linkedBy: "email", linkedOn: ago(45 * DAY_MINUTES) },
-  { applicationId: "APP-MOCK-0111", name: "Hariharan M", email: "hariharan.m@example.com", role: 0, scheduleId: "full_time", batch: "Sep 2026", startOn: dayFromNow(-78), internStatus: "Completed", eligible: false, slackId: "U07HARI007", linkedBy: "email", linkedOn: ago(77 * DAY_MINUTES) },
-  { applicationId: "APP-MOCK-0112", name: "Veerakumar S", email: "veerakumar.s@example.com", role: 2, scheduleId: "part_time", batch: "Nov 2026", startOn: dayFromNow(-16), internStatus: "Active", eligible: true, slackId: "U07VEER008", linkedBy: "email", linkedOn: ago(15 * DAY_MINUTES) },
-  { applicationId: "APP-MOCK-0113", name: "Nandini Rao", email: "nandini.rao@example.com", role: 1, scheduleId: "part_time", batch: "Dec 2026", startOn: dayFromNow(9), internStatus: null, eligible: true, slackId: null },
-  { applicationId: "APP-MOCK-0114", name: "Pranav Shetty", email: "pranav.shetty@example.com", role: 0, scheduleId: "full_time", batch: "Dec 2026", startOn: dayFromNow(-2), internStatus: "Active", eligible: true, slackId: null },
+  { applicationId: "APP-MOCK-0101", name: "Asha Rao", email: "asha.rao@example.com", role: 0, scheduleId: "full_time", batch: "Batch 2", startOn: dayFromNow(-16), internStatus: "Active", eligible: true, slackId: "U07ASHA001", linkedBy: "email", linkedOn: ago(15 * DAY_MINUTES) },
+  { applicationId: "APP-MOCK-0102", name: "Keerthana Subramanian", email: "keerthana.s@example.com", role: 1, scheduleId: "part_time", batch: "Batch 2", startOn: dayFromNow(-16), internStatus: "Active", eligible: true, slackId: "U07KEER002", linkedBy: "email", linkedOn: ago(14 * DAY_MINUTES) },
+  { applicationId: "APP-MOCK-0103", name: "Anjan Gowda", email: "anjan.gowda@example.com", role: 0, scheduleId: "full_time", batch: "Batch 2", startOn: dayFromNow(-16), internStatus: "Active", eligible: true, slackId: "U07ANJN003", linkedBy: "staff", linkedOn: ago(9 * DAY_MINUTES) },
+  { applicationId: "APP-MOCK-0104", name: "Ishika Kapoor", email: "ishika.kapoor@example.com", role: 2, scheduleId: "part_time", batch: "Batch 2", startOn: dayFromNow(-2), internStatus: "Active", eligible: true, slackId: "U07ISHK004", linkedBy: "email", linkedOn: ago(2 * DAY_MINUTES) },
+  { applicationId: "APP-MOCK-0105", name: "Lakshmi Priya", email: "lakshmi.priya@example.com", role: 0, scheduleId: "full_time", batch: "Batch 2", startOn: dayFromNow(-2), internStatus: "Active", eligible: true, slackId: "U07LAKS009", linkedBy: "email", linkedOn: ago(26 * 60) },
+  { applicationId: "APP-MOCK-0106", name: "Ashwin Ganesh", email: "ashwin.ganesh@example.com", role: 0, scheduleId: "full_time", batch: "Batch 2", startOn: dayFromNow(-2), internStatus: "Active", eligible: true, slackId: null },
+  { applicationId: "APP-MOCK-0107", name: "Divya Nair", email: "divya.nair@example.com", role: 3, scheduleId: "part_time", batch: "Batch 2", startOn: dayFromNow(5), internStatus: null, eligible: true, slackId: null },
+  { applicationId: "APP-MOCK-0108", name: "Farhan Ali", email: "farhan.ali@example.com", role: 0, scheduleId: "full_time", batch: "Batch 2", startOn: dayFromNow(5), internStatus: null, eligible: true, slackId: null },
+  { applicationId: "APP-MOCK-0109", name: "Meera Iyer", email: "meera.iyer@example.com", role: 1, scheduleId: "part_time", batch: "Batch 1", startOn: dayFromNow(-47), internStatus: "Completed", eligible: false, slackId: "U07MEER005", linkedBy: "email", linkedOn: ago(46 * DAY_MINUTES) },
+  { applicationId: "APP-MOCK-0110", name: "Rajesh Murugan", email: "rajesh.murugan@example.com", role: 0, scheduleId: "full_time", batch: "Batch 1", startOn: dayFromNow(-47), internStatus: "Dropped", eligible: false, slackId: "U07RAJE006", linkedBy: "email", linkedOn: ago(45 * DAY_MINUTES) },
+  { applicationId: "APP-MOCK-0111", name: "Hariharan M", email: "hariharan.m@example.com", role: 0, scheduleId: "full_time", batch: "Batch 1", startOn: dayFromNow(-78), internStatus: "Completed", eligible: false, slackId: "U07HARI007", linkedBy: "email", linkedOn: ago(77 * DAY_MINUTES) },
+  { applicationId: "APP-MOCK-0112", name: "Veerakumar S", email: "veerakumar.s@example.com", role: 2, scheduleId: "part_time", batch: "Batch 2", startOn: dayFromNow(-16), internStatus: "Active", eligible: true, slackId: "U07VEER008", linkedBy: "email", linkedOn: ago(15 * DAY_MINUTES) },
+  { applicationId: "APP-MOCK-0113", name: "Nandini Rao", email: "nandini.rao@example.com", role: 1, scheduleId: "part_time", batch: "Batch 2", startOn: dayFromNow(9), internStatus: null, eligible: true, slackId: null },
+  { applicationId: "APP-MOCK-0114", name: "Pranav Shetty", email: "pranav.shetty@example.com", role: 0, scheduleId: "full_time", batch: "Batch 2", startOn: dayFromNow(-2), internStatus: "Active", eligible: true, slackId: null },
   // Finished, and hired: kept in Slack on purpose.
-  { applicationId: "APP-MOCK-0115", name: "Kavya Menon", email: "kavya.menon@example.com", role: 1, scheduleId: "full_time", batch: "Sep 2026", startOn: dayFromNow(-78), internStatus: "Completed", eligible: false, slackId: "U07KAVY016", linkedBy: "email", linkedOn: ago(77 * DAY_MINUTES), keep: true },
+  { applicationId: "APP-MOCK-0115", name: "Kavya Menon", email: "kavya.menon@example.com", role: 1, scheduleId: "full_time", batch: "Batch 1", startOn: dayFromNow(-78), internStatus: "Completed", eligible: false, slackId: "U07KAVY016", linkedBy: "email", linkedOn: ago(77 * DAY_MINUTES), keep: true },
 ];
 
 const roleName = (index) => allRoles[index]?.content.name || "Software Engineer Intern";
@@ -311,7 +311,7 @@ function slackList(params) {
   const status = Object.hasOwn(SLACK_ORDER, params.status) || params.status === "waiting" ? params.status : null;
   const inStatus = (item) => !status || item.status === status || (status === "waiting" && (item.status === "not_in_slack" || item.status === "invited"));
   const matching = slackInterns.map(slackItem).filter(Boolean)
-    .filter((item) => (!schedule || item.scheduleId === schedule) && terms.every((term) => `${item.name} ${item.email} ${item.program} ${item.applicationId} ${item.slack?.name || ""} ${item.slack?.email || ""}`.toLowerCase().includes(term)));
+    .filter((item) => (!schedule || item.scheduleId === schedule) && (!params.batch || params.batch === "all" || item.batch === params.batch) && terms.every((term) => `${item.name} ${item.email} ${item.program} ${item.applicationId} ${item.slack?.name || ""} ${item.slack?.email || ""}`.toLowerCase().includes(term)));
   const statuses = {};
   for (const item of matching) statuses[item.status] = (statuses[item.status] || 0) + 1;
   const filtered = matching.filter(inStatus)
@@ -1135,7 +1135,7 @@ const workStandards = (() => {
   const id = (key) => `OL-MOCK-INT-${key.toUpperCase()}`;
   memory.seed("settings", [{ _id: "warnings", mode: "preview", inactiveDays: 2, weekends: false, overdueGraceDays: 1, missedMeetings: 2, autoPause: true, rules: { notStarted: true, noActivity: true, overdue: true, changesPending: true, checkins: true, meetings: true }, supportEmail: "intern.support@olentratechnologies.com", enforcedSince: null, lastRun: { day: civil(-1), at: iso(-1), mode: "preview", checked: 5, due: 2, warned: 0, paused: 0, recommended: 0, failed: 0 } }]);
   memory.seed("applications", people.map(([key, name], index) => ({ _id: id(key), name, email: `${key}@example.com`, program: index % 2 ? "Business Development Intern" : "Software Engineer Intern", programId: index % 2 ? "business-development" : "software-engineer", schedule: index % 2 ? "part_time" : "full_time", status: "Joined" })));
-  memory.seed("interns", people.map(([key, , status, standing], index) => ({ _id: `INT-MOCK-${key.toUpperCase()}`, applicationId: id(key), status, batch: "Dec 2026", startOn: civil(-20), joinedOn: civil(-20), mentorName: index === 1 ? "Priya (mentor)" : "", standing })));
+  memory.seed("interns", people.map(([key, , status, standing], index) => ({ _id: `INT-MOCK-${key.toUpperCase()}`, applicationId: id(key), status, batch: index % 3 === 0 ? "Batch 1" : "Batch 2", startOn: civil(-20), joinedOn: civil(-20), mentorName: index === 1 ? "Priya (mentor)" : "", standing })));
   memory.seed("tasks", [
     { _id: "TASK-MOCK-1", applicationId: id("asha"), projectId: "PRJ-MOCK", title: "Landing page hero", status: "In progress", createdOn: iso(-6), dueOn: civil(4), startedOn: iso(-5), lastWorkedOn: iso(-1) },
     { _id: "TASK-MOCK-2", applicationId: id("ravi"), projectId: "PRJ-MOCK", title: "Pricing table", status: "Todo", createdOn: iso(-7), dueOn: civil(-2) },
@@ -1305,6 +1305,26 @@ const staffRequests = {
     const window = parseWindowPatch({ mode: "custom", opensAt: params.opensAt, closesAt: params.closesAt }, storedWindow(null));
     for (const id of ids) { const role = roleById(String(id)); Object.assign(trackState[role.id], { enabled: true, window, version: trackState[role.id].version + 1 }); }
     changedTracks(); return { ids, opensAt: window.opensAt, closesAt: window.closesAt };
+  },
+  // Batch → Full-time / Part-time: the top-bar picker's list, and the Overview/Analytics totals for one slice.
+  "program.batches": () => {
+    const current = settings().defaultBatch, rows = new Map([[current, { name: current, current: true, applicants: 0, interns: 0 }]]);
+    const entry = (name) => { if (!rows.has(name)) rows.set(name, { name, current: name === current, applicants: 0, interns: 0 }); return rows.get(name); };
+    for (const row of applicationsMock.rows) if (row.batch) entry(row.batch).applicants++;
+    for (const intern of applicationsSample.interns || []) if (intern.batch) entry(intern.batch).interns++;
+    return { current, batches: [...rows.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })) };
+  },
+  "insights.staff": (params = {}) => {
+    const base = applicationsSample.analytics, all = applicationsMock.rows;
+    const rows = all.filter((row) => (!params.batch || params.batch === "all" || row.batch === params.batch) && (!["full_time", "part_time"].includes(params.schedule) || row.schedule === params.schedule));
+    // The sample's history is scaled to this slice's share of the sample applications.
+    const share = all.length ? rows.length / all.length : 0, scale = (value) => Math.round((value || 0) * share);
+    const statusCounts = {}, byProgram = {};
+    for (const row of rows) { statusCounts[row.status] = (statusCounts[row.status] || 0) + 1; byProgram[row.programId] = (byProgram[row.programId] || 0) + 1; }
+    const totalApplications = scale(base.totalApplications);
+    const months = base.months.map((month) => ({ ...month, applications: scale(month.applications), programs: Object.fromEntries(Object.entries(month.programs).map(([id, value]) => [id, scale(value)])) }));
+    const factor = rows.length ? totalApplications / rows.length : 0;
+    return { ...base, totalApplications, months, statusCounts: Object.fromEntries(Object.entries(statusCounts).map(([status, count]) => [status, Math.round(count * factor)])), byProgram: Object.fromEntries(Object.entries(byProgram).map(([id, count]) => [id, Math.round(count * factor)])), skills: (base.skills || []).map((skill) => ({ ...skill, count: scale(skill.count) })).filter((skill) => skill.count > 0) };
   },
   "notification.list": () => ({ items: [], total: 0, page: 1, pageSize: 20 }),
   "intern.list": (params) => (params.eligible === true ? certificatesMock.eligible(params, (next) => workStandards.list(next)) : workStandards.list(params)),

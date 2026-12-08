@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { ScopeChips } from "./ScheduleSplit";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, CalendarDays, Check, Github, UserMinus, Users } from "lucide-react";
@@ -80,6 +81,8 @@ export default function ProjectDetailPage({ projectId, initialTab = "overview" }
       <div className={styles.titleBlock}>
         <div className={styles.badges}>
           <StatusBadge status={project.status} />
+          {/* Batch before role, as everywhere; a project can take interns from more than one batch. */}
+          {[...new Set((project.teamInterns || []).map((member) => member.batch).filter(Boolean))].map((name) => <ScopeChips key={name} batch={name} />)}
           <TrackBadge programId={project.programId} label={project.program} />
         </div>
         <h1>{project.name}</h1>

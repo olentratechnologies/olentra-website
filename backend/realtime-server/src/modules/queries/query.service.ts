@@ -4,6 +4,7 @@ import { DomainError } from "../../shared/errors";
 import type { Principal } from "../../shared/principal";
 import { can } from "../access/policy";
 import { createTestDirectory, dataScope, type TestDirectory } from "../../shared/test-scope";
+import { batchParam } from "../programs/batches";
 
 type Row = Document & { _id: string };
 type CollectionOf = (name: string) => Collection<Row>;
@@ -22,8 +23,8 @@ const plain = (record: any): any => {
 export function createInternshipQueries(collection: CollectionOf, tests: TestDirectory = createTestDirectory(collection("applications") as any)) {
   const names = new Set(["application.workflow", "intern.list", "project.list", "task.list", "submission.list", "certificate.list"]);
   const name = (collectionName: string) => collection(collectionName).collectionName;
-  const joinApplication = (localField = "applicationId", as = "application") => [
-    { $lookup: { from: name("applications"), localField, foreignField: "_id", pipeline: [{ $project: personProjection }], as } },
+  const joinApplication = (localField = "applicationId", as = "application", extra: Document = {}) => [
+    { $lookup: { from: name("applications"), localField, foreignField: "_id", pipeline: [{ $project: { ...personProjection, ...extra } }], as } },
     { $unwind: { path: `$${as}`, preserveNullAndEmptyArrays: true } },
   ];
   async function execute(method: string, params: Record<string, any>, actor: Principal | null) {
@@ -51,6 +52,9 @@ export function createInternshipQueries(collection: CollectionOf, tests: TestDir
       const searches = [str(params.search), str(params.query)].filter(Boolean);
       if (searches.length) filter.$and = searches.map(search => ({ name: { $regex: escaped(search), $options: "i" } }));
       if (str(params.id)) filter._id = str(params.id);
+      // A batch's projects: those with at least one of its interns on the team.
+      const batch = batchParam(params.batch);
+      if (batch && !str(params.id)) filter.team = { $in: (await collection("interns").find({ batch }, { projection: { applicationId: 1 } }).limit(20_000).toArray()).map(row => String(row.applicationId)) };
       const allowedSort = ["name", "status", "program", "dueOn", "createdOn", "progress"];
       const sortField = allowedSort.includes(str(params.sortField)) ? str(params.sortField) : "createdOn", direction = params.sortDirection === "asc" ? 1 : -1;
       const [rows, total, statuses] = await Promise.all([
@@ -62,6 +66,9 @@ export function createInternshipQueries(collection: CollectionOf, tests: TestDir
     }
     const page = number(params.page, 1, 100000), pageSize = number(params.pageSize, 20, 100), skip = (page - 1) * pageSize;
     const pipeline: Document[] = [], initialFilters: Document[] = [], filters: Document[] = [], statusFilter: Document[] = [];
+    // Narrows everything but the schedule counts, so Full-time and Part-time can both be counted.
+    const scheduleFilter: Document[] = [];
+    const batch = batchParam(params.batch), schedule = params.schedule === "full_time" || params.schedule === "part_time" ? params.schedule : null;
     // Mentors only see their assigned interns and those interns' work.
     const scope = ["intern.list", "task.list", "submission.list"].includes(method) ? await mentorScope(actor, collection("interns") as any) : null;
     if (scope) initialFilters.push({ applicationId: { $in: scope } });
@@ -98,6 +105,8 @@ export function createInternshipQueries(collection: CollectionOf, tests: TestDir
       if (str(params.id)) initialFilters.push({ _id: str(params.id) });
       if (initialFilters.length) pipeline.push({ $match: { $and: initialFilters } });
       pipeline.push({ $lookup: { from: name("applications"), localField: "team", foreignField: "_id", pipeline: [{ $project: { ...personProjection, github: 1, githubAccount: { login: 1 } } }], as: "members" } }, { $lookup: { from: name("interns"), localField: "team", foreignField: "applicationId", pipeline: [{ $project: { _id: 1, applicationId: 1, status: 1, batch: 1, endOn: 1 } }], as: "teamInterns" } });
+      // A batch's projects: those with at least one of its interns on the team. One project opened by id isn't narrowed.
+      if (batch && !single) filters.push({ "teamInterns.batch": batch });
       searchFields = ["name", "description", "program", "status", "members.name", "members.email"];
       sortFields = { name: "name", status: "status", program: "program", dueOn: "dueOn", createdOn: "createdOn", progress: "progress" };
       programField = "program";
@@ -125,7 +134,10 @@ export function createInternshipQueries(collection: CollectionOf, tests: TestDir
     } else if (method === "certificate.list") {
       table = "certificates";
       pipeline.push({ $match: people });
-      pipeline.push(...joinApplication(), { $lookup: { from: name("interns"), localField: "internId", foreignField: "_id", pipeline: [{ $project: { _id: 1, applicationId: 1, status: 1, batch: 1, joinedOn: 1, completedOn: 1 } }], as: "intern" } }, { $unwind: { path: "$intern", preserveNullAndEmptyArrays: true } });
+      pipeline.push(...joinApplication("applicationId", "application", { batch: 1 }), { $lookup: { from: name("interns"), localField: "internId", foreignField: "_id", pipeline: [{ $project: { _id: 1, applicationId: 1, status: 1, batch: 1, joinedOn: 1, completedOn: 1 } }], as: "intern" } }, { $unwind: { path: "$intern", preserveNullAndEmptyArrays: true } });
+      // The intern's own batch (admins can move interns), else the one they applied in.
+      if (batch) filters.push({ $or: [{ "intern.batch": batch }, { "intern.batch": { $exists: false }, "application.batch": batch }, { "intern.batch": { $in: [null, ""] }, "application.batch": batch }] });
+      if (schedule) scheduleFilter.push({ "application.schedule": schedule });
       searchFields = ["recipient", "certificateNumber", "program", "application.email"];
       sortFields = { recipient: "recipient", program: "program", issuedOn: "issuedOn", status: "status", certificateNumber: "certificateNumber" };
     } else throw new DomainError("NOT_IMPLEMENTED", "This query is not available.");
@@ -141,15 +153,18 @@ export function createInternshipQueries(collection: CollectionOf, tests: TestDir
     const status = str(params.status);
     if (status && status !== "all") statusFilter.push({ status: { $regex: `^${escaped(status)}$`, $options: "i" } });
     if (filters.length) pipeline.push({ $match: { $and: filters } });
-    const selected = statusFilter.length ? [{ $match: { $and: statusFilter } }] : [];
+    const narrowed = scheduleFilter.length ? [{ $match: { $and: scheduleFilter } }] : [];
+    const selected = [...narrowed, ...(statusFilter.length ? [{ $match: { $and: statusFilter } }] : [])];
     const sortField = sortFields[str(params.sortField)] || (method === "intern.list" ? "application.name" : method === "project.list" ? "createdOn" : method === "task.list" ? "dueOn" : method === "submission.list" ? "submittedOn" : "issuedOn");
     const direction = params.sortDirection === "asc" ? 1 : -1;
     pipeline.push({ $facet: {
       items: [...selected, { $sort: { [sortField]: direction, _id: direction } }, { $skip: skip }, { $limit: pageSize }],
       total: [...selected, { $count: "count" }],
-      statuses: [{ $group: { _id: "$status", count: { $sum: 1 } } }],
-      programs: [{ $group: { _id: `$${programField}`, count: { $sum: 1 } } }],
+      statuses: [...narrowed, { $group: { _id: "$status", count: { $sum: 1 } } }],
+      programs: [...narrowed, { $group: { _id: `$${programField}`, count: { $sum: 1 } } }],
       ...(method === "intern.list" ? { batches: [{ $group: { _id: "$batch" } }, { $sort: { _id: 1 } }], schedules: [{ $group: { _id: "$application.schedule", count: { $sum: 1 } } }] } : {}),
+      // Full-time and Part-time counts for the certificates page, whichever schedule is shown.
+      ...(method === "certificate.list" ? { schedules: [{ $group: { _id: "$application.schedule", count: { $sum: 1 } } }] } : {}),
     } });
     const [result] = await collection(table).aggregate(pipeline, { allowDiskUse: true }).toArray();
     const items = (result?.items || []).map(plain).map((row: any) => {

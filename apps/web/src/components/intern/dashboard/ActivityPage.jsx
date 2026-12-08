@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowDown, ArrowUp, CircleCheck, Download, Pause, Play, ShieldCheck } from "lucide-react";
+import { ScheduleSwitch, useScheduleSwitch, useScope } from "./ScheduleSplit";
+import { ALL_BATCHES, describeScope } from "@/lib/intern/batch-scope.mjs";
 import { useInternship } from "../InternshipProvider";
 import { useInternQuery, useInternSearch } from "../useInternQuery";
 import QueryStatus from "./QueryStatus";
@@ -220,7 +222,7 @@ const SUMMARY_COLUMNS = [
   { key: "lastSeenAt", label: "Last seen" },
 ];
 
-function HistoryTab({ programs, commands, notify, now, linkable }) {
+function HistoryTab({ programs, commands, notify, now, linkable, scoped = {} }) {
   const today = istDay(now);
   const [range, setRange] = useState("7");
   const [custom, setCustom] = useState({ from: shiftDay(today, -13), to: today });
@@ -230,7 +232,7 @@ function HistoryTab({ programs, commands, notify, now, linkable }) {
   const preset = RANGES.find(item => item.id === range);
   const from = preset ? shiftDay(today, -(preset.days - 1)) : custom.from;
   const to = preset ? today : custom.to;
-  const params = useMemo(() => ({ from, to, ...(programId !== "all" ? { programId } : {}) }), [from, to, programId]);
+  const params = useMemo(() => ({ from, to, ...scoped, ...(programId !== "all" ? { programId } : {}) }), [from, to, programId, scoped]);
   const query = useInternQuery("activity.history", params);
   const history = query.data;
   const interns = useMemo(() => {
@@ -322,7 +324,7 @@ function HistoryTab({ programs, commands, notify, now, linkable }) {
   );
 }
 
-function LogTab({ programs, commands, notify, now, linkable }) {
+function LogTab({ programs, commands, notify, now, linkable, scoped = {} }) {
   const today = istDay(now);
   const [kinds, setKinds] = useState(DEFAULT_KINDS);
   const [programId, setProgramId] = useState("all");
@@ -332,7 +334,7 @@ function LogTab({ programs, commands, notify, now, linkable }) {
   const [busy, setBusy] = useState(false);
   const name = useInternSearch(search.trim());
   const [log, setLog] = useState({ items: [], next: null, loading: true, error: "" });
-  const filters = useMemo(() => ({ kinds, from, to, ...(programId !== "all" ? { programId } : {}), ...(name ? { search: name } : {}) }), [kinds, from, to, programId, name]);
+  const filters = useMemo(() => ({ kinds, from, to, ...scoped, ...(programId !== "all" ? { programId } : {}), ...(name ? { search: name } : {}) }), [kinds, from, to, programId, name, scoped]);
   useEffect(() => {
     let active = true;
     setLog(state => ({ ...state, loading: true, error: "" }));
@@ -394,7 +396,14 @@ export default function ActivityPage() {
   const [liveStatus, setLiveStatus] = useState("all");
   const livePanelRef = useRef(null);
   const now = useNow(15_000);
-  const live = useLiveActivity({ enabled: allowed, channel: activityChannel, connected, testMode });
+  const allLive = useLiveActivity({ enabled: allowed, channel: activityChannel, connected, testMode });
+  // The top-bar batch, then Full-time / Part-time, for every tab (live rows that say which they're in).
+  const [schedule, setSchedule] = useScheduleSwitch();
+  const { batch, params: scoped } = useScope(schedule);
+  const live = useMemo(() => {
+    const keep = (row) => (batch === ALL_BATCHES || !row.batch || row.batch === batch) && (schedule === "all" || !row.schedule || row.schedule === schedule);
+    return { ...allLive, online: allLive.online.filter(keep), recent: allLive.recent.filter(keep) };
+  }, [allLive, batch, schedule]);
   const programs = useMemo(() => (data.programs || []).filter(program => program.status !== "draft"), [data.programs]);
   const showLiveStatus = (value) => {
     setLiveStatus(value);
@@ -413,11 +422,14 @@ export default function ActivityPage() {
         <ShieldCheck size={16} aria-hidden="true" />
         <span>Interns are told about this and acknowledge it in the portal. Only portal pages and portal actions are recorded: no keystrokes, screenshots or message text, and nothing outside the portal. Opening or exporting this page is recorded in the audit log.</span>
       </p>
-      <KpiCards live={live} status={tab === "live" ? liveStatus : "all"} onStatus={showLiveStatus} />
+      {/* The live counts come from the server for everyone; the lists below follow the batch and schedule. */}
+      <KpiCards live={allLive} status={tab === "live" ? liveStatus : "all"} onStatus={showLiveStatus} />
+      {(batch !== ALL_BATCHES || schedule !== "all") && <p className={styles.footnote}>These counts cover every intern. The lists below show {describeScope({ batch, schedule })} only.</p>}
       <Tabs label="Activity views" value={tab} onChange={setTab} items={[{ id: "live", label: "Live" }, { id: "history", label: "History" }, { id: "log", label: "Activity log" }]} />
+      <ScheduleSwitch view={schedule} onChoose={setSchedule} />
       {tab === "live" && <LiveTab live={live} now={now} programs={programs} linkable={linkable} status={liveStatus} setStatus={setLiveStatus} panelRef={livePanelRef} />}
-      {tab === "history" && <HistoryTab programs={programs} commands={commands} notify={notify} now={now} linkable={linkable} />}
-      {tab === "log" && <LogTab programs={programs} commands={commands} notify={notify} now={now} linkable={linkable} />}
+      {tab === "history" && <HistoryTab programs={programs} commands={commands} notify={notify} now={now} linkable={linkable} scoped={scoped} />}
+      {tab === "log" && <LogTab programs={programs} commands={commands} notify={notify} now={now} linkable={linkable} scoped={scoped} />}
       <p className={styles.footnote}>
         Times are India Standard Time. Activity is kept for {live.retentionDays ?? 90} days, then deleted automatically
         {isAdmin ? <>; change this in <Link href="/intern/dashboard/settings">Settings</Link>.</> : "."}

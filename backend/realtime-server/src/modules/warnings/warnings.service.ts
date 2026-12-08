@@ -4,6 +4,7 @@ import { DomainError } from "../../shared/errors";
 import type { Principal } from "../../shared/principal";
 import { can, isAdmin } from "../access/policy";
 import { mentorScope } from "../access/mentor-scope";
+import { batchParam, inBatch } from "../programs/batches";
 import { auditDecision } from "../audit/decision-audit";
 import { isoWeek } from "../checkins/weeks";
 import { createTestDirectory, dataScope, type TestDirectory } from "../../shared/test-scope";
@@ -114,7 +115,7 @@ export function createWarnings({ collection, transact, enqueue, notice, tests = 
     return rows.filter(row => testIds.has(String(row.applicationId)) === (filter.scope === "test"));
   }
   async function people(ids: string[]) {
-    const rows = await applications.find({ _id: { $in: ids } }, { projection: { name: 1, email: 1, program: 1, programId: 1, schedule: 1 } }).toArray();
+    const rows = await applications.find({ _id: { $in: ids } }, { projection: { name: 1, email: 1, program: 1, programId: 1, schedule: 1, batch: 1 } }).toArray();
     return new Map(rows.map(row => [String(row._id), row]));
   }
 
@@ -277,11 +278,18 @@ export function createWarnings({ collection, transact, enqueue, notice, tests = 
       // Who the next check would warn, and everyone's standing, worked out now (nothing is sent).
       const staff = company(actor);
       const policy = await readPolicy(), scope = await mentorScope(staff, interns), view = dataScope(params, staff);
-      const rows = await activeInterns({ ids: scope, scope: view });
-      const facts = await loadFacts(rows), at0 = now();
       const testIds = await tests.ids();
-      const paused = (await interns.find({ status: "Paused", ...(scope ? { applicationId: { $in: scope } } : {}) }).limit(2000).toArray()).filter(row => testIds.has(String(row.applicationId)) === (view === "test"));
-      const who = await people([...rows, ...paused].map(row => String(row.applicationId)));
+      const [active, pausedRows] = await Promise.all([
+        activeInterns({ ids: scope, scope: view }),
+        interns.find({ status: "Paused", ...(scope ? { applicationId: { $in: scope } } : {}) }).limit(2000).toArray().then(found => found.filter(row => testIds.has(String(row.applicationId)) === (view === "test"))),
+      ]);
+      const who = await people([...active, ...pausedRows].map(row => String(row.applicationId)));
+      // Only the page's batch (the intern's own) and schedule, when given.
+      const batch = batchParam(params.batch), schedule = params.schedule === "full_time" || params.schedule === "part_time" ? params.schedule : null;
+      const wanted = (row: Row) => { const app = who.get(String(row.applicationId)); return inBatch(batch, app, row) && (!schedule || app?.schedule === schedule); };
+      const rows = active.filter(wanted);
+      const paused = pausedRows.filter(wanted);
+      const facts = await loadFacts(rows), at0 = now();
       const person = (row: Row) => { const app = who.get(String(row.applicationId)); return { applicationId: String(row.applicationId), internId: row._id, name: String(app?.name || "Intern"), email: String(app?.email || ""), program: String(app?.program || ""), programId: app?.programId ?? null, schedule: app?.schedule ?? null, mentorName: row.mentorName || "" }; };
       const due: any[] = [], noWork: any[] = [], counts = { active: rows.length, good: 0, level1: 0, level2: 0, level3: 0, excused: 0, paused: paused.length, due: 0, noWork: 0, pauseRecommended: 0 };
       for (const row of rows) {

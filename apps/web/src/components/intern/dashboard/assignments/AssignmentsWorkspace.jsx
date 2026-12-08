@@ -7,9 +7,11 @@ import { useDashboard } from "../DashboardProvider";
 import { useInternQuery, useInternSearch } from "../../useInternQuery";
 import { DeliveryBadge } from "../DeliveryStatus";
 import { Modal, exportCsv } from "../DashboardUI";
-import { ScheduleBadge, ScheduleBanner } from "../ScheduleSplit";
+import { ScheduleBadge, ScheduleBanner, useScope } from "../ScheduleSplit";
+import { useBatchScope } from "../BatchScope";
+import { ALL_BATCHES } from "@/lib/intern/batch-scope.mjs";
 import AssignmentBriefEditor from "../AssignmentBriefEditor";
-import { scheduleLabel, scheduleParams } from "@/lib/intern/schedule-split.mjs";
+import { scheduleLabel } from "@/lib/intern/schedule-split.mjs";
 import { assignmentExport } from "@/lib/intern/assignment-export.mjs";
 import { pageSummary } from "@/lib/intern/applications-model.mjs";
 import { pickListing } from "@/lib/intern/offers-model.mjs";
@@ -45,6 +47,9 @@ const shortWhen = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { day:
  * `reset` is set when it replaced another, and the review that was open then isn't reopened.
  */
 export default function AssignmentsWorkspace({ view, chooseView, reset = null, onSettled, onReviewChange, onOpenElsewhere }) {
+  // This page's batch (top bar) and schedule, for every list and bulk action below.
+  const { params: scoped, batch } = useScope(view);
+  const { setBatch } = useBatchScope();
   const { account, notify, testMode } = useDashboard();
   const router = useRouter();
   const isAdmin = account?.role === "company" && account?.staffRole === "admin";
@@ -79,8 +84,8 @@ export default function AssignmentsWorkspace({ view, chooseView, reset = null, o
   const [editingBrief, setEditingBrief] = useState(false);
 
   // ---- Data: every assignment in this schedule, filtered, sorted and paged here ----
-  const query = useInternQuery("assessment.list", scheduleParams(view), { enabled: isAdmin });
-  const eligible = useInternQuery("assessment.eligible", scheduleParams(view), { enabled: isAdmin });
+  const query = useInternQuery("assessment.list", scoped, { enabled: isAdmin });
+  const eligible = useInternQuery("assessment.eligible", scoped, { enabled: isAdmin });
   const last = useRef(null);
   if (query.data && query.data !== last.current?.data) last.current = { scope, data: query.data };
   const shown = pickListing(query.data, last.current, scope);
@@ -109,14 +114,22 @@ export default function AssignmentsWorkspace({ view, chooseView, reset = null, o
   // ---- The open review: only from this schedule's list; a link to one outside it isn't opened ----
   const reviewItem = state.review && query.data ? query.data.items.find((item) => item.id === state.review) || null : null;
   const outside = Boolean(state.review) && Boolean(query.data) && !reviewItem;
-  const probe = useInternQuery("assessment.list", {}, { enabled: isAdmin && outside && view !== "all" });
+  const narrowed = view !== "all" || batch !== ALL_BATCHES;
+  // Switching batch starts a fresh page, which reads what to open from the address.
+  const openInBatch = (name, id) => {
+    const query = new URLSearchParams(window.location.search);
+    query.set("review", id);
+    window.history.replaceState(null, "", `${window.location.pathname}?${query}`);
+    setBatch(name);
+  };
+  const probe = useInternQuery("assessment.list", {}, { enabled: isAdmin && outside && narrowed });
   useEffect(() => {
     if (!outside) return;
-    if (view !== "all" && !probe.data && !probe.error) return;
+    if (narrowed && !probe.data && !probe.error) return;
     const elsewhere = probe.data?.items.find((item) => item.id === state.review) || null;
-    setNotice({ id: state.review, ...outsideNotice(view, elsewhere, { testMode }) });
+    setNotice({ id: state.review, ...outsideNotice(view, elsewhere, { testMode, batch }) });
     update({ review: "" }, true);
-  }, [outside, view, probe.data, probe.error, state.review, testMode, update]);
+  }, [outside, narrowed, view, batch, probe.data, probe.error, state.review, testMode, update]);
 
   // ---- Export and copy (rows from the current list only) ----
   function exportRows(list, label) {
@@ -193,6 +206,7 @@ export default function AssignmentsWorkspace({ view, chooseView, reset = null, o
               <p>{notice.message}</p>
               <div className={styles.noticeActions}>
                 {notice.open && onOpenElsewhere && <Button onClick={() => onOpenElsewhere(notice.open.view, notice.id)}>{notice.open.label}</Button>}
+                {notice.batch && <Button onClick={() => openInBatch(notice.batch.name, notice.id)}>{notice.batch.label}</Button>}
                 <IconButton label="Dismiss" icon={X} size="sm" onClick={() => setNotice(null)} />
               </div>
             </div>

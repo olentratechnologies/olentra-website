@@ -6,9 +6,9 @@ import { useDashboard } from "../DashboardProvider";
 import { useInternQuery } from "../../useInternQuery";
 import { Button, Modal, SearchBox, StatusBadge } from "../DashboardUI";
 import { DELIVERY_HELP, DeliveryBadge } from "../DeliveryStatus";
-import { ScheduleBadge } from "../ScheduleSplit";
+import { ScheduleBadge, useScope } from "../ScheduleSplit";
 import { DeliverySummary, FollowUpCard, useChecklist, usePollWhileSending } from "../offers/OfferFollowUps";
-import { scheduleLabel, scheduleParams } from "@/lib/intern/schedule-split.mjs";
+import { scheduleLabel } from "@/lib/intern/schedule-split.mjs";
 import { deliveryTally, searchItems } from "@/lib/intern/offers-model.mjs";
 import { timeLeft } from "@/lib/intern/assignments-model.mjs";
 import { IconButton, useNow } from "../kit";
@@ -48,6 +48,8 @@ export default function AssignmentFollowUps({ view, eligible, failedSends = 0, o
  * it, with their own 24-hour deadline, and the "Day-1 assignment" email is queued for each.
  */
 function AssignAll({ view, eligible, failedSends, onSent }) {
+  // This page's batch (top bar) and schedule, for every list and bulk action below.
+  const scoped = useScope(view).params;
   const { commands, notify } = useDashboard();
   const [busy, setBusy] = useState(false);
   const items = eligible.data?.items || [];
@@ -62,7 +64,7 @@ function AssignAll({ view, eligible, failedSends, onSent }) {
     try {
       const ids = pending.map((item) => item.applicationId);
       for (let start = 0; start < ids.length; start += SEND_CHUNK) {
-        const result = await commands.sendAssessments({ ...scheduleParams(view), applicationIds: ids.slice(start, start + SEND_CHUNK) });
+        const result = await commands.sendAssessments({ ...scoped, applicationIds: ids.slice(start, start + SEND_CHUNK) });
         if (!result.ok) { notify(`${typeof result.error === "string" ? result.error : "Couldn’t send the assignment."}${sent ? ` ${sent} sent before it stopped.` : ""}`); return; }
         sent += result.data.sent || 0;
         dueAt = result.data.dueAt || dueAt;
@@ -95,8 +97,10 @@ const REMINDER_HELP = { ...DELIVERY_HELP, skipped: "Not sent because they handed
  * At most one manual reminder per intern per hour.
  */
 function RemindAssignments({ view, onSent }) {
+  // This page's batch (top bar) and schedule, for every list and bulk action below.
+  const scoped = useScope(view).params;
   const { commands, notify } = useDashboard();
-  const listing = useInternQuery("assessment.remindable", scheduleParams(view));
+  const listing = useInternQuery("assessment.remindable", scoped);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [show, setShow] = useState("all");
@@ -124,7 +128,7 @@ function RemindAssignments({ view, onSent }) {
     if (!listing.data || !picked.length) return;
     setBusy(true);
     try {
-      const result = await commands.remindAssessments({ ...scheduleParams(view), applicationIds: picked.map((item) => item.applicationId) });
+      const result = await commands.remindAssessments({ ...scoped, applicationIds: picked.map((item) => item.applicationId) });
       if (!result.ok) { notify(typeof result.error === "string" ? result.error : "Couldn’t send the reminders."); return; }
       const { reminded = 0, skipped = [] } = result.data || {};
       notify(`Reminder sent to ${reminded} ${reminded === 1 ? "intern" : "interns"}.${skipped.length ? ` ${skipped.length} skipped: ${skipped[0].reason}` : ""} Delivery status appears in the list within a minute.`);
@@ -203,8 +207,10 @@ function newDeadline(dueAt, hours, now) {
  * +12h / +24h / +48h, filter to a group or untick anyone, and optionally email the new deadline.
  */
 function ExtendAssignments({ view, onDone }) {
+  // This page's batch (top bar) and schedule, for every list and bulk action below.
+  const scoped = useScope(view).params;
   const { commands, notify } = useDashboard();
-  const listing = useInternQuery("assessment.extendable", scheduleParams(view));
+  const listing = useInternQuery("assessment.extendable", scoped);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [show, setShow] = useState("all");

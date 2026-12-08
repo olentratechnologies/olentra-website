@@ -123,7 +123,8 @@ const either = (words) => joined(words, "or");
 const SCHEDULE_NAMES = { full_time: "Full-time", part_time: "Part-time" };
 
 /**
- * Who an access rule is for, in words: "Software Engineer Intern · Full-time · Batch 2", or
+ * Who an access rule is for, in words, widest first like the dashboard: "Batch 2 · Full-time ·
+ * Software Engineer Intern", or
  * "Every intern" when it has no roles, schedules or batches. `options` is `slack.rules.list`'s.
  */
 export function slackAudienceText(audience, options = {}) {
@@ -135,7 +136,7 @@ export function slackAudienceText(audience, options = {}) {
   const roles = programIds.map((id) => programs.find((program) => program.id === id)?.name || id);
   // Both schedules mean the same as none: everyone.
   const schedule = schedules.length === 1 ? scheduleOptions.find((entry) => entry.id === schedules[0])?.label || SCHEDULE_NAMES[schedules[0]] || schedules[0] : "";
-  const parts = [either(roles), schedule, either(batches)].filter(Boolean);
+  const parts = [either(batches), schedule, either(roles)].filter(Boolean);
   return parts.length ? parts.join(" · ") : "Every intern";
 }
 

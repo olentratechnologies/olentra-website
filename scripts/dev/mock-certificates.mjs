@@ -21,6 +21,8 @@ export function createCertificatesMock({ sample, roles }) {
     requests: {
       "certificate.list": (params = {}) => {
         let list = certificates;
+        // The top-bar batch, by the intern each certificate belongs to.
+        if (params.batch && params.batch !== "all") list = list.filter((row) => sample.interns.find((intern) => intern.applicationId === row.applicationId)?.batch === params.batch);
         for (const term of [params.search, params.query].map(text).filter(Boolean)) list = list.filter((row) => `${row.recipient} ${row.certificateNumber} ${row.applicationId}`.toLowerCase().includes(term));
         const programs = list.reduce((counts, row) => ({ ...counts, [row.programId]: (counts[row.programId] || 0) + 1 }), {});
         if (params.programId && params.programId !== "all") list = list.filter((row) => row.programId === params.programId);

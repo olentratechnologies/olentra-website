@@ -12,6 +12,8 @@ import { Button as LegacyButton, Modal, StatusBadge, TrackBadge } from "../Dashb
 import { PlanetArtwork } from "../DashboardVisuals";
 import { pickListing } from "@/lib/intern/offers-model.mjs";
 import { internQueryScope } from "@/lib/intern-query-scope.mjs";
+import { batchParams } from "@/lib/intern/batch-scope.mjs";
+import { useBatchScope } from "../BatchScope";
 import { PAGE_SIZES, SORTS, clearedFilters, dueState, filterChips, listParams, readListState, statusTabs, writeListState } from "@/lib/intern/projects-model.mjs";
 import {
   Avatar, Button, EmptyState, ErrorState, FilterChip, KitProvider, KpiTile, Menu, Meter, Pager, RelativeTime, SearchField, Segmented, Skeleton,
@@ -37,7 +39,10 @@ export default function ProjectsWorkspace() {
   const router = useRouter();
   const { data, query, notify, createProject, account, testMode } = useDashboard();
   const canManage = hasStaffPermission(account, "projects.manage");
-  const scope = internQueryScope(account, testMode);
+  // Projects with an intern in the top-bar batch. Projects can mix full-time and part-time interns,
+  // so there's no schedule level here.
+  const { batch } = useBatchScope();
+  const scope = `${internQueryScope(account, testMode)}|${batch}`;
   const now = useNow(60_000);
   const searchParams = useSearchParams();
   const [state, setState] = useState(() => readListState(searchParams.toString()));
@@ -53,7 +58,7 @@ export default function ProjectsWorkspace() {
   const roles = data.programs || [];
   const search = useInternSearch(state.search);
   const globalQuery = useInternSearch(query);
-  const params = listParams(state, search, globalQuery);
+  const params = { ...listParams(state, search, globalQuery), ...batchParams(batch) };
   const listQuery = useInternQuery("project.list", params);
   const summaryQuery = useInternQuery("project.list", { ...params, status: "all", page: 1, pageSize: 1 });
   const last = useRef(null), lastSummary = useRef(null);

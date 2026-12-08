@@ -6,12 +6,14 @@ import { useDashboard } from "./DashboardProvider";
 import { useInternQuery } from "../useInternQuery";
 import QueryStatus from "./QueryStatus";
 import { Button, EmptyState, Modal, PageHeader, Panel, StatCards, StatusBadge } from "./DashboardUI";
-import { ScheduleBadge } from "./ScheduleSplit";
+import { ScheduleBadge, ScheduleSwitch, useScheduleSwitch } from "./ScheduleSplit";
+import { useBatchScope } from "./BatchScope";
+import { ALL_BATCHES, scopeParams } from "@/lib/intern/batch-scope.mjs";
 import { scheduleLabel } from "@/lib/intern/schedule-split.mjs";
 import common from "./pages.module.css";
 import offerStyles from "./offers.module.css";
 import styles from "./attendance.module.css";
-import { AttendanceReports, AttendanceSessions, AutoDecisions, SCHEDULE_ITEMS } from "./AttendanceRecords";
+import { AttendanceReports, AttendanceSessions, AutoDecisions } from "./AttendanceRecords";
 import { KitProvider, LockedState, Segmented, TabSet, useUrlParam } from "./kit";
 
 const WEBHOOK_URL = "https://ws.olentratechnologies.com/integrations/zoom/webhook";
@@ -181,7 +183,7 @@ function SeriesPanel({ series, connection, batches, section, onSection, day, onD
       <AutoDecisions series={series} onChanged={onChanged} />
       <TabSet label="Meeting sections" value={tab} onChange={onSection} className={styles.sections} items={[
         { value: "attendance", label: <><CalendarDays size={14} /> Attendance</>, content: tab === "attendance" && <AttendanceSessions series={series} picked={day} onPick={onDay} /> },
-        { value: "reports", label: <><BarChart3 size={14} /> Reports</>, content: tab === "reports" && <AttendanceReports series={series} batches={batches} /> },
+        { value: "reports", label: <><BarChart3 size={14} /> Reports</>, content: tab === "reports" && <AttendanceReports series={series} /> },
         { value: "registrations", label: <><UserPlus size={14} /> Registrations</>, content: tab === "registrations" && <Registrations series={series} /> },
         { value: "identity", label: <><Fingerprint size={14} /> Identity check</>, content: tab === "identity" && <IdentityCheck series={series} /> },
       ]} />
@@ -248,10 +250,12 @@ function MeetingSwitch({ series, onChanged }) {
 
 function Registrations({ series }) {
   const { commands, notify } = useDashboard();
-  const [schedule, setSchedule] = useState("all");
+  // The top-bar batch, then Full-time / Part-time (kept in the address, shared with the other tabs).
+  const { batch } = useBatchScope();
+  const [schedule, setSchedule] = useScheduleSwitch();
   const [changing, setChanging] = useState(null);
   const [redoing, setRedoing] = useState(null);
-  const query = useInternQuery("attendance.registrations", { id: series.id, ...(schedule === "all" ? {} : { schedule }) });
+  const query = useInternQuery("attendance.registrations", { id: series.id, ...scopeParams({ batch, schedule }) });
   const data = query.data;
   const stale = (data?.items || []).filter((item) => item.status === "Needs re-registration");
   return (
@@ -259,7 +263,7 @@ function Registrations({ series }) {
       <div className={common.toolbar}>
         <p className={styles.muted}>{data ? `${data.total} interns expected · ${Object.entries(data.counts).map(([status, count]) => `${count} ${status.toLowerCase()}`).join(" · ")}` : ""}</p>
         <div className={common.filters}>
-          <Segmented label="Schedule" value={schedule} onChange={setSchedule} items={SCHEDULE_ITEMS} />
+          <ScheduleSwitch view={schedule} onChoose={setSchedule} />
           {stale.length > 0 && <Button variant="secondary" onClick={() => setRedoing(stale)}><RefreshCw size={14} /> Re-register {stale.length} with their dates</Button>}
           <Button variant="ghost" onClick={() => void query.refresh()}><RefreshCw size={14} /> Refresh</Button>
         </div>
@@ -410,12 +414,14 @@ function IdentityCheck({ series }) {
 
 function SeriesDialog({ series, batches, onClose, onSaved }) {
   const { commands, notify } = useDashboard();
+  // A new meeting starts aimed at the top-bar batch (Batch → schedule).
+  const { batch: topBatch } = useBatchScope();
   const initial = useMemo(() => ({
     title: series?.title || "Daily stand-up", description: series?.description || "", zoomMeetingId: series?.zoomMeetingId || "", startTime: series?.startTime || "10:00",
-    durationMinutes: series?.durationMinutes ?? 30, days: series?.days || ["mon", "tue", "wed", "thu", "fri"], batches: series?.eligibility?.batches || [],
+    durationMinutes: series?.durationMinutes ?? 30, days: series?.days || ["mon", "tue", "wed", "thu", "fri"], batches: series ? series.eligibility?.batches || [] : topBatch && topBatch !== ALL_BATCHES ? [topBatch] : [],
     schedule: series?.eligibility?.schedules?.length === 1 ? series.eligibility.schedules[0] : "all",
     graceMinutes: series?.policy?.graceMinutes ?? 5, minPercent: series?.policy?.minPercent ?? 80, minMinutes: series?.policy?.minMinutes ?? 0, required: series?.policy?.required ?? true, active: series?.active ?? true,
-  }), [series]);
+  }), [series, topBatch]);
   const [form, setForm] = useState(initial);
   const [busy, setBusy] = useState(false);
   const set = (field) => (value) => setForm((current) => ({ ...current, [field]: value }));

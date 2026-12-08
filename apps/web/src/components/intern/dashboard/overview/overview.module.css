@@ -366,3 +366,19 @@ a.stage:focus-visible { outline: none; box-shadow: var(--ws-focus-ring); }
   .page { gap: 12px; }
   .chartControls, .legend { display: none; }
 }
+
+/* When the batch or schedule view's numbers couldn't load. */
+.scopeError {
+  margin: 0;
+  font-size: 13px;
+  color: var(--ad-danger, #b91c1c);
+}
+.scopeError button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ad-blue, #2563eb);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}

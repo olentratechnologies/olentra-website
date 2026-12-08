@@ -3,7 +3,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Github, Search, SlidersHorizontal, Star, Video } from "lucide-react";
 import { AI_RECOMMENDATIONS, AiRecommendationBadge, Button, Modal, StatusBadge, formatDate } from "./DashboardUI";
-import { describeApplicants, scheduleLabel, scheduleParams } from "@/lib/intern/schedule-split.mjs";
+import { describeApplicants, scheduleLabel } from "@/lib/intern/schedule-split.mjs";
+import { ALL_BATCHES, scopeParams } from "@/lib/intern/batch-scope.mjs";
+import { useBatchScope } from "./BatchScope";
 import { ScheduleBadge } from "./ScheduleSplit";
 import { CANDIDATE_SORTS, EMPTY_CANDIDATE_VIEW, activeFilterCount, countBy, viewCandidates } from "@/lib/intern/candidate-view.mjs";
 import { SELECTABLE_FROM, SELECT_PATH, eligibleForSelection, parseMinScore, runBulkRequests } from "@/lib/intern/bulk.mjs";
@@ -23,6 +25,9 @@ const errorText = (error, fallback) => (typeof error === "string" ? error : erro
 export default function SelectByScoreDialog({ open, onOpenChange, commands, data, programId = "all", schedule = "all", trackLabel = "", notify, onDone }) {
   // Full-time or part-time only, when the Applications page is scoped to one.
   const scheduleName = scheduleLabel(schedule).toLowerCase();
+  // Only the top-bar batch, like the list behind the dialog.
+  const { batch } = useBatchScope();
+  const batchName = batch && batch !== ALL_BATCHES ? batch : "";
   const [minScore, setMinScore] = useState(DEFAULT_MIN_SCORE);
   const [fromStatuses, setFromStatuses] = useState(SELECTABLE_FROM);
   const [matches, setMatches] = useState(null); // null until the first search finishes
@@ -68,7 +73,7 @@ export default function SelectByScoreDialog({ open, onOpenChange, commands, data
     setLoading(true);
     setLoadError("");
     try {
-      const track = { ...(programId && programId !== "all" ? { programId } : {}), ...scheduleParams(schedule) };
+      const track = { ...(programId && programId !== "all" ? { programId } : {}), ...scopeParams({ batch, schedule }) };
       const lists = await Promise.all(fromStatuses.map((status) => fetchAllPages((page) => commands.listApplications({
         ...track, status, aiScoreMin: score, page, pageSize: 100, sortField: "aiScore", sortDirection: "desc",
       }))));
@@ -150,7 +155,7 @@ export default function SelectByScoreDialog({ open, onOpenChange, commands, data
       title={stage === "offer" ? `Send the formal offer${scheduleName ? ` to ${scheduleName} applicants` : ""}` : `Select ${scheduleName ? `${scheduleName} ` : ""}applicants by AI score`}
       description={stage === "offer"
         ? "Everyone gets the same offer terms. Each student receives the “Your Olentra internship offer” email and accepts or declines in their portal before the deadline."
-        : `Find every ${scheduleName ? `${scheduleName} ` : ""}application${trackLabel ? ` for ${trackLabel}` : ""} at or above an AI score and select them together. Each applicant moves through Under review and Shortlisted to Selected, and gets one “You’re selected” email with a link to sign in to their portal. You can send them the formal offer right after.`}
+        : `Find every ${batchName ? `${batchName} ` : ""}${scheduleName ? `${scheduleName} ` : ""}application${trackLabel ? ` for ${trackLabel}` : ""} at or above an AI score and select them together. Each applicant moves through Under review and Shortlisted to Selected, and gets one “You’re selected” email with a link to sign in to their portal. You can send them the formal offer right after.`}
     >
       {stage === "offer" ? (
         <BulkOfferForm rows={selectedRows} commands={commands} data={data} notify={notify} onDone={onDone} onClose={() => onOpenChange(false)} onBack={() => setStage("offerPrompt")} schedule={schedule} closeLabel="Not now" />

@@ -4,6 +4,10 @@ import { useId, useMemo, useState } from "react";
 import { CalendarDays, ChevronDown, Maximize2, Search } from "lucide-react";
 import { useUrlParam } from "./kit";
 import { useDashboard } from "./DashboardProvider";
+import { useInternQuery } from "../useInternQuery";
+import { ScheduleSwitch, useScheduleSwitch, useScope } from "./ScheduleSplit";
+import { describeScope } from "@/lib/intern/batch-scope.mjs";
+import { isNarrowed } from "@/lib/intern/snapshot-scope.mjs";
 import { applicationsHref, hasStaffPermission } from "./staffAccess";
 import { EmptyState, Modal, PageHeader, Panel, StatCards, Tabs } from "./DashboardUI";
 import ui from "./pages.module.css";
@@ -131,8 +135,17 @@ function ProgramPerformance({ months, role = "all", roleName = "All roles", larg
   );
 }
 
+/** A link into Applications that keeps this page's Full-time / Part-time (the batch follows by itself). */
+const withSchedule = (href, schedule) => (!href || schedule === "all" ? href : `${href}${href.includes("?") ? "&" : "?"}schedule=${schedule}`);
+
 export default function AnalyticsPage() {
-  const { data, account } = useDashboard();
+  const { data: everyone, account } = useDashboard();
+  // Batch (top bar) → Full-time / Part-time: a narrowed view's numbers come from the server.
+  const [schedule, setSchedule] = useScheduleSwitch();
+  const { batch, params: scoped } = useScope(schedule);
+  const narrowed = isNarrowed({ batch, schedule });
+  const insights = useInternQuery("insights.staff", scoped, { enabled: narrowed });
+  const data = narrowed ? { ...everyone, analytics: insights.data ?? null } : everyone;
   const canApplications = hasStaffPermission(account, "applications.read");
   // The open view lives in the address bar (?tab=statuses|skills|feedback).
   const [tabParam, setTab] = useUrlParam("tab", "overview");
@@ -162,7 +175,9 @@ export default function AnalyticsPage() {
   return <div className={ui.page}>
     <PageHeader title="Analytics" description="Insights from real internship records"><label className={styles.rangeSelect}><CalendarDays size={16}/><select value={range} onChange={event => setRange(event.target.value)} aria-label="Monthly chart date range"><option value="3m">Last 3 Months</option><option value="6m">Last 6 Months</option><option value="1y">Last 12 Months</option></select><ChevronDown size={14}/></label></PageHeader>
     <Tabs label="Analytics views" value={tab} onChange={setTab} items={[{ id: "overview", label: "Overview" }, { id: "statuses", label: "Application Status" }, { id: "skills", label: "Skills Analysis" }, { id: "feedback", label: "Feedback" }]}/>
-    <StatCards items={canApplications ? items.map(item => ({ ...item, href: applicationsHref(item.id) || undefined })) : items}/>
+    <ScheduleSwitch view={schedule} onChoose={setSchedule} />
+    {insights.error && <p role="alert" className={ui.muted}>The numbers for {describeScope({ batch, schedule })} couldn’t load. <button type="button" className={styles.linkButton} onClick={() => void insights.refresh()}>Try again</button></p>}
+    <StatCards items={canApplications ? items.map(item => ({ ...item, href: withSchedule(applicationsHref(item.id), schedule) || undefined })) : items}/>
     {tab === "overview" && <div className={styles.analyticsGrid}><Panel className={styles.performancePanel}>{chartHeader}<ProgramPerformance months={months} role={role} roleName={roleName}/><div className={styles.chartFootnote}><span>Applications by calendar month</span><span>Totals above cover all time</span></div></Panel>{statusPanel}</div>}
     {tab === "statuses" && <div className={styles.analyticsGrid}>{statusPanel}<Panel className={styles.detailedFunnelPanel}><h2 className={styles.sectionTitle}>About these counts</h2><p className={styles.description}>These totals show current application statuses, including rejected and declined applications. They do not represent historical conversion rates.</p></Panel></div>}
     {tab === "feedback" && <FeedbackSummary/>}

@@ -9,8 +9,10 @@ import { useInternQuery, useInternSearch } from "../useInternQuery";
 import QueryStatus from "./QueryStatus";
 import { Avatar, Button, EmptyState, Modal, PageHeader, Panel, SearchBox, StatCards, StatusBadge, Tabs, exportCsv } from "./DashboardUI";
 import { DELIVERY_HELP, DELIVERY_LABELS, DELIVERY_ORDER, DeliveryBadge } from "./DeliveryStatus";
-import { ScheduleBadge, ScheduleBanner, ScheduleEntry, useScheduleView } from "./ScheduleSplit";
-import { scheduleLabel, scheduleParams } from "@/lib/intern/schedule-split.mjs";
+import { ScheduleBadge, ScheduleBanner, ScheduleEntry, useScheduleView, useScope } from "./ScheduleSplit";
+import { scheduleLabel } from "@/lib/intern/schedule-split.mjs";
+import { ALL_BATCHES, scopeParams } from "@/lib/intern/batch-scope.mjs";
+import { useBatchScope } from "./BatchScope";
 import HandbookContent, { handbookOutline } from "../HandbookContent";
 import common from "./pages.module.css";
 import offerStyles from "./offers.module.css";
@@ -69,11 +71,13 @@ function setParam(name, value) {
 }
 
 function HandbookWorkspace({ view, chooseView }) {
+  // This page's batch (top bar) and schedule, for every list and bulk action below.
+  const scoped = useScope(view).params;
   // The open handbook (or "new") lives in the address bar, so refresh and shared links keep it.
   const searchParams = useSearchParams();
   const [openId, setOpenIdState] = useState(() => (searchParams.get("handbook") || "").slice(0, 120) || null);
   const setOpenId = (next) => { setOpenIdState(next); setParam("handbook", next); if (!next) setParam("tab", null); };
-  const list = useInternQuery("handbook.list", scheduleParams(view));
+  const list = useInternQuery("handbook.list", scoped);
   if (openId) {
     return <HandbookDetail key={openId} id={openId === "new" ? null : openId} view={view} list={list} onBack={() => { setOpenId(null); void list.refresh(); }} onCreated={(id) => { setOpenId(id); void list.refresh(); }} onOpen={(id) => { setOpenId(id); void list.refresh(); }} />;
   }
@@ -131,6 +135,7 @@ function HandbookCard({ item, onOpen }) {
 }
 
 function HandbookDetail({ id, view, list, onBack, onCreated, onOpen }) {
+  const { batch: topBatch } = useBatchScope();
   const { commands, notify } = useDashboard();
   const query = useInternQuery("handbook.get", { id }, { enabled: Boolean(id) });
   const searchParams = useSearchParams();
@@ -212,6 +217,7 @@ function HandbookDetail({ id, view, list, onBack, onCreated, onOpen }) {
           key={handbook?.id || "new"}
           handbook={handbook}
           defaultSchedule={view === "full_time" || view === "part_time" ? view : "all"}
+          defaultBatch={topBatch === ALL_BATCHES ? "" : topBatch}
           batches={list.data?.batches || []}
           audienceCount={summary?.audienceCount}
           onSaved={async (saved) => { if (!id) onCreated(saved.id); else await refreshAll(); }}
@@ -229,7 +235,7 @@ function HandbookDetail({ id, view, list, onBack, onCreated, onOpen }) {
 /** What the server stores, so "unsaved changes" ignores spacing and batch order. */
 const normalized = (form) => JSON.stringify({ ...form, title: form.title.trim(), summary: form.summary.trim(), batches: [...form.batches].sort(), programIds: [...form.programIds].sort() });
 
-function HandbookEditor({ handbook, defaultSchedule = "all", batches, audienceCount, onSaved, onPublish }) {
+function HandbookEditor({ handbook, defaultSchedule = "all", defaultBatch = "", batches, audienceCount, onSaved, onPublish }) {
   const { commands, notify, data } = useDashboard();
   // Roles a handbook can be aimed at (drafts have no interns yet).
   const roles = (data?.programs || []).filter((program) => program.status !== "draft");
@@ -237,12 +243,13 @@ function HandbookEditor({ handbook, defaultSchedule = "all", batches, audienceCo
     title: handbook?.title || "Olentra Intern Handbook",
     summary: handbook?.summary || "",
     body: handbook?.body || "",
-    batches: handbook?.audience?.batches || [],
+    // A new handbook starts aimed at the batch picked in the top bar (Batch → schedule → role).
+    batches: handbook ? handbook.audience?.batches || [] : defaultBatch ? [defaultBatch] : [],
     programIds: handbook?.audience?.programIds || [],
     schedule: handbook ? (handbook.audience?.schedules?.length === 1 ? handbook.audience.schedules[0] : "all") : defaultSchedule,
     requireAck: handbook ? handbook.requireAck : true,
     lockWork: handbook ? handbook.lockWork : true,
-  }), [handbook, defaultSchedule]);
+  }), [handbook, defaultSchedule, defaultBatch]);
   const [form, setForm] = useState(initial);
   const [mode, setMode] = useState(handbook?.body ? "preview" : "write");
   const [busy, setBusy] = useState(false);
@@ -360,6 +367,14 @@ function HandbookEditor({ handbook, defaultSchedule = "all", batches, audienceCo
               {unknownBatches.map((name) => <button type="button" key={name} aria-pressed onClick={() => toggleBatch(name)}>{name} <small>0</small></button>)}
             </div>
           </fieldset>
+          <fieldset className={styles.group} disabled={archived}>
+            <legend>Schedule</legend>
+            <div className={styles.toggleChips} role="radiogroup">
+              {[["all", "Full-time & Part-time"], ["full_time", "Full-time only"], ["part_time", "Part-time only"]].map(([value, label]) => (
+                <button type="button" key={value} role="radio" aria-checked={form.schedule === value} aria-pressed={form.schedule === value} onClick={() => set("schedule")(value)}>{label}</button>
+              ))}
+            </div>
+          </fieldset>
           {(roles.length > 1 || form.programIds.length > 0) && (
             <fieldset className={styles.group} disabled={archived}>
               <legend>Internship roles</legend>
@@ -371,14 +386,6 @@ function HandbookEditor({ handbook, defaultSchedule = "all", batches, audienceCo
               </div>
             </fieldset>
           )}
-          <fieldset className={styles.group} disabled={archived}>
-            <legend>Schedule</legend>
-            <div className={styles.toggleChips} role="radiogroup">
-              {[["all", "Full-time & Part-time"], ["full_time", "Full-time only"], ["part_time", "Part-time only"]].map(([value, label]) => (
-                <button type="button" key={value} role="radio" aria-checked={form.schedule === value} aria-pressed={form.schedule === value} onClick={() => set("schedule")(value)}>{label}</button>
-              ))}
-            </div>
-          </fieldset>
           {handbook && audienceCount != null && <p className={styles.audienceNote}><Users size={14} /> {plural(audienceCount, "intern")} {handbook.status === "Published" ? "in this audience now" : "match the saved audience"}</p>}
         </Panel>
         <Panel>
@@ -461,11 +468,13 @@ const SCHEDULE_FILTERS = [["all", "Full-time & Part-time"], ["full_time", "Full-
 
 /** Everyone the handbook is aimed at, where they stand, and reminders. */
 function HandbookTracking({ handbook, view = "all" }) {
+  const { batch } = useBatchScope();
   const [schedule, setSchedule] = useState(view === "full_time" || view === "part_time" ? view : "all");
   const [status, setStatus] = useState("all");
   const [search, setSearch] = useState("");
   const term = useInternSearch(search).trim().toLowerCase();
-  const query = useInternQuery("handbook.tracking", { id: handbook.id, ...(schedule === "all" ? {} : { schedule }) });
+  // Only the top-bar batch's interns, like every intern list.
+  const query = useInternQuery("handbook.tracking", { id: handbook.id, ...scopeParams({ batch, schedule }) });
   const data = query.data;
   const all = useMemo(() => data?.items || [], [data]);
   // "to_sign" is the "Still to sign" card: interns who must acknowledge and haven't yet.

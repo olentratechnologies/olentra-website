@@ -112,6 +112,12 @@ test("offer IDs from links are checked before anything is looked up", () => {
 test("the panel's lookup stays inside the chosen schedule and needs an exact ID", () => {
   assert.deepEqual(lookupParams("OL-1", "part_time"), { schedule: "part_time", search: "OL-1", pageSize: 100, sort: "newest" });
   assert.deepEqual(lookupParams("OL-1", "all"), { search: "OL-1", pageSize: 100, sort: "newest" });
+  assert.deepEqual(lookupParams("OL-1", "all", "Batch 2"), { batch: "Batch 2", search: "OL-1", pageSize: 100, sort: "newest" });
+  assert.equal(listParams({ ...DEFAULT_STATE }, "full_time", "", "Batch 2").batch, "Batch 2");
+  assert.ok(!("batch" in listParams({ ...DEFAULT_STATE }, "full_time", "", "all")));
+  const otherBatch = outsideNotice("full_time", { name: "Neha", batch: "Batch 1", scheduleId: "full_time" }, { batch: "Batch 2" });
+  assert.match(otherBatch.message, /in Batch 1, so it wasn’t opened in Batch 2/);
+  assert.deepEqual(otherBatch.batch, { name: "Batch 1", label: "Open it in Batch 1" });
   const items = [
     { id: "OL-1:v1", applicationId: "OL-1", version: 1 },
     { id: "OL-10:v1", applicationId: "OL-10", version: 1 }, // the search also matches this one

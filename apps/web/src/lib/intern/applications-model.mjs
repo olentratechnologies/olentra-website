@@ -4,7 +4,8 @@
  * its address-bar form, the request parameters, filter chips, saved views (in the format already
  * stored on the server) and status tiles.
  */
-import { scheduleParams } from "./schedule-split.mjs";
+import { parseScheduleView, scheduleParams } from "./schedule-split.mjs";
+import { batchParams, parseBatch } from "./batch-scope.mjs";
 
 export const APP_STATUSES = ["Applied", "Under Review", "Shortlisted", "Selected", "Joined", "Rejected", "Declined", "Withdrawn"];
 export const AI_RECOMMENDATIONS = ["Strongly recommended", "Recommended", "Maybe", "Not recommended", "Needs manual review"];
@@ -12,11 +13,13 @@ export const SORT_FIELDS = ["name", "program", "college", "appliedOn", "status",
 export const PAGE_SIZES = [10, 25, 50, 100];
 export const AI_REVIEW_STATUSES = { unreviewed: "Not queued", pending: "Pending", done: "Completed with score", manual: "Needs manual review" };
 
-/** Each piece of list state: its address-bar name, default and allowed values. */
+/**
+ * Each piece of list state: its address-bar name, default and allowed values. The batch isn't one:
+ * it comes from the top-bar picker, which owns ?batch=.
+ */
 const FIELDS = {
   status: { param: "status", fallback: "all", values: ["all", ...APP_STATUSES] },
   track: { param: "track", fallback: "all" },
-  batch: { param: "batch", fallback: "all" },
   search: { param: "q", fallback: "" },
   sort: { param: "sort", fallback: "appliedOn", values: SORT_FIELDS },
   dir: { param: "dir", fallback: "desc", values: ["asc", "desc"] },
@@ -57,7 +60,7 @@ export function readListState(search = "") {
   return Object.fromEntries(Object.entries(FIELDS).map(([key, field]) => [key, parse(field, params.get(field.param))]));
 }
 
-/** The address-bar query for a state, keeping unrelated parameters (?schedule=…) and leaving defaults out. */
+/** The address-bar query for a state, keeping unrelated parameters (?schedule=, ?batch=…) and leaving defaults out. */
 export function writeListState(state, current = "") {
   const params = new URLSearchParams(current);
   for (const [key, field] of Object.entries(FIELDS)) {
@@ -69,12 +72,12 @@ export function writeListState(state, current = "") {
   return text ? `?${text}` : "";
 }
 
-/** Parameters for `application.list` (without paging and sorting), as the page has always sent them. */
-export function listParams(state, view, search = state.search) {
+/** Parameters for `application.list` (without paging and sorting): the list's filters within the page's batch and schedule. */
+export function listParams(state, view, search = state.search, batch = null) {
   return {
     ...Object.fromEntries(AI_FILTER_KEYS.map((key) => [key, state[key] || ""])),
-    ...scheduleParams(view),
-    search, status: state.status, programId: state.track, batch: state.batch, video: state.video, skill: state.skill,
+    ...scheduleParams(view), ...batchParams(batch),
+    search, status: state.status, programId: state.track, video: state.video, skill: state.skill,
     dateFrom: state.dateFrom, dateTo: state.dateTo,
     ...(state.assignee === "all" ? {} : { assignee: state.assignee }),
     ...(state.bookmarked ? { bookmarked: true } : {}),
@@ -84,7 +87,7 @@ export function listParams(state, view, search = state.search) {
 
 /** How many filters (beyond search and role) are in use. */
 export function filterCount(state) {
-  return Number(state.status !== "all") + Number(state.batch !== "all") + Number(state.video !== "all") + Number(state.assignee !== "all")
+  return Number(state.status !== "all") + Number(state.video !== "all") + Number(state.assignee !== "all")
     + Number(Boolean(state.bookmarked)) + Number(state.skill !== "all") + Number(state.aiRecommendation !== "all")
     + AI_FILTER_KEYS.filter((key) => state[key]).length + Number(Boolean(state.dateFrom)) + Number(Boolean(state.dateTo));
 }
@@ -99,7 +102,6 @@ export function filterChips(state, { programs = [] } = {}) {
   if (state.search?.trim()) add("search", `“${state.search.trim()}”`, { search: "" });
   if (state.track !== "all") add("track", programs.find((program) => program.id === state.track)?.name || state.track, { track: "all" });
   if (state.status !== "all") add("status", state.status, { status: "all" });
-  if (state.batch !== "all") add("batch", state.batch, { batch: "all" });
   if (state.skill !== "all") add("skill", `Skill: ${state.skill}`, { skill: "all" });
   if (state.assignee !== "all") add("assignee", state.assignee === "me" ? "Assigned to me" : "Unassigned", { assignee: "all" });
   if (state.bookmarked) add("bookmarked", "Bookmarked", { bookmarked: false });
@@ -119,10 +121,10 @@ export function clearedFilters() {
   return Object.fromEntries(Object.entries(DEFAULT_STATE).filter(([key]) => !keep.includes(key)));
 }
 
-/** A saved view's `filters`, in the format already stored on the server. */
-export function viewFilters(state) {
+/** A saved view's `filters`, in the format already stored on the server, with the batch and schedule it was saved in. */
+export function viewFilters(state, { batch = "all", schedule = "all" } = {}) {
   return {
-    search: state.search, status: state.status, programId: state.track, batch: state.batch, video: state.video, skill: state.skill,
+    search: state.search, status: state.status, programId: state.track, batch: parseBatch(batch) || "all", schedule: parseScheduleView(schedule) || "all", video: state.video, skill: state.skill,
     dateFrom: state.dateFrom, dateTo: state.dateTo, assignee: state.assignee, bookmarked: Boolean(state.bookmarked), aiRecommendation: state.aiRecommendation,
     ...Object.fromEntries(AI_FILTER_KEYS.map((key) => [key, state[key] || ""])), sortKey: state.sort, sortDirection: state.dir,
   };
@@ -134,13 +136,22 @@ export function stateFromView(filters = {}) {
   if (filters.aiRecommendation === "pending") restored.aiReviewStatus = "pending";
   Object.assign(restored, {
     search: filters.search || "", status: APP_STATUSES.includes(filters.status) ? filters.status : "all", track: filters.programId || "all",
-    batch: filters.batch || "all", video: ["with", "without"].includes(filters.video) ? filters.video : "all", skill: filters.skill || "all",
+    video: ["with", "without"].includes(filters.video) ? filters.video : "all", skill: filters.skill || "all",
     dateFrom: filters.dateFrom || "", dateTo: filters.dateTo || "", assignee: ["me", "unassigned"].includes(filters.assignee) ? filters.assignee : "all",
     bookmarked: filters.bookmarked === true || filters.bookmarked === "true",
     aiRecommendation: AI_RECOMMENDATIONS.includes(filters.aiRecommendation) ? filters.aiRecommendation : "all",
   });
   if (SORT_FIELDS.includes(filters.sortKey)) Object.assign(restored, { sort: filters.sortKey, dir: filters.sortDirection === "asc" ? "asc" : "desc" });
   return restored;
+}
+
+/**
+ * Where a saved view lives in the hierarchy: `{ batch, schedule }`, each null when the view didn't
+ * keep one (older views kept only a batch, and "all" meant no batch filter, so it isn't restored).
+ */
+export function scopeFromView(filters = {}) {
+  const batch = parseBatch(filters.batch);
+  return { batch: batch && batch !== "all" ? batch : null, schedule: parseScheduleView(filters.schedule) };
 }
 
 /** Status tiles for the counts the list returns (current statuses, in pipeline order). */

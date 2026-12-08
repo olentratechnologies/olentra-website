@@ -8,9 +8,11 @@ import {
 } from "lucide-react";
 import { useDashboard } from "../DashboardProvider";
 import { useInternQuery, useInternSearch } from "../../useInternQuery";
-import { ScheduleBadge, ScheduleBanner } from "../ScheduleSplit";
+import { ScheduleBadge, ScheduleBanner, useScope } from "../ScheduleSplit";
+import { useBatchScope } from "../BatchScope";
+import { ALL_BATCHES } from "@/lib/intern/batch-scope.mjs";
 import { exportCsv } from "../DashboardUI";
-import { scheduleLabel, scheduleParams } from "@/lib/intern/schedule-split.mjs";
+import { scheduleLabel } from "@/lib/intern/schedule-split.mjs";
 import { downloadOfferLetterPdf } from "@/lib/intern/offer-letter-pdf.js";
 import { pageSummary } from "@/lib/intern/applications-model.mjs";
 import { internQueryScope } from "@/lib/intern-query-scope.mjs";
@@ -49,12 +51,15 @@ const NO_IDS = new Set();
  * was open before (`reset.drop`) isn't reopened. `onOfferChange` reports the open offer.
  */
 export default function OffersWorkspace({ view, chooseView, reset = null, onSettled, onOfferChange, onOpenElsewhere }) {
+  // This page's batch (top bar) and schedule, for every list and bulk action below.
+  const { params: scoped, batch } = useScope(view);
+  const { setBatch } = useBatchScope();
   const { account, commands, notify, testMode } = useDashboard();
   const router = useRouter();
   const isAdmin = account?.role === "company" && account?.staffRole === "admin";
   const now = useNow(60_000);
   // Everything shown or acted on belongs to this scope.
-  const scope = `${internQueryScope(account, testMode)}|${view}`;
+  const scope = `${internQueryScope(account, testMode)}|${view}|${batch}`;
   const scopeRef = useRef(scope);
   scopeRef.current = scope;
   const alive = useRef(true);
@@ -93,11 +98,11 @@ export default function OffersWorkspace({ view, chooseView, reset = null, onSett
 
   // ---- Queries ----
   const search = useInternSearch(state.search);
-  const params = listParams(state, view, search);
+  const params = listParams(state, view, search, batch);
   const listArgs = { ...params, page: state.page, pageSize: state.size };
   const listKey = JSON.stringify(listArgs);
   const listQuery = useInternQuery("offer.list", listArgs, { enabled: isAdmin });
-  const totals = useInternQuery("offer.list", { ...scheduleParams(view), pageSize: 1 }, { enabled: isAdmin });
+  const totals = useInternQuery("offer.list", { ...scoped, pageSize: 1 }, { enabled: isAdmin });
   // While a new page, sort or filter loads, the last result from this same scope stays on screen,
   // marked stale: dimmed, with its row, bulk and letter actions off. Another scope's never shows.
   const lastList = useRef(null), lastTotals = useRef(null), loadedAt = useRef(0);
@@ -132,20 +137,28 @@ export default function OffersWorkspace({ view, chooseView, reset = null, onSett
 
   // ---- The open offer: looked up inside this schedule; a link to one outside it isn't opened ----
   const target = parseOfferId(state.offer);
-  const lookup = useInternQuery("offer.list", lookupParams(target?.applicationId || "", view), { enabled: isAdmin && Boolean(target) });
+  const lookup = useInternQuery("offer.list", lookupParams(target?.applicationId || "", view, batch), { enabled: isAdmin && Boolean(target) });
   const resolved = resolveOffer(lookup.data?.items, state.offer);
   const hasTarget = Boolean(target);
   const outside = Boolean(state.offer) && (!target || (Boolean(lookup.data) && !resolved.row));
-  // Where it is instead (any schedule, same Test mode), to say so and offer to open it there.
-  const probe = useInternQuery("offer.list", lookupParams(target?.applicationId || "", "all"), { enabled: isAdmin && outside && Boolean(target) && view !== "all" });
+  // Where it is instead (any batch or schedule, same Test mode), to say so and offer to open it there.
+  const narrowed = view !== "all" || batch !== ALL_BATCHES;
+  // Switching batch starts a fresh page, which reads what to open from the address.
+  const openInBatch = (name, id) => {
+    const query = new URLSearchParams(window.location.search);
+    query.set("offer", id);
+    window.history.replaceState(null, "", `${window.location.pathname}?${query}`);
+    setBatch(name);
+  };
+  const probe = useInternQuery("offer.list", lookupParams(target?.applicationId || "", "all"), { enabled: isAdmin && outside && Boolean(target) && narrowed });
   const [notice, setNotice] = useState(null);
   useEffect(() => {
     if (!outside) return;
-    if (hasTarget && view !== "all" && !probe.data && !probe.error) return;
+    if (hasTarget && narrowed && !probe.data && !probe.error) return;
     const elsewhere = resolveOffer(probe.data?.items, state.offer).row;
-    setNotice({ id: state.offer, ...outsideNotice(view, elsewhere, { testMode }) });
+    setNotice({ id: state.offer, ...outsideNotice(view, elsewhere, { testMode, batch }) });
     update({ offer: "" }, true);
-  }, [outside, hasTarget, view, probe.data, probe.error, state.offer, testMode, update]);
+  }, [outside, hasTarget, narrowed, view, batch, probe.data, probe.error, state.offer, testMode, update]);
   // A row from the list can stand in while the lookup runs, if the list on screen is current.
   const standIn = !stale && !lookup.data ? rows.find((row) => row.id === state.offer) || null : null;
   const drawerRow = resolved.row || standIn;
@@ -213,7 +226,7 @@ export default function OffersWorkspace({ view, chooseView, reset = null, onSett
             <p className={styles.subtitle}>Every offer generated: formal offers, instant offers and direct enrolments, including revised versions. Select a row to see its details and letter.</p>
           </div>
           <div className={styles.headerActions}>
-            <Link className={kitStyles.button} href={`/intern/dashboard/applications?${new URLSearchParams({ ...(view === "all" ? {} : { schedule: view }), status: "Selected" })}`}>
+            <Link className={kitStyles.button} href={`/intern/dashboard/applications?${new URLSearchParams({ ...scoped, status: "Selected" })}`}>
               <Send size={16} aria-hidden="true" />Selected applicants
             </Link>
             <Menu label="Export offers" trigger={<Button icon={Download} disabled={exporting || stale || !listing?.total}>{exporting ? "Exporting…" : "Export"}</Button>} items={[
@@ -243,6 +256,7 @@ export default function OffersWorkspace({ view, chooseView, reset = null, onSett
               <p>{notice.message}</p>
               <div className={styles.noticeActions}>
                 {notice.open && onOpenElsewhere && <Button onClick={() => onOpenElsewhere(notice.open.view, notice.id)}>{notice.open.label}</Button>}
+                {notice.batch && <Button onClick={() => openInBatch(notice.batch.name, notice.id)}>{notice.batch.label}</Button>}
                 <IconButton label="Dismiss" icon={X} size="sm" onClick={() => setNotice(null)} />
               </div>
             </div>

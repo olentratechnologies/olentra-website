@@ -43,8 +43,9 @@ export function StandingBadge({ intern }) {
 }
 
 /** The strip above the Interns table: policy state, standing counts, who the next check would warn, and interns with no work. */
-export function WarningsOverview({ isAdmin, onOpen }) {
-  const query = useInternQuery("warnings.overview", {});
+export function WarningsOverview({ isAdmin, onOpen, params = {} }) {
+  // `params`: the page's batch and schedule, so the strip counts the same interns as the list.
+  const query = useInternQuery("warnings.overview", params);
   const [open, setOpen] = useState(false);
   const data = query.data;
   if (!data) return <QueryStatus query={query} label="warnings" compact />;

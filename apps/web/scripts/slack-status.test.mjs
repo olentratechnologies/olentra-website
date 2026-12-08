@@ -52,12 +52,12 @@ test("an access rule's audience reads in words, and an empty one means every int
   };
   assert.equal(slackAudienceText({ programIds: [], schedules: [], batches: [] }, options), "Every intern");
   assert.equal(slackAudienceText(undefined, options), "Every intern");
-  assert.equal(slackAudienceText({ programIds: ["software-engineer"], schedules: ["full_time"], batches: ["Batch 2"] }, options), "Software Engineer Intern · Full-time · Batch 2");
+  assert.equal(slackAudienceText({ programIds: ["software-engineer"], schedules: ["full_time"], batches: ["Batch 2"] }, options), "Batch 2 · Full-time · Software Engineer Intern");
   // Both schedules are the same as none; several roles or batches read as "or".
   assert.equal(slackAudienceText({ programIds: ["software-engineer", "business-development"], schedules: ["full_time", "part_time"], batches: [] }, options), "Software Engineer Intern or Business Development Intern");
   assert.equal(slackAudienceText({ batches: ["Batch 1", "Batch 2", "Batch 3"] }, options), "Batch 1, Batch 2 or Batch 3");
   // A role that no longer exists still shows, by its ID; schedules have names without options too.
-  assert.equal(slackAudienceText({ programIds: ["old-role"], schedules: ["part_time"] }), "old-role · Part-time");
+  assert.equal(slackAudienceText({ programIds: ["old-role"], schedules: ["part_time"] }), "Part-time · old-role");
 });
 
 test("each channel or group on an intern's list says where it stands and why", () => {

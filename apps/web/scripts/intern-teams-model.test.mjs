@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { DEFAULT_STATE, batchTiles, coverage, readListState, teamProgress, writeListState } from "../src/lib/intern/teams-model.mjs";
 
 test("state round-trips; Active is the default and stays out of the address", () => {
-  const state = { ...DEFAULT_STATE, status: "Archived", batch: "Batch 2", search: "nova", page: 2 };
+  const state = { ...DEFAULT_STATE, status: "Archived", search: "nova", page: 2 };
   assert.deepEqual(readListState(writeListState(state)), state);
   assert.equal(writeListState(DEFAULT_STATE), "");
   assert.deepEqual(readListState("?status=Gone&page=x"), { ...DEFAULT_STATE });

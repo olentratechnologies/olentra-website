@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Lock } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { ScheduleEntry, useScheduleView } from "./ScheduleSplit";
+import { useBatchScope } from "./BatchScope";
 import { EmptyState } from "./kit";
 import { internQueryScope } from "@/lib/intern-query-scope.mjs";
 import OffersWorkspace from "./offers/OffersWorkspace";
@@ -24,12 +25,13 @@ export default function OffersPage() {
   const [view, chooseView] = useScheduleView();
   const isAdmin = account?.role === "company" && account?.staffRole === "admin";
 
-  // One workspace per schedule, account and Test mode: a change starts a fresh one, so no rows,
+  // One workspace per batch, schedule, account and Test mode: a change starts a fresh one, so no rows,
   // selection, open offer or checklist from the old one can be seen or acted on. The offer that was
   // open before the change is dropped (the schedule switch and the remount both keep ?offer= in the
   // address). Any other link, such as the one a page opens with or "Open it in … offers", is kept
   // and checked against the new scope.
-  const context = view && account ? `${view}|${internQueryScope(account, testMode)}` : null;
+  const { batch } = useBatchScope();
+  const context = view && account ? `${view}|${batch}|${internQueryScope(account, testMode)}` : null;
   const changed = Boolean(context && memory.context && memory.context !== context);
   const onSettled = useCallback(() => { memory.context = context; }, [context]);
   const onOfferChange = useCallback((offer) => { memory.offer = offer; }, []);

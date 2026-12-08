@@ -7,11 +7,11 @@ import { useDashboard } from "./DashboardProvider";
 import { useInternQuery, useInternSearch } from "../useInternQuery";
 import QueryStatus from "./QueryStatus";
 import { Avatar, Button, EmptyState, Modal, Pagination, Panel, RowMenu, SearchBox, StatCards, Tabs, exportCsv, formatDate } from "./DashboardUI";
-import { ScheduleBadge } from "./ScheduleSplit";
+import { ScheduleBadge, ScheduleSwitch, useScope } from "./ScheduleSplit";
 import SlackLinkDialog from "./SlackLinkDialog";
 import SlackAccessDialog from "./SlackAccessDialog";
 import { SlackMessageDialog } from "./SlackMessages";
-import { SCHEDULE_VIEWS, scheduleLabel, scheduleParams } from "@/lib/intern/schedule-split.mjs";
+import { scheduleLabel } from "@/lib/intern/schedule-split.mjs";
 import {
   SLACK_ACCESS_STATUS_LABELS, SLACK_INVITE_BATCH, SLACK_MESSAGE_MAX_RECIPIENTS, SLACK_STATUSES, SLACK_STATUS_HELP, SLACK_STATUS_LABELS, SLACK_STATUS_TABS, slackAccessSummary, slackAdminUrl,
   slackCanInvite, slackCanMessage, slackCount, slackDateTime, slackErrorText, slackInviteBlock, slackInviteResultText, slackInviteText, slackInviteeRows, slackLinkStatus,
@@ -23,7 +23,6 @@ import styles from "./slack.module.css";
 
 const PAGE_SIZE = 25;
 const NO_ROWS = [];
-const VIEWS = [["all", "All"], ...SCHEDULE_VIEWS.map((id) => [id, scheduleLabel(id)])];
 const applicantHref = (row) => `/intern/dashboard/applications/${encodeURIComponent(row.applicationId)}`;
 /** Rows that can be ticked: to email the invite, or to message in Slack. */
 const selectable = (row) => slackCanInvite(row) || slackCanMessage(row);
@@ -48,6 +47,8 @@ async function listAll(commands, params) {
  * by email are linked by hand, and each intern's channels and groups are shown and changed here.
  */
 export default function SlackInterns({ view, onView, enabled, invite, deactivate, onOpenSetup }) {
+  // This page's batch (top bar) and schedule, for every list and bulk action below.
+  const scoped = useScope(view).params;
   const { commands, notify } = useDashboard();
   const [status, setStatus] = useState("all");
   const listRef = useRef(null);
@@ -64,8 +65,8 @@ export default function SlackInterns({ view, onView, enabled, invite, deactivate
   const [keeping, setKeeping] = useState(null); // the finished intern to keep in Slack on purpose
   const [selecting, setSelecting] = useState(false);
 
-  const query = useInternQuery("slack.list", { ...scheduleParams(view), ...(term ? { search: term } : {}), ...(status === "all" ? {} : { status }), page, pageSize: PAGE_SIZE });
-  const totals = useInternQuery("slack.list", { ...scheduleParams(view), pageSize: 1 });
+  const query = useInternQuery("slack.list", { ...scoped, ...(term ? { search: term } : {}), ...(status === "all" ? {} : { status }), page, pageSize: PAGE_SIZE });
+  const totals = useInternQuery("slack.list", { ...scoped, pageSize: 1 });
   const listing = query.data;
   const rows = listing?.items || NO_ROWS;
   const counts = listing?.counts;
@@ -117,7 +118,7 @@ export default function SlackInterns({ view, onView, enabled, invite, deactivate
     if (selecting) return;
     setSelecting(true);
     try {
-      const all = await listAll(commands, { ...scheduleParams(view), ...(term ? { search: term } : {}), status: "not_in_slack" });
+      const all = await listAll(commands, { ...scoped, ...(term ? { search: term } : {}), status: "not_in_slack" });
       setSelected((current) => {
         const next = new Map(current);
         for (const row of all) if (slackCanInvite(row)) next.set(row.applicationId, row);
@@ -201,9 +202,7 @@ export default function SlackInterns({ view, onView, enabled, invite, deactivate
         <Tabs items={tabItems} value={status} onChange={changeStatus} label="Slack status" />
         <div className={common.toolbar}>
           <SearchBox value={search} onChange={changeSearch} placeholder="Search name, email, role or application ID…" />
-          <div className={styles.segmented} role="group" aria-label="Schedule">
-            {VIEWS.map(([id, label]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => changeView(id)}>{label}</button>)}
-          </div>
+          <ScheduleSwitch view={view} onChoose={changeView} />
         </div>
         <div className={styles.bulkBar}>
           {(waitingHere > 0 || toInvite.length > 0) && (
@@ -581,13 +580,15 @@ function InviteDialog({ rows, invite, canSend, onSend, onClose }) {
  * one per person, to paste into Slack's Invite people box; or the same list as a CSV.
  */
 function SlackEmailExport({ view }) {
+  // This page's batch (top bar) and schedule, for every list and bulk action below.
+  const scoped = useScope(view).params;
   const { commands, notify } = useDashboard();
   const [busy, setBusy] = useState("");
   const [fallback, setFallback] = useState(""); // emails to copy by hand when the clipboard is blocked
 
   async function invitees() {
     const all = [];
-    for (const status of ["not_in_slack", "invited"]) all.push(...await listAll(commands, { ...scheduleParams(view), status }));
+    for (const status of ["not_in_slack", "invited"]) all.push(...await listAll(commands, { ...scoped, status }));
     return slackInviteeRows(all);
   }
 

@@ -20,7 +20,7 @@ export function createHandbooksMock() {
   const admin = { id: "STAFF-MOCK-ADMIN", role: "company", name: "Preview Admin", email: "admin@example.com", staffRole: "admin", permissions: [], sessionVersion: 1 };
   const id = (key) => `OL-MOCK-HB-${key.toUpperCase()}`;
   memory.seed("applications", PEOPLE.map(([key, name, schedule]) => ({ _id: id(key), name, email: `${key}@example.com`, schedule, status: "Joined", program: "Software Engineer Intern", programId: "software-engineer", batch: "Batch 2" })));
-  memory.seed("interns", PEOPLE.map(([key, , , status]) => ({ _id: `INT-${id(key)}`, applicationId: id(key), status, batch: "Batch 2" })));
+  memory.seed("interns", PEOPLE.map(([key, , , status], index) => ({ _id: `INT-${id(key)}`, applicationId: id(key), status, batch: index % 3 === 0 ? "Batch 1" : "Batch 2" })));
   let seq = 0;
   const key = () => `mock-hb-${String(++seq).padStart(6, "0")}`;
   const intern = (k) => ({ id: `U-${id(k)}`, role: "intern", name: PEOPLE.find((row) => row[0] === k)[1], email: `${k}@example.com`, applicationId: id(k), sessionVersion: 1 });

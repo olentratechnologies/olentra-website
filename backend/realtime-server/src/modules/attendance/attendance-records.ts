@@ -7,6 +7,7 @@ import { auditDecision } from "../audit/decision-audit";
 import { ZoomError, type ZoomClient } from "../zoom/zoom-client";
 import { JOIN_EVENTS, LEAVE_EVENT, maskEmail } from "../zoom/zoom-webhook";
 import { dataScope } from "../../shared/test-scope";
+import { batchParam } from "../programs/batches";
 import {
   ATTENDANCE_PERCENT_RULE, CORRECTABLE_STATUSES, addDays, attendanceWindow, coversDate, calculateAttendance, effectiveStatus, isDate, localDate,
   summarizeAttendance, weekdayOf, zonedTime, type AttendanceMetrics, type AttendanceStatus,
@@ -603,7 +604,7 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
     }).sort((a, b) => a.firstJoinAt.localeCompare(b.firstJoinAt));
   }
 
-  async function sessionDetail(id: string, schedule: string | null) {
+  async function sessionDetail(id: string, schedule: string | null, batch: string | null = null) {
     const session = await sessions.findOne({ _id: id });
     if (!session) throw new DomainError("NOT_FOUND", "Meeting not found.");
     const [row, recs, regs, decidedRows] = await Promise.all([
@@ -627,7 +628,8 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
       guests = unresolvedGroups(live.guests, people, context.resolutions);
     }
     const items = recs
-      .filter(rec => !schedule || rec.member?.scheduleId === schedule)
+      // Records keep the member's batch as it was for that meeting.
+      .filter(rec => (!schedule || rec.member?.scheduleId === schedule) && (!batch || rec.member?.batch === batch))
       .map(rec => {
         const provisionalMetrics = live?.people.get(String(rec.applicationId)) || null;
         return {
@@ -658,7 +660,8 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
     if (Date.parse(to) - Date.parse(from) > 400 * 86_400_000) throw new DomainError("INVALID_REQUEST", "Choose a range of up to 400 days.");
     const groupBy = ["day", "week", "month", "intern", "batch"].includes(p.groupBy) ? p.groupBy as string : "day";
     const schedule = SCHEDULES.includes(p.schedule) ? p.schedule as string : null;
-    const batch = text(p.batch) || null;
+    // "all" (or nothing) means every batch, as everywhere else.
+    const batch = batchParam(p.batch);
     const seriesId = text(p.seriesId) || null;
     // Without a chosen meeting: the meetings of the current mode (real, or test in Test mode).
     const scopeSeries = seriesId ? null : (await series.find({}, { projection: { audience: 1 } }).toArray()).filter(row => (row.audience === "test") === (p.scope === "test")).map(row => row._id);
@@ -812,7 +815,7 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
       const limit = Math.max(1, Math.min(120, Number(p.limit) || 30));
       return { items: (await sessions.find(filter).sort({ date: -1 }).limit(limit).toArray()).map(shapeSession), autoDecisions: Boolean(row.autoDecisions) };
     }
-    if (method === "attendance.session") return sessionDetail(text(p.sessionId), SCHEDULES.includes(p.schedule) ? p.schedule : null);
+    if (method === "attendance.session") return sessionDetail(text(p.sessionId), SCHEDULES.includes(p.schedule) ? p.schedule : null, batchParam(p.batch));
     if (method === "attendance.report") return report({ ...p, scope: dataScope(p, actor) });
 
     if (method === "attendance.session.sync") {

@@ -1,13 +1,14 @@
 "use client";
 
 import { useState } from "react";
+import { useScope } from "./ScheduleSplit";
 import Link from "next/link";
 import { ChevronDown, ChevronRight, FileText, ShieldCheck } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { useInternQuery } from "../useInternQuery";
 import { Button, Modal, SearchBox, formatDate } from "./DashboardUI";
 import OnboardingDocumentsReview from "./OnboardingDocumentsReview";
-import { scheduleParams } from "@/lib/intern/schedule-split.mjs";
+
 import { downloadAttachment } from "@/lib/intern-attachments.mjs";
 import styles from "./offers.module.css";
 
@@ -21,8 +22,10 @@ const CHUNK = 100;
  * `renderTrigger({ open, count, ready, loading, error, retry })` replaces the default button.
  */
 export default function OnboardingApprovals({ view, renderTrigger }) {
+  // This page's batch (top bar) and schedule, for every list and bulk action below.
+  const scoped = useScope(view).params;
   const { commands, notify } = useDashboard();
-  const queue = useInternQuery("onboarding.reviewQueue", scheduleParams(view));
+  const queue = useInternQuery("onboarding.reviewQueue", scoped);
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [chosen, setChosen] = useState(() => new Set());

@@ -104,4 +104,5 @@ test("a link outside the schedule says where it is", () => {
   assert.equal(notice.message, "Varun’s assignment is part-time, so it wasn’t opened in full-time assignments.");
   assert.deepEqual(notice.open, { view: "part_time", label: "Open it in Part-time assignments" });
   assert.match(outsideNotice("all", null, { testMode: true }).message, /real records rather than Test mode/);
+  assert.equal(outsideNotice("all", { name: "Varun", batch: "Batch 1" }, { batch: "Batch 2" }).batch.name, "Batch 1");
 });

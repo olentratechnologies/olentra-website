@@ -4,6 +4,7 @@ import type { ClientSession, Collection, Document } from "mongodb";
 import { DomainError } from "../../shared/errors";
 import type { Principal } from "../../shared/principal";
 import { isAdmin } from "../access/policy";
+import { batchOf, batchParam, inBatch } from "../programs/batches";
 import { auditDecision } from "../audit/decision-audit";
 import { AssessmentConfigError, DEFAULT_CHECKLIST, DEFAULT_CRITERIA, DEFAULT_DELIVERABLES, handInSentence, normalizeAssessmentConfig } from "./assessment-config.mjs";
 
@@ -176,17 +177,17 @@ export function createAssessments({ collection, transact, enqueue }: {
   }
 
   /** Everyone with an accepted offer who is still on track, and whether they already have the assignment. */
-  async function eligible(params: { schedule?: unknown; ids?: string[]; scope?: DataScope }, session?: ClientSession) {
+  async function eligible(params: { schedule?: unknown; batch?: unknown; ids?: string[]; scope?: DataScope }, session?: ClientSession) {
     const opts = session ? { session } : {};
     const accepted = await offers.find({ status: "Accepted", ...(params.ids ? { applicationId: { $in: params.ids } } : {}) }, { ...opts, projection: { applicationId: 1, startOn: 1 } }).limit(20_000).toArray();
     const ids = accepted.map(row => String(row.applicationId));
     const [apps, internRows, sent] = await Promise.all([
-      applications.find({ _id: { $in: ids } }, { ...opts, projection: { name: 1, email: 1, schedule: 1, status: 1, program: 1, programId: 1, test: 1 } }).toArray(),
-      interns.find({ applicationId: { $in: ids } }, { ...opts, projection: { applicationId: 1, status: 1 } }).toArray(),
+      applications.find({ _id: { $in: ids } }, { ...opts, projection: { name: 1, email: 1, schedule: 1, status: 1, program: 1, programId: 1, test: 1, batch: 1 } }).toArray(),
+      interns.find({ applicationId: { $in: ids } }, { ...opts, projection: { applicationId: 1, status: 1, batch: 1 } }).toArray(),
       assessments.find({ applicationId: { $in: ids } }, { ...opts, projection: { applicationId: 1, sentAt: 1, dueAt: 1 } }).toArray(),
     ]);
     const appBy = new Map(apps.map(row => [String(row._id), row])), internBy = new Map(internRows.map(row => [String(row.applicationId), row])), sentBy = new Map(sent.map(row => [String(row.applicationId), row]));
-    const schedule = params.schedule === "full_time" || params.schedule === "part_time" ? params.schedule : null;
+    const schedule = params.schedule === "full_time" || params.schedule === "part_time" ? params.schedule : null, batch = batchParam(params.batch);
     return accepted.flatMap(offer => {
       const applicationId = String(offer.applicationId), app = appBy.get(applicationId), intern = internBy.get(applicationId), already = sentBy.get(applicationId);
       if (!app?.email || CLOSED_APPLICATION.includes(String(app.status))) return [];
@@ -194,7 +195,8 @@ export function createAssessments({ collection, transact, enqueue }: {
       if (!rowInScope(app, params.scope || "real")) return [];
       if (intern && intern.status !== "Active") return [];
       if (schedule && app.schedule !== schedule) return [];
-      return [{ applicationId, name: String(app.name || ""), email: String(app.email), scheduleId: String(app.schedule || ""), program: String(app.program || ""), programId: String(app.programId || ""), startOn: typeof offer.startOn === "string" ? offer.startOn : null, sentAt: already ? iso(already.sentAt) : null, dueAt: already ? iso(already.dueAt) : null }];
+      if (!inBatch(batch, app, intern)) return [];
+      return [{ applicationId, name: String(app.name || ""), email: String(app.email), scheduleId: String(app.schedule || ""), batch: batchOf(app, intern), program: String(app.program || ""), programId: String(app.programId || ""), startOn: typeof offer.startOn === "string" ? offer.startOn : null, sentAt: already ? iso(already.sentAt) : null, dueAt: already ? iso(already.dueAt) : null }];
     }).sort((a, b) => a.name.localeCompare(b.name));
   }
 
@@ -202,26 +204,30 @@ export function createAssessments({ collection, transact, enqueue }: {
    * Assignments not reviewed yet, for interns whose application is still open: by default only those
    * not handed in; with `handedIn`, also those who handed in (they can update until it's reviewed).
    */
-  async function openAssignments(params: { schedule?: unknown; ids?: string[] | null; handedIn?: boolean; scope?: DataScope }, session?: ClientSession) {
+  async function openAssignments(params: { schedule?: unknown; batch?: unknown; ids?: string[] | null; handedIn?: boolean; scope?: DataScope }, session?: ClientSession) {
     const opts = session ? { session } : {};
-    const schedule = params.schedule === "full_time" || params.schedule === "part_time" ? params.schedule : null;
+    const schedule = params.schedule === "full_time" || params.schedule === "part_time" ? params.schedule : null, batch = batchParam(params.batch);
     const rows = await assessments.find({ ...(params.handedIn ? {} : { "submission.submittedAt": { $exists: false } }), review: { $exists: false }, ...(params.ids ? { applicationId: { $in: params.ids } } : {}) }, opts).limit(20_000).toArray();
     const ids = rows.map(row => String(row.applicationId));
-    const apps = await applications.find({ _id: { $in: ids } }, { ...opts, projection: { name: 1, email: 1, schedule: 1, program: 1, status: 1, test: 1 } }).toArray();
-    const appBy = new Map(apps.map(row => [String(row._id), row]));
+    const [apps, internRows] = await Promise.all([
+      applications.find({ _id: { $in: ids } }, { ...opts, projection: { name: 1, email: 1, schedule: 1, program: 1, status: 1, test: 1, batch: 1 } }).toArray(),
+      interns.find({ applicationId: { $in: ids } }, { ...opts, projection: { applicationId: 1, batch: 1 } }).toArray(),
+    ]);
+    const appBy = new Map(apps.map(row => [String(row._id), row])), internBy = new Map(internRows.map(row => [String(row.applicationId), row]));
     return rows.flatMap(row => {
-      const app = appBy.get(String(row.applicationId));
+      const app = appBy.get(String(row.applicationId)), intern = internBy.get(String(row.applicationId));
       if (!app?.email || CLOSED_APPLICATION.includes(String(app.status))) return [];
       if (!rowInScope(app, params.scope || "real")) return [];
       if (schedule && app.schedule !== schedule) return [];
-      return [{ row, app }];
+      if (!inBatch(batch, app, intern)) return [];
+      return [{ row, app, batch: batchOf(app, intern) }];
     }).sort((a, b) => String(a.app.name || "").localeCompare(String(b.app.name || "")));
   }
 
   /** What an admin sees per assignment. */
-  function adminRow(row: Row, app: Row | undefined, delivery: Delivery | null, now: number) {
+  function adminRow(row: Row, app: Row | undefined, delivery: Delivery | null, now: number, batch?: string) {
     return {
-      id: row._id, applicationId: row.applicationId, name: String(app?.name || row.name || ""), email: String(app?.email || row.email || ""), scheduleId: String(app?.schedule || ""), program: String(app?.program || ""),
+      id: row._id, applicationId: row.applicationId, name: String(app?.name || row.name || ""), email: String(app?.email || row.email || ""), scheduleId: String(app?.schedule || ""), ...(batch !== undefined ? { batch } : {}), program: String(app?.program || ""),
       sentAt: iso(row.sentAt), dueAt: iso(row.dueAt), openedAt: iso(row.openedAt) || null, extendedAt: iso(row.extendedAt) || null,
       status: assessmentStatus(row, now), submission: row.submission || null, review: row.review || null, delivery,
       deliverables: deliverablesOf(row), criteria: criteriaOf(row),
@@ -305,7 +311,7 @@ export function createAssessments({ collection, transact, enqueue }: {
       });
     }
     if (method === "assessment.eligible") {
-      const items = await eligible({ schedule: p.schedule, scope: dataScope(p, actor) });
+      const items = await eligible({ schedule: p.schedule, batch: p.batch, scope: dataScope(p, actor) });
       const delivery = await deliveries(items.filter(item => item.sentAt).map(item => item.applicationId));
       const rows = items.map(item => ({ ...item, delivery: delivery.get(item.applicationId) ?? null }));
       return { count: rows.length, pending: rows.filter(row => !row.sentAt).length, items: rows };
@@ -315,12 +321,12 @@ export function createAssessments({ collection, transact, enqueue }: {
       const schedule = p.schedule === "full_time" || p.schedule === "part_time" ? p.schedule : null;
       const chosen = method === "assessment.remind" && Array.isArray(p.applicationIds) ? [...new Set(p.applicationIds.filter((id: unknown) => typeof id === "string" && id).map(String))] as string[] : null;
       if (method === "assessment.remind" && (!chosen?.length || chosen.length > MAX_ASSESSMENT_SENDS)) throw new DomainError("INVALID_REQUEST", "Choose who to remind.");
-      const list = async (session?: ClientSession) => (await openAssignments({ schedule, ids: chosen, scope: dataScope(p, actor) }, session)).map(({ row, app }) => {
+      const list = async (session?: ClientSession) => (await openAssignments({ schedule, batch: p.batch, ids: chosen, scope: dataScope(p, actor) }, session)).map(({ row, app, batch }) => {
         const status = assessmentStatus(row, now.getTime());
         const lastReminderAt = iso(row.lastManualReminderAt) || null;
         const blocked = status === "Missed" ? "The deadline has passed. Give more time first."
           : Date.parse(lastReminderAt || "") > now.getTime() - MANUAL_REMINDER_GAP_MS ? "Reminded in the last hour." : null;
-        return { id: row._id, applicationId: String(row.applicationId), name: String(app.name || ""), email: String(app.email), scheduleId: String(app.schedule || ""), program: String(app.program || ""), status, dueAt: iso(row.dueAt), openedAt: iso(row.openedAt) || null, lastReminderAt, blocked };
+        return { id: row._id, applicationId: String(row.applicationId), name: String(app.name || ""), email: String(app.email), scheduleId: String(app.schedule || ""), batch, program: String(app.program || ""), status, dueAt: iso(row.dueAt), openedAt: iso(row.openedAt) || null, lastReminderAt, blocked };
       });
       if (method === "assessment.remindable") {
         const items = await list();
@@ -345,8 +351,8 @@ export function createAssessments({ collection, transact, enqueue }: {
     }
     if (method === "assessment.extendable") {
       // Everyone not reviewed yet (missed deadlines and hand-ins included), with their latest "extended" email.
-      const items = (await openAssignments({ schedule: p.schedule, handedIn: true, scope: dataScope(p, actor) })).map(({ row, app }) => ({
-        id: row._id, applicationId: String(row.applicationId), name: String(app.name || ""), email: String(app.email), scheduleId: String(app.schedule || ""), program: String(app.program || ""),
+      const items = (await openAssignments({ schedule: p.schedule, batch: p.batch, handedIn: true, scope: dataScope(p, actor) })).map(({ row, app, batch }) => ({
+        id: row._id, applicationId: String(row.applicationId), name: String(app.name || ""), email: String(app.email), scheduleId: String(app.schedule || ""), batch, program: String(app.program || ""),
         status: assessmentStatus(row, now.getTime()), dueAt: iso(row.dueAt), extendedAt: iso(row.extendedAt) || null, openedAt: iso(row.openedAt) || null, submittedAt: iso(row.submission?.submittedAt) || null,
       }));
       const delivery = await deliveries(items.map(item => item.applicationId), "assessment-extended", EXTENDED_LABEL);
@@ -359,7 +365,8 @@ export function createAssessments({ collection, transact, enqueue }: {
       if (!chosen.length || chosen.length > MAX_ASSESSMENT_SENDS) throw new DomainError("INVALID_REQUEST", "Choose who should get more time.");
       const notify = p.notify !== false;
       return transact(key, actor, { method, params: p }, async session => {
-        const open = await openAssignments({ ids: chosen, handedIn: true, scope: dataScope(p, actor) }, session);
+        // Chosen by ID in any schedule (as before), but never outside the page's batch.
+        const open = await openAssignments({ ids: chosen, batch: p.batch, handedIn: true, scope: dataScope(p, actor) }, session);
         const found = new Set(open.map(({ row }) => String(row.applicationId)));
         const skipped: { applicationId: string; reason: string }[] = chosen.filter(id => !found.has(id)).map(applicationId => ({ applicationId, reason: "Already reviewed, or no assignment." }));
         const extended: { applicationId: string; dueAt: string; handedIn: boolean }[] = [];
@@ -368,16 +375,21 @@ export function createAssessments({ collection, transact, enqueue }: {
       });
     }
     if (method === "assessment.list") {
-      const schedule = p.schedule === "full_time" || p.schedule === "part_time" ? p.schedule : null;
+      const schedule = p.schedule === "full_time" || p.schedule === "part_time" ? p.schedule : null, batch = batchParam(p.batch);
       const rows = await assessments.find({}).sort({ sentAt: -1 }).limit(20_000).toArray();
       const ids = rows.map(row => String(row.applicationId));
-      const [apps, delivery] = await Promise.all([
-        applications.find({ _id: { $in: ids } }, { projection: { name: 1, email: 1, schedule: 1, program: 1, test: 1 } }).toArray(),
+      const [apps, internRows, delivery] = await Promise.all([
+        applications.find({ _id: { $in: ids } }, { projection: { name: 1, email: 1, schedule: 1, program: 1, test: 1, batch: 1 } }).toArray(),
+        interns.find({ applicationId: { $in: ids } }, { projection: { applicationId: 1, batch: 1 } }).toArray(),
         deliveries(ids),
       ]);
-      const appBy = new Map(apps.map(row => [String(row._id), row]));
+      const appBy = new Map(apps.map(row => [String(row._id), row])), internBy = new Map(internRows.map(row => [String(row.applicationId), row]));
       const scope = dataScope(p, actor);
-      const items = rows.filter(row => rowInScope(appBy.get(String(row.applicationId)), scope) && (!schedule || appBy.get(String(row.applicationId))?.schedule === schedule)).map(row => adminRow(row, appBy.get(String(row.applicationId)), delivery.get(String(row.applicationId)) ?? null, now.getTime()));
+      const items = rows.flatMap(row => {
+        const app = appBy.get(String(row.applicationId)), intern = internBy.get(String(row.applicationId));
+        if (!rowInScope(app, scope) || (schedule && app?.schedule !== schedule) || !inBatch(batch, app, intern)) return [];
+        return [adminRow(row, app, delivery.get(String(row.applicationId)) ?? null, now.getTime(), batchOf(app, intern))];
+      });
       const counts: Record<string, number> = {};
       for (const item of items) counts[item.status] = (counts[item.status] || 0) + 1;
       const decisions: Record<string, number> = {};
@@ -393,7 +405,8 @@ export function createAssessments({ collection, transact, enqueue }: {
         // Each intern gets their role's assignment (or the default); read each brief once.
         const briefs = new Map<string, Awaited<ReturnType<typeof brief>>>();
         const briefFor = async (role: string) => { if (!briefs.has(role)) briefs.set(role, await brief(role, session)); return briefs.get(role)!; };
-        const items = await eligible({ ids: chosen, scope: dataScope(p, actor) }, session);
+        // Chosen by ID in any schedule (as before), but never outside the page's batch.
+        const items = await eligible({ ids: chosen, batch: p.batch, scope: dataScope(p, actor) }, session);
         const found = new Set(items.map(item => item.applicationId));
         const skipped: { applicationId: string; reason: string }[] = chosen.filter(id => !found.has(id)).map(applicationId => ({ applicationId, reason: "No accepted offer, or no longer on track." }));
         const sent: string[] = [];

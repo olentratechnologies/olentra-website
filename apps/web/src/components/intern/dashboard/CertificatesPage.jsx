@@ -40,9 +40,32 @@ import styles from "./portfolio.module.css";
 import { burstFrom } from "@/lib/confetti.mjs";
 import { internshipRoleName } from "@/lib/intern/role-name.mjs";
 import StoriesReview from "./StoriesReview";
+import { ScheduleBanner, ScheduleEntry, useScheduleView, useScope } from "./ScheduleSplit";
+import { scheduleLabel } from "@/lib/intern/schedule-split.mjs";
 
+/** Certificates, like the other intern lists: within the top-bar batch, Full-time or Part-time chosen first. */
 export function CertificatesPage() {
+  const [view, chooseView] = useScheduleView();
+  if (!view) {
+    return (
+      <div className={common.page}>
+        <ScheduleEntry
+          title="Certificates"
+          description="Choose whose certificates to look at. Generating certificates then covers only that group."
+          noun="certificates"
+          method="certificate.list"
+          onChoose={chooseView}
+        />
+      </div>
+    );
+  }
+  return <CertificatesWorkspace key={view} view={view} chooseView={chooseView} />;
+}
+
+function CertificatesWorkspace({ view, chooseView }) {
   const { data, query, notify, generateCertificates, account, testMode } = useDashboard();
+  // This page's batch (top bar) and schedule, for the lists and for generating certificates.
+  const { params: scoped } = useScope(view);
   const isAdmin = account?.staffRole === "admin";
   // Search, role and page live in the address bar (?q=, ?role=, ?page=), so a view can be shared.
   const searchParams = useSearchParams();
@@ -71,13 +94,13 @@ export function CertificatesPage() {
   const debouncedSearch = useInternSearch(search);
   const debouncedQuery = useInternSearch(query);
   const debouncedBulkSearch = useInternSearch(bulkSearch);
-  const listQuery = useInternQuery("certificate.list", { search: debouncedSearch, query: debouncedQuery, programId: track, status, page, pageSize });
-  const summaryQuery = useInternQuery("certificate.list", { page: 1, pageSize: 1 });
-  const eligibleCountQuery = useInternQuery("intern.list", { eligible: true, page: 1, pageSize: 1 }, { enabled: isAdmin });
+  const listQuery = useInternQuery("certificate.list", { ...scoped, search: debouncedSearch, query: debouncedQuery, programId: track, status, page, pageSize });
+  const summaryQuery = useInternQuery("certificate.list", { ...scoped, page: 1, pageSize: 1 });
+  const eligibleCountQuery = useInternQuery("intern.list", { ...scoped, eligible: true, page: 1, pageSize: 1 }, { enabled: isAdmin });
   const eligibleTotal = eligibleCountQuery.data?.total;
-  const bulkQuery = useInternQuery("intern.list", { eligible: true, search: debouncedBulkSearch, page: eligiblePage, pageSize: 20 }, { enabled: isAdmin && bulkOpen && eligibleTotal > 0 });
+  const bulkQuery = useInternQuery("intern.list", { ...scoped, eligible: true, search: debouncedBulkSearch, page: eligiblePage, pageSize: 20 }, { enabled: isAdmin && bulkOpen && eligibleTotal > 0 });
   // While another page or filter loads, the rows on screen stay (same account and Test mode only), marked stale.
-  const scope = internQueryScope(account, testMode);
+  const scope = `${internQueryScope(account, testMode)}|${JSON.stringify(scoped)}`;
   const lastList = useRef(null);
   if (listQuery.data && listQuery.data !== lastList.current?.data) lastList.current = { scope, data: listQuery.data };
   const shownList = pickListing(listQuery.data, lastList.current, scope);
@@ -164,8 +187,9 @@ export function CertificatesPage() {
   return (
     <KitProvider>
     <div className={common.page}>
+      <ScheduleBanner view={view} noun="certificates" onChoose={chooseView} />
       <PageHeader
-        title="Certificates"
+        title={view === "all" ? "Certificates" : `${scheduleLabel(view)} certificates`}
         description="Recognize growth. Celebrate every achievement."
       >
         <Button

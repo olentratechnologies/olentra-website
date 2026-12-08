@@ -7,8 +7,8 @@ import { useDashboard } from "./DashboardProvider";
 import { useInternQuery, useInternSearch } from "../useInternQuery";
 import QueryStatus from "./QueryStatus";
 import { Button, EmptyState, Modal, PageHeader, Panel, SearchBox, StatusBadge } from "./DashboardUI";
-import { ScheduleBadge, ScheduleBanner, ScheduleEntry, useScheduleView } from "./ScheduleSplit";
-import { scheduleLabel, scheduleParams } from "@/lib/intern/schedule-split.mjs";
+import { ScheduleBadge, ScheduleBanner, ScheduleEntry, useScheduleView, useScope } from "./ScheduleSplit";
+import { scheduleLabel } from "@/lib/intern/schedule-split.mjs";
 import common from "./pages.module.css";
 import offerStyles from "./offers.module.css";
 import styles from "./test-accounts.module.css";
@@ -47,12 +47,14 @@ export default function TestAccountsPage() {
 }
 
 function TestAccountsWorkspace({ view, chooseView }) {
+  // This page's batch (top bar) and schedule, for every list and bulk action below.
+  const scoped = useScope(view).params;
   const { testMode, setTestMode } = useDashboard();
   const [search, setSearch] = useState("");
   const term = useInternSearch(search).trim().toLowerCase();
   const [opening, setOpening] = useState(null);
   const [deleting, setDeleting] = useState(null);
-  const query = useInternQuery("testAccount.list", scheduleParams(view));
+  const query = useInternQuery("testAccount.list", scoped);
   const data = query.data;
   const items = useMemo(() => (data?.items || []).filter((item) => !term || `${item.name} ${item.email} ${item.stage}`.toLowerCase().includes(term)), [data, term]);
   const addHref = `/intern/dashboard/applications/test-application${view === "all" ? "" : `?schedule=${view}`}`;

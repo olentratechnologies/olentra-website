@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowUpDown, ArrowUpRight, BellRing, Check, ClipboardCheck, Copy, Download, ExternalLink, FileSpreadsheet, FileText, Github, Globe, Info, Link2, MoreHorizontal, PlayCircle, Rows3, Rows4, SearchX, Send, UserPlus, UserRound, X } from "lucide-react";
+import { ScheduleSwitch, useScheduleSwitch, useScope } from "../ScheduleSplit";
 import { useDashboard } from "../DashboardProvider";
 import { useInternQuery, useInternSearch } from "../../useInternQuery";
 import { DeliveryBadge } from "../DeliveryStatus";
@@ -100,7 +101,10 @@ function Submissions({ state, update, admin, onSettled }) {
   const { account, commands, notify, testMode } = useDashboard();
   const router = useRouter();
   const now = useNow(30_000);
-  const scope = `${internQueryScope(account, testMode)}`;
+  // The top-bar batch, then Full-time / Part-time: only those applicants' hand-ins.
+  const [schedule, setSchedule] = useScheduleSwitch();
+  const { params: scoped } = useScope(schedule);
+  const scope = `${internQueryScope(account, testMode)}|${JSON.stringify(scoped)}`;
   const searchRef = useRef(null);
   const [notice, setNotice] = useState(null);
   const [sending, setSending] = useState(false);
@@ -117,7 +121,7 @@ function Submissions({ state, update, admin, onSettled }) {
   // ---- Data ----
   const setups = useInternQuery("publicAssignment.list", {}, { enabled: admin });
   const assignments = setups.data?.items || [];
-  const params = listParams(state, admin);
+  const params = { ...listParams(state, admin), ...scoped };
   const queryKey = JSON.stringify(params);
   const query = useInternQuery("publicAssignment.submissions", params);
   // While another assignment's rows load, the last ones (same account and Test mode) stay on screen,
@@ -242,6 +246,7 @@ function Submissions({ state, update, admin, onSettled }) {
         </div>
         <div className={base.toolbar}>
           <SearchField ref={searchRef} className={base.search} value={state.search} onChange={(value) => update({ search: value })} placeholder="Search name, email, role or assignment…" label="Search submissions" shortcut="/" />
+          <ScheduleSwitch view={schedule} onChoose={(next) => { setSchedule(next); update({ page: 1, review: "" }, true); }} />
           <div className={base.scrollTabs}>
             <Segmented label="Decision" value={state.decision} onChange={(decision) => update({ decision })} items={decisionItems} />
           </div>
@@ -383,18 +388,19 @@ function Submissions({ state, update, admin, onSettled }) {
       <PublicReviewDrawer open={Boolean(state.review) && !outside} item={reviewItem} loading={!query.data} rows={stale ? [] : rows} canReview={canReview} canManage={canManage}
         nextId={reviewItem && canReview ? nextToReview(filtered, reviewItem.id)?.id || null : null} now={now}
         onSelect={(id) => update({ review: id }, true)} onClose={() => update({ review: "" }, true)} onSaved={() => query.refresh()} returnFocus={focusRow} />
-      {sending && <SendToEarlier assignments={assignments.filter((entry) => !entry.archived)} onClose={() => setSending(false)} onSent={() => query.refresh()} />}
+      {sending && <SendToEarlier assignments={assignments.filter((entry) => !entry.archived)} scoped={scoped} onClose={() => setSending(false)} onSent={() => query.refresh()} />}
     </div>
   );
 }
 
 /** Applicants to an assignment's roles who applied before it went automatically (or while it was off): pick who gets it. */
-function SendToEarlier({ assignments, onClose, onSent }) {
+function SendToEarlier({ assignments, scoped = {}, onClose, onSent }) {
   const { commands, notify } = useDashboard();
   const [assignmentId, setAssignmentId] = useState(assignments[0]?.id || "");
   const [picked, setPicked] = useState(() => new Set());
   const [busy, setBusy] = useState(false);
-  const eligible = useInternQuery("publicAssignment.eligible", { assignmentId }, { enabled: Boolean(assignmentId) });
+  // Only applicants in the page's batch and schedule.
+  const eligible = useInternQuery("publicAssignment.eligible", { assignmentId, ...scoped }, { enabled: Boolean(assignmentId) });
   const rows = eligible.data?.items || [];
   const allPicked = rows.length > 0 && rows.every((row) => picked.has(row.applicationId));
   // Only people on the list as it stands now (a refresh or another assignment can drop someone).

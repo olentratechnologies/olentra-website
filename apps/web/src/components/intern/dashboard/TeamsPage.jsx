@@ -12,6 +12,8 @@ import { Avatar, Button, Modal, Pagination, SearchBox, exportCsv } from "./Dashb
 import { pickListing } from "@/lib/intern/offers-model.mjs";
 import { internQueryScope } from "@/lib/intern-query-scope.mjs";
 import { PAGE_SIZE, batchTiles, coverage, readListState, teamProgress, writeListState } from "@/lib/intern/teams-model.mjs";
+import { ALL_BATCHES } from "@/lib/intern/batch-scope.mjs";
+import { useBatchScope } from "./BatchScope";
 import {
   Avatar as KitAvatar, Button as KitButton, EmptyState as KitEmptyState, ErrorState, IconButton, KitProvider, KpiTile, Meter, Pager, Pill, SearchField, Segmented, Skeleton,
   Widget, cx, kitStyles, useHotkeys,
@@ -104,10 +106,11 @@ function UnassignedPicker({ batch, selected, onChange }) {
   </fieldset>;
 }
 
-function NewTeamDialog({ batches, onClose }) {
+function NewTeamDialog({ batches, initialBatch = "all", onClose }) {
   const { commands, notify } = useInternship();
   const [name, setName] = useState("");
-  const [batch, setBatch] = useState(batches[0]?.batch ?? "");
+  // Starts in the top-bar batch when it has active interns.
+  const [batch, setBatch] = useState(batches.find(item => item.batch === initialBatch)?.batch ?? batches[0]?.batch ?? "");
   const [members, setMembers] = useState([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -138,9 +141,9 @@ function NewTeamDialog({ batches, onClose }) {
 }
 
 /** Build teams for a whole batch: choose, preview and adjust, then create everything at once. */
-function BuildTeamsDialog({ batches, settings, programs, onClose }) {
+function BuildTeamsDialog({ batches, initialBatch = "all", settings, programs, onClose }) {
   const { commands, notify } = useInternship();
-  const firstWithInterns = batches.find(item => item.unassigned > 0) || batches[0];
+  const firstWithInterns = batches.find(item => item.batch === initialBatch) || batches.find(item => item.unassigned > 0) || batches[0];
   const [form, setForm] = useState({ batch: firstWithInterns?.batch ?? "", program: "all", size: settings.size, leftover: settings.leftover, mix: "random", prefix: "Team", seed: 1 });
   const [plan, setPlan] = useState(null);
   const [error, setError] = useState("");
@@ -315,8 +318,12 @@ export function TeamCard({ team, usualSize, disabled = false }) {
  */
 export default function TeamsPage() {
   const { data, account, commands, notify, testMode } = useInternship();
+  // Teams belong to one batch: the top-bar batch (the tiles below switch it too). Teams can mix
+  // full-time and part-time interns, so there's no schedule level here.
+  const { batch: topBatch, setBatch } = useBatchScope();
+  const batch = topBatch === ALL_BATCHES ? "all" : topBatch;
   const canManage = canManageTeams(account);
-  const scope = internQueryScope(account, testMode);
+  const scope = `${internQueryScope(account, testMode)}|${batch}`;
   const searchParams = useSearchParams();
   const [state, setState] = useState(() => readListState(searchParams.toString()));
   const update = useCallback((patch, keepPage = false) => setState(current => ({ ...current, ...patch, page: keepPage ? (patch.page ?? current.page) : 1 })), []);
@@ -329,13 +336,13 @@ export default function TeamsPage() {
   const searchRef = useRef(null);
   useHotkeys({ "/": () => searchRef.current?.focus() });
   const term = useInternSearch(state.search);
-  const list = useInternQuery("team.list", { status: state.status, batch: state.batch, search: term, page: state.page, pageSize: PAGE_SIZE });
+  const list = useInternQuery("team.list", { status: state.status, batch, search: term, page: state.page, pageSize: PAGE_SIZE });
   const batchesQuery = useInternQuery("team.batches", {});
   const settingsQuery = useInternQuery("team.settings", {});
   const settings = settingsQuery.data || { size: 5, leftover: "smaller" };
   const batches = batchesQuery.data?.batches || [];
   const tiles = batchTiles(batches);
-  const without = batches.reduce((sum, item) => sum + item.unassigned, 0);
+  const without = batches.filter((item) => batch === "all" || item.batch === batch).reduce((sum, item) => sum + item.unassigned, 0);
   const last = useRef(null);
   if (list.data && list.data !== last.current?.data) last.current = { scope, data: list.data };
   const shown = pickListing(list.data, last.current, scope);
@@ -345,7 +352,7 @@ export default function TeamsPage() {
 
   async function download() {
     setExporting(true);
-    const result = await commands.teamRead("team.export", { status: state.status, batch: state.batch });
+    const result = await commands.teamRead("team.export", { status: state.status, batch });
     setExporting(false);
     if (!result.ok) { notify(result.error); return; }
     const rows = result.data.rows;
@@ -373,7 +380,7 @@ export default function TeamsPage() {
       <section className={styles.tiles} aria-label="Batches">
         {batchesQuery.data ? tiles.map((tile, index) => (
           <KpiTile key={tile.id || "none"} label={tile.label} value={tile.active} tone={tile.unassigned ? "warning" : "green"} stagger={index} footnote={`active · ${coverage(tile)}`}
-            selected={state.batch === tile.id} onSelect={() => update({ batch: state.batch === tile.id && tile.id !== "all" ? "all" : tile.id })} />
+            selected={batch === tile.id} onSelect={() => setBatch(tile.id || ALL_BATCHES)} />
         )) : Array.from({ length: 3 }, (_, index) => <Skeleton key={index} height={104} radius={18} />)}
       </section>
       {batchesQuery.error && !batchesQuery.data && <ErrorState message="The batches couldn't load." onRetry={batchesQuery.refresh} />}
@@ -384,24 +391,24 @@ export default function TeamsPage() {
         <div className={base.toolbar}>
           <Segmented label="Team status" value={state.status} onChange={status => update({ status })} items={[{ value: "Active", label: "Active", count: listing ? counts.Active || 0 : undefined }, { value: "Archived", label: "Archived", count: listing ? counts.Archived || 0 : undefined }]} />
           <SearchField ref={searchRef} className={base.search} value={state.search} onChange={value => update({ search: value })} placeholder="Search teams or interns…" label="Search teams" shortcut="/" />
-          {(state.search || state.batch !== "all") && <button type="button" className={kitStyles.linkButton} onClick={() => update({ search: "", batch: "all" })}>Clear filters</button>}
+          {state.search && <button type="button" className={kitStyles.linkButton} onClick={() => update({ search: "" })}>Clear search</button>}
         </div>
         {list.error && !listing ? <ErrorState message={typeof list.error === "string" ? list.error : "The teams couldn't load."} onRetry={list.refresh} />
           : !listing ? <div className={styles.grid}>{Array.from({ length: 6 }, (_, index) => <Skeleton key={index} height={230} radius={18} />)}</div>
             : listing.items.length ? <div className={styles.grid} data-stale={stale || undefined}>
               {listing.items.map(team => <TeamCard key={team.id} team={team} usualSize={settings.size} disabled={stale} />)}
             </div>
-              : <KitEmptyState icon={state.status === "Archived" ? Archive : term || state.batch !== "all" ? SearchX : UsersRound} title={state.status === "Archived" ? "No archived teams" : term || state.batch !== "all" ? "No teams match" : "No teams yet"}
+              : <KitEmptyState icon={state.status === "Archived" ? Archive : term ? SearchX : UsersRound} title={state.status === "Archived" ? "No archived teams" : term ? "No teams match" : batch !== "all" ? `No teams in ${batch} yet` : "No teams yet"}
                 action={canManage && state.status === "Active" && !term ? <KitButton variant="primary" icon={UsersRound} onClick={() => setDialog("build")}>Build teams</KitButton> : null}>
                 {state.status === "Archived" ? "Teams you archive appear here." : canManage ? "Use Build teams to split a batch into teams, or create one team at a time." : "Teams will appear here once they’re created."}
               </KitEmptyState>}
         {listing && listing.total > PAGE_SIZE && <Pager page={state.page} size={PAGE_SIZE} total={listing.total} summary={`Showing ${(state.page - 1) * PAGE_SIZE + 1}–${Math.min(listing.total, state.page * PAGE_SIZE)} of ${listing.total}`} onPage={page => update({ page }, true)} />}
       </section>
-      {without > 0 && state.status === "Active" && <Unassigned canManage={canManage} batch={state.batch} />}
+      {without > 0 && state.status === "Active" && <Unassigned canManage={canManage} batch={batch} />}
     </div>
     {dialog === "settings" && <TeamSettingsDialog settings={settings} onClose={() => setDialog(null)} />}
-    {dialog === "new" && <NewTeamDialog batches={batches} onClose={() => setDialog(null)} />}
-    {dialog === "build" && <BuildTeamsDialog batches={batches} settings={settings} programs={data.programs || []} onClose={() => setDialog(null)} />}
+    {dialog === "new" && <NewTeamDialog batches={batches} initialBatch={batch} onClose={() => setDialog(null)} />}
+    {dialog === "build" && <BuildTeamsDialog batches={batches} initialBatch={batch} settings={settings} programs={data.programs || []} onClose={() => setDialog(null)} />}
   </KitProvider>;
 }
 

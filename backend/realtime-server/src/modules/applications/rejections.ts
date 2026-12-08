@@ -4,6 +4,7 @@ import { DomainError } from "../../shared/errors";
 import type { Principal } from "../../shared/principal";
 import { isAdmin } from "../access/policy";
 import { auditDecision } from "../audit/decision-audit";
+import { batchParam } from "../programs/batches";
 
 /**
  * "Reject unprocessed applications": everyone still at Applied or Under Review, plus anyone already
@@ -20,7 +21,7 @@ const MAX_LISTED = 10_000;
 
 type Delivery = { status: "queued" | "retrying" | "sent" | "failed" | "skipped"; at: string; error: string | null };
 type Row = Document & { _id: string };
-export type RejectionItem = { applicationId: string; name: string; email: string; scheduleId: string; program: string; status: string; appliedOn: string | null; group: "unprocessed" | "no-email"; blocked: string | null; delivery: Delivery | null };
+export type RejectionItem = { applicationId: string; name: string; email: string; scheduleId: string; batch: string; program: string; status: string; appliedOn: string | null; group: "unprocessed" | "no-email"; blocked: string | null; delivery: Delivery | null };
 
 export function createRejections({ collection, transact, enqueue, update }: {
   collection: (name: string) => Collection<Row>;
@@ -51,13 +52,15 @@ export function createRejections({ collection, transact, enqueue, update }: {
     return { latest, everSent };
   }
 
-  async function list(params: { schedule?: unknown; ids?: string[]; scope?: DataScope }, session?: ClientSession) {
+  async function list(params: { schedule?: unknown; batch?: unknown; ids?: string[]; scope?: DataScope }, session?: ClientSession) {
     const opts = session ? { session } : {};
     const schedule = params.schedule === "full_time" || params.schedule === "part_time" ? params.schedule : null;
+    // Nobody here has joined, so their batch is the one they applied in.
+    const batch = batchParam(params.batch);
     const rows = await applications.find(
       // Real applications normally; test accounts only in Test mode.
-      { status: { $in: [...UNPROCESSED_STATUSES, "Rejected"] }, ...applicationScope(params.scope || "real"), ...(schedule ? { schedule } : {}), ...(params.ids ? { _id: { $in: params.ids } } : {}) },
-      { ...opts, projection: { name: 1, email: 1, schedule: 1, status: 1, appliedOn: 1, version: 1, program: 1 } },
+      { status: { $in: [...UNPROCESSED_STATUSES, "Rejected"] }, ...applicationScope(params.scope || "real"), ...(schedule ? { schedule } : {}), ...(batch ? { batch } : {}), ...(params.ids ? { _id: { $in: params.ids } } : {}) },
+      { ...opts, projection: { name: 1, email: 1, schedule: 1, status: 1, appliedOn: 1, version: 1, program: 1, batch: 1 } },
     ).sort({ appliedOn: 1 }).limit(MAX_LISTED).toArray();
     const allIds = rows.map(row => String(row._id));
     const { latest, everSent } = await deliveries(allIds, session);
@@ -68,23 +71,24 @@ export function createRejections({ collection, transact, enqueue, update }: {
         // Already told: nothing to do.
         if (everSent.has(applicationId)) return [];
         const inFlight = delivery?.status === "queued" || delivery?.status === "retrying";
-        return [{ applicationId, name: String(row.name || ""), email: String(row.email), scheduleId: String(row.schedule || ""), program: String(row.program || ""), status: "Rejected", appliedOn: iso(row.appliedOn) || null, group: "no-email", blocked: inFlight ? "The rejection email is already on its way." : null, delivery }];
+        return [{ applicationId, name: String(row.name || ""), email: String(row.email), scheduleId: String(row.schedule || ""), batch: String(row.batch || ""), program: String(row.program || ""), status: "Rejected", appliedOn: iso(row.appliedOn) || null, group: "no-email", blocked: inFlight ? "The rejection email is already on its way." : null, delivery }];
       }
-      return [{ applicationId, name: String(row.name || ""), email: String(row.email), scheduleId: String(row.schedule || ""), program: String(row.program || ""), status: String(row.status), appliedOn: iso(row.appliedOn) || null, group: "unprocessed", blocked: null, delivery }];
+      return [{ applicationId, name: String(row.name || ""), email: String(row.email), scheduleId: String(row.schedule || ""), batch: String(row.batch || ""), program: String(row.program || ""), status: String(row.status), appliedOn: iso(row.appliedOn) || null, group: "unprocessed", blocked: null, delivery }];
     });
   }
 
   async function execute(method: string, params: Record<string, any>, actor: Principal | null, key: string) {
     if (!actor || !isAdmin(actor)) throw new DomainError("FORBIDDEN", "Admin access is required to reject applications in bulk.");
     if (method === "application.unprocessed") {
-      const items = await list({ schedule: params.schedule, scope: dataScope(params, actor) });
+      const items = await list({ schedule: params.schedule, batch: params.batch, scope: dataScope(params, actor) });
       return { count: items.length, unprocessed: items.filter(item => item.group === "unprocessed").length, noEmail: items.filter(item => item.group === "no-email").length, items };
     }
     // application.rejectMany
     const ids = Array.isArray(params.applicationIds) ? [...new Set(params.applicationIds.filter((id: unknown) => typeof id === "string" && id).map(String))] as string[] : [];
     if (!ids.length || ids.length > MAX_REJECTIONS_PER_REQUEST || key.length > 100) throw new DomainError("INVALID_REQUEST", `Choose up to ${MAX_REJECTIONS_PER_REQUEST} applications.`);
     const sendEmail = params.sendEmail !== false;
-    const items = new Map<string, RejectionItem>((await list({ ids, scope: dataScope(params, actor) })).map(item => [item.applicationId, item]));
+    // Chosen by ID in any schedule (as before), but never outside the page's batch.
+    const items = new Map<string, RejectionItem>((await list({ ids, batch: params.batch, scope: dataScope(params, actor) })).map(item => [item.applicationId, item]));
     const versions = new Map((await applications.find({ _id: { $in: ids } }, { projection: { version: 1 } }).toArray()).map(row => [String(row._id), Number(row.version)]));
     const rejected: string[] = [], emailed: string[] = [], skipped: { applicationId: string; reason: string }[] = [];
     let next = 0;

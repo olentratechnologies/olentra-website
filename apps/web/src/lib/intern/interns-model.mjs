@@ -9,7 +9,8 @@ export const INTERN_TABS = ["all", "active", "paused", "completed", "dropped"];
 export const TAB_LABELS = { all: "All", active: "Active", paused: "Paused", completed: "Completed", dropped: "Dropped" };
 export const SORT_FIELDS = ["name", "program", "batch", "project", "status", "joinedOn"];
 export const PAGE_SIZES = [10, 25, 50, 100];
-export const DEFAULT_STATE = Object.freeze({ status: "all", search: "", track: "all", batch: "all", sort: "name", dir: "asc", page: 1, size: 25 });
+// The batch comes from the top-bar picker (?batch= belongs to it), not from this list's own state.
+export const DEFAULT_STATE = Object.freeze({ status: "all", search: "", track: "all", sort: "name", dir: "asc", page: 1, size: 25 });
 
 const list = (value) => (Array.isArray(value) ? value : []);
 
@@ -63,7 +64,7 @@ function daysBetween(a, b) {
   return Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
 }
 
-/** The list's state from the address bar (?status=&q=&track=&batch=&sort=&dir=&page=&size=), with bad values dropped. */
+/** The list's state from the address bar (?status=&q=&track=&sort=&dir=&page=&size=), with bad values dropped. */
 export function readListState(search = "") {
   const params = new URLSearchParams(search);
   const status = String(params.get("status") || "").toLowerCase();
@@ -74,7 +75,6 @@ export function readListState(search = "") {
     status: INTERN_TABS.includes(status) ? status : DEFAULT_STATE.status,
     search: (params.get("q") || "").slice(0, 120),
     track: params.get("track") || DEFAULT_STATE.track,
-    batch: params.get("batch") || DEFAULT_STATE.batch,
     sort: SORT_FIELDS.includes(sort) ? sort : DEFAULT_STATE.sort,
     dir: params.get("dir") === "desc" ? "desc" : "asc",
     page: page >= 1 ? page : 1,
@@ -82,7 +82,7 @@ export function readListState(search = "") {
   };
 }
 /**
- * The address-bar query for a list state, keeping unrelated parameters (such as ?schedule=) and
+ * The address-bar query for a list state, keeping unrelated parameters (such as ?schedule= and ?batch=) and
  * leaving defaults out so links stay short.
  */
 export function writeListState(state, current = "") {
@@ -91,7 +91,6 @@ export function writeListState(state, current = "") {
   set("status", state.status, DEFAULT_STATE.status);
   set("q", state.search?.trim(), "");
   set("track", state.track, DEFAULT_STATE.track);
-  set("batch", state.batch, DEFAULT_STATE.batch);
   set("sort", state.sort, DEFAULT_STATE.sort);
   set("dir", state.dir, DEFAULT_STATE.dir);
   set("page", state.page, 1);
@@ -105,7 +104,6 @@ export function filterChips(state, programs = []) {
   const chips = [];
   if (state.search?.trim()) chips.push({ key: "search", label: `“${state.search.trim()}”` });
   if (state.track && state.track !== "all") chips.push({ key: "track", label: programs.find((program) => program.id === state.track)?.name || state.track });
-  if (state.batch && state.batch !== "all") chips.push({ key: "batch", label: state.batch });
   return chips;
 }
 

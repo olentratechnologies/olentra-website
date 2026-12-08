@@ -9,7 +9,7 @@ import { internTimeline } from "@/lib/intern/interns-model.mjs";
 import InternCheckins from "../InternCheckins";
 import TemplatePicker from "../TemplatePicker";
 import { InternStanding, StandingBadge } from "../WorkStandards";
-import { ScheduleBadge } from "../ScheduleSplit";
+import { ScopeChips } from "../ScheduleSplit";
 import { Avatar, Button, Drawer, EmptyState, Meter, Pill, StatusPill, TabSet, formatDay, kitStyles } from "../kit";
 import styles from "./interns.module.css";
 
@@ -48,8 +48,7 @@ export function InternDrawer({ intern, tab, onTabChange, onClose, access, mentor
       {intern && full && (
         <div className={styles.drawerBadges}>
           <StatusPill status={intern.status} />
-          <ScheduleBadge schedule={intern.schedule} />
-          {intern.batch && <Pill tone="neutral" dot={false}>{intern.batch}</Pill>}
+          <ScopeChips batch={intern.batch} schedule={intern.schedule} />
           <StandingBadge intern={intern} />
         </div>
       )}

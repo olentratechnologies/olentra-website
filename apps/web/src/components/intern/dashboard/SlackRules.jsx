@@ -1,6 +1,8 @@
 "use client";
 
 import { useId, useMemo, useState } from "react";
+import { useBatchScope } from "./BatchScope";
+import { ALL_BATCHES } from "@/lib/intern/batch-scope.mjs";
 import { CircleAlert, Info, ListChecks, Lock, Pencil, Plus, Trash2, Users } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { useInternQuery } from "../useInternQuery";
@@ -96,7 +98,7 @@ export default function SlackRules() {
           <div className={styles.emptyRules}>
             <ListChecks size={28} aria-hidden="true" />
             <h3>No access rules yet</h3>
-            <p>Make a rule to put interns in channels and @groups by role, schedule and batch, for example every intern in #interns, or full-time engineers in #engineering.</p>
+            <p>Make a rule to put interns in channels and @groups by batch, schedule and role, for example every intern in #interns, or full-time engineers in #engineering.</p>
             <Button onClick={() => setEditing("new")}><Plus size={15} /> New rule</Button>
           </div>
         ) : rules.length > 0 && (
@@ -250,12 +252,14 @@ const usedByText = (names, ruleName) => {
 
 function RuleDialog({ rule, options, groupsAvailable, onClose }) {
   const { commands, notify } = useDashboard();
+  const { batch: topBatch } = useBatchScope();
   const targets = useInternQuery("slack.targets", {});
   const [form, setForm] = useState(() => ({
     name: rule?.name || "",
     programIds: [...(rule?.audience?.programIds || [])],
     schedule: rule?.audience?.schedules?.length === 1 ? rule.audience.schedules[0] : "all",
-    batches: [...(rule?.audience?.batches || [])],
+    // A new rule starts aimed at the top-bar batch.
+    batches: rule ? [...(rule.audience?.batches || [])] : topBatch && topBatch !== ALL_BATCHES ? [topBatch] : [],
     channelIds: (rule?.channels || []).map((channel) => channel.id),
     userGroupIds: (rule?.userGroups || []).map((group) => group.id),
     keepAfterEnd: rule?.keepAfterEnd === true,
@@ -352,7 +356,8 @@ function RuleDialog({ rule, options, groupsAvailable, onClose }) {
 
         <section className={styles.formSection}>
           <h3>Who it’s for</h3>
-          <ChoiceChips legend="Roles" allLabel="All roles" choices={roleChoices} chosen={form.programIds} onChange={set("programIds")} disabled={busy} />
+          {/* Widest first, like the rest of the dashboard: batch, then schedule, then role. */}
+          <ChoiceChips legend="Batches" allLabel="All batches" choices={batchChoices} chosen={form.batches} onChange={set("batches")} disabled={busy} />
           <fieldset className={styles.choiceGroup} disabled={busy}>
             <legend>Schedule</legend>
             <div className={styles.toggleChips} role="radiogroup" aria-label="Schedule">
@@ -361,7 +366,7 @@ function RuleDialog({ rule, options, groupsAvailable, onClose }) {
               ))}
             </div>
           </fieldset>
-          <ChoiceChips legend="Batches" allLabel="All batches" choices={batchChoices} chosen={form.batches} onChange={set("batches")} disabled={busy} />
+          <ChoiceChips legend="Roles" allLabel="All roles" choices={roleChoices} chosen={form.programIds} onChange={set("programIds")} disabled={busy} />
         </section>
 
         <section className={styles.formSection}>

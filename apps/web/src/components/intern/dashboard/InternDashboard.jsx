@@ -4,6 +4,10 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { useRouter } from "next/navigation";
 import { Award, Check, Hourglass, Inbox, Star, Users } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
+import { useInternQuery } from "../useInternQuery";
+import { ScheduleSwitch, useScheduleSwitch, useScope } from "./ScheduleSplit";
+import { describeScope } from "@/lib/intern/batch-scope.mjs";
+import { isNarrowed, scopeSnapshot } from "@/lib/intern/snapshot-scope.mjs";
 import { hasStaffPermission } from "./staffAccess";
 import { exportCsv } from "./DashboardUI";
 import { dashboardQuickActions } from "@/lib/intern/dashboard-insights.mjs";
@@ -30,11 +34,18 @@ const KPI_ICONS = { inbox: Inbox, hourglass: Hourglass, star: Star, check: Check
  * reorder and densify sections (saved per account in this browser).
  */
 export default function InternDashboard() {
-  const { data, account, notify, setNotificationDialog, connected, reload, staffEvents, testMode } = useDashboard();
+  const { data: everyone, account, notify, setNotificationDialog, connected, reload, staffEvents, testMode } = useDashboard();
   const router = useRouter();
   const now = useNow(60_000);
   const isAdmin = account?.staffRole === "admin";
   const can = useCallback((permission) => hasStaffPermission(account, permission), [account]);
+  // Batch (top bar) → Full-time / Part-time, like every intern page. The totals for a narrowed view
+  // come from the server; the lists are the snapshot's rows in that batch and schedule.
+  const [schedule, setSchedule] = useScheduleSwitch();
+  const { batch, params: scoped } = useScope(schedule);
+  const narrowed = isNarrowed({ batch, schedule });
+  const insights = useInternQuery("insights.staff", scoped, { enabled: narrowed && can("overview.read") });
+  const data = useMemo(() => (narrowed ? { ...scopeSnapshot(everyone, { batch, schedule }), analytics: insights.data ?? null } : everyone), [narrowed, everyone, batch, schedule, insights.data]);
   const context = { data, can, isAdmin };
 
   // When the data on screen last changed (the snapshot object is replaced on every update).
@@ -154,6 +165,8 @@ export default function InternDashboard() {
           onExport={exportData} onPrint={print} onCustomize={() => setCustomizing(true)} onShortcuts={() => setShortcutsOpen(true)}
           canExportApplications={can("applications.read")} testMode={testMode}
         />
+        <ScheduleSwitch view={schedule} onChoose={setSchedule} />
+        {insights.error && <p role="alert" className={styles.scopeError}>The numbers for {describeScope({ batch, schedule })} couldn’t load. <button type="button" onClick={() => void insights.refresh()}>Try again</button></p>}
         {kpis.length > 0 && (
           <section className={styles.kpis} aria-label="Headline numbers" style={{ "--kpi-count": kpis.length }}>
             {kpis.map((tile, index) => <KpiTile key={tile.id} {...tile} icon={KPI_ICONS[tile.icon]} density={density} stagger={index} />)}

@@ -8,7 +8,9 @@ type Tx = <T>(key: string, actor: Principal | null, input: unknown, fn: (session
 export const MAX_VIEWS = 20;
 
 /** Only known Applications filters are kept, each as a short string. */
-const FILTER_KEYS = ["search", "status", "programId", "batch", "video", "skill", "dateFrom", "dateTo", "assignee", "sortKey", "sortDirection", "videosFirst", "bookmarked", "aiRecommendation", "aiReviewStatus", "aiResume", "aiScoreMin", "aiScoreMax", "aiReviewedFrom", "aiReviewedTo"];
+const FILTER_KEYS = ["search", "status", "programId", "batch", "schedule", "video", "skill", "dateFrom", "dateTo", "assignee", "sortKey", "sortDirection", "videosFirst", "bookmarked", "aiRecommendation", "aiReviewStatus", "aiResume", "aiScoreMin", "aiScoreMax", "aiReviewedFrom", "aiReviewedTo"];
+/** Filters that only take one of a few values; anything else is dropped. */
+const FILTER_CHOICES: Record<string, string[]> = { schedule: ["full_time", "part_time", "all"] };
 export function cleanFilters(value: unknown) {
   const source = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
   const filters: Record<string, string> = {};
@@ -16,6 +18,7 @@ export function cleanFilters(value: unknown) {
     const raw = source[key];
     if (typeof raw === "boolean") filters[key] = String(raw);
     else if (typeof raw === "string" && raw.trim() && raw.length <= 120) filters[key] = raw.trim();
+    if (FILTER_CHOICES[key] && key in filters && !FILTER_CHOICES[key].includes(filters[key])) delete filters[key];
   }
   return filters;
 }

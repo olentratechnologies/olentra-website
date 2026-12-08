@@ -5,6 +5,7 @@ import type { Principal } from "../../shared/principal";
 import { id, stringValue } from "../../shared/ids";
 import { isAdmin } from "../access/policy";
 import { stillInterning } from "../lifecycle/still-interning";
+import { batchOf, batchParam } from "../programs/batches";
 import { QuidloError, type QuidloClient, type QuidloUser } from "./quidlo-client";
 
 type Row = Document & { _id: string };
@@ -27,6 +28,8 @@ export type QuidloItem = {
   name: string;
   email: string;
   scheduleId: string;
+  /** The intern's own batch once they joined, else the one they applied in. */
+  batch: string;
   program: string;
   offerType: "formal" | "instant" | "direct";
   offerStatus: string;
@@ -138,8 +141,8 @@ export function createQuidloInvites({ collection, quidlo, now = Date.now, logger
     ]);
     const ids = [...new Set([...offerRows.map(row => text(row.applicationId)), ...inviteRows.map(row => row._id)].filter(Boolean))];
     const [appRows, internRows] = await Promise.all([
-      applications.find({ _id: { $in: ids } }, { projection: { name: 1, email: 1, schedule: 1, status: 1, program: 1, test: 1 } }).toArray(),
-      interns.find({ applicationId: { $in: ids } }, { projection: { applicationId: 1, status: 1, startOn: 1 } }).toArray(),
+      applications.find({ _id: { $in: ids } }, { projection: { name: 1, email: 1, schedule: 1, status: 1, program: 1, test: 1, batch: 1 } }).toArray(),
+      interns.find({ applicationId: { $in: ids } }, { projection: { applicationId: 1, status: 1, startOn: 1, batch: 1 } }).toArray(),
     ]);
     const offerBy = new Map(offerRows.map(row => [text(row.applicationId), row]));
     const appBy = new Map(appRows.map(row => [row._id, row]));
@@ -167,6 +170,7 @@ export function createQuidloInvites({ collection, quidlo, now = Date.now, logger
         name: text(app.name),
         email,
         scheduleId: text(app.schedule),
+        batch: batchOf(app, intern),
         program: text(app.program),
         offerType: offerType(offer),
         offerStatus: text(offer?.status),
@@ -188,9 +192,9 @@ export function createQuidloInvites({ collection, quidlo, now = Date.now, logger
 
   function page(all: QuidloItem[], params: Record<string, any>) {
     const terms = stringValue(params.search).toLowerCase().slice(0, 120).split(/\s+/).filter(Boolean);
-    const schedule = params.schedule === "full_time" || params.schedule === "part_time" ? params.schedule : null;
+    const schedule = params.schedule === "full_time" || params.schedule === "part_time" ? params.schedule : null, batch = batchParam(params.batch);
     const status = QUIDLO_STATUSES.includes(params.status) ? params.status as QuidloStatus : null;
-    const matching = all.filter(item => (!schedule || item.scheduleId === schedule) && terms.every(term => `${item.name} ${item.email} ${item.program} ${item.applicationId}`.toLowerCase().includes(term)));
+    const matching = all.filter(item => (!schedule || item.scheduleId === schedule) && (!batch || item.batch === batch) && terms.every(term => `${item.name} ${item.email} ${item.program} ${item.applicationId}`.toLowerCase().includes(term)));
     const statuses: Record<string, number> = {};
     for (const item of matching) statuses[item.status] = (statuses[item.status] || 0) + 1;
     const filtered = matching.filter(item => !status || item.status === status);
@@ -218,7 +222,9 @@ export function createQuidloInvites({ collection, quidlo, now = Date.now, logger
     if (ids.length > MAX_INVITES_PER_REQUEST) throw new DomainError("INVALID_REQUEST", `Invite at most ${MAX_INVITES_PER_REQUEST} people at a time.`);
     // A fresh read of Quidlo first, so nobody who is already there gets a second invitation.
     try { await reconcile(); } catch (error) { throw quidloFailure(error); }
-    const found = (await items(ids, dataScope(params, actor))).items;
+    // Never anyone outside the page's batch; they count as skipped.
+    const batch = batchParam(params.batch);
+    const found = (await items(ids, dataScope(params, actor))).items.filter(item => !batch || item.batch === batch);
     const eligible = found.filter(item => item.eligible && (item.status === "not_invited" || item.status === "error" || item.status === "removed"));
     if (!eligible.length) throw new DomainError("CONFLICT", ids.length === 1 ? "This intern is already in Quidlo or has a pending invitation." : "Everyone you chose is already in Quidlo or has a pending invitation.");
     let results: Awaited<ReturnType<QuidloClient["invite"]>>;

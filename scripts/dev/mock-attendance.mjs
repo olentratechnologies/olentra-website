@@ -22,7 +22,7 @@ export function createAttendanceMock() {
   const prefix = "";
   const id = (key) => `OL-MOCK-AT-${key.toUpperCase()}`;
   store.seed(`${prefix}applications`, PEOPLE.map(([key, name, schedule]) => ({ _id: id(key), name, email: `${key}@example.com`, status: "Joined", schedule, batch: "Batch 2", version: 1, startDate: "2026-11-30", endDate: "2027-02-26" })));
-  store.seed(`${prefix}interns`, PEOPLE.map(([key]) => ({ _id: `INT-${id(key)}`, applicationId: id(key), status: "Active", batch: "Batch 2" })));
+  store.seed(`${prefix}interns`, PEOPLE.map(([key], index) => ({ _id: `INT-${id(key)}`, applicationId: id(key), status: "Active", batch: index % 3 === 0 ? "Batch 1" : "Batch 2" })));
   let clock = new Date("2026-12-01T00:00:00Z");
   const zoom = {
     participants: new Map(),

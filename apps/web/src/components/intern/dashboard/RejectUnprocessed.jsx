@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useScope } from "./ScheduleSplit";
 import { UserX } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { useInternQuery } from "../useInternQuery";
 import { Button, Modal, SearchBox, StatusBadge } from "./DashboardUI";
 import { DELIVERY_HELP, DELIVERY_LABELS, DELIVERY_ORDER, DeliveryBadge } from "./DeliveryStatus";
-import { scheduleParams } from "@/lib/intern/schedule-split.mjs";
 import styles from "./offers.module.css";
 
 /** The server takes this many per request; bigger selections go in chunks. */
@@ -30,7 +30,9 @@ const appliedLabel = (iso) => (iso ? new Date(iso).toLocaleDateString("en-IN", {
  */
 export default function RejectUnprocessed({ view, onDone, renderTrigger }) {
   const { commands, notify } = useDashboard();
-  const listing = useInternQuery("application.unprocessed", scheduleParams(view));
+  // Only the page's batch and schedule: the dialog never reaches applicants the page isn't showing.
+  const { params } = useScope(view);
+  const listing = useInternQuery("application.unprocessed", params);
   const [open, setOpen] = useState(false);
   const [show, setShow] = useState("all");
   const [search, setSearch] = useState("");

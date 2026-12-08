@@ -17,8 +17,10 @@ import BulkOfferForm from "../BulkOfferForm";
 import RejectUnprocessed from "../RejectUnprocessed";
 import SelectByScoreDialog from "../SelectByScoreDialog";
 import selectByScoreStyles from "../SelectByScoreDialog.module.css";
-import { ScheduleBanner } from "../ScheduleSplit";
-import { describeApplicants, scheduleLabel, scheduleParams } from "@/lib/intern/schedule-split.mjs";
+import { ScheduleBanner, useScope } from "../ScheduleSplit";
+import { useBatchScope } from "../BatchScope";
+import { describeApplicants, scheduleLabel } from "@/lib/intern/schedule-split.mjs";
+import { withBatchParam } from "@/lib/intern/batch-scope.mjs";
 import { burstFrom } from "@/lib/confetti.mjs";
 import { APPLICATION_EXPORT_COLUMNS, applicationExportRow, fetchAllPages } from "@/lib/intern/application-export.mjs";
 import { internScheduleLabel } from "@/lib/intern/opportunities.mjs";
@@ -26,7 +28,7 @@ import { receivedAt } from "@/lib/intern/overview-model.mjs";
 import { BROWSE_KEY } from "@/lib/intern/applicant-model.mjs";
 import {
   AI_RECOMMENDATIONS, AI_REVIEW_STATUSES, APP_STATUSES, PAGE_SIZES, aiBadge, clearedFilters, filterChips, filterCount, invalidDateRange,
-  listParams, pageSummary, readListState, stateFromView, statusTiles, viewFilters, writeListState,
+  listParams, pageSummary, readListState, scopeFromView, stateFromView, statusTiles, viewFilters, writeListState,
 } from "@/lib/intern/applications-model.mjs";
 import { hasStaffPermission } from "../staffAccess";
 import { useInternQuery, useInternSearch } from "../../useInternQuery";
@@ -135,7 +137,10 @@ export default function ApplicationsWorkspace({ view, chooseView }) {
   // ---- Queries ----
   const debouncedSearch = useInternSearch(state.search);
   const debouncedQuery = useInternSearch(query);
-  const queryParams = { ...listParams(state, view, debouncedSearch), query: debouncedQuery };
+  // The page's place in the hierarchy: the top-bar batch, then Full-time / Part-time.
+  const scope = useScope(view);
+  const { setBatch, current: currentBatch } = useBatchScope();
+  const queryParams = { ...listParams(state, view, debouncedSearch, scope.batch), query: debouncedQuery };
   const listQuery = useInternQuery("application.list", { ...queryParams, page: state.page, pageSize: state.size, sortField: state.sort, sortDirection: state.dir, videosFirst }, { enabled: !badDates });
   // Role-tab counts leave the role out, so every tab keeps its own count; everything else still applies.
   const { programId: _excludeProgram, ...tabSummaryParams } = queryParams;
@@ -145,7 +150,7 @@ export default function ApplicationsWorkspace({ view, chooseView }) {
   const reviewers = reviewersQuery.data || [];
   const viewsQuery = useInternQuery("view.list", {});
   const savedViews = viewsQuery.data || [];
-  const waitingQuery = useInternQuery("application.list", { ...scheduleParams(view), status: "Selected", withoutOffer: true, page: 1, pageSize: 1 }, { enabled: isAdmin });
+  const waitingQuery = useInternQuery("application.list", { ...scope.params, status: "Selected", withoutOffer: true, page: 1, pageSize: 1 }, { enabled: isAdmin });
   const waitingCount = waitingQuery.data?.total || 0;
   const refreshListsRef = useRef(null);
   refreshListsRef.current = () => { void listQuery.refresh(); void tabSummaryQuery.refresh(); void summaryQuery.refresh(); };
@@ -194,11 +199,20 @@ export default function ApplicationsWorkspace({ view, chooseView }) {
   function applyView(id) {
     const saved = savedViews.find((item) => item.id === id);
     if (!saved) return;
-    setActiveView(id);
-    update(stateFromView(saved.filters || {}));
+    const restored = stateFromView(saved.filters || {});
+    const target = scopeFromView(saved.filters || {});
+    const batchChanges = target.batch && target.batch !== scope.batch, scheduleChanges = target.schedule && target.schedule !== view;
+    if (!batchChanges && !scheduleChanges) { setActiveView(id); update(restored); return; }
+    // A view saved in another batch or schedule: put its filters in the address, then switch.
+    // (Switching batch reloads the page content, which reads its filters back from the address.)
+    const query = new URLSearchParams(writeListState({ ...state, ...restored, page: 1 }, window.location.search));
+    if (scheduleChanges) query.set("schedule", target.schedule);
+    const text = query.toString();
+    window.history.replaceState(null, "", withBatchParam(`${window.location.pathname}${text ? `?${text}` : ""}`, batchChanges ? target.batch : scope.batch, currentBatch));
+    if (batchChanges) setBatch(target.batch); else { setActiveView(id); update(restored); }
   }
   async function saveView(name) {
-    const result = await commands.saveView(name, viewFilters(state));
+    const result = await commands.saveView(name, viewFilters(state, { batch: scope.batch, schedule: view }));
     if (!result.ok) { notify(typeof result.error === "string" ? result.error : result.error?.message || "Could not save the view."); return; }
     notify(`Saved “${name}”.`);
     setActiveView(result.data.id);
@@ -216,7 +230,7 @@ export default function ApplicationsWorkspace({ view, chooseView }) {
   // ---- Selection and bulk actions ----
   const [selected, setSelected] = useState(() => new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
-  const stateKey = JSON.stringify({ ...state, query, videosFirst });
+  const stateKey = JSON.stringify({ ...state, query, videosFirst, batch: scope.batch });
   useEffect(() => { setSelected(new Set()); }, [stateKey]);
   const selectable = canReview ? applications.filter((application) => isAdmin || canBulkUpdate(application, { isAdmin })) : [];
   const eligibleOffer = (row) => row.offerReminder && !row.offerReminder.covered && Date.parse(row.offerReminder.expiresOn) > Date.now();
@@ -383,7 +397,7 @@ export default function ApplicationsWorkspace({ view, chooseView }) {
     if (loadingWaiting) return;
     setLoadingWaiting(true);
     try {
-      const { items } = await fetchAllPages((page) => commands.listApplications({ ...scheduleParams(view), status: "Selected", withoutOffer: true, page, pageSize: 100, sortField: "aiScore", sortDirection: "desc" }));
+      const { items } = await fetchAllPages((page) => commands.listApplications({ ...scope.params, status: "Selected", withoutOffer: true, page, pageSize: 100, sortField: "aiScore", sortDirection: "desc" }));
       if (!items.length) { notify("Everyone selected here already has an offer."); return; }
       setOfferRows(items);
     } catch (error) { notify(error?.message || "Couldn’t load the applicants waiting for an offer."); }
@@ -416,7 +430,6 @@ export default function ApplicationsWorkspace({ view, chooseView }) {
   const open = (application) => router.push(`/intern/dashboard/applications/${encodeURIComponent(application.id)}`);
   const changeSort = (field) => update({ sort: field, dir: state.sort === field && state.dir === "asc" ? "desc" : "asc" });
   const title = view === "all" ? "Applications" : `${scheduleLabel(view)} applications`;
-  const selectedBatchOptions = [...new Set([...(summary?.batches || []), ...(state.batch !== "all" ? [state.batch] : [])])];
 
   function rowMenu(application) {
     return [
@@ -551,7 +564,7 @@ export default function ApplicationsWorkspace({ view, chooseView }) {
             </div>
             <div className={styles.toolbarRight}>
               <AiLivePanel pendingCount={summary?.counts?.aiPending || 0} />
-              <FiltersPopover state={state} update={update} summary={summary} batches={selectedBatchOptions} count={filtersInUse} badDates={badDates} onReset={resetFilters} />
+              <FiltersPopover state={state} update={update} summary={summary} count={filtersInUse} badDates={badDates} onReset={resetFilters} />
               <Menu label="Saved views" trigger={<Button icon={Bookmark}>{savedViews.find((item) => item.id === activeView)?.name || "Views"}</Button>} items={[
                 { heading: savedViews.length ? "Your saved views" : "No saved views yet" },
                 ...savedViews.map((item) => ({ label: `${item.id === activeView ? "✓ " : ""}${item.name}`, icon: Eye, onSelect: () => applyView(item.id) })),
@@ -782,7 +795,7 @@ export default function ApplicationsWorkspace({ view, chooseView }) {
 }
 
 /** The grouped filters panel: pipeline, AI review and applicant details. */
-function FiltersPopover({ state, update, summary, batches, count, badDates, onReset }) {
+function FiltersPopover({ state, update, summary, count, badDates, onReset }) {
   const skills = summary?.counts?.skills || [];
   return (
     <Popover.Root>
@@ -798,12 +811,6 @@ function FiltersPopover({ state, update, summary, batches, count, badDates, onRe
                 <select value={state.status} onChange={(event) => update({ status: event.target.value })}>
                   <option value="all">All statuses</option>
                   {APP_STATUSES.map((value) => <option key={value} value={value}>{value}{summary?.counts?.statuses?.[value] != null ? ` (${summary.counts.statuses[value]})` : ""}</option>)}
-                </select>
-              </label>
-              <label className={styles.field}><span>Batch</span>
-                <select value={state.batch} onChange={(event) => update({ batch: event.target.value })}>
-                  <option value="all">All batches</option>
-                  {batches.map((name) => <option key={name} value={name}>{name}</option>)}
                 </select>
               </label>
               <label className={styles.field}><span>Assigned</span>

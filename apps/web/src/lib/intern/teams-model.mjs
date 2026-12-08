@@ -1,11 +1,10 @@
 /**
  * The staff Teams page (/intern/dashboard/teams), worked out without React (tested in
  * apps/web/scripts/intern-teams-model.test.mjs): the page's state and its address-bar form, batch
- * tiles and a team's task progress.
+ * tiles and a team's task progress. The batch itself is the top-bar picker's (?batch=), not this list's.
  */
 const FIELDS = {
   status: { param: "status", fallback: "Active", values: ["Active", "Archived"] },
-  batch: { param: "batch", fallback: "all" },
   search: { param: "q", fallback: "" },
   page: { param: "page", fallback: 1, type: "page" },
 };

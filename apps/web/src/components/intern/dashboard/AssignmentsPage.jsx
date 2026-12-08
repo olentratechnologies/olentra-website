@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { Lock } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { ScheduleEntry, useScheduleView } from "./ScheduleSplit";
+import { useBatchScope } from "./BatchScope";
 import { EmptyState } from "./kit";
 import { internQueryScope } from "@/lib/intern-query-scope.mjs";
 import AssignmentsWorkspace from "./assignments/AssignmentsWorkspace";
@@ -26,7 +27,8 @@ export default function AssignmentsPage() {
 
   // One workspace per schedule, account and Test mode, so nothing from the old one can be seen or
   // acted on. The review open before a change is dropped; any other link is kept and checked.
-  const context = view && account ? `${view}|${internQueryScope(account, testMode)}` : null;
+  const { batch } = useBatchScope();
+  const context = view && account ? `${view}|${batch}|${internQueryScope(account, testMode)}` : null;
   const changed = Boolean(context && memory.context && memory.context !== context);
   const onSettled = useCallback(() => { memory.context = context; }, [context]);
   const onReviewChange = useCallback((review) => { memory.review = review; }, []);

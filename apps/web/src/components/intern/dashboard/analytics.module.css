@@ -684,3 +684,13 @@
 
 /* Interns: the Standing column opens Warnings & standing. */
 
+
+.linkButton {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ad-blue, #2563eb);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}

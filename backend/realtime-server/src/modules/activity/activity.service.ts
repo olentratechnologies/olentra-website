@@ -6,6 +6,7 @@ import type { Principal } from "../../shared/principal";
 import { dataScope, type TestDirectory } from "../../shared/test-scope";
 import { mentorScope } from "../access/mentor-scope";
 import { authorizeStaff, can, isAdmin } from "../access/policy";
+import { batchParam, inBatch } from "../programs/batches";
 import { auditEvent } from "../audit/decision-audit";
 import { ACTION_LABELS, DEFAULT_KIND_GROUPS, KIND_GROUPS, isLoggedAction, type KindGroup } from "./activity-labels";
 import { DAY_MS, addDays, dayRange, daysBetween, istDay, istDayStart, isDayKey } from "./activity-time";
@@ -23,7 +24,8 @@ import { createPresenceRegistry, type PresenceAccount, type PresenceEvent, type 
  */
 type Row = Document & { _id: string };
 type Who = Pick<PresenceIdentity, "accountId" | "applicationId" | "name" | "programId" | "test">;
-type Scope = { test: boolean; ids: string[] | null };
+/** `ids`: the interns a view covers (null: all). `mentorIds`: who a mentor may open by id (null: anyone). */
+type Scope = { test: boolean; ids: string[] | null; mentorIds?: string[] | null };
 type Watcher = { actor: Principal; scope: Set<string> | null; test: boolean; send: (frame: string) => void };
 
 export const NOTICE_VERSION = 1;
@@ -419,7 +421,26 @@ export function createInternActivity({ collection, tests, now = Date.now, graceM
     return actor;
   }
   async function staffScope(actor: Principal, params: Record<string, any>): Promise<Scope> {
-    return { test: dataScope(params, actor) === "test", ids: await mentorScope(actor, interns) };
+    const [mentorIds, audience] = await Promise.all([mentorScope(actor, interns), audienceIds(params)]);
+    const ids = mentorIds && audience ? mentorIds.filter(id => audience.has(id)) : mentorIds ?? (audience ? [...audience] : null);
+    return { test: dataScope(params, actor) === "test", ids, mentorIds };
+  }
+  /**
+   * Everyone in the requested batch and schedule (null: no such filter): every intern, plus anyone
+   * else with activity kept (a candidate using the portal before joining). An intern's own batch wins.
+   */
+  async function audienceIds(params: Record<string, any>): Promise<Set<string> | null> {
+    const batch = batchParam(params.batch), schedule = params.schedule === "full_time" || params.schedule === "part_time" ? params.schedule : null;
+    if (!batch && !schedule) return null;
+    const [internRows, seenDays, seenEvents] = await Promise.all([
+      interns.find({}, { projection: { applicationId: 1, batch: 1 } }).limit(50_000).toArray(),
+      days.distinct("applicationId"),
+      events.distinct("applicationId"),
+    ]);
+    const ids = [...new Set([...internRows.map(row => String(row.applicationId)), ...seenDays.map(String), ...seenEvents.map(String), ...registry.rows(now()).map(row => row.applicationId)])];
+    const internBy = new Map(internRows.map(row => [String(row.applicationId), row]));
+    const apps = await applications.find({ _id: { $in: ids }, ...(schedule ? { schedule } : {}) }, { projection: { batch: 1, schedule: 1 } }).toArray();
+    return new Set(apps.filter(app => inBatch(batch, app, internBy.get(String(app._id)))).map(app => String(app._id)));
   }
   const scopeFilter = (scope: Scope): Document => ({ test: scope.test ? true : { $ne: true }, ...(scope.ids ? { applicationId: { $in: scope.ids } } : {}) });
 
@@ -465,7 +486,8 @@ export function createInternActivity({ collection, tests, now = Date.now, graceM
     const and: Document[] = [];
     const applicationId = str(params.applicationId);
     if (applicationId) {
-      if (scope.ids && !scope.ids.includes(applicationId)) throw new DomainError("FORBIDDEN", "You can only view the activity of interns you mentor.");
+      // One intern opened by id: mentors only see their own; the batch and schedule don't narrow it.
+      if (scope.mentorIds && !scope.mentorIds.includes(applicationId)) throw new DomainError("FORBIDDEN", "You can only view the activity of interns you mentor.");
       filter.applicationId = applicationId;
     }
     const programId = str(params.programId);
@@ -589,7 +611,7 @@ export function createInternActivity({ collection, tests, now = Date.now, graceM
       truncated = found.length > EXPORT_LIMIT;
       rows = found.slice(0, EXPORT_LIMIT).map(eventItem);
     }
-    const filters = Object.fromEntries(Object.entries({ programId: str(params.programId), applicationId: str(params.applicationId), search: str(params.search).slice(0, 80), kinds: Array.isArray(params.kinds) ? params.kinds.filter((group: unknown) => typeof group === "string").slice(0, 10) : undefined }).filter(([, value]) => Array.isArray(value) ? value.length : value));
+    const filters = Object.fromEntries(Object.entries({ programId: str(params.programId), batch: batchParam(params.batch) || "", schedule: params.schedule === "full_time" || params.schedule === "part_time" ? params.schedule : "", applicationId: str(params.applicationId), search: str(params.search).slice(0, 80), kinds: Array.isArray(params.kinds) ? params.kinds.filter((group: unknown) => typeof group === "string").slice(0, 10) : undefined }).filter(([, value]) => Array.isArray(value) ? value.length : value));
     await auditEvent(audit, actor, "activity.exported", kind, { kind, from, to, rows: rows.length, truncated, ...(Object.keys(filters).length ? { filters } : {}), ...(dataScope(params, actor) === "test" ? { testMode: true } : {}) }, new Date(now()));
     return { kind, from, to, rows, truncated };
   }

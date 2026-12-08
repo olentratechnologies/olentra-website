@@ -12,8 +12,8 @@ import { hasStaffPermission } from "../staffAccess";
 import { exportCsv } from "../DashboardUI";
 import { useInternQuery, useInternSearch } from "../../useInternQuery";
 import { StandingBadge, WarningsOverview } from "../WorkStandards";
-import { ScheduleBadge, ScheduleBanner } from "../ScheduleSplit";
-import { scheduleLabel, scheduleParams } from "@/lib/intern/schedule-split.mjs";
+import { ScheduleBadge, ScheduleBanner, useScope } from "../ScheduleSplit";
+import { scheduleLabel } from "@/lib/intern/schedule-split.mjs";
 import {
   CSV_HEADERS, PAGE_SIZES, TAB_LABELS, csvRows, filterChips, internTimeline, pageSummary, readListState,
   rowActions, shapeIntern, writeListState,
@@ -65,7 +65,8 @@ export default function InternsWorkspace({ view, chooseView }) {
 
   const search = useInternSearch(state.search);
   const globalSearch = useInternSearch(topSearch);
-  const params = { ...scheduleParams(view), search, query: globalSearch, programId: state.track, batch: state.batch };
+  const scope = useScope(view);
+  const params = { ...scope.params, search, query: globalSearch, programId: state.track };
   const listQuery = useInternQuery("intern.list", { ...params, status: state.status, page: state.page, pageSize: state.size, sortField: state.sort, sortDirection: state.dir });
   const summaryQuery = useInternQuery("intern.list", { ...params, status: "all", page: 1, pageSize: 1 });
   const mentorsQuery = useInternQuery("staff.mentors", {}, { enabled: isAdmin });
@@ -83,9 +84,8 @@ export default function InternsWorkspace({ view, chooseView }) {
   const counts = { all: summary?.total ?? null, active: statusCounts.Active || 0, paused: statusCounts.Paused || 0, completed: statusCounts.Completed || 0, dropped: statusCounts.Dropped || 0 };
   const programs = (data.programs || []).filter((program) => program.status !== "draft");
   const programColor = useCallback((id) => programs.find((program) => program.id === id)?.color || "var(--ad-blue)", [programs]);
-  const batches = summary?.batches || listing.batches || [];
   const chips = filterChips(state, programs);
-  const filtersInUse = Number(state.track !== "all") + Number(state.batch !== "all");
+  const filtersInUse = Number(state.track !== "all");
 
   // Keep the page inside the result once the total is known.
   useEffect(() => {
@@ -96,7 +96,7 @@ export default function InternsWorkspace({ view, chooseView }) {
 
   // ---- Selection (this page) ----
   const [selected, setSelected] = useState(() => new Set());
-  useEffect(() => { setSelected(new Set()); }, [state.status, state.search, state.track, state.batch, state.page, state.size, state.sort, state.dir, view]);
+  useEffect(() => { setSelected(new Set()); }, [state.status, state.search, state.track, state.page, state.size, state.sort, state.dir, view, scope.batch]);
   const allOnPage = interns.length > 0 && interns.every((intern) => selected.has(intern.id));
   const toggleAll = () => setSelected(allOnPage ? new Set() : new Set(interns.map((intern) => intern.id)));
   const toggleOne = (id) => setSelected((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
@@ -210,7 +210,7 @@ export default function InternsWorkspace({ view, chooseView }) {
         </section>
         {summaryQuery.error && !summary && <ErrorState message="The intern totals couldn't load." onRetry={summaryQuery.refresh} />}
 
-        {access.canStanding && <div className={styles.standards}><WarningsOverview isAdmin={isAdmin} onOpen={(item) => setDrawer({ applicationId: item.applicationId, name: item.name, tab: "standing" })} /></div>}
+        {access.canStanding && <div className={styles.standards}><WarningsOverview isAdmin={isAdmin} params={scope.params} onOpen={(item) => setDrawer({ applicationId: item.applicationId, name: item.name, tab: "standing" })} /></div>}
 
         <section className={cx(kitStyles.widget, styles.listCard)} aria-labelledby="interns-list-title" aria-busy={listQuery.loading || listQuery.refreshing || undefined}>
           <h2 id="interns-list-title" className={kitStyles.srOnly}>Intern list</h2>
@@ -235,15 +235,8 @@ export default function InternsWorkspace({ view, chooseView }) {
                         {programs.map((program) => <option key={program.id} value={program.id}>{program.name}{summary?.counts?.programs?.[program.id] != null ? ` (${summary.counts.programs[program.id]})` : ""}</option>)}
                       </select>
                     </label>
-                    <label className={styles.field}>
-                      <span>Batch</span>
-                      <select value={state.batch} onChange={(event) => update({ batch: event.target.value })}>
-                        <option value="all">All batches</option>
-                        {batches.map((name) => <option key={name} value={name}>{name}</option>)}
-                      </select>
-                    </label>
                     <div className={styles.filterActions}>
-                      <Button variant="ghost" onClick={() => update({ track: "all", batch: "all" })} disabled={!filtersInUse}>Clear filters</Button>
+                      <Button variant="ghost" onClick={() => update({ track: "all" })} disabled={!filtersInUse}>Clear filters</Button>
                       <Popover.Close asChild><Button variant="primary">Done</Button></Popover.Close>
                     </div>
                   </Popover.Content>
@@ -265,7 +258,7 @@ export default function InternsWorkspace({ view, chooseView }) {
               ) : (
                 <>
                   {chips.map((chip) => <FilterChip key={chip.key} label={chip.label} onRemove={() => update(chip.key === "search" ? { search: "" } : { [chip.key]: "all" })}>{chip.label}</FilterChip>)}
-                  <button type="button" className={kitStyles.linkButton} onClick={() => update({ search: "", track: "all", batch: "all" })}>Clear all</button>
+                  <button type="button" className={kitStyles.linkButton} onClick={() => update({ search: "", track: "all" })}>Clear all</button>
                 </>
               )}
             </div>
@@ -279,8 +272,8 @@ export default function InternsWorkspace({ view, chooseView }) {
           ) : noInternsAtAll ? (
             <EmptyState icon={Users} title="No interns yet">Interns appear here once selected applicants accept their offer and join.</EmptyState>
           ) : !loadingFirst && interns.length === 0 ? (
-            <EmptyState icon={SearchX} title="No interns match" action={<Button onClick={() => update({ status: "all", search: "", track: "all", batch: "all" })}>Clear filters</Button>}>
-              Try another search, role, batch or status.
+            <EmptyState icon={SearchX} title="No interns match" action={<Button onClick={() => update({ status: "all", search: "", track: "all" })}>Clear filters</Button>}>
+              Try another search, role or status, or another batch in the top bar.
             </EmptyState>
           ) : (
             <div className={styles.tableWrap}>

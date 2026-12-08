@@ -27,7 +27,7 @@ export function createProjectsMock({ sample }) {
   const view = (project) => ({
     ...project, plan: undefined, hasPlan: Boolean(project.plan?.markdown),
     members: project.team.map(person),
-    teamInterns: project.team.map((id) => ({ applicationId: id, status: internOf(id)?.status || "Active" })),
+    teamInterns: project.team.map((id) => ({ applicationId: id, status: internOf(id)?.status || "Active", batch: internOf(id)?.batch || "" })),
   });
   const page = (list, params, size = 20) => {
     const pageSize = Math.max(1, Math.min(100, Math.trunc(Number(params.pageSize) || size)));
@@ -48,6 +48,7 @@ export function createProjectsMock({ sample }) {
         let list = projects;
         if (params.id) list = list.filter((row) => row.id === params.id);
         if (params.programId && params.programId !== "all") list = list.filter((row) => row.programId === params.programId);
+        if (params.batch && params.batch !== "all") list = list.filter((row) => (row.teamInterns || []).some((member) => member.batch === params.batch));
         for (const term of [params.search, params.query].map(text).filter(Boolean)) list = list.filter((row) => `${row.name} ${row.description}`.toLowerCase().includes(term));
         const statuses = list.reduce((counts, row) => ({ ...counts, [row.status]: (counts[row.status] || 0) + 1 }), {});
         const programs = list.reduce((counts, row) => ({ ...counts, [row.programId]: (counts[row.programId] || 0) + 1 }), {});

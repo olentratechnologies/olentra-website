@@ -16,10 +16,10 @@ export function authorizeStaff(method: string, params: Record<string, any>, acto
   if (!actor.staffRole) throw new DomainError("FORBIDDEN", "Your staff account has no role assigned.");
   if (isAdmin(actor)) return;
   const basic: Record<string, string[]> = {
-    "intern.public": [], "intern.snapshot": [],
+    "intern.public": [], "intern.snapshot": [], "program.batches": [],
     "application.list": ["applications.read"], "application.get": ["applications.read"], "application.emails": ["applications.read"], "application.workflow": ["applications.read"], "application.resume": ["applications.read", "resumes.read"],
     "intern.list": ["interns.read"], "task.list": ["tasks.read"], "submission.list": ["submissions.read"], "certificate.list": ["certificates.read"], "story.list": ["certificates.read"], "certificate.verify": [], "story.public": [],
-    "analytics.get": ["overview.read"], "notification.list": ["notifications.read"], "notification.markRead": ["notifications.read"],
+    "analytics.get": ["overview.read"], "insights.staff": ["overview.read"], "notification.list": ["notifications.read"], "notification.markRead": ["notifications.read"],
     "project.plan.get": ["projects.read"], "project.link.save": ["projects.read", "projects.manage"], "project.link.delete": ["projects.read", "projects.manage"], "project.link.access": ["projects.read", "projects.manage"], "project.link.overrides": ["projects.read", "projects.manage"], "project.link.members": ["projects.read", "projects.manage"], "project.link.history": ["projects.read"], "github.resend": ["projects.read", "projects.manage"], "github.repositories": ["projects.read", "projects.manage"], "github.accounts": ["projects.read", "projects.manage"], "github.checkLink": ["projects.read", "projects.manage"], "project.plan.save": ["projects.read", "projects.manage"],
     "project.assign": ["projects.read", "projects.manage"], "project.removeMember": ["projects.read", "projects.manage"], "project.create": ["projects.read", "projects.manage"], "project.update": ["projects.read", "projects.manage"], "project.delete": ["projects.read", "projects.manage"],
     "task.remind": ["tasks.read", "tasks.manage"], "task.createMany": ["tasks.read", "tasks.manage"], "task.create": ["tasks.read", "tasks.manage"], "task.update": ["tasks.read", "tasks.manage"], "task.delete": ["tasks.read", "tasks.manage"],

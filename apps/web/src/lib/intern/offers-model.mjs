@@ -5,6 +5,7 @@
  * export rows, and the delivery tallies the follow-up checklists show.
  */
 import { scheduleLabel, scheduleParams } from "./schedule-split.mjs";
+import { ALL_BATCHES, batchParams } from "./batch-scope.mjs";
 
 export const OFFER_STATUSES = ["Open", "Accepted", "Declined", "Expired", "Withdrawn", "Superseded"];
 /** The "Declined or expired" tile's filter. */
@@ -67,9 +68,9 @@ export function writeListState(state, current = "") {
 }
 
 /** `offer.list` parameters (without paging), exactly as the page has always sent them. */
-export function listParams(state, view, search = state.search) {
+export function listParams(state, view, search = state.search, batch = null) {
   return {
-    ...scheduleParams(view), search,
+    ...scheduleParams(view), ...batchParams(batch), search,
     ...(state.status === "all" ? {} : { status: state.status === "closed" ? CLOSED : state.status }),
     ...(state.type === "all" ? {} : { type: state.type }),
     sort: state.sort, currentOnly: Boolean(state.current),
@@ -179,8 +180,8 @@ export function parseOfferId(id) {
   return match ? { applicationId: match[1], version: Number(match[2]) } : null;
 }
 
-/** `offer.list` parameters that find one applicant's offers, inside the chosen schedule only. */
-export const lookupParams = (applicationId, view) => ({ ...scheduleParams(view), search: applicationId, pageSize: 100, sort: "newest" });
+/** `offer.list` parameters that find one applicant's offers, inside the chosen batch and schedule only. */
+export const lookupParams = (applicationId, view, batch = null) => ({ ...scheduleParams(view), ...batchParams(batch), search: applicationId, pageSize: 100, sort: "newest" });
 
 /**
  * One offer and every version sent to that applicant, from a lookup's rows. The search also
@@ -197,8 +198,12 @@ export function resolveOffer(items, id) {
  * Why a linked offer wasn't opened. `elsewhere` is the same offer found outside this schedule (or
  * null). Returns { message, open? } where `open` is { view, label } for a button to its own view.
  */
-export function outsideNotice(view, elsewhere, { testMode = false } = {}) {
+export function outsideNotice(view, elsewhere, { testMode = false, batch = ALL_BATCHES } = {}) {
   const here = view === "all" ? "these offers" : `${scheduleLabel(view).toLowerCase()} offers`;
+  // Another batch: the top-bar picker switches it (the address keeps the offer open there).
+  if (elsewhere?.batch && batch && batch !== ALL_BATCHES && elsewhere.batch !== batch) {
+    return { message: `${elsewhere.name || "This applicant"}’s offer is in ${elsewhere.batch}, so it wasn’t opened in ${batch}.`, batch: { name: elsewhere.batch, label: `Open it in ${elsewhere.batch}` } };
+  }
   if (elsewhere && view !== "all") {
     const there = scheduleLabel(elsewhere.scheduleId);
     const target = there ? elsewhere.scheduleId : "all";

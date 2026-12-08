@@ -1,11 +1,15 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ArrowRight, Clock3, Sun } from "lucide-react";
 import { useInternQuery } from "../useInternQuery";
 import { SCHEDULE_VIEWS, parseScheduleView, scheduleLabel } from "@/lib/intern/schedule-split.mjs";
+import { ALL_BATCHES, batchLabel, batchParams, scopeParams, scopeTrail } from "@/lib/intern/batch-scope.mjs";
+import { Segmented, useUrlParam } from "./kit";
+import { useBatchScope } from "./BatchScope";
 import styles from "./schedule-split.module.css";
+import chipStyles from "./batch-scope.module.css";
 
 /** Which schedule a page is showing, from `?schedule=`; null until one is chosen. */
 export function useScheduleView() {
@@ -26,6 +30,16 @@ const BLURB = {
   part_time: "Students working alongside their studies, with fewer hours.",
 };
 
+/**
+ * Both levels of the hierarchy for a page: the top-bar batch and this page's Full-time / Part-time.
+ * `params` goes into every list and bulk action on the page, so they cover exactly what's shown.
+ */
+export function useScope(view) {
+  const { batch } = useBatchScope();
+  const params = useMemo(() => scopeParams({ batch, schedule: view }), [batch, view]);
+  return { batch, schedule: view, params };
+}
+
 /** A small "Full-time" / "Part-time" label for rows, headers and dialogs. */
 export function ScheduleBadge({ schedule, className = "" }) {
   const label = scheduleLabel(schedule);
@@ -39,12 +53,15 @@ export function ScheduleBadge({ schedule, className = "" }) {
  * into a few "label: value" lines.
  */
 export function ScheduleEntry({ title, description, noun, method, params = {}, totalOf = (data) => data?.total, details = () => [], onChoose }) {
-  const full = useInternQuery(method, { ...params, schedule: "full_time", page: 1, pageSize: 1 });
-  const part = useInternQuery(method, { ...params, schedule: "part_time", page: 1, pageSize: 1 });
+  const { batch } = useBatchScope();
+  const scoped = { ...params, ...batchParams(batch) };
+  const full = useInternQuery(method, { ...scoped, schedule: "full_time", page: 1, pageSize: 1 });
+  const part = useInternQuery(method, { ...scoped, schedule: "part_time", page: 1, pageSize: 1 });
   const queries = { full_time: full, part_time: part };
   return (
     <div className={styles.entry}>
       <header className={styles.entryHead}>
+        <span className={styles.entryBatch} data-all={batch === ALL_BATCHES}>{batchLabel(batch)}</span>
         <h1>{title}</h1>
         <p>{description}</p>
       </header>
@@ -74,11 +91,14 @@ export function ScheduleEntry({ title, description, noun, method, params = {}, t
 
 /** The strip at the top of a list showing which schedule you're working in, with quick switches. */
 export function ScheduleBanner({ view, noun, onChoose }) {
+  const { batch } = useBatchScope();
   const other = view === "full_time" ? "part_time" : "full_time";
+  const everyBatch = batch === ALL_BATCHES;
+  const trail = <span className={styles.trail}>{batchLabel(batch)} ›</span>;
   if (view === "all") {
     return (
       <div className={styles.banner} data-schedule="all" role="status">
-        <p><strong>All {noun}</strong> · Full-time and part-time together. Check each row’s schedule before you act.</p>
+        <p>{trail} <strong>All {noun}</strong> · Full-time and part-time together{everyBatch ? ", from every batch" : ""}. Check each row’s {everyBatch ? "batch and schedule" : "schedule"} before you act.</p>
         <span className={styles.switches}>
           <button type="button" onClick={() => onChoose("full_time")}>Full-time only</button>
           <button type="button" onClick={() => onChoose("part_time")}>Part-time only</button>
@@ -90,13 +110,51 @@ export function ScheduleBanner({ view, noun, onChoose }) {
   const Icon = ICONS[view];
   return (
     <div className={styles.banner} data-schedule={view} role="status">
-      <p><Icon size={17} aria-hidden="true" /> <strong>{scheduleLabel(view)} {noun}</strong> · Everything on this page, including selections and offers, is {scheduleLabel(view).toLowerCase()} only.</p>
+      <p>{trail} <Icon size={17} aria-hidden="true" /> <strong>{scheduleLabel(view)} {noun}</strong> · Everything on this page, including selections and offers, is {everyBatch ? `${scheduleLabel(view).toLowerCase()} only, from every batch` : `${batch} ${scheduleLabel(view).toLowerCase()} only`}.</p>
       <span className={styles.switches}>
         <button type="button" onClick={() => onChoose(other)}>Switch to {scheduleLabel(other).toLowerCase()}</button>
         <button type="button" onClick={() => onChoose("all")}>All</button>
         <button type="button" onClick={() => onChoose(null)}>Back to choices</button>
       </span>
     </div>
+  );
+}
+
+/** `?schedule=` for a page with a ScheduleSwitch: "all" until one is picked; switching doesn't reload the page. */
+export function useScheduleSwitch() {
+  const [raw, setRaw] = useUrlParam("schedule", "all");
+  return [parseScheduleView(raw) || "all", setRaw];
+}
+
+/**
+ * A compact Full-time / Part-time / All switch, for pages where picking first doesn't fit
+ * (Slack, Attendance, Certificates…). Uses the same `?schedule=` as the entry cards.
+ */
+export function ScheduleSwitch({ view, onChoose, label = "Schedule" }) {
+  const { batch } = useBatchScope();
+  return (
+    <div className={styles.switchBar}>
+      <span className={styles.trail}>{batchLabel(batch)} ›</span>
+      <Segmented
+        label={label}
+        value={view || "all"}
+        onChange={(next) => onChoose(next)}
+        items={[{ value: "full_time", label: "Full-time" }, { value: "part_time", label: "Part-time" }, { value: "all", label: "Both" }]}
+      />
+    </div>
+  );
+}
+
+/** One person's place in the hierarchy: "Batch 1 · Full-time · Software Engineer". */
+export function ScopeChips({ batch, schedule, role, className = "" }) {
+  const [batchName, scheduleName, roleName] = [scopeTrail({ batch })[0], scheduleLabel(schedule), scopeTrail({ role })[0]];
+  if (!batchName && !scheduleName && !roleName) return null;
+  return (
+    <span className={`${chipStyles.chips} ${className}`} aria-label={scopeTrail({ batch, schedule, role }).join(", ")}>
+      {batchName && <span className={chipStyles.chip} data-level="batch">{batchName}</span>}
+      {scheduleName && <span className={chipStyles.chip} data-level="schedule" data-schedule={schedule}>{scheduleName}</span>}
+      {roleName && <span className={chipStyles.chip} data-level="role">{roleName}</span>}
+    </span>
   );
 }
 

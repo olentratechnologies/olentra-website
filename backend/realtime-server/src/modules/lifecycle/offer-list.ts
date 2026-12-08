@@ -1,4 +1,5 @@
 import { DomainError } from "../../shared/errors";
+import { batchOf, batchParam } from "../programs/batches";
 
 /**
  * Every offer the program has generated, one row per offer version, for the
@@ -23,6 +24,8 @@ export type OfferRow = {
   program: string;
   /** The applicant's schedule: "full_time", "part_time" or "" when unknown. */
   scheduleId: string;
+  /** The person's batch (the intern's own once they joined), or "" when unknown. */
+  batch: string;
   startOn: string | null;
   endOn: string | null;
   durationLabel: string;
@@ -70,6 +73,7 @@ export function offerRows(offers: any[], versions: any[], applications: Map<stri
       college: text(source.college) || text(app.college),
       program: text(source.program) || text(app.program),
       scheduleId: text(app.schedule),
+      batch: text(app.batch),
       startOn: text(source.startOn) || null,
       endOn: text(source.endOn) || null,
       durationLabel: text(source.durationLabel),
@@ -133,6 +137,9 @@ export function pageOfferRows(rows: OfferRow[], params: Record<string, any>) {
   const type = OFFER_TYPES.includes(params.type) ? params.type as OfferType : null;
   const currentOnly = params.currentOnly === true || params.currentOnly === "true";
   const schedule = params.schedule === "full_time" || params.schedule === "part_time" ? params.schedule : null;
+  // A page scoped to one batch never sees or counts another batch's offers.
+  const batch = batchParam(params.batch);
+  if (batch) rows = rows.filter((row) => row.batch === batch);
   const schedules: Record<string, number> = {};
   for (const row of rows) if (row.scheduleId && (!currentOnly || row.current)) schedules[row.scheduleId] = (schedules[row.scheduleId] || 0) + 1;
   const matching = rows.filter((row) => {
@@ -164,6 +171,11 @@ export async function listOffers(collection: (name: string) => any, params: Reco
     collection("offer_versions").find(scoped).limit(50_000).toArray(),
   ]);
   const ids = [...new Set([...offers, ...versions].map((row: any) => String(row.applicationId || "")).filter(Boolean))];
-  const apps = await collection("applications").find({ _id: { $in: ids } }, { projection: { name: 1, email: 1, college: 1, program: 1, schedule: 1 } }).toArray();
-  return pageOfferRows(offerRows(offers, versions, new Map(apps.map((app: any) => [String(app._id), app]))), params);
+  const [apps, interns] = await Promise.all([
+    collection("applications").find({ _id: { $in: ids } }, { projection: { name: 1, email: 1, college: 1, program: 1, schedule: 1, batch: 1 } }).toArray(),
+    collection("interns").find({ applicationId: { $in: ids } }, { projection: { applicationId: 1, batch: 1 } }).toArray(),
+  ]);
+  // An intern's own batch wins over the one they applied in (admins can move interns).
+  const internBy = new Map<string, any>(interns.map((row: any) => [String(row.applicationId), row]));
+  return pageOfferRows(offerRows(offers, versions, new Map(apps.map((app: any) => [String(app._id), { ...app, batch: batchOf(app, internBy.get(String(app._id))) }]))), params);
 }

@@ -4,6 +4,7 @@ import { DomainError } from "../../shared/errors";
 import { digest, token as newToken } from "../../shared/ids";
 import type { Principal } from "../../shared/principal";
 import { dataScope, rowInScope } from "../../shared/test-scope";
+import { batchParam } from "../programs/batches";
 import { can, isAdmin } from "../access/policy";
 import { DEFAULT_ASSESSMENT_BRIEF, DEFAULT_ASSESSMENT_TITLE, extendedDueAt, validateDeliverables } from "../assessments/assessments";
 import { DEFAULT_CHECKLIST, DEFAULT_CRITERIA, handInSentence } from "../assessments/assessment-config.mjs";
@@ -185,7 +186,7 @@ export function createPublicAssignments({ collection, transact, enqueue }: {
     return {
       id: row._id, assignmentId: String(row.assignmentId), title: String(row.title || ""), applicationId: String(row.applicationId),
       name: String(app?.name || row.name || ""), email: String(app?.email || row.email || ""), program: String(app?.program || row.program || ""), programId: String(row.programId || ""),
-      applicationStatus: String(app?.status || ""), test: row.test === true,
+      applicationStatus: String(app?.status || ""), test: row.test === true, batch: String(app?.batch || ""), schedule: String(app?.schedule || ""),
       sentAt: iso(row.sentAt), sentBy: String(row.sentBy || ""), dueAt: iso(row.dueAt) || null, startBy: iso(row.startBy) || null, startedAt: iso(row.startedAt) || null,
       openedAt: iso(row.openedAt) || null, extendedAt: iso(row.extendedAt) || null, previousDueAt: iso(row.previousDueAt) || null, secondChanceAt: iso(row.secondChanceAt) || null, lastReminderAt: [iso(row.lastManualReminderAt), iso(row.reminderSentAt), iso(row.lastAutoReminderAt)].filter(Boolean).sort().pop() || null,
       status: publicAssignmentStatus(row, now), submission: row.submission || null, review: row.review || null, delivery,
@@ -234,15 +235,28 @@ export function createPublicAssignments({ collection, transact, enqueue }: {
     return applications.findOne({ _id: String(row.applicationId) }, { ...(session ? { session } : {}), projection: { status: 1, name: 1, email: 1, program: 1, test: 1 } });
   }
 
+  /**
+   * The page's batch and schedule, as an applications filter. These are applicants, so their batch
+   * is the one they applied in.
+   */
+  function audienceFilter(who: { batch?: unknown; schedule?: unknown }) {
+    const batch = batchParam(who.batch), schedule = who.schedule === "full_time" || who.schedule === "part_time" ? who.schedule : null;
+    return { ...(batch ? { batch } : {}), ...(schedule ? { schedule } : {}) };
+  }
+  const inAudience = (app: Row | null | undefined, who: { batch?: unknown; schedule?: unknown }) => {
+    const filter = audienceFilter(who);
+    return (!filter.batch || app?.batch === filter.batch) && (!filter.schedule || app?.schedule === filter.schedule);
+  };
+
   /** Applications to the assignment's roles that don't have it yet and are still open. */
-  async function eligible(definition: Row, scope: "real" | "test", only?: string[], session?: ClientSession) {
+  async function eligible(definition: Row, scope: "real" | "test", only?: string[], session?: ClientSession, who: { batch?: unknown; schedule?: unknown } = {}) {
     const opts = session ? { session } : {};
     const programIds = Array.isArray(definition.programIds) ? definition.programIds : [];
     if (!programIds.length) return [];
-    const rows = await applications.find({ programId: { $in: programIds }, status: { $nin: CLOSED_APPLICATION_STATUSES }, ...(only ? { _id: { $in: only } } : {}) }, { ...opts, projection: { name: 1, email: 1, program: 1, programId: 1, status: 1, appliedOn: 1, test: 1 } }).limit(20_000).toArray();
+    const rows = await applications.find({ programId: { $in: programIds }, status: { $nin: CLOSED_APPLICATION_STATUSES }, ...audienceFilter(who), ...(only ? { _id: { $in: only } } : {}) }, { ...opts, projection: { name: 1, email: 1, program: 1, programId: 1, status: 1, appliedOn: 1, test: 1, batch: 1, schedule: 1 } }).limit(20_000).toArray();
     const have = new Set((await instances.find({ assignmentId: definition._id, applicationId: { $in: rows.map(row => row._id) } }, { ...opts, projection: { applicationId: 1 } }).toArray()).map(row => String(row.applicationId)));
     return rows.filter(row => row.email && rowInScope(row, scope) && !have.has(String(row._id)))
-      .map(row => ({ applicationId: String(row._id), name: String(row.name || ""), email: String(row.email), program: String(row.program || ""), programId: String(row.programId || ""), status: String(row.status || ""), appliedOn: String(row.appliedOn || ""), test: row.test === true }))
+      .map(row => ({ applicationId: String(row._id), name: String(row.name || ""), email: String(row.email), program: String(row.program || ""), programId: String(row.programId || ""), status: String(row.status || ""), appliedOn: String(row.appliedOn || ""), test: row.test === true, batch: String(row.batch || ""), schedule: String(row.schedule || "") }))
       .sort((a, b) => b.appliedOn.localeCompare(a.appliedOn) || a.name.localeCompare(b.name));
   }
 
@@ -333,7 +347,7 @@ export function createPublicAssignments({ collection, transact, enqueue }: {
       if (!admin && !can(actor, "applications.read")) throw new DomainError("FORBIDDEN", "Your staff role can't see applications.");
       if (method === "publicAssignment.forApplication") {
         const applicationId = text(p.applicationId);
-        const app = await applications.findOne({ _id: applicationId }, { projection: { name: 1, email: 1, program: 1, programId: 1, status: 1, test: 1 } });
+        const app = await applications.findOne({ _id: applicationId }, { projection: { name: 1, email: 1, program: 1, programId: 1, status: 1, test: 1, batch: 1, schedule: 1 } });
         if (!app) throw new DomainError("NOT_FOUND", "Application not found.");
         const rows = await instances.find({ applicationId }).sort({ sentAt: -1 }).toArray();
         const delivery = await deliveries([applicationId]);
@@ -346,11 +360,11 @@ export function createPublicAssignments({ collection, transact, enqueue }: {
       const rows = await instances.find(assignmentId ? { assignmentId } : {}).sort({ sentAt: -1 }).limit(20_000).toArray();
       const appIds = rows.map(row => String(row.applicationId));
       const [apps, delivery] = await Promise.all([
-        applications.find({ _id: { $in: appIds } }, { projection: { name: 1, email: 1, program: 1, status: 1, test: 1 } }).toArray(),
+        applications.find({ _id: { $in: appIds } }, { projection: { name: 1, email: 1, program: 1, status: 1, test: 1, batch: 1, schedule: 1 } }).toArray(),
         deliveries(appIds),
       ]);
       const appBy = new Map(apps.map(row => [String(row._id), row]));
-      const items = rows.filter(row => rowInScope(appBy.get(String(row.applicationId)) || row, scope)).map(row => staffRow(row, appBy.get(String(row.applicationId)), delivery.get(String(row.applicationId)) ?? null, now.getTime()));
+      const items = rows.filter(row => rowInScope(appBy.get(String(row.applicationId)) || row, scope) && inAudience(appBy.get(String(row.applicationId)), p)).map(row => staffRow(row, appBy.get(String(row.applicationId)), delivery.get(String(row.applicationId)) ?? null, now.getTime()));
       const counts: Record<string, number> = {}, decisions: Record<string, number> = {};
       for (const item of items) {
         counts[item.status] = (counts[item.status] || 0) + 1;
@@ -395,10 +409,14 @@ export function createPublicAssignments({ collection, transact, enqueue }: {
     requireAdmin();
     if (method === "publicAssignment.list") {
       const rows = await definitions.find({}).sort({ archived: 1, createdAt: 1 }).toArray();
-      const copies = await instances.find({ assignmentId: { $in: rows.map(row => row._id) } }, { projection: { assignmentId: 1, submission: 1, test: 1 } }).toArray();
+      const copies = await instances.find({ assignmentId: { $in: rows.map(row => row._id) } }, { projection: { assignmentId: 1, applicationId: 1, submission: 1, test: 1 } }).toArray();
+      // With a batch or schedule, the counts cover only its applicants.
+      const narrowed = Object.keys(audienceFilter(p)).length > 0;
+      const appBy = narrowed ? new Map((await applications.find({ _id: { $in: copies.map(copy => String(copy.applicationId)) } }, { projection: { batch: 1, schedule: 1 } }).toArray()).map(row => [String(row._id), row])) : null;
       const counts = new Map<string, { sent: number; submitted: number }>();
       for (const copy of copies) {
         if (!rowInScope(copy, scope)) continue;
+        if (appBy && !inAudience(appBy.get(String(copy.applicationId)), p)) continue;
         const entry = counts.get(String(copy.assignmentId)) || { sent: 0, submitted: 0 };
         entry.sent++; if (copy.submission?.submittedAt) entry.submitted++;
         counts.set(String(copy.assignmentId), entry);
@@ -462,7 +480,7 @@ export function createPublicAssignments({ collection, transact, enqueue }: {
     }
     if (method === "publicAssignment.eligible") {
       const definition = await findDefinition(text(p.assignmentId));
-      const items = await eligible(definition, scope);
+      const items = await eligible(definition, scope, undefined, undefined, p);
       return { count: items.length, items, assignmentId: definition._id, title: definition.title };
     }
     if (method === "publicAssignment.send") {
@@ -471,7 +489,7 @@ export function createPublicAssignments({ collection, transact, enqueue }: {
       return transact(key, actor, { method, params: p }, async session => {
         const definition = await findDefinition(text(p.assignmentId), session);
         if (definition.archived) throw new DomainError("CONFLICT", "This assignment is archived. Restore it before sending it.");
-        const items = await eligible(definition, scope, chosen, session);
+        const items = await eligible(definition, scope, chosen, session, p);
         const found = new Set(items.map(item => item.applicationId));
         const skipped = chosen.filter(id => !found.has(id)).map(applicationId => ({ applicationId, reason: "Already has it, isn't for one of its roles, or the application is closed." }));
         const sent: string[] = [];
@@ -488,9 +506,11 @@ export function createPublicAssignments({ collection, transact, enqueue }: {
       if (!chosen.length || chosen.length > MAX_SENDS) throw new DomainError("INVALID_REQUEST", "Choose who to remind.");
       return transact(key, actor, { method, params: p }, async session => {
         const rows = await instances.find({ _id: { $in: chosen } }, { session }).toArray();
-        const apps = new Map((await applications.find({ _id: { $in: rows.map(row => String(row.applicationId)) } }, { session, projection: { status: 1 } }).toArray()).map(row => [String(row._id), row]));
+        const apps = new Map((await applications.find({ _id: { $in: rows.map(row => String(row.applicationId)) } }, { session, projection: { status: 1, batch: 1, schedule: 1 } }).toArray()).map(row => [String(row._id), row]));
         const reminded: string[] = [], skipped: { id: string; reason: string }[] = chosen.filter(id => !rows.some(row => row._id === id)).map(id => ({ id, reason: "Not found." }));
         for (const row of rows) {
+          // Never anyone outside the page's batch or schedule.
+          if (!inAudience(apps.get(String(row.applicationId)), p)) { skipped.push({ id: row._id, reason: "Not in this batch or schedule." }); continue; }
           const phase = applicantPhase(row, apps.get(String(row.applicationId))?.status, now.getTime());
           const reason = row.submission?.submittedAt ? "Already handed in." : phase !== "open" ? (phase === "not-started" ? "Not started yet: resend the link instead." : "The deadline has passed or the application is closed.")
             : Date.parse(iso(row.lastManualReminderAt)) > now.getTime() - MANUAL_REMINDER_GAP_MS ? "Reminded in the last hour." : "";

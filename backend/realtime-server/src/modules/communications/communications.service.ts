@@ -11,6 +11,7 @@ import type { Principal } from "../../shared/principal";
 import { can, isAdmin } from "../access/policy";
 import { isCompensationMode } from "../programs/compensation";
 import { applicationScope, createTestDirectory, dataScope, type DataScope, type TestDirectory } from "../../shared/test-scope";
+import { batchOf } from "../programs/batches";
 
 type Row = Document & { _id: string };
 type Transact = <T>(key: string, actor: Principal | null, input: unknown, action: (session: ClientSession) => Promise<T>) => Promise<T>;
@@ -21,7 +22,7 @@ const publicRow = ({ _id, ...rest }: Row) => ({ id: _id, ...rest });
 
 /** Communication records, settings and analytics for the dedicated internship service. */
 export function createCommunications({ collection, transact, tests = createTestDirectory(collection("applications")) }: Options) {
-  const applications = collection("applications"), messages = collection("messages"), notifications = collection("notifications"), reads = collection("notification_reads"), activity = collection("activity"), programs = collection("programs"), settings = collection("settings"), users = collection("accounts"), events = collection("events");
+  const applications = collection("applications"), interns = collection("interns"), messages = collection("messages"), notifications = collection("notifications"), reads = collection("notification_reads"), activity = collection("activity"), programs = collection("programs"), settings = collection("settings"), users = collection("accounts"), events = collection("events");
   // Multi-namespace bulk writes require MongoDB 8.0 (wire version 25).
   // Choose the path before a transaction begins; never retry an ambiguous
   // bulk-write failure through a second execution path.
@@ -125,11 +126,11 @@ export function createCommunications({ collection, transact, tests = createTestD
     const readIds = new Set(readRows.map(row => row.notificationId));
     return rows.map(row => ({ ...publicRow(row), unread: !readIds.has(row._id) }));
   }
-  async function calculateAnalytics(scope: DataScope) {
+  async function calculateAnalytics(scope: DataScope, audience: Document = {}) {
     const now = new Date(), earliestMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 11, 1)).toISOString().slice(0, 10);
     const [result] = await applications.aggregate([
-      // Real applications normally; test accounts only in Test mode.
-      { $match: applicationScope(scope) },
+      // Real applications normally; test accounts only in Test mode. `audience`: one batch or schedule (insights.staff).
+      { $match: { ...applicationScope(scope), ...audience } },
       {
         $facet: {
           statuses: [{ $group: { _id: "$status", count: { $sum: 1 } } }],
@@ -169,7 +170,7 @@ export function createCommunications({ collection, transact, tests = createTestD
   const cachedAnalytics: Partial<Record<DataScope, { value: Analytics; expires: number }>> = {};
   const pendingAnalytics: Partial<Record<DataScope, Promise<Analytics>>> = {};
   let analyticsGeneration = 0;
-  function invalidateAnalytics() { analyticsGeneration++; delete cachedAnalytics.real; delete cachedAnalytics.test; delete pendingAnalytics.real; delete pendingAnalytics.test; }
+  function invalidateAnalytics() { analyticsGeneration++; delete cachedAnalytics.real; delete cachedAnalytics.test; delete pendingAnalytics.real; delete pendingAnalytics.test; cachedStaffInsights.clear(); pendingStaffInsights.clear(); }
   async function analytics(scope: DataScope = "real"): Promise<Analytics> {
     const cached = cachedAnalytics[scope];
     if (cached && cached.expires > performance.now()) return cached.value;
@@ -183,6 +184,43 @@ export function createCommunications({ collection, transact, tests = createTestD
     pendingAnalytics[scope] = pending;
     try { return await pending; }
     finally { if (pendingAnalytics[scope] === pending) delete pendingAnalytics[scope]; }
+  }
+  /**
+   * Applications in one batch and/or schedule. A person's batch is their intern record's once they
+   * have joined (admins can move interns), else the one they applied in.
+   */
+  async function audienceMatch(batch: string | null, schedule: string | null): Promise<Document> {
+    const match: Document = schedule ? { schedule } : {};
+    if (batch) {
+      const joined = await interns.find({ batch: { $type: "string", $ne: "" } }, { projection: { applicationId: 1, batch: 1 } }).limit(200_000).toArray();
+      const movedIn = joined.filter(row => batchOf(null, row) === batch).map(row => String(row.applicationId));
+      const movedOut = joined.filter(row => batchOf(null, row) !== batch).map(row => String(row.applicationId));
+      match.$or = [{ batch, _id: { $nin: movedOut } }, { _id: { $in: movedIn } }];
+    }
+    return match;
+  }
+  // insights.staff: the same numbers per (mode, batch, schedule), cached and invalidated like `analytics`.
+  const cachedStaffInsights = new Map<string, { value: Analytics; expires: number }>();
+  const pendingStaffInsights = new Map<string, Promise<Analytics>>();
+  async function staffInsights(scope: DataScope, batch: string | null, schedule: string | null): Promise<Analytics> {
+    if (!batch && !schedule) return analytics(scope);
+    const key = `${scope}\0${batch || ""}\0${schedule || ""}`;
+    const cached = cachedStaffInsights.get(key);
+    if (cached && cached.expires > performance.now()) return cached.value;
+    const inFlight = pendingStaffInsights.get(key);
+    if (inFlight) return inFlight;
+    const generation = analyticsGeneration;
+    const pending = audienceMatch(batch, schedule).then(match => calculateAnalytics(scope, match)).then(value => {
+      if (generation === analyticsGeneration) {
+        // Batch names come from requests, so the cache is kept small.
+        if (cachedStaffInsights.size >= 100) cachedStaffInsights.clear();
+        cachedStaffInsights.set(key, { value, expires: performance.now() + 10000 });
+      }
+      return value;
+    });
+    pendingStaffInsights.set(key, pending);
+    try { return await pending; }
+    finally { if (pendingStaffInsights.get(key) === pending) pendingStaffInsights.delete(key); }
   }
   async function snapshot(actor: Principal | null, knownApplication?: Document | null, scope: DataScope = "real") {
     if (!actor) return { messages: [], notifications: [], activity: [], analytics: null };
@@ -378,5 +416,5 @@ export function createCommunications({ collection, transact, tests = createTestD
     }
     throw new DomainError("NOT_IMPLEMENTED", "This internship action is not available yet.");
   }
-  return { initialize, supports: (method: string) => methods.has(method), execute, snapshot, invalidateAnalytics, supportsTransactionalBulk: () => clientBulkWrite, bulkTransactionWrites };
+  return { initialize, supports: (method: string) => methods.has(method), execute, snapshot, invalidateAnalytics, staffInsights, supportsTransactionalBulk: () => clientBulkWrite, bulkTransactionWrites };
 }

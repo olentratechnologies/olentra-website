@@ -98,6 +98,7 @@ import { accountApplicationIds } from "../shared/account-applications";
 import { createMedia } from "../modules/media/media.service";
 import { DEFAULT_ONBOARDING_LEAD_DAYS, normalizeLeadDays } from "../modules/programs/offer-policy.mjs";
 import { backfillBatches, INITIAL_BATCH } from "../modules/programs/batch-backfill";
+import { batchParam, listBatches } from "../modules/programs/batches";
 import { runReminders } from "../modules/reminders/reminders";
 import { FINAL_STATUSES, eraseApplicant, expiredApplicationIds } from "../modules/privacy/erase";
 import { createInternActivity } from "../modules/activity/activity.service";
@@ -543,6 +544,16 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     if (method === "email.progress") {
       if (actor?.role !== "company") throw new DomainError("FORBIDDEN", "Staff access is required.");
       return emailProgress(db.collection<OutboxRow>(prefix + "outbox"), params, { includeErrors: isAdmin(actor) });
+    }
+    if (method === "program.batches") {
+      // The dashboard's top-level batch picker: every batch, the current one first-class.
+      company(actor);
+      return listBatches({ applications, interns: collection("interns"), settings }, dataScope(params, actor));
+    }
+    if (method === "insights.staff") {
+      // Overview and Analytics numbers for one batch and/or schedule: the snapshot's `analytics`, narrowed.
+      company(actor);
+      return communications.staffInsights(dataScope(params, actor), batchParam(params.batch), params.schedule === "full_time" || params.schedule === "part_time" ? params.schedule : null);
     }
     if (method === "application.list") {
       company(actor);

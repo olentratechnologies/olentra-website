@@ -28,7 +28,7 @@ import EraseApplicantPanel from "../EraseApplicantPanel";
 import CorrectEmailPanel from "../CorrectEmailPanel";
 import InternActivityPanel from "../InternActivityPanel";
 import ApplicantScorePanel from "../ApplicantScorePanel";
-import { ScheduleBadge } from "../ScheduleSplit";
+import { ScopeChips } from "../ScheduleSplit";
 import { scheduleLabel } from "@/lib/intern/schedule-split.mjs";
 import AiReviewPanel from "../AiReviewPanel";
 import PublicAssignmentPanel from "../PublicAssignmentPanel";
@@ -352,10 +352,11 @@ export default function ApplicantWorkspace({ applicationId }) {
               <h1>{application.name}
                 <BookmarkToggle size={20} bookmarked={bookmarks.isBookmarked(application)} name={application.name} by={application.bookmarkedByName} on={application.bookmarkedOn} canEdit={canReview} busy={bookmarks.isBusy(application)} onToggle={(next) => void bookmarks.setBookmarked([application], next)} />
               </h1>
-              <p>{application.program}<span aria-hidden="true">·</span>{application.college || "Internship applicant"}</p>
+              <p>{application.college || "Internship applicant"}</p>
               <div className={styles.badges}>
                 <StatusBadge status={application.status} />
-                <ScheduleBadge schedule={application.schedule} />
+                {/* Where they sit in the hierarchy: Batch → Full-time / Part-time → role. */}
+                <ScopeChips batch={application.batch} schedule={application.schedule} role={application.program} />
                 {application.test && <Pill tone="warning" dot={false} title="Submitted by an admin as a test">Test application</Pill>}
                 {application.bookmarked && bookmarks.isBookmarked(application) && <Pill tone="neutral" dot={false}>Bookmarked{application.bookmarkedByName ? ` by ${application.bookmarkedByName}` : ""}</Pill>}
               </div>

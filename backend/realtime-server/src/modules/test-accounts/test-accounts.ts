@@ -5,6 +5,7 @@ import type { Principal } from "../../shared/principal";
 import type { TestDirectory } from "../../shared/test-scope";
 import { isAdmin } from "../access/policy";
 import { auditDecision } from "../audit/decision-audit";
+import { batchOf, batchParam } from "../programs/batches";
 
 /**
  * Test accounts: applications made from the dashboard's test application form (`test: true`).
@@ -63,7 +64,13 @@ export function createTestAccounts({ collection, transact, tests, portalLink, re
 
   async function list(p: Record<string, any>) {
     const schedule = p.schedule === "full_time" || p.schedule === "part_time" ? p.schedule : null;
-    const all = await applications.find({ test: true }, { projection: { name: 1, email: 1, schedule: 1, status: 1, appliedOn: 1, program: 1, testSubmittedBy: 1, batch: 1 } }).sort({ appliedOn: -1, _id: -1 }).limit(1000).toArray();
+    const batch = batchParam(p.batch);
+    let all = await applications.find({ test: true }, { projection: { name: 1, email: 1, schedule: 1, status: 1, appliedOn: 1, program: 1, testSubmittedBy: 1, batch: 1 } }).sort({ appliedOn: -1, _id: -1 }).limit(1000).toArray();
+    if (batch) {
+      // One batch: the schedule counts and the list cover only its accounts (an intern's own batch wins).
+      const joined = new Map((await interns.find({ applicationId: { $in: all.map(row => row._id) } }, { projection: { applicationId: 1, batch: 1 } }).toArray()).map(row => [String(row.applicationId), row]));
+      all = all.filter(row => batchOf(row, joined.get(row._id)) === batch);
+    }
     const counts = { full_time: all.filter(row => row.schedule === "full_time").length, part_time: all.filter(row => row.schedule === "part_time").length, all: all.length };
     const rows = schedule ? all.filter(row => row.schedule === schedule) : all;
     const ids = rows.map(row => row._id);

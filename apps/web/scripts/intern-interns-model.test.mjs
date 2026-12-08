@@ -39,9 +39,10 @@ test("the internship timeline counts India-time days", () => {
 
 test("list state round-trips through the address bar and keeps other parameters", () => {
   assert.deepEqual(readListState(""), { ...DEFAULT_STATE });
-  const state = { status: "active", search: "asha", track: "se", batch: "Batch 2", sort: "batch", dir: "desc", page: 3, size: 50 };
-  const query = writeListState(state, "?schedule=full_time");
+  const state = { status: "active", search: "asha", track: "se", sort: "batch", dir: "desc", page: 3, size: 50 };
+  const query = writeListState(state, "?schedule=full_time&batch=Batch+2");
   assert.match(query, /schedule=full_time/);
+  assert.match(query, /batch=Batch\+2/, "the top-bar batch is left alone");
   assert.deepEqual(readListState(query), state);
   assert.equal(writeListState(DEFAULT_STATE, "?schedule=all"), "?schedule=all", "defaults are left out");
   assert.equal(writeListState(DEFAULT_STATE, ""), "");
@@ -51,7 +52,7 @@ test("list state round-trips through the address bar and keeps other parameters"
 });
 
 test("filter chips, page summary and CSV rows", () => {
-  const chips = filterChips({ search: " asha ", track: "se", batch: "all" }, [{ id: "se", name: "Software Engineer Intern" }]);
+  const chips = filterChips({ search: " asha ", track: "se" }, [{ id: "se", name: "Software Engineer Intern" }]);
   assert.deepEqual(chips.map((chip) => chip.key), ["search", "track"]);
   assert.equal(chips[1].label, "Software Engineer Intern");
   assert.equal(pageSummary({ page: 2, size: 25, total: 60 }), "Showing 26–50 of 60");

@@ -6,14 +6,14 @@ import { useDashboard } from "./DashboardProvider";
 import { useInternQuery } from "../useInternQuery";
 import QueryStatus from "./QueryStatus";
 import { Button, EmptyState, Modal, Panel, StatCards, StatusBadge, exportCsv } from "./DashboardUI";
-import { ScheduleBadge } from "./ScheduleSplit";
+import { ScheduleBadge, ScheduleSwitch, useScheduleSwitch } from "./ScheduleSplit";
+import { useBatchScope } from "./BatchScope";
+import { ALL_BATCHES, scopeParams } from "@/lib/intern/batch-scope.mjs";
 import { scheduleLabel } from "@/lib/intern/schedule-split.mjs";
 import common from "./pages.module.css";
 import offerStyles from "./offers.module.css";
 import styles from "./attendance.module.css";
-import { Segmented } from "./kit";
 
-export const SCHEDULE_ITEMS = [{ value: "all", label: "All" }, { value: "full_time", label: "Full-time" }, { value: "part_time", label: "Part-time" }];
 
 const TZ = "Asia/Kolkata";
 const CORRECTABLE = ["Present", "Late", "Partial", "Absent", "Excused"];
@@ -111,14 +111,16 @@ export function AttendanceSessions({ series, picked, onPick }) {
 
 function SessionDay({ sessionId, onChanged }) {
   const { commands, notify } = useDashboard();
-  const [schedule, setSchedule] = useState("all");
+  // The top-bar batch, then Full-time / Part-time (kept in the address, shared with the other tabs).
+  const { batch } = useBatchScope();
+  const [schedule, setSchedule] = useScheduleSwitch();
   const [status, setStatus] = useState("all");
   const [correcting, setCorrecting] = useState(null);
   const [cancelling, setCancelling] = useState(false);
   const [finalizing, setFinalizing] = useState(false);
   const [busy, setBusy] = useState("");
   const listRef = useRef(null);
-  const query = useInternQuery("attendance.session", { sessionId, ...(schedule === "all" ? {} : { schedule }) });
+  const query = useInternQuery("attendance.session", { sessionId, ...scopeParams({ batch, schedule }) });
   const data = query.data;
   const session = data?.session;
   const live = data && !data.final && session?.status === "In progress";
@@ -183,7 +185,7 @@ function SessionDay({ sessionId, onChanged }) {
         <div className={common.toolbar}>
           <p className={styles.muted}>{data.percentRule}</p>
           <div className={common.filters}>
-            <Segmented label="Schedule" value={schedule} onChange={setSchedule} items={SCHEDULE_ITEMS} />
+            <ScheduleSwitch view={schedule} onChoose={setSchedule} />
             <select aria-label="Status" className={offerStyles.select} value={status} onChange={(event) => setStatus(event.target.value)}>
               <option value="all">All statuses</option>
               {STATUS_FILTERS.map((value) => <option key={value} value={value}>{value}</option>)}
@@ -361,11 +363,16 @@ function ReasonDialog({ title, description, confirm, onClose, onConfirm }) {
 }
 
 /** Daily, weekly, monthly, per-intern and per-batch reports, with a CSV of every record. */
-export function AttendanceReports({ series, batches }) {
+export function AttendanceReports({ series }) {
   const { commands, notify } = useDashboard();
-  const [filters, setFilters] = useState(() => ({ from: daysAgo(29), to: todayIn(), groupBy: "day", schedule: "all", batch: "" }));
+  // Batch from the top bar and Full-time / Part-time from the page, like every intern list.
+  const { batch } = useBatchScope();
+  const [schedule, setSchedule] = useScheduleSwitch();
+  const [filters, setFilters] = useState(() => ({ from: daysAgo(29), to: todayIn(), groupBy: "day" }));
   const [exporting, setExporting] = useState(false);
-  const params = { seriesId: series.id, from: filters.from, to: filters.to, groupBy: filters.groupBy, ...(filters.schedule === "all" ? {} : { schedule: filters.schedule }), ...(filters.batch ? { batch: filters.batch } : {}) };
+  // Grouping by batch only makes sense across batches.
+  const groupBy = filters.groupBy === "batch" && batch !== ALL_BATCHES ? "day" : filters.groupBy;
+  const params = { seriesId: series.id, from: filters.from, to: filters.to, groupBy, ...scopeParams({ batch, schedule }) };
   const query = useInternQuery("attendance.report", params);
   const data = query.data;
   const set = (field) => (event) => setFilters((current) => ({ ...current, [field]: event.target.value }));
@@ -386,20 +393,11 @@ export function AttendanceReports({ series, batches }) {
         <label>From<input type="date" value={filters.from} max={filters.to} onChange={set("from")} /></label>
         <label>To<input type="date" value={filters.to} min={filters.from} onChange={set("to")} /></label>
         <label>Group by
-          <select className={offerStyles.select} value={filters.groupBy} onChange={set("groupBy")}>
-            <option value="day">Day</option><option value="week">Week</option><option value="month">Month</option><option value="intern">Intern</option><option value="batch">Batch</option>
+          <select className={offerStyles.select} value={groupBy} onChange={set("groupBy")}>
+            <option value="day">Day</option><option value="week">Week</option><option value="month">Month</option><option value="intern">Intern</option>{batch === ALL_BATCHES && <option value="batch">Batch</option>}
           </select>
         </label>
-        <label>Schedule
-          <select className={offerStyles.select} value={filters.schedule} onChange={set("schedule")}>
-            <option value="all">Full-time &amp; Part-time</option><option value="full_time">Full-time</option><option value="part_time">Part-time</option>
-          </select>
-        </label>
-        <label>Batch
-          <select className={offerStyles.select} value={filters.batch} onChange={set("batch")}>
-            <option value="">All batches</option>{batches.map((batch) => <option key={batch} value={batch}>{batch}</option>)}
-          </select>
-        </label>
+        <ScheduleSwitch view={schedule} onChoose={setSchedule} />
         <Button variant="secondary" onClick={() => void download()} disabled={exporting || !data?.total?.required}><Download size={14} /> {exporting ? "Exporting…" : "Export CSV"}</Button>
       </div>
       <QueryStatus query={query} label="report" />

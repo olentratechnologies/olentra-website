@@ -6,6 +6,7 @@
  * the schedule at once, so filters, sorting and paging all happen here.
  */
 import { scheduleLabel } from "./schedule-split.mjs";
+import { ALL_BATCHES } from "./batch-scope.mjs";
 
 export const STATUSES = ["Not opened", "Opened", "Submitted", "Submitted late", "Missed", "Reviewed"];
 export const DECISIONS = ["Qualified", "Not qualified", "On hold"];
@@ -173,8 +174,11 @@ export function nextToReview(items = [], id = "") {
 }
 
 /** Why a linked assignment wasn't opened. `elsewhere`: the same one found in all schedules (or null). */
-export function outsideNotice(view, elsewhere, { testMode = false } = {}) {
+export function outsideNotice(view, elsewhere, { testMode = false, batch = ALL_BATCHES } = {}) {
   const here = view === "all" ? "these assignments" : `${scheduleLabel(view).toLowerCase()} assignments`;
+  if (elsewhere?.batch && batch && batch !== ALL_BATCHES && elsewhere.batch !== batch) {
+    return { message: `${elsewhere.name || "This intern"}’s assignment is in ${elsewhere.batch}, so it wasn’t opened in ${batch}.`, batch: { name: elsewhere.batch, label: `Open it in ${elsewhere.batch}` } };
+  }
   if (elsewhere && view !== "all") {
     const there = scheduleLabel(elsewhere.scheduleId);
     return { message: `${elsewhere.name || "This intern"}’s assignment is ${there ? there.toLowerCase() : "in another schedule"}, so it wasn’t opened in ${here}.`, open: { view: there ? elsewhere.scheduleId : "all", label: `Open it in ${there || "All"} assignments` } };

@@ -10,6 +10,7 @@ import { HANDLED_EVENT_TYPES, SLACK_EVENTS_PATH, type SlackEventDelivery } from 
 import { createSlackChannels } from "./slack-channels";
 import { createSlackMessages } from "./slack-messages";
 import { civilToday } from "../programs/schedule.mjs";
+import { batchOf, batchParam } from "../programs/batches";
 
 type Row = Document & { _id: string };
 type Logger = { warn: (message: string, fields?: Record<string, unknown>) => void };
@@ -371,11 +372,11 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
 
   function page(all: SlackItem[], params: Record<string, any>) {
     const terms = stringValue(params.search).toLowerCase().slice(0, 120).split(/\s+/).filter(Boolean);
-    const schedule = params.schedule === "full_time" || params.schedule === "part_time" ? params.schedule : null;
+    const schedule = params.schedule === "full_time" || params.schedule === "part_time" ? params.schedule : null, batch = batchParam(params.batch);
     // "waiting": not in Slack yet, whether or not they've been sent the invite (the dashboard's summary card).
     const status = SLACK_STATUSES.includes(params.status) || params.status === "waiting" ? params.status as SlackStatus | "waiting" : null;
     const inStatus = (item: SlackItem) => !status || item.status === status || (status === "waiting" && (item.status === "not_in_slack" || item.status === "invited"));
-    const matching = all.filter(item => (!schedule || item.scheduleId === schedule) && terms.every(term => `${item.name} ${item.email} ${item.program} ${item.applicationId} ${item.slack?.name || ""} ${item.slack?.email || ""}`.toLowerCase().includes(term)));
+    const matching = all.filter(item => (!schedule || item.scheduleId === schedule) && (!batch || item.batch === batch) && terms.every(term => `${item.name} ${item.email} ${item.program} ${item.applicationId} ${item.slack?.name || ""} ${item.slack?.email || ""}`.toLowerCase().includes(term)));
     const statuses: Record<string, number> = {};
     for (const item of matching) statuses[item.status] = (statuses[item.status] || 0) + 1;
     const filtered = matching.filter(inStatus);
@@ -406,7 +407,7 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
         email: person.email,
         program: text(app.program),
         scheduleId: text(app.schedule),
-        batch: text(intern?.batch) || text(app.batch),
+        batch: batchOf(app, intern),
         startOn: text(intern?.startOn) || text(offer?.startOn) || null,
         internStatus: intern ? text(intern.status) : null,
         eligible: person.eligible,
@@ -642,14 +643,15 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
     const ids = [...new Set((Array.isArray(params.applicationIds) ? params.applicationIds : []).map(stringValue).filter(Boolean))] as string[];
     if (!ids.length) throw new DomainError("INVALID_REQUEST", "Choose who to invite to Slack.");
     if (ids.length > MAX_INVITES_PER_REQUEST) throw new DomainError("INVALID_REQUEST", `Invite at most ${MAX_INVITES_PER_REQUEST} people at a time.`);
-    const scope = dataScope(params, actor);
+    const scope = dataScope(params, actor), batch = batchParam(params.batch);
     const [mine, snapshot, inviteRows] = await Promise.all([people(ids), readMembers(), invites.find({ _id: { $in: ids } }).toArray()]);
     const memberEmails = memberEmailsOf(snapshot.members), inviteBy = new Map(inviteRows.map(row => [row._id, row]));
     const skipped: { applicationId: string; reason: string }[] = [];
     let queued = 0;
     for (const applicationId of ids) {
       const person = mine.find(entry => entry.app._id === applicationId), last = inviteBy.get(applicationId);
-      const reason = !person || !rowInScope(person.app, scope) ? "not_found"
+      // Never anyone outside the page's batch (or the current mode).
+      const reason = !person || !rowInScope(person.app, scope) || (batch && batchOf(person.app, person.intern) !== batch) ? "not_found"
         : !person.eligible ? "not_interning"
         : person.account || memberEmails.has(person.email) ? "in_slack"
         : !person.email ? "no_email"

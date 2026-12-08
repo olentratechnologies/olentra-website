@@ -17,7 +17,8 @@ export function createApplicationsMock({ applications, offers = [], onboarding =
     college: COLLEGES[index % COLLEGES.length],
     hasVideo: index % 3 === 0,
     resumeAttachmentId: index % 7 === 6 ? null : `FILE-${row.id}`,
-    batch: row.status === "Joined" ? (index % 2 ? "Batch 1" : "Batch 2") : "",
+    // Joined applicants are in their intern's batch; the rest split across the two intakes.
+    batch: interns.find((intern) => intern.applicationId === row.id)?.batch || (index % 3 === 2 ? "Batch 1" : "Batch 2"),
     assignedToId: index % 5 === 0 ? REVIEWERS[index % 3].id : null,
     assignedToName: index % 5 === 0 ? REVIEWERS[index % 3].name : "",
     bookmarkedByName: row.bookmarked ? "Neha Kapoor" : "",

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_STATE, aiBadge, clearedFilters, filterChips, filterCount, invalidDateRange, listParams, pageSummary, readListState,
-  stateFromView, statusTiles, viewFilters, writeListState,
+  scopeFromView, stateFromView, statusTiles, viewFilters, writeListState,
 } from "../src/lib/intern/applications-model.mjs";
 
 test("links from other pages still open the right view", () => {
@@ -15,12 +15,13 @@ test("links from other pages still open the right view", () => {
 
 test("the whole list state round-trips through the address bar", () => {
   const state = {
-    ...DEFAULT_STATE, status: "Applied", track: "software-engineer", batch: "Batch 2", search: "react", sort: "aiScore", dir: "asc", page: 3, size: 50,
+    ...DEFAULT_STATE, status: "Applied", track: "software-engineer", search: "react", sort: "aiScore", dir: "asc", page: 3, size: 50,
     assignee: "unassigned", video: "with", skill: "Python", bookmarked: true, aiRecommendation: "Recommended", aiReviewStatus: "done", aiResume: "with",
     aiScoreMin: "6.5", aiScoreMax: "9", aiReviewedFrom: "2026-12-01", aiReviewedTo: "2026-12-07", dateFrom: "2026-11-01", dateTo: "2026-12-07",
   };
-  const query = writeListState(state, "?schedule=part_time");
+  const query = writeListState(state, "?schedule=part_time&batch=Batch+2");
   assert.match(query, /schedule=part_time/);
+  assert.match(query, /batch=Batch\+2/, "the top-bar batch is left alone");
   assert.match(query, /starred=1/);
   assert.deepEqual(readListState(query), state);
   assert.equal(writeListState(DEFAULT_STATE, "?schedule=all"), "?schedule=all", "defaults stay out of links");
@@ -41,7 +42,9 @@ test("request parameters match what the page has always sent", () => {
   assert.equal(params.aiRecommendation, "Maybe");
   assert.equal(params.aiScoreMin, "7");
   const plain = listParams(DEFAULT_STATE, "all");
-  assert.ok(!("schedule" in plain) && !("assignee" in plain) && !("bookmarked" in plain) && !("aiRecommendation" in plain));
+  assert.ok(!("schedule" in plain) && !("batch" in plain) && !("assignee" in plain) && !("bookmarked" in plain) && !("aiRecommendation" in plain));
+  assert.equal(listParams(DEFAULT_STATE, "part_time", "", "Batch 2").batch, "Batch 2", "the top-bar batch is sent");
+  assert.ok(!("batch" in listParams(DEFAULT_STATE, "part_time", "", "all")));
 });
 
 test("filter counts, chips and clearing", () => {
@@ -61,8 +64,11 @@ test("filter counts, chips and clearing", () => {
 
 test("saved views keep the stored format, including older ones", () => {
   const state = { ...DEFAULT_STATE, track: "se", status: "Shortlisted", bookmarked: true, sort: "aiScore", dir: "desc", aiResume: "with" };
-  const filters = viewFilters(state);
+  const filters = viewFilters(state, { batch: "Batch 2", schedule: "part_time" });
   assert.equal(filters.programId, "se");
+  assert.deepEqual(scopeFromView(filters), { batch: "Batch 2", schedule: "part_time" });
+  assert.deepEqual(scopeFromView(viewFilters(state)), { batch: null, schedule: "all" });
+  assert.deepEqual(scopeFromView({ batch: "Batch 1" }), { batch: "Batch 1", schedule: null }, "older views kept only a batch");
   assert.equal(filters.sortKey, "aiScore");
   assert.deepEqual(stateFromView(filters), { ...clearedFilters(), track: "se", status: "Shortlisted", bookmarked: true, aiResume: "with", sort: "aiScore", dir: "desc" });
   const older = stateFromView({ aiRecommendation: "pending", bookmarked: "true", status: "Nope" });

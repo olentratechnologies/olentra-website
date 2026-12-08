@@ -7,8 +7,8 @@ import { useDashboard } from "./DashboardProvider";
 import { useInternQuery, useInternSearch } from "../useInternQuery";
 import QueryStatus from "./QueryStatus";
 import { Avatar, Button, EmptyState, Modal, PageHeader, Pagination, Panel, RowMenu, SearchBox, StatCards, StatusBadge, Tabs, formatDate } from "./DashboardUI";
-import { ScheduleBadge, ScheduleBanner, ScheduleEntry, useScheduleView } from "./ScheduleSplit";
-import { scheduleLabel, scheduleParams } from "@/lib/intern/schedule-split.mjs";
+import { ScheduleBadge, ScheduleBanner, ScheduleEntry, useScheduleView, useScope } from "./ScheduleSplit";
+import { scheduleLabel } from "@/lib/intern/schedule-split.mjs";
 import common from "./pages.module.css";
 import styles from "./quidlo.module.css";
 
@@ -68,6 +68,8 @@ export default function QuidloInvitesPage() {
 }
 
 function QuidloWorkspace({ view, chooseView }) {
+  // This page's batch (top bar) and schedule, for every list and bulk action below.
+  const scoped = useScope(view).params;
   const { commands, notify } = useDashboard();
   const [status, setStatus] = useState("all");
   const listRef = useRef(null);
@@ -81,9 +83,9 @@ function QuidloWorkspace({ view, chooseView }) {
   const [confirm, setConfirm] = useState(null); // { kind: "invite", rows } | { kind: "inviteAll" } | { kind: "remove", row }
   const [busy, setBusy] = useState("");
 
-  const params = { ...scheduleParams(view), search: debounced, ...(status === "all" ? {} : { status }) };
+  const params = { ...scoped, search: debounced, ...(status === "all" ? {} : { status }) };
   const query = useInternQuery("quidlo.list", { ...params, page, pageSize });
-  const totals = useInternQuery("quidlo.list", { ...scheduleParams(view), pageSize: 1 });
+  const totals = useInternQuery("quidlo.list", { ...scoped, pageSize: 1 });
   const listing = query.data;
   const rows = listing?.items || NO_ROWS;
   const counts = listing?.counts || { statuses: {}, all: 0 };
@@ -132,7 +134,7 @@ function QuidloWorkspace({ view, chooseView }) {
   async function allNotInvited() {
     const ids = [];
     for (let next = 1; next <= 100; next++) {
-      const result = await commands.listQuidlo({ ...scheduleParams(view), status: "not_invited", page: next, pageSize: 100 });
+      const result = await commands.listQuidlo({ ...scoped, status: "not_invited", page: next, pageSize: 100 });
       if (!result.ok) throw new Error(errorText(result, "Couldn’t load the interns to invite."));
       ids.push(...result.data.items.filter(canInvite).map((row) => row.applicationId));
       if (next * 100 >= result.data.total || !result.data.items.length) break;

@@ -1,0 +1,173 @@
+/* The top-bar batch picker: the first level of Batch → Full-time / Part-time → role. */
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  max-width: 260px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--ad-blue, #2563eb) 30%, var(--ad-border, #dce7fb));
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ad-blue-soft, #dbe7ff) 40%, var(--ad-panel, #fff));
+  color: var(--ad-text, #10203f);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.trigger > svg:first-child {
+  flex: none;
+  color: var(--ad-blue, #2563eb);
+}
+.trigger[data-all="true"] {
+  border-color: var(--ad-border, #dce7fb);
+  background: var(--ad-panel, #fff);
+}
+.trigger:focus-visible {
+  outline: 2px solid var(--ad-blue, #2563eb);
+  outline-offset: 2px;
+}
+.triggerText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.1;
+  text-align: left;
+}
+.triggerText small {
+  font-size: 10.5px;
+  font-weight: 650;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: var(--ad-subtle, #526b96);
+}
+.triggerText strong {
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+}
+.currentTag {
+  flex: none;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ad-success, #16a34a) 15%, transparent);
+  color: var(--ad-success, #15803d);
+  font-size: 10.5px;
+  font-style: normal;
+  font-weight: 700;
+}
+.trigger .currentTag {
+  margin-left: 0;
+}
+@media (max-width: 720px) {
+  .triggerText small,
+  .trigger .currentTag {
+    display: none;
+  }
+}
+
+.menu {
+  width: 340px;
+  max-width: calc(100vw - 32px);
+  padding: 14px;
+}
+.menuLead,
+.menuFoot {
+  margin: 2px 4px 10px;
+  font-size: 12.5px;
+  color: var(--ad-subtle, #526b96);
+}
+.menuFoot {
+  margin: 10px 4px 2px;
+}
+.menuFoot a {
+  color: var(--ad-blue, #2563eb);
+  font-weight: 650;
+}
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: min(380px, 60vh);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.option {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 9px 36px 9px 12px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ad-text, #10203f);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.option:hover,
+.option:focus-visible {
+  border-color: var(--ad-border, #dce7fb);
+  background: color-mix(in srgb, var(--ad-blue-soft, #dbe7ff) 35%, transparent);
+  outline: none;
+}
+.option[aria-selected="true"] {
+  border-color: color-mix(in srgb, var(--ad-blue, #2563eb) 40%, transparent);
+  background: color-mix(in srgb, var(--ad-blue-soft, #dbe7ff) 55%, transparent);
+}
+.optionName {
+  display: inline-flex;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 700;
+}
+.optionMeta {
+  font-size: 12px;
+  color: var(--ad-subtle, #526b96);
+}
+.optionCheck {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  transform: translateY(-50%);
+  color: var(--ad-blue, #2563eb);
+}
+
+/* "Batch 1 · Full-time · Software Engineer" in detail headers. */
+.chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 0 9px;
+  border: 1px solid var(--ad-border, #dce7fb);
+  border-radius: 999px;
+  background: var(--ad-panel, #fff);
+  color: var(--ad-muted, #385781);
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+.chip[data-level="batch"] {
+  border-color: color-mix(in srgb, var(--ad-blue, #2563eb) 30%, transparent);
+  color: var(--ad-blue, #2563eb);
+}
+.chip[data-level="schedule"][data-schedule="full_time"] {
+  border-color: color-mix(in srgb, #d97706 35%, transparent);
+  color: #b45309;
+}
+.chip[data-level="schedule"][data-schedule="part_time"] {
+  border-color: color-mix(in srgb, #7c3aed 35%, transparent);
+  color: #6d28d9;
+}

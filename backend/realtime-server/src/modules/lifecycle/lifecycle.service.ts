@@ -20,6 +20,7 @@ import { civilToday } from "../programs/schedule.mjs";
 import { decisionDeadline, extendedDeadline, formatDeadline, normalizeLeadDays, offerWindowProblem } from "../programs/offer-policy.mjs";
 import { mentorScope } from "../access/mentor-scope";
 import { missingDocuments, type ChecklistItem } from "../onboarding/documents";
+import { batchOf, batchParam, inBatch } from "../programs/batches";
 /** The moment an offer stops accepting answers: 11:59 PM IST, `days` calendar days after `fromIso`. */
 export const offerDeadline = (fromIso: string, days: number) => decisionDeadline(fromIso, days);
 /** Offers without a deadline (sent before expiry existed) never expire. */
@@ -30,6 +31,9 @@ const own = (actor: Principal | null, app: string) => { if (actor?.role !== "int
 const staff = (actor: Principal | null) => { if (actor?.role !== "company") throw new DomainError("FORBIDDEN", "Company access is required."); };
 const day = () => civilToday();
 const validDate = (v: unknown) => { const value = text(v), parsed = new Date(value); return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value; };
+/** Who a list or bulk action covers: a schedule and a batch, each optional (the request's params). */
+type Audience = { schedule?: unknown; batch?: unknown };
+const scheduleParam = (value: unknown) => value === "full_time" || value === "part_time" ? value : null;
 const validUrl = (value: unknown) => { const v = text(value); if (v) { try { if (!["https:", "http:"].includes(new URL(v).protocol)) throw 0; } catch { throw new DomainError("INVALID_REQUEST", "Use an http or https link."); } } return v; };
 
 /** Days to add to each offer's deadline in a bulk extension. */
@@ -174,19 +178,19 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
    * Interns who accepted an offer but haven't submitted onboarding (no form yet, or a draft),
    * and are still on track to intern: the application wasn't closed and the internship isn't over.
    */
-  async function pendingOnboarding(schedule?: unknown, ids?: string[], session?: ClientSession, scope: DataScope | "any" = "real") {
+  async function pendingOnboarding(who: Audience = {}, ids?: string[], session?: ClientSession, scope: DataScope | "any" = "real") {
     const opts = session ? { session } : {};
     const accepted = await offers.find({ status: "Accepted", ...(ids ? { applicationId: { $in: ids } } : {}) }, { ...opts, projection: { applicationId: 1, startOn: 1, onboardingReminderAt: 1, route: 1 } }).limit(20_000).toArray();
     const appIds = accepted.map(row => String(row.applicationId));
     const [apps, forms, internRows, delivery] = await Promise.all([
-      applications.find({ _id: { $in: appIds } }, { ...opts, projection: { name: 1, email: 1, schedule: 1, status: 1, test: 1 } }).toArray(),
+      applications.find({ _id: { $in: appIds } }, { ...opts, projection: { name: 1, email: 1, schedule: 1, status: 1, test: 1, batch: 1 } }).toArray(),
       onboarding.find({ applicationId: { $in: appIds } }, { ...opts, projection: { applicationId: 1, status: 1 } }).toArray(),
-      interns.find({ applicationId: { $in: appIds } }, { ...opts, projection: { applicationId: 1, status: 1 } }).toArray(),
+      interns.find({ applicationId: { $in: appIds } }, { ...opts, projection: { applicationId: 1, status: 1, batch: 1 } }).toArray(),
       latestDeliveries("onboarding-reminder", ONBOARDING_REMINDER_LABEL, appIds, session),
     ]);
     const cutoff = Date.now() - ONBOARDING_REMINDER_GAP_MS;
     const appBy = new Map(apps.map(row => [String(row._id), row])), formBy = new Map(forms.map(row => [String(row.applicationId), row])), internBy = new Map(internRows.map(row => [String(row.applicationId), row]));
-    const wanted = schedule === "full_time" || schedule === "part_time" ? schedule : null;
+    const wanted = scheduleParam(who.schedule), batch = batchParam(who.batch);
     return accepted.flatMap(offer => {
       const applicationId = String(offer.applicationId), app = appBy.get(applicationId), form = formBy.get(applicationId), intern = internBy.get(applicationId);
       if (!app || !app.email || ["Withdrawn", "Declined", "Rejected"].includes(String(app.status))) return [];
@@ -194,6 +198,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
       if (intern && intern.status !== "Active") return [];
       if (form && ["Submitted", "Approved"].includes(String(form.status))) return [];
       if (wanted && app.schedule !== wanted) return [];
+      if (!inBatch(batch, app, intern)) return [];
       const lastReminderAt = typeof offer.onboardingReminderAt === "string" ? offer.onboardingReminderAt : null;
       const lastDelivery = delivery.get(applicationId) ?? null;
       // A reminder that failed can be sent again straight away; otherwise once a day.
@@ -222,7 +227,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
    * Offers nobody answered (Open, or past the deadline), each with the deadline `days` more days would give
    * and why that can't be done, if it can't. Accepted, declined and withdrawn offers aren't included.
    */
-  async function extendableOffers(days: number, schedule?: unknown, ids?: string[], session?: ClientSession, scope: DataScope | "any" = "real") {
+  async function extendableOffers(days: number, who: Audience = {}, ids?: string[], session?: ClientSession, scope: DataScope | "any" = "real") {
     const opts = session ? { session } : {};
     const now = new Date().toISOString();
     const [open, config] = await Promise.all([
@@ -232,17 +237,19 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
     const leadDays = normalizeLeadDays(config?.onboardingLeadDays);
     const appIds = open.map(row => String(row.applicationId));
     const [apps, delivery] = await Promise.all([
-      applications.find({ _id: { $in: appIds } }, { ...opts, projection: { name: 1, email: 1, schedule: 1, status: 1, test: 1 } }).toArray(),
+      applications.find({ _id: { $in: appIds } }, { ...opts, projection: { name: 1, email: 1, schedule: 1, status: 1, test: 1, batch: 1 } }).toArray(),
       latestDeliveries("offer-extended", OFFER_EXTENDED_LABEL, appIds, session),
     ]);
     const appBy = new Map(apps.map(row => [String(row._id), row]));
-    const wanted = schedule === "full_time" || schedule === "part_time" ? schedule : null;
+    const wanted = scheduleParam(who.schedule), batch = batchParam(who.batch);
     const cutoff = Date.parse(now) - OFFER_EXTENSION_GAP_MS;
     return open.flatMap(offer => {
       const applicationId = String(offer.applicationId), app = appBy.get(applicationId);
       if (!app || !app.email || ["Withdrawn", "Declined", "Rejected", "Joined"].includes(String(app.status))) return [];
       if (!rowInScope(app, scope)) return [];
       if (wanted && app.schedule !== wanted) return [];
+      // An unanswered offer means they haven't joined, so their batch is the one they applied in.
+      if (!inBatch(batch, app)) return [];
       const expiresOn = typeof offer.expiresOn === "string" ? offer.expiresOn : null;
       const newExpiresOn = extendedDeadline(expiresOn, days, now);
       const lastExtendedAt = typeof offer.lastExtendedAt === "string" ? offer.lastExtendedAt : null;
@@ -258,22 +265,24 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
    * Offers whose deadline passed with no answer, however long ago, and whether each candidate has
    * been told (the automatic "Offer expired" email or an earlier click). A failed email can be resent.
    */
-  async function expiredOffers(schedule?: unknown, ids?: string[], session?: ClientSession, scope: DataScope | "any" = "real") {
+  async function expiredOffers(who: Audience = {}, ids?: string[], session?: ClientSession, scope: DataScope | "any" = "real") {
     const opts = session ? { session } : {};
     const now = new Date().toISOString();
     const rows = await offers.find({ status: "Sent", expiresOn: { $type: "string", $lte: now }, ...(ids ? { applicationId: { $in: ids } } : {}) }, { ...opts, projection: { applicationId: 1, expiresOn: 1, startOn: 1, expiredNoticeFor: 1, expiredNoticeAt: 1, route: 1 } }).limit(20_000).toArray();
     const appIds = rows.map(row => String(row.applicationId));
     const [apps, delivery] = await Promise.all([
-      applications.find({ _id: { $in: appIds } }, { ...opts, projection: { name: 1, email: 1, schedule: 1, status: 1, test: 1 } }).toArray(),
+      applications.find({ _id: { $in: appIds } }, { ...opts, projection: { name: 1, email: 1, schedule: 1, status: 1, test: 1, batch: 1 } }).toArray(),
       latestDeliveries("offer-expired", OFFER_EXPIRED_LABEL, appIds, session),
     ]);
     const appBy = new Map(apps.map(row => [String(row._id), row]));
-    const wanted = schedule === "full_time" || schedule === "part_time" ? schedule : null;
+    const wanted = scheduleParam(who.schedule), batch = batchParam(who.batch);
     return rows.flatMap(offer => {
       const applicationId = String(offer.applicationId), app = appBy.get(applicationId);
       if (!app || !app.email || ["Withdrawn", "Declined", "Rejected", "Joined"].includes(String(app.status))) return [];
       if (!rowInScope(app, scope)) return [];
       if (wanted && app.schedule !== wanted) return [];
+      // Not joined, so the batch they applied in.
+      if (!inBatch(batch, app)) return [];
       const latest = delivery.get(applicationId) ?? null;
       const told = offer.expiredNoticeFor === offer.expiresOn;
       const blocked = latest?.status === "queued" || latest?.status === "retrying" ? "The email is already on its way." : null;
@@ -287,7 +296,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
    * offer (and directly-joined interns whose documents aren't signed off), with their details,
    * documents and whether one click can approve them.
    */
-  async function onboardingQueue(schedule?: unknown, ids?: string[], scope: DataScope | "any" = "real") {
+  async function onboardingQueue(who: Audience = {}, ids?: string[], scope: DataScope | "any" = "real") {
     const [forms, config] = await Promise.all([
       onboarding.find({ status: { $in: ["Submitted", "Draft"] }, ...(ids ? { applicationId: { $in: ids } } : {}) }).limit(20_000).toArray(),
       settings.findOne({ _id: "program" }, { projection: { onboardingDocuments: 1 } }),
@@ -295,12 +304,12 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
     const checklist = (config?.onboardingDocuments || []) as ChecklistItem[];
     const appIds = forms.map(row => String(row.applicationId));
     const [apps, acceptedOffers, internRows] = await Promise.all([
-      applications.find({ _id: { $in: appIds } }, { projection: { name: 1, email: 1, schedule: 1, status: 1, program: 1, college: 1, test: 1 } }).toArray(),
+      applications.find({ _id: { $in: appIds } }, { projection: { name: 1, email: 1, schedule: 1, status: 1, program: 1, college: 1, test: 1, batch: 1 } }).toArray(),
       offers.find({ applicationId: { $in: appIds }, status: "Accepted" }, { projection: { applicationId: 1, startOn: 1, endOn: 1, route: 1 } }).toArray(),
-      interns.find({ applicationId: { $in: appIds } }, { projection: { applicationId: 1, status: 1 } }).toArray(),
+      interns.find({ applicationId: { $in: appIds } }, { projection: { applicationId: 1, status: 1, batch: 1 } }).toArray(),
     ]);
     const appBy = new Map(apps.map(row => [String(row._id), row])), offerBy = new Map(acceptedOffers.map(row => [String(row.applicationId), row])), internBy = new Map(internRows.map(row => [String(row.applicationId), row]));
-    const wanted = schedule === "full_time" || schedule === "part_time" ? schedule : null;
+    const wanted = scheduleParam(who.schedule), batch = batchParam(who.batch);
     const today = day();
     const items = forms.flatMap(form => {
       const applicationId = String(form.applicationId), app = appBy.get(applicationId), offer = offerBy.get(applicationId), intern = internBy.get(applicationId);
@@ -310,6 +319,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
       const joinedPending = app.status === "Joined" && intern?.status === "Active";
       if (!(app.status === "Selected" && form.status === "Submitted") && !joinedPending) return [];
       if (wanted && app.schedule !== wanted) return [];
+      if (!inBatch(batch, app, intern)) return [];
       const documents = (form.documents || {}) as Record<string, any>;
       const missing = checklist.filter(item => item.required && !documents[item.id]).map(item => item.label);
       const pendingDocs = checklist.filter(item => documents[item.id] && documents[item.id].status !== "Approved").map(item => item.id);
@@ -384,7 +394,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
     if (method === "offer.list") return listOffers(collection, p, isAdmin(actor), await tests.idFilter(dataScope(p, actor)));
     if (method === "onboarding.reviewQueue") {
       if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Admin access is required to review onboarding.");
-      const items = await onboardingQueue(p.schedule, undefined, dataScope(p, actor));
+      const items = await onboardingQueue(p, undefined, dataScope(p, actor));
       return { count: items.length, ready: items.filter(item => item.ready).length, checklist: items.checklist, items };
     }
     if (method === "onboarding.approveMany") {
@@ -393,7 +403,8 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
       if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Admin access is required to approve onboarding.");
       const chosen = Array.isArray(p.applicationIds) ? [...new Set(p.applicationIds.filter((id: unknown) => typeof id === "string" && id).map(String))] as string[] : [];
       if (!chosen.length || chosen.length > MAX_ONBOARDING_APPROVALS || key.length > 100) throw new DomainError("INVALID_REQUEST", `Choose up to ${MAX_ONBOARDING_APPROVALS} interns to approve.`);
-      const queue = new Map((await onboardingQueue(undefined, chosen, dataScope(p, actor))).map(item => [item.applicationId, item]));
+      // Chosen by ID in any schedule (as before), but never outside the page's batch.
+      const queue = new Map((await onboardingQueue({ batch: p.batch }, chosen, dataScope(p, actor))).map(item => [item.applicationId, item]));
       const approved: string[] = [], skipped: { applicationId: string; reason: string }[] = [];
       for (const [index, applicationId] of chosen.entries()) {
         const item = queue.get(applicationId);
@@ -412,17 +423,17 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
     }
     if (method === "onboarding.pending") {
       if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Admin access is required to see pending onboarding.");
-      const items = await pendingOnboarding(p.schedule, undefined, undefined, dataScope(p, actor));
+      const items = await pendingOnboarding(p, undefined, undefined, dataScope(p, actor));
       return { count: items.length, items };
     }
     if (method === "offer.expiredNotices") {
       if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Admin access is required to notify expired offers.");
-      const items = await expiredOffers(p.schedule, undefined, undefined, dataScope(p, actor));
+      const items = await expiredOffers(p, undefined, undefined, dataScope(p, actor));
       return { count: items.length, pending: items.filter(item => !item.notified && !item.blocked).length, items };
     }
     if (method === "offer.extendable") {
       if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Admin access is required to extend offers.");
-      const items = await extendableOffers(extensionDays(p.days), p.schedule, undefined, undefined, dataScope(p, actor));
+      const items = await extendableOffers(extensionDays(p.days), p, undefined, undefined, dataScope(p, actor));
       return { count: items.length, items };
     }
     if (["offer.preview", "offer.versions"].includes(method)) return schedules.execute(method, p, actor);
@@ -458,7 +469,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         const chosen = all && Array.isArray(p.applicationIds) ? [...new Set(p.applicationIds.filter((id: unknown) => typeof id === "string" && id).map(String))] as string[] : null;
         if (chosen && (!chosen.length || chosen.length > MAX_ONBOARDING_REMINDERS)) throw new DomainError("INVALID_REQUEST", "Choose who to remind.");
         // Everyone (or a chosen group) in the current mode; one person picked by ID in either mode.
-        const pending = await pendingOnboarding(all ? p.schedule : undefined, all ? chosen ?? undefined : [applicationId], session, all ? dataScope(p, actor) : "any");
+        const pending = await pendingOnboarding(all ? p : {}, all ? chosen ?? undefined : [applicationId], session, all ? dataScope(p, actor) : "any");
         if (!all && !pending.length) return { queued: 0, skipped: 0, reason: "This intern has no onboarding left to submit." };
         const due = pending.filter(item => !item.remindedRecently).slice(0, MAX_ONBOARDING_REMINDERS);
         for (const item of due) {
@@ -474,7 +485,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Admin access is required to notify expired offers.");
         const chosen = Array.isArray(p.applicationIds) ? [...new Set(p.applicationIds.filter((id: unknown) => typeof id === "string" && id).map(String))] as string[] : [];
         if (!chosen.length || chosen.length > MAX_EXPIRY_NOTICES) throw new DomainError("INVALID_REQUEST", "Choose who to notify.");
-        const items = await expiredOffers(p.schedule, chosen, session, dataScope(p, actor));
+        const items = await expiredOffers(p, chosen, session, dataScope(p, actor));
         const found = new Set(items.map(item => item.applicationId));
         const skipped: { applicationId: string; reason: string }[] = chosen.filter(id => !found.has(id)).map(applicationId => ({ applicationId, reason: "This offer isn't expired, or was answered or extended." }));
         const notified: string[] = [];
@@ -495,7 +506,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         const days = extensionDays(p.days);
         const chosen = Array.isArray(p.applicationIds) ? [...new Set(p.applicationIds.filter((id: unknown) => typeof id === "string" && id).map(String))] as string[] : [];
         if (!chosen.length || chosen.length > MAX_OFFER_EXTENSIONS) throw new DomainError("INVALID_REQUEST", "Choose whose offers to extend.");
-        const items = await extendableOffers(days, p.schedule, chosen, session, dataScope(p, actor));
+        const items = await extendableOffers(days, p, chosen, session, dataScope(p, actor));
         const found = new Set(items.map(item => item.applicationId));
         const skipped: { applicationId: string; reason: string }[] = chosen.filter(id => !found.has(id)).map(applicationId => ({ applicationId, reason: "This offer was already answered or withdrawn." }));
         const extended: string[] = [];
@@ -1153,6 +1164,16 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
       const { planHidden, ...visible } = plain(row) as any;
       return { ...visible, links: internLinks(visible.links, actor.applicationId!), hasPlan: Boolean(visible.hasPlan) && planHidden !== true, memberCount: (row.team || []).length, team: [actor.applicationId] };
     });
+    // Staff: every per-person row says which batch and schedule it belongs to, so the Overview can
+    // narrow itself to the top-bar batch and Full-time / Part-time (Batch → schedule → role).
+    if (!intern) {
+      const ids = [...new Set([i, o, on, t, s, c, iv].flatMap(rows => rows.map((row: any) => String(row.applicationId || ""))).filter(Boolean))];
+      const apps = ids.length ? await applications.find({ _id: { $in: ids } }, { projection: { batch: 1, schedule: 1 } }).toArray() : [];
+      const appBy = new Map(apps.map(row => [String(row._id), row]));
+      const internBy = new Map(i.map((row: any) => [String(row.applicationId), row]));
+      const stamp = (row: any) => { const app = appBy.get(String(row.applicationId)); row.batch = batchOf(app, internBy.get(String(row.applicationId))) || row.batch || ""; if (app?.schedule && !row.schedule) row.schedule = app.schedule; };
+      for (const rows of [i, o, on, t, s, c, iv]) for (const row of rows as any[]) stamp(row);
+    }
     const projectIdsByApplication = new Map<string, string[]>();
     for (const project of projectRows) for (const applicationId of new Set<string>(project.team || [])) {
       const ids = projectIdsByApplication.get(applicationId) || []; ids.push(project.id); projectIdsByApplication.set(applicationId, ids);
