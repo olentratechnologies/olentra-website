@@ -6,6 +6,8 @@ import TaskDescription from "../TaskDescription";
 import { MyTeamCard } from "./MyTeam";
 
 import { useState } from "react";
+import { KitProvider, Segmented, useUrlParam } from "../dashboard/kit";
+import { TASK_FILTERS, daysUntil, dueLabel, filterTasks } from "@/lib/intern/portal-home-model.mjs";
 import { repositoryAccess } from "@/lib/intern/repository-access.mjs";
 import Link from "next/link";
 import {
@@ -273,6 +275,7 @@ export function PortalProjectDetail({ projectId }) {
   const { ready, my, data, commands, notify } = useInternship();
   const handbook = useHandbookStatus();
   const [submitting, setSubmitting] = useState(null);
+  const [taskTab, setTaskTab] = useUrlParam("tasks", "all", 12);
   const action = useAction();
   if (!ready) return <Loading />;
   const project = (my.projects || []).find((item) => item.id === projectId);
@@ -281,6 +284,7 @@ export function PortalProjectDetail({ projectId }) {
   const canEdit =
     my.application?.status === "Joined" && my.intern?.status === "Active" && !handbook.locked;
   const approved = tasks.filter((task) => task.status === "Approved").length;
+  const shown = filterTasks(tasks, taskTab);
   async function start(task, trigger) {
     await action.run(
       () => commands.startTask(task.id),
@@ -374,9 +378,18 @@ export function PortalProjectDetail({ projectId }) {
                 <h2>My tasks</h2>
                 <span className={styles.muted}>{tasks.length} assigned</span>
               </div>
-              {tasks.length ? (
+              {tasks.length > 0 && (
+                <div className={styles.taskTabs}>
+                  <KitProvider>
+                    <Segmented label="Show tasks" value={shown.filter} onChange={setTaskTab} items={TASK_FILTERS.map((item) => ({ value: item.value, label: item.label, count: shown.counts[item.value] }))} />
+                  </KitProvider>
+                </div>
+              )}
+              {tasks.length && !shown.items.length ? (
+                <EmptyState icon={Check} title="Nothing here" description="No tasks match this tab. Choose All to see every task." />
+              ) : tasks.length ? (
                 <div className={styles.taskList}>
-                  {tasks.map((task) => {
+                  {shown.items.map((task) => {
                     const latest = (my.submissions || [])
                       .filter((submission) => submission.taskId === task.id)
                       .sort((a, b) => Number(b.version) - Number(a.version))[0];
@@ -410,7 +423,7 @@ export function PortalProjectDetail({ projectId }) {
                         {latest?.feedback && (
                           <Notice
                             tone={
-                              latest.status === "Approved" ? "green" : "blue"
+                              latest.status === "Approved" ? "green" : latest.status === "Changes requested" ? "orange" : "blue"
                             }
                           >
                             <div>
@@ -422,10 +435,10 @@ export function PortalProjectDetail({ projectId }) {
                           </Notice>
                         )}
                         <div className={styles.taskFooter}>
-                          <span>
-                            {task.dueOn
-                              ? `Due ${formatDate(task.dueOn)}`
-                              : "No deadline set"}
+                          <span className={styles.taskDue} data-late={task.status !== "Approved" && task.status !== "Under review" && daysUntil(task.dueOn) < 0 ? "true" : undefined}>
+                            {!task.dueOn ? "No deadline set"
+                              : ["Approved", "Under review"].includes(task.status) ? `Due ${formatDate(task.dueOn)}`
+                                : `${dueLabel(task.dueOn)} · ${formatDate(task.dueOn)}`}
                           </span>
                           <div className={styles.actions}>
                             {latest && (

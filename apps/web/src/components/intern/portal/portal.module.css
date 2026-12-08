@@ -3675,3 +3675,91 @@
   font-style: normal;
   color: var(--ad-subtle, #6c84aa);
 }
+
+/* ---- Workspace redesign: the portal's shared pieces match the staff dashboard's kit ----
+   Cards, headings, buttons, status pills, notices, fields and tables use the same --ad-* colours and
+   --ws-* sizes as the kit, so every portal page reads as one product in light and dark. */
+.portal { font-family: var(--ws-font-sans); }
+.portal h2 { font-size: var(--ws-text-lg); font-weight: var(--ws-weight-bold); letter-spacing: var(--ws-tracking-tight); }
+.portal h3 { font-size: var(--ws-text-md); font-weight: var(--ws-weight-semibold); }
+.content { display: grid; gap: var(--ws-space-5); align-content: start; }
+.content > * { min-width: 0; margin-top: 0; margin-bottom: 0; }
+
+.heading { align-items: flex-end; flex-wrap: wrap; gap: var(--ws-space-4); margin: 0; }
+.heading h1 { color: var(--ad-text); font-size: clamp(1.6rem, 1.2rem + 1.4vw, var(--ws-text-4xl)); font-weight: var(--ws-weight-bold); letter-spacing: var(--ws-tracking-display); line-height: var(--ws-leading-tight); }
+.heading p { max-width: 72ch; margin-top: var(--ws-space-2); color: var(--ad-muted); font-size: var(--ws-text-base); line-height: var(--ws-leading-normal); }
+.actions { gap: var(--ws-space-2); }
+
+.panel { padding: var(--ws-space-5); color: var(--ad-text); border: 1px solid var(--ad-border); border-radius: var(--ws-radius-xl); background: var(--ad-card, var(--ad-panel)); box-shadow: var(--ws-elevation-1); backdrop-filter: none; }
+.panel h2 { font-size: var(--ws-text-lg); font-weight: var(--ws-weight-bold); letter-spacing: var(--ws-tracking-tight); }
+.panelHeader { gap: var(--ws-space-3); margin-bottom: var(--ws-space-4); }
+.panelDescription { margin: calc(var(--ws-space-2) * -1) 0 var(--ws-space-4) !important; color: var(--ad-muted); font-size: var(--ws-text-sm); line-height: var(--ws-leading-normal); }
+.sectionGap { margin-top: 0; }
+
+/* Buttons: the kit's pill buttons. */
+.button { min-height: var(--ws-target); padding: 0 var(--ws-space-4); border: 1px solid var(--ad-primary-border); border-radius: var(--ws-radius-pill); background: var(--ad-primary-gradient); color: var(--ad-primary-text); box-shadow: var(--ad-accent-glow, none); font: var(--ws-weight-semibold) var(--ws-text-sm) / 1 var(--ws-font-sans); transition: filter var(--ws-duration-fast), background var(--ws-duration-fast), border-color var(--ws-duration-fast), color var(--ws-duration-fast); }
+.button:hover:not(:disabled) { filter: brightness(1.06); transform: none; }
+.button:active:not(:disabled) { transform: translateY(1px); }
+.button:focus-visible { outline: none; box-shadow: var(--ws-focus-ring); }
+.button:disabled { opacity: 0.55; cursor: not-allowed; }
+.secondary { color: var(--ad-button-text); border-color: var(--ad-border-strong); background: var(--ad-button-bg); box-shadow: none; }
+.secondary:hover:not(:disabled) { color: var(--ad-link); border-color: var(--ad-blue); background: var(--ad-button-hover, var(--ad-button-bg)); filter: none; }
+.ghost { color: var(--ad-muted); border-color: transparent; background: transparent; box-shadow: none; }
+.ghost:hover:not(:disabled) { color: var(--ad-text); background: var(--ad-panel-alt); filter: none; }
+.danger { color: var(--ad-danger); border-color: var(--ad-danger-border); background: var(--ad-danger-bg); box-shadow: none; }
+.textLink { color: var(--ad-link); font-size: var(--ws-text-sm); font-weight: var(--ws-weight-semibold); }
+.textLink:focus-visible { outline: none; border-radius: 4px; box-shadow: var(--ws-focus-ring); }
+
+/* Status pills: the kit's pills, coloured by meaning, always with their text. */
+.status { --tone: var(--ad-muted); --tone-bg: var(--ad-panel-soft); --tone-border: var(--ad-border); display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 var(--ws-space-2); color: var(--tone); border: 1px solid var(--tone-border); border-radius: var(--ws-radius-pill); background: var(--tone-bg); font-size: var(--ws-text-xs); font-weight: var(--ws-weight-semibold); white-space: nowrap; }
+.status::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.status:is([data-status="selected"], [data-status="joined"], [data-status="active"], [data-status="accepted"], [data-status="approved"], [data-status="issued"], [data-status="completed"], [data-status="present"], [data-status="acknowledged"]) { --tone: var(--ad-success); --tone-bg: var(--ad-success-bg); --tone-border: var(--ad-success-border); }
+.status:is([data-status="under-review"], [data-status="submitted"], [data-status="sent"], [data-status="in-progress"], [data-status="applied"], [data-status="scheduled"]) { --tone: var(--ad-blue); --tone-bg: var(--ad-blue-soft); --tone-border: var(--ad-blue-border); }
+.status:is([data-status="shortlisted"], [data-status="planning"], [data-status="in-review"]) { --tone: var(--ad-purple); --tone-bg: var(--ad-purple-soft); --tone-border: color-mix(in srgb, var(--ad-purple) 35%, transparent); }
+.status:is([data-status="rejected"], [data-status="declined"], [data-status="dropped"], [data-status="absent"], [data-status="missed"], [data-status="withdrawn"]) { --tone: var(--ad-danger); --tone-bg: var(--ad-danger-bg); --tone-border: var(--ad-danger-border); }
+.status:is([data-status="changes-requested"], [data-status="draft"], [data-status="late"], [data-status="partial"], [data-status="paused"], [data-status="pending"], [data-status="expired"]) { --tone: var(--ad-warning); --tone-bg: var(--ad-warning-bg); --tone-border: var(--ad-warning-border); }
+
+/* Notices: a toned callout with a clear heading and a link on the right. */
+.notice { gap: var(--ws-space-3); margin: 0; padding: var(--ws-space-4) var(--ws-space-5); color: var(--ad-text); border: 1px solid var(--ad-blue-border); border-left: 3px solid var(--ad-blue); border-radius: var(--ws-radius-lg); background: var(--ad-blue-soft); }
+.notice[data-tone="green"] { color: var(--ad-text); border-color: var(--ad-success-border); border-left-color: var(--ad-success); background: var(--ad-success-bg); }
+.notice[data-tone="orange"], .notice[data-tone="warning"] { color: var(--ad-text); border-color: var(--ad-warning-border); border-left-color: var(--ad-warning); background: var(--ad-warning-bg); }
+.notice[data-tone="red"], .notice[data-tone="danger"] { color: var(--ad-text); border-color: var(--ad-danger-border); border-left-color: var(--ad-danger); background: var(--ad-danger-bg); }
+.notice strong { font-size: var(--ws-text-sm); font-weight: var(--ws-weight-semibold); }
+.notice p { color: var(--ad-muted); font-size: var(--ws-text-sm); line-height: var(--ws-leading-normal); }
+.notice a, .notice > span { color: var(--ad-link); font-size: var(--ws-text-sm); font-weight: var(--ws-weight-semibold); }
+.notice a:focus-visible { outline: none; border-radius: 4px; box-shadow: var(--ws-focus-ring); }
+
+/* Fields: 40px inputs with the kit's focus ring. */
+.field { gap: 6px; color: var(--ad-text); font: var(--ws-weight-medium) var(--ws-text-sm) / 1.4 var(--ws-font-sans); }
+.field input, .field textarea, .field select { min-height: 40px; padding: 9px var(--ws-space-3); border: 1px solid var(--ad-border); border-radius: var(--ws-radius-sm); background: var(--ad-field, var(--ad-panel)); color: var(--ad-text); font: var(--ws-weight-regular) var(--ws-text-sm) / 1.5 var(--ws-font-sans); transition: border-color var(--ws-duration-fast), box-shadow var(--ws-duration-fast); }
+.field textarea { min-height: 96px; }
+.field input::placeholder, .field textarea::placeholder { color: var(--ad-subtle); }
+.field input:hover, .field textarea:hover, .field select:hover { border-color: var(--ad-border-strong); }
+.field input:focus-visible, .field textarea:focus-visible, .field select:focus-visible { outline: none; border-color: var(--ad-focus, var(--ad-blue)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ad-focus, var(--ad-blue)) 22%, transparent); }
+.field small { color: var(--ad-muted); font-size: var(--ws-text-xs); font-weight: var(--ws-weight-regular); }
+
+/* Tables. */
+.table th { color: var(--ad-subtle); font-size: var(--ws-text-2xs); font-weight: var(--ws-weight-bold); letter-spacing: var(--ws-tracking-caps); text-transform: uppercase; }
+.table td { color: var(--ad-text); font-size: var(--ws-text-sm); }
+
+.emptyState h2 { color: var(--ad-text); font-size: var(--ws-text-lg); }
+.emptyState p { color: var(--ad-muted); font-size: var(--ws-text-sm); line-height: var(--ws-leading-normal); }
+.error { border-radius: var(--ws-radius-md); font-size: var(--ws-text-sm); }
+
+@media (max-width: 760px) { .button { min-height: 40px; } }
+@media (prefers-reduced-motion: reduce) { .button, .field input, .field textarea, .field select { transition: none; } }
+
+/* Project task tabs and due dates. */
+.taskTabs { display: flex; flex-wrap: wrap; margin: 0 0 var(--ws-space-4); }
+.taskDue { color: var(--ad-muted); font-size: var(--ws-text-sm); font-variant-numeric: tabular-nums; }
+.taskDue[data-late="true"] { color: var(--ad-danger); font-weight: var(--ws-weight-semibold); }
+
+/* Onboarding: the internship agreement, readable in light and dark. */
+.agreement { display: grid; gap: var(--ws-space-3); margin: var(--ws-space-5) 0; padding: var(--ws-space-4); border: 1px solid var(--ad-border); border-radius: var(--ws-radius-md); background: var(--ad-panel-soft); }
+.agreementTitle { margin: 0; color: var(--ad-text); font-size: var(--ws-text-md); font-weight: var(--ws-weight-semibold); }
+.agreementTerms { display: grid; gap: var(--ws-space-2); max-height: 160px; overflow-y: auto; padding-right: var(--ws-space-2); color: var(--ad-muted); font-size: var(--ws-text-sm); line-height: var(--ws-leading-normal); border-radius: var(--ws-radius-xs); }
+.agreementTerms p { margin: 0; }
+.agreementTerms strong { color: var(--ad-text); }
+.agreementTerms:focus-visible { outline: none; box-shadow: var(--ws-focus-ring); }
+.agreementCheck { margin-top: 0; color: var(--ad-text); font-size: var(--ws-text-sm); font-weight: var(--ws-weight-medium); line-height: var(--ws-leading-normal); }
+.agreementCheck input { width: 18px; height: 18px; margin-top: 1px; }

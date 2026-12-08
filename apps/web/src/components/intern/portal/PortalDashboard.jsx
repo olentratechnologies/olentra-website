@@ -2,410 +2,271 @@
 
 import Link from "next/link";
 import {
-  ArrowRight,
-  Award,
-  BookOpenCheck,
-  BriefcaseBusiness,
-  CalendarDays,
-  Check,
-  ClipboardCheck,
-  Clock3,
-  Github,
-  Sparkles,
+  ArrowRight, ArrowUpRight, Bell, BriefcaseBusiness, CalendarClock, CalendarDays, CheckCircle2,
+  CircleAlert, ClipboardCheck, ClipboardList, Clock3, ListTodo, Medal, Sparkles, Video,
 } from "lucide-react";
 import { portalRepositoryAccess } from "@/lib/intern/repository-access.mjs";
 import { useInternship } from "@/components/intern/InternshipProvider";
 import { useInternQuery } from "@/components/intern/useInternQuery";
 import { ALL_BADGES, earnedBadges } from "@/lib/intern/badges.mjs";
-import { PlanetArtwork } from "../dashboard/DashboardVisuals";
-import {
-  EmptyState,
-  Heading,
-  Loading,
-  Notice,
-  Panel,
-  Progress,
-  Status,
-  formatDate,
-} from "./PortalUI";
-import styles from "./portal.module.css";
-import { displayDate } from "@/lib/intern/schedule.mjs";
 import { portalJourney } from "@/lib/intern/portal-journey.mjs";
+import { displayDate } from "@/lib/intern/schedule.mjs";
+import { dueLabel, greeting, homeKpis, internshipProgress, nextSteps, taskSummary, daysUntil } from "@/lib/intern/portal-home-model.mjs";
+import { PlanetArtwork } from "../dashboard/DashboardVisuals";
+import { EmptyState, KitProvider, KpiTile, Meter, Pill, RelativeTime, StatusPill, Stepper, Widget, cx, formatPercent, formatToday, kitStyles } from "../dashboard/kit";
+import { Loading, Notice, formatDate } from "./PortalUI";
 import LearningResources from "./LearningResources";
 import { MyTeamCard } from "./MyTeam";
 import WeeklyCheckin from "./WeeklyCheckin";
 import { DailyUpdate, useWorkStandards } from "./WorkStandards";
 import { SlackPortalCard } from "./SlackConnection";
-import badgeStyles from "./badges.module.css";
-import handbookStyles from "./handbook.module.css";
-import { HANDBOOK_HREF, useHandbookStatus } from "./HandbookStatus";
+import { useHandbookStatus } from "./HandbookStatus";
 import { TodayMeetingCard } from "./PortalAttendance";
+import badgeStyles from "./badges.module.css";
+import styles from "./home.module.css";
 
-function BadgesRow({ my }) {
+const TASK_TONE = { "Changes requested": "danger", "In progress": "blue", Todo: "neutral" };
+const STEP_ICON = { danger: CircleAlert, warning: Clock3, blue: ListTodo, green: CheckCircle2 };
+
+/** The candidate's home: where they are, what to do next, and their work at a glance. */
+export default function PortalDashboard() {
+  const { ready, account, my, data } = useInternship();
+  const standards = useWorkStandards();
+  const handbook = useHandbookStatus();
+  const joined = my.application?.status === "Joined";
+  const active = joined && my.intern?.status === "Active";
+  const completed = my.intern?.status === "Completed";
+  const canViewWork = active || (joined && completed);
+  const assessmentPeek = useInternQuery("assessment.mine", { peek: true }, { enabled: account?.role === "intern" });
+  const worklog = useInternQuery("worklog.mine", {}, { enabled: active && Boolean(standards.policy) });
+  const checkins = useInternQuery("checkin.list", { applicationId: my.application?.id }, { enabled: active && Boolean(my.application?.id) });
+  const attendance = useInternQuery("attendance.mine", {}, { enabled: canViewWork });
+  if (!ready) return <Loading />;
+
+  const now = Date.now();
+  const firstName = account?.name?.split(/\s+/)[0] || "there";
+  const journey = portalJourney(my, now);
+  const progress = internshipProgress(my, now);
+  const tasks = taskSummary(my.tasks, now);
+  const repository = portalRepositoryAccess(my.projects, my.application?.githubAccount, Boolean(data?.githubIntegration?.enabled));
+  const steps = nextSteps({ my, journey, handbook, assessment: assessmentPeek.data?.assessment, worklog: worklog.data, checkin: checkins.data, repository, standards }, now);
+  const kpis = homeKpis({ my, attendancePercent: attendance.data?.summary?.percent ?? null }, now);
+  const stepIndex = journey.steps.findIndex((step) => !step.done);
+  const current = stepIndex === -1 ? journey.steps.length - 1 : stepIndex;
+  const primary = steps[0] || (canViewWork ? { href: "/intern/portal/projects", cta: "Open my projects" } : { href: "/intern/portal/application", cta: "View my application" });
+  const interview = my.interview?.status === "Scheduled" && Date.parse(my.interview.scheduledAt) > now ? my.interview : null;
+  const unread = (my.notifications || []).filter((item) => item.unread !== false && !item.read && !item.readOn);
+
+  return (
+    <KitProvider>
+      <div className={styles.home}>
+        <section className={styles.hero} aria-labelledby="home-title">
+          <div className={styles.heroText}>
+            <p className={styles.eyebrow}><CalendarDays size={14} aria-hidden="true" /> {formatToday(now)}</p>
+            <h1 id="home-title">{greeting(now)}, {firstName}</h1>
+            <p className={styles.heroLead}>
+              {my.application?.program || "Olentra Internship Program"}
+              {my.intern?.mentorName ? <> · Mentor <strong>{my.intern.mentorName}</strong></> : null}
+            </p>
+            <div className={styles.heroMeta}>
+              {my.application && <StatusPill status={completed ? "Completed" : active ? "Active" : my.application.status} />}
+              {progress && progress.phase === "running" && <Pill tone="blue" dot={false}>Day {progress.elapsedDays} of {progress.totalDays}</Pill>}
+              {progress && progress.phase === "upcoming" && <Pill tone="purple" dot={false}>Starts {displayDate(progress.startOn)}</Pill>}
+            </div>
+            {primary.href && (
+              primary.external
+                ? <a className={styles.heroCta} href={primary.href} target="_blank" rel="noopener noreferrer">{primary.cta} <ArrowUpRight size={16} aria-hidden="true" /></a>
+                : <Link className={styles.heroCta} href={primary.href}>{primary.cta} <ArrowRight size={16} aria-hidden="true" /></Link>
+            )}
+          </div>
+          <div className={styles.heroJourney}>
+            <h2 className={styles.srOnly}>Your journey</h2>
+            <Stepper label="Your internship journey" current={completed ? journey.steps.length : current} steps={journey.steps.map((step, index) => ({ id: String(index), label: step.label }))} />
+            <p className={styles.stepNow} aria-hidden="true">{completed ? "Internship complete" : `Step ${current + 1} of ${journey.steps.length} · ${journey.steps[current]?.label}`}</p>
+            {progress && (
+              <div className={styles.progress}>
+                <div className={styles.progressHead}>
+                  <span>{progress.phase === "upcoming" ? `Starts in ${progress.daysUntilStart} day${progress.daysUntilStart === 1 ? "" : "s"}` : progress.phase === "ended" ? "Internship complete" : `${progress.remainingDays} day${progress.remainingDays === 1 ? "" : "s"} left`}</span>
+                  <span>{displayDate(progress.startOn)} – {displayDate(progress.endOn)}</span>
+                </div>
+                <Meter value={progress.percent} tone={progress.phase === "ended" ? "green" : "blue"} label={`Internship ${progress.percent}% through`} />
+              </div>
+            )}
+          </div>
+          <PlanetArtwork className={styles.heroArt} />
+        </section>
+
+        {my.offer?.pendingRevision && (
+          <Notice><div><strong>Internship schedule revision {Date.parse(my.offer.pendingRevision.expiresOn) <= now ? "deadline passed" : "awaiting your decision"}</strong><p>Your currently accepted dates remain effective. Review the proposed correction and its reason in My application.</p></div><Link href="/intern/portal/application#schedule-revision">Review schedule revision <ArrowRight size={14} /></Link></Notice>
+        )}
+
+        <TodayMeetingCard />
+
+        <div className={styles.kpis}>
+          {kpis.map((kpi, index) => (
+            <Kpi key={kpi.id} kpi={kpi} stagger={index} />
+          ))}
+        </div>
+
+        <div className={styles.grid}>
+          <div className={styles.mainCol}>
+            <Widget id="next-steps" title="Next steps" icon={Sparkles} tone="purple" stagger={1}
+              actions={steps.length > 0 && <span className={styles.count}>{steps.length}</span>}
+              status={steps.length ? "ready" : "empty"}
+              empty={<EmptyState icon={CheckCircle2} tone="green" title="You’re all caught up">{canViewWork ? "New tasks and feedback will show up here." : "We’ll let you know as soon as there’s something to do."}</EmptyState>}>
+              <ol className={styles.steps}>
+                {steps.map((step) => {
+                  const Icon = STEP_ICON[step.tone] || ListTodo;
+                  const inner = (
+                    <>
+                      <span className={cx(kitStyles.toned, styles.stepIcon)} data-tone={step.tone}><Icon size={16} aria-hidden="true" /></span>
+                      <span className={styles.stepText}><strong>{step.title}</strong><small>{step.detail}</small></span>
+                      <span className={styles.stepCta}>{step.cta}{step.external ? <ArrowUpRight size={14} aria-hidden="true" /> : <ArrowRight size={14} aria-hidden="true" />}</span>
+                    </>
+                  );
+                  return (
+                    <li key={step.id} data-tone={step.tone}>
+                      {step.external ? <a className={styles.stepLink} href={step.href} target="_blank" rel="noopener noreferrer">{inner}</a> : <Link className={styles.stepLink} href={step.href}>{inner}</Link>}
+                    </li>
+                  );
+                })}
+              </ol>
+            </Widget>
+
+            {active && (
+              <Widget id="up-next" title="Up next" icon={ClipboardList} stagger={2}
+                actions={<Link className={kitStyles.linkButton} href="/intern/portal/projects">All tasks</Link>}
+                status={tasks.upNext.length ? "ready" : "empty"}
+                empty={<EmptyState icon={CheckCircle2} tone="green" title="No open tasks">{tasks.underReview ? `${tasks.underReview} submission${tasks.underReview === 1 ? " is" : "s are"} with your mentor.` : "Your mentor will add the next ones."}</EmptyState>}>
+                <ul className={styles.tasks}>
+                  {tasks.upNext.slice(0, 5).map((task) => {
+                    const project = (my.projects || []).find((item) => item.id === task.projectId);
+                    const days = daysUntil(task.dueOn, now);
+                    return (
+                      <li key={task.id}>
+                        <Link href={`/intern/portal/projects/${encodeURIComponent(task.projectId)}`} className={styles.taskRow}>
+                          <span className={styles.taskMain}>
+                            <strong>{task.title}</strong>
+                            <small>{project?.name || "Project"}{task.required === false ? " · Optional" : ""}</small>
+                          </span>
+                          <Pill tone={TASK_TONE[task.status] || "neutral"}>{task.status === "Todo" ? "To do" : task.status}</Pill>
+                          <span className={styles.due} data-late={days != null && days < 0 ? "true" : undefined}>{dueLabel(task.dueOn, now) || "No due date"}</span>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </Widget>
+            )}
+
+            {canViewWork && (my.projects || []).length > 0 && (
+              <Widget id="my-projects" title="My projects" icon={BriefcaseBusiness} tone="purple" stagger={3}
+                actions={<Link className={kitStyles.linkButton} href="/intern/portal/projects">View all</Link>}>
+                <div className={styles.projects}>
+                  {my.projects.slice(0, 4).map((project) => {
+                    const mine = (my.tasks || []).filter((task) => task.projectId === project.id);
+                    const done = mine.filter((task) => task.status === "Approved").length;
+                    const percent = mine.length ? Math.round((done / mine.length) * 100) : 0;
+                    return (
+                      <Link key={project.id} href={`/intern/portal/projects/${encodeURIComponent(project.id)}`} className={styles.project}>
+                        <span className={styles.projectTop}><strong>{project.name}</strong><StatusPill status={project.status} /></span>
+                        <small>{mine.length} task{mine.length === 1 ? "" : "s"} · {project.dueOn ? `due ${formatDate(project.dueOn)}` : "no due date"}</small>
+                        <Meter value={percent} tone={percent === 100 ? "green" : "purple"} label={`${project.name}: ${percent}% of your tasks approved`} />
+                        <small className={styles.projectFoot}>{percent}% of your tasks approved</small>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </Widget>
+            )}
+
+            {active && standards.policy && <div id="daily-update" className={styles.anchor}><DailyUpdate standards={standards} /></div>}
+            {active && my.application?.id && <div id="weekly-checkin" className={styles.anchor}><WeeklyCheckin applicationId={my.application.id} /></div>}
+            <LearningResources resources={my.resources} />
+            {(canViewWork || (my.certificates || []).length > 0) && <Badges my={my} />}
+          </div>
+
+          <aside className={styles.sideCol} aria-label="At a glance">
+            {interview && (
+              <Widget id="interview" title="Your interview" icon={Video} tone="blue">
+                <p className={styles.bigDate}>{new Date(interview.scheduledAt).toLocaleString(undefined, { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })} IST</p>
+                <p className={styles.muted}>In <RelativeTime value={interview.scheduledAt} />. Join from a quiet place with a working camera and microphone.</p>
+                {interview.meetingUrl && <a className={styles.sideCta} href={interview.meetingUrl} target="_blank" rel="noopener noreferrer">Open meeting link <ArrowUpRight size={14} aria-hidden="true" /></a>}
+              </Widget>
+            )}
+            {!canViewWork && (
+              <Widget id="program" title="Your internship" icon={CalendarClock} tone="green">
+                <dl className={styles.facts}>
+                  <div><dt>Role</dt><dd>{my.application?.program || "—"}</dd></div>
+                  <div><dt>Schedule</dt><dd>{my.offer?.schedule || (my.application?.schedule === "full_time" ? "Full-time" : my.application?.schedule === "part_time" ? "Part-time" : "—")}</dd></div>
+                  <div><dt>Work mode</dt><dd>{my.application?.workMode === "remote" ? "Remote" : my.application?.workMode || "—"}</dd></div>
+                  {my.offer?.startOn && <div><dt>Dates</dt><dd>{displayDate(my.offer.startOn)}{my.offer.endOn ? ` – ${displayDate(my.offer.endOn)}` : ""}</dd></div>}
+                  {my.application?.appliedOn && <div><dt>Applied</dt><dd>{formatDate(my.application.appliedOn)}</dd></div>}
+                </dl>
+                <Link className={styles.sideCta} href="/intern/portal/application">My application <ArrowRight size={14} aria-hidden="true" /></Link>
+              </Widget>
+            )}
+            {canViewWork && <MyTeamCard team={data?.myTeam} />}
+            <SlackPortalCard />
+            <Widget id="updates" title="Latest updates" icon={Bell} tone="warning"
+              actions={unread.length > 0 && <Pill tone="warning" dot={false}>{unread.length} new</Pill>}
+              status={(my.notifications || []).length ? "ready" : "empty"}
+              empty={<EmptyState icon={Bell} tone="neutral" title="No updates yet">Updates about your application and internship will appear here.</EmptyState>}>
+              <ul className={styles.updates}>
+                {(my.notifications || []).slice(0, 4).map((item) => (
+                  <li key={item.id} data-unread={unread.includes(item) || undefined}>
+                    {item.href ? <Link href={item.href}><strong>{item.title}</strong></Link> : <strong>{item.title}</strong>}
+                    <small>{item.body}</small>
+                    <RelativeTime value={item.createdOn} className={styles.when} />
+                  </li>
+                ))}
+              </ul>
+            </Widget>
+          </aside>
+        </div>
+      </div>
+    </KitProvider>
+  );
+}
+
+const shortDate = (civil) => new Date(`${civil}T12:00:00+05:30`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+
+/** One headline number, shaped by the model (count, percent, date or a word). */
+function Kpi({ kpi, stagger }) {
+  const icons = { tasks: ClipboardCheck, review: Clock3, attendance: CalendarDays, days: CalendarClock, status: ClipboardCheck, applied: CalendarDays, start: CalendarClock, offer: Clock3, updates: Bell };
+  if (kpi.text || kpi.civil !== undefined && kpi.value == null) {
+    return (
+      <article className={cx(kitStyles.toned, styles.textKpi)} data-tone={kpi.tone} aria-label={`${kpi.label}: ${kpi.text || (kpi.civil ? displayDate(kpi.civil) : "not set")}`}>
+        <span className={styles.textKpiLabel}>{kpi.label}</span>
+        <strong>{kpi.text || (kpi.civil ? shortDate(kpi.civil) : "—")}</strong>
+        {kpi.footnote && <small>{kpi.footnote}</small>}
+      </article>
+    );
+  }
+  return (
+    <KpiTile label={kpi.label} value={kpi.value ?? 0} empty={kpi.value == null} icon={icons[kpi.id]} tone={kpi.tone} href={kpi.href} stagger={stagger}
+      format={kpi.format === "percent" ? (value) => formatPercent(value) : kpi.suffix ? (value) => `${Math.round(value)} ${kpi.suffix}` : undefined}
+      footnote={kpi.footnote} />
+  );
+}
+
+/** Badges earned so far, and how to earn the rest. */
+function Badges({ my }) {
   const earned = new Map(earnedBadges(my).map((badge) => [badge.id, badge]));
   return (
-    <Panel className={styles.sectionGap}>
-      <div className={styles.panelHeader}>
-        <h2>Your badges</h2>
-        <span className={badgeStyles.count}>
-          {earned.size} / {ALL_BADGES.length} earned
-        </span>
-      </div>
+    <Widget id="badges" title="Your badges" icon={Medal} tone="warning" actions={<span className={styles.count}>{earned.size} / {ALL_BADGES.length}</span>}>
       <ul className={badgeStyles.badges}>
         {ALL_BADGES.map((badge) => {
           const won = earned.get(badge.id);
           return (
-            <li
-              key={badge.id}
-              className={badgeStyles.badge}
-              data-badge-id={badge.id}
-              data-earned={Boolean(won)}
-              aria-label={`${badge.title}: ${won ? "earned" : `locked. ${badge.hint}`}`}
-            >
-              <span className={badgeStyles.medal} aria-hidden="true">
-                {badge.icon}
-              </span>
+            <li key={badge.id} className={badgeStyles.badge} data-badge-id={badge.id} data-earned={Boolean(won)} aria-label={`${badge.title}: ${won ? "earned" : `locked. ${badge.hint}`}`}>
+              <span className={badgeStyles.medal} aria-hidden="true">{badge.icon}</span>
               <strong>{badge.title}</strong>
-              <small>
-                {won
-                  ? won.earnedAt
-                    ? `Earned ${formatDate(won.earnedAt)}`
-                    : badge.description
-                  : badge.hint}
-              </small>
+              <small>{won ? (won.earnedAt ? `Earned ${formatDate(won.earnedAt)}` : badge.description) : badge.hint}</small>
             </li>
           );
         })}
       </ul>
-    </Panel>
-  );
-}
-
-export default function PortalDashboard() {
-  const { ready, account, my, data } = useInternship();
-  const standards = useWorkStandards();
-  if (!ready) return <Loading />;
-  const application = my.application;
-  const tasks = my.tasks || [];
-  const approved = tasks.filter((task) => task.status === "Approved").length;
-  const active =
-    application?.status === "Joined" && my.intern?.status === "Active";
-  const completed = my.intern?.status === "Completed";
-  const canViewWork = active || (application?.status === "Joined" && completed);
-  const journey = portalJourney(my);
-  const repository = portalRepositoryAccess(my.projects, my.application?.githubAccount, Boolean(data?.githubIntegration?.enabled));
-  const steps = journey.steps;
-  return (
-    <>
-      <Heading
-        title={`Welcome back, ${account?.name?.split(" ")[0] || "there"}! 👋`}
-        description={my.intern?.mentorName ? `Your mentor is ${my.intern.mentorName}. Your next chapter at Olentra, all in one place.` : "Your next chapter at Olentra, all in one place."}
-      />
-      <HandbookStartCard />
-      <TodayMeetingCard />
-      <section className={styles.welcomeBanner}>
-        <div>
-          <span className={styles.eyebrow}>
-            <Sparkles size={14} /> YOUR OLENTRA JOURNEY
-          </span>
-          <h2>
-            {completed
-              ? "Look at everything you’ve built."
-              : active
-                ? "Big ideas. Real-world impact."
-                : journey.pending ? "Your internship offer is ready." : "A little closer to what’s next."}
-          </h2>
-          <p>
-            {completed
-              ? "Revisit your work, read your feedback, and celebrate your achievement."
-              : active
-                ? "Your projects, tasks, and team feedback are ready when you are."
-                : journey.pending
-                  ? "Your internship offer has arrived. Review and accept it in My application before starting onboarding."
-                  : journey.expired
-                    ? "Your offer deadline has passed. To ask for more time, write to intern.support@olentratechnologies.com."
-                    : journey.accepted
-                      ? "Complete your digital agreement and profile to unlock your project workspace."
-                      : "Track your application here. Once your offer arrives, review and accept it in My application."}
-          </p>
-          <Link
-            href={
-              canViewWork
-                ? "/intern/portal/projects"
-                : journey.accepted ? "/intern/portal/onboarding" : journey.offerHref
-            }
-            className={styles.bannerLink}
-          >
-            {canViewWork ? "Explore my projects" : journey.pending ? "Review and accept offer" : journey.accepted ? "Complete onboarding" : "View my application"}
-            <ArrowRight size={15} />
-          </Link>
-        </div>
-        <PlanetArtwork className={styles.bannerPlanet} />
-      </section>
-      {my.offer?.pendingRevision && <Notice><div><strong>Internship schedule revision {Date.parse(my.offer.pendingRevision.expiresOn)<=Date.now()?"deadline passed":"awaiting your decision"}</strong><p>Your currently accepted dates remain effective. Review the proposed correction and its reason in My application.</p></div><Link href="/intern/portal/application#schedule-revision">Review schedule revision <ArrowRight size={14}/></Link></Notice>}
-      <AssignmentBanner />
-      {journey.pending && (
-        <Notice>
-          <div>
-            <strong>Your offer is here! 🎉</strong>
-            <p>
-              Your offer is ready. Review the terms and accept it in My application to unlock onboarding.
-            </p>
-          </div>
-          <Link href={journey.offerHref}>
-            Review and accept offer <ArrowRight size={14} />
-          </Link>
-        </Notice>
-      )}
-      {journey.accepted && !active && !completed && my.onboarding?.status !== "Approved" && (
-        <Notice>
-          <div>
-            <strong>
-              {my.onboarding?.status === "Submitted"
-                ? "Your onboarding is under review"
-                : "Welcome! Complete your onboarding kickoff"}
-            </strong>
-            <p>
-              {my.onboarding?.status === "Submitted"
-                ? "The Olentra team is reviewing your details. We’ll notify you when your workspace opens."
-                : "Review the digital agreement and complete your profile to unlock your project workspace."}
-            </p>
-          </div>
-          <Link href="/intern/portal/onboarding">
-            Complete onboarding <ArrowRight size={14} />
-          </Link>
-        </Notice>
-      )}
-      {canViewWork && repository.stage === "connect" && (
-        <Notice>
-          <div>
-            <strong><Github size={13} aria-hidden="true" /> Connect GitHub to get your project repository</strong>
-            <p>{repository.project.name} uses a GitHub repository. Connect your GitHub account once, and you’ll be invited automatically.</p>
-          </div>
-          <Link href="/intern/portal/profile#github">Connect in Profile settings <ArrowRight size={14} /></Link>
-        </Notice>
-      )}
-      {canViewWork && repository.stage === "accept" && (
-        <Notice>
-          <div>
-            <strong><Github size={13} aria-hidden="true" /> Your GitHub invite is ready</strong>
-            <p>Accept the invite to {repository.invite.label} on GitHub to open the {repository.project.name} repository.</p>
-          </div>
-          <a href={repository.invite.acceptUrl} target="_blank" rel="noopener noreferrer">Accept invite on GitHub <ArrowRight size={14} /></a>
-        </Notice>
-      )}
-      <SlackPortalCard />
-      {canViewWork && <MyTeamCard team={data?.myTeam} />}
-      <div className={styles.summaryGrid}>
-        {[
-          {
-            label: "Application status",
-            value: application?.status || "Not started",
-            icon: ClipboardCheck,
-            tone: "blue",
-          },
-          {
-            label: "Assigned projects",
-            value: canViewWork ? (my.projects || []).length : "—",
-            icon: BriefcaseBusiness,
-            tone: "purple",
-          },
-          {
-            label: "Approved tasks",
-            value: canViewWork ? `${approved} / ${tasks.length}` : "—",
-            icon: Check,
-            tone: "green",
-          },
-          {
-            label: "Certificates",
-            value: (my.certificates || []).length,
-            icon: Award,
-            tone: "orange",
-          },
-        ].map(({ label, value, icon: Icon, tone }) => (
-          <Panel key={label} className={styles.summaryCard}>
-            <span className={styles.summaryIcon} data-tone={tone}>
-              <Icon size={22} />
-            </span>
-            <div>
-              <strong>{value}</strong>
-              <span>{label}</span>
-            </div>
-          </Panel>
-        ))}
-      </div>
-      <div className={styles.twoColumns}>
-        <Panel>
-          <div className={styles.panelHeader}>
-            <h2>Your journey</h2>
-            {application && <Status value={application.status} />}
-          </div>
-          <ol className={styles.journey}>
-            {steps.map((step, index) => (
-              <li key={step.label} data-complete={step.done}>
-                <span>{step.done ? <Check size={16} /> : index + 1}</span>
-                <div>
-                  <strong>{step.label}</strong>
-                  <small>
-                    {step.done ? "Complete" : step.status || "Coming up next"}
-                  </small>
-                  {step.action && <Link href={step.href} className={styles.textLink}>{step.action} <ArrowRight size={13} /></Link>}
-                </div>
-              </li>
-            ))}
-          </ol>
-          <Link href="/intern/portal/application" className={styles.textLink}>
-            View application timeline <ArrowRight size={14} />
-          </Link>
-        </Panel>
-        <Panel>
-          <div className={styles.panelHeader}>
-            <h2>{canViewWork ? "Up next" : "Your program"}</h2>
-            <Clock3 size={18} />
-          </div>
-          {canViewWork ? (
-            tasks
-              .filter(
-                (task) => !["Approved", "Under review"].includes(task.status),
-              )
-              .slice(0, 3)
-              .map((task) => (
-                <Link
-                  href={`/intern/portal/projects/${task.projectId}`}
-                  className={styles.upNext}
-                  key={task.id}
-                >
-                  <span className={styles.taskCheck}>
-                    <ClipboardCheck size={17} />
-                  </span>
-                  <div>
-                    <strong>{task.title}</strong>
-                    <small>
-                      {task.dueOn
-                        ? `Due ${formatDate(task.dueOn)}`
-                        : "Ready when you are"}
-                    </small>
-                  </div>
-                  <ArrowRight size={16} />
-                </Link>
-              ))
-          ) : (
-            <div className={styles.programOverview}>
-              <span className={styles.summaryIcon} data-tone="purple">
-                <BriefcaseBusiness size={24} />
-              </span>
-              <h3>{application?.program || "Olentra Internship Program"}</h3>
-              <p>
-                Practical experience, meaningful projects, and a community to
-                grow with.
-              </p>
-              {my.offer?.startOn && (
-                <span>
-                  <CalendarDays size={15} /> Starts{" "}
-                  {displayDate(my.offer.startOn)}{my.offer.endOn ? ` · Completes ${displayDate(my.offer.endOn)}` : ""}
-                </span>
-              )}
-            </div>
-          )}
-          {canViewWork &&
-            !tasks.some(
-              (task) => !["Approved", "Under review"].includes(task.status),
-            ) && (
-              <EmptyState
-                title="You’re all caught up"
-                description="Keep an eye on your notifications for new tasks and feedback."
-              />
-            )}
-        </Panel>
-      </div>
-      <BadgesRow my={my} />
-      {my.intern?.status === "Active" && standards.policy && <DailyUpdate standards={standards} />}
-      {my.intern?.status === "Active" && my.application?.id && <WeeklyCheckin applicationId={my.application.id} />}
-      <LearningResources resources={my.resources} />
-      {canViewWork && (my.projects || []).length > 0 && (
-        <Panel className={styles.sectionGap}>
-          <div className={styles.panelHeader}>
-            <h2>My projects</h2>
-            <Link href="/intern/portal/projects" className={styles.textLink}>
-              View all <ArrowRight size={14} />
-            </Link>
-          </div>
-          <div className={styles.dashboardProjects}>
-            {my.projects.slice(0, 3).map((project) => {
-              const assigned = tasks.filter(
-                (task) => task.projectId === project.id,
-              );
-              const value = assigned.length
-                ? (assigned.filter((task) => task.status === "Approved")
-                    .length /
-                    assigned.length) *
-                  100
-                : 0;
-              return (
-                <Link
-                  href={`/intern/portal/projects/${project.id}`}
-                  key={project.id}
-                >
-                  <span className={styles.projectMiniIcon}>
-                    <BriefcaseBusiness size={21} />
-                  </span>
-                  <h3>{project.name}</h3>
-                  <p>{assigned.length} assigned tasks</p>
-                  <Progress
-                    value={value}
-                    label={`${project.name} task completion`}
-                  />
-                  <small>{Math.round(value)}% of your tasks approved</small>
-                </Link>
-              );
-            })}
-          </div>
-        </Panel>
-      )}
-    </>
-  );
-}
-
-/** "Start here": the handbook, first thing on the dashboard until it's acknowledged. */
-function HandbookStartCard() {
-  const status = useHandbookStatus();
-  const next = status.next;
-  if (!status.pending || !next) return null;
-  const again = next.status === "Needs re-acknowledging";
-  return (
-    <section className={handbookStyles.startCard} aria-label="Start here">
-      <span className={handbookStyles.startIcon}><BookOpenCheck size={24} /></span>
-      <div>
-        <small>{again ? "Updated" : "Start here"}</small>
-        <strong>{again ? `Review the updated ${next.title}` : `Read the ${next.title}`}</strong>
-        <p>
-          {again ? "We’ve made important changes. Please review them and acknowledge the handbook again." : "Before you start anything else, read how the internship works and what we expect from you, then confirm at the end."}
-          {status.locked ? " Your Day-1 assignment hand-in, onboarding and tasks unlock as soon as you do." : ""}
-          {status.pending > 1 ? ` (${status.pending} handbooks to acknowledge.)` : ""}
-        </p>
-      </div>
-      <Link href={HANDBOOK_HREF}>{again ? "Review changes" : "Read the handbook"} <ArrowRight size={14} /></Link>
-    </section>
-  );
-}
-
-/**
- * "Your Day-1 assignment is due in 13h" until it's handed in. This check carries only the title and
- * deadline: what to hand in differs by role and is listed on the assignment page.
- */
-function AssignmentBanner() {
-  const peek = useInternQuery("assessment.mine", { peek: true });
-  const assessment = peek.data?.assessment;
-  if (!assessment || assessment.submitted || assessment.reviewed) return null;
-  const ms = Date.parse(assessment.dueAt) - Date.now();
-  const hours = Math.max(0, Math.floor(ms / 3600_000)), minutes = Math.max(0, Math.floor((ms % 3600_000) / 60_000));
-  return (
-    <Notice>
-      <div>
-        <strong>Your Day-1 assignment is {ms > 0 ? `due in ${hours ? `${hours}h ` : ""}${minutes}m` : "past its deadline"}</strong>
-        <p>{assessment.title}. Hand in your work{ms > 0 ? " before the deadline" : "; late hand-ins are still accepted"}.</p>
-      </div>
-      <Link href="/intern/portal/assignment">Open my assignment <ArrowRight size={14} /></Link>
-    </Notice>
+    </Widget>
   );
 }

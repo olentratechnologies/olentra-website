@@ -316,13 +316,22 @@ export default function PortalApplication() {
           <h2>Interview cancelled</h2>
           <p>Your interview on {new Date(interview.scheduledAt).toLocaleString(undefined, { dateStyle: "long", timeStyle: "short" })} was cancelled{interview.cancelReason ? `: ${interview.cancelReason}` : "."} The team will be in touch if it’s rescheduled.</p>
         </Panel>}
-        {interview && interview.status !== "Cancelled" && <Panel>
-          <h2>Interview scheduled</h2>
-          <p>Your interview is scheduled for {new Date(interview.scheduledAt).toLocaleString(undefined, { dateStyle: "long", timeStyle: "short" })}.</p>
-          <a href={interview.meetingUrl} className={styles.textLink} target="_blank" rel="noreferrer">
-            Join the interview <ArrowRight size={14} />
-          </a>
-        </Panel>}
+        {interview && interview.status !== "Cancelled" && (() => {
+          // Two hours after the start, the interview counts as done: no "join" link for a past meeting.
+          const past = Date.parse(interview.scheduledAt) + 2 * 3_600_000 < Date.now();
+          const when = `${new Date(interview.scheduledAt).toLocaleString(undefined, { dateStyle: "long", timeStyle: "short", timeZone: "Asia/Kolkata" })} IST`;
+          return (
+            <Panel>
+              <div className={styles.panelHeader}><h2>{past ? "Interview" : "Interview scheduled"}</h2><Status value={past ? "Completed" : "Scheduled"} /></div>
+              <p>{past ? `Your interview took place on ${when}.` : `Your interview is on ${when}. Join from a quiet place with a working camera and microphone.`}</p>
+              {!past && interview.meetingUrl && (
+                <a href={interview.meetingUrl} className={styles.textLink} target="_blank" rel="noreferrer">
+                  Join the interview <ArrowRight size={14} />
+                </a>
+              )}
+            </Panel>
+          );
+        })()}
         <Panel>
           <h2>Application timeline</h2>
           <ol className={styles.timeline}>

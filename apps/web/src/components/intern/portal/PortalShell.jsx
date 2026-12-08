@@ -40,6 +40,8 @@ import {
   useAction,
   formatDate,
 } from "./PortalUI";
+// The workspace size/motion tokens (--ws-*) the portal styles use, shared with the staff dashboard.
+import "@olentra/ui/theme/workspace-foundation.css";
 import styles from "./portal.module.css";
 import handbookStyles from "./handbook.module.css";
 import { HandbookBanner, useHandbookStatus } from "./HandbookStatus";

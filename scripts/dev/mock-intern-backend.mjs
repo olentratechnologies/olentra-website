@@ -83,6 +83,7 @@ import { createTeamsMock } from "./mock-teams.mjs";
 import { createCertificatesMock } from "./mock-certificates.mjs";
 import { createHandbooksMock } from "./mock-handbooks.mjs";
 import { createAttendanceMock } from "./mock-attendance.mjs";
+import { CANDIDATE_STAGES, createCandidateMock } from "./mock-candidate.mjs";
 import { createActivityMock, createInvitesMock, createQuidloMock, createStaffMock, createTemplatesMock, createTestAccountsMock } from "./mock-workspace-tools.mjs";
 
 const port = Number(process.env.MOCK_PORT || 3103);
@@ -104,6 +105,10 @@ const allRoles = [
   schedules: [...role.terms.schedules],
 }));
 const roles = () => allRoles.slice(0, roleCount);
+// __mock?candidate=applied|offer|onboarding|review|active|completed signs every browser in as a made-up
+// candidate at that stage, for previewing the intern portal (/intern/portal). candidate=0 signs out.
+let candidateStage = CANDIDATE_STAGES.includes(process.env.MOCK_CANDIDATE) ? process.env.MOCK_CANDIDATE : "";
+const candidate = createCandidateMock({ roles: () => roles().map((role) => ({ id: role.id, name: role.content.name })) });
 
 // ---- Per-track application windows ----
 /** Each role's switch, saved window and version, as the real `programs` rows hold them. */
@@ -218,7 +223,7 @@ const STAFF_PERMISSIONS = {
 };
 let staffMode = Object.hasOwn(STAFF_PERMISSIONS, process.env.MOCK_STAFF || "") ? process.env.MOCK_STAFF : "admin";
 /** Who the preview signs in as: the admin, or a staff member with one of the default roles. */
-const previewAccount = () => staffMode === "admin" ? ADMIN : Object.freeze({ ...ADMIN, id: `STAFF-MOCK-${staffMode.toUpperCase()}`, name: `Preview ${staffMode[0].toUpperCase()}${staffMode.slice(1)}`, email: `${staffMode}@example.com`, staffRole: staffMode, permissions: STAFF_PERMISSIONS[staffMode] });
+const previewAccount = () => candidateStage ? candidate.account() : staffMode === "admin" ? ADMIN : Object.freeze({ ...ADMIN, id: `STAFF-MOCK-${staffMode.toUpperCase()}`, name: `Preview ${staffMode[0].toUpperCase()}${staffMode.slice(1)}`, email: `${staffMode}@example.com`, staffRole: staffMode, permissions: STAFF_PERMISSIONS[staffMode] });
 /** The admin this socket signed in as, while admin previews are switched on. */
 const adminOf = (socket) => (signedIn && socket.data.account ? socket.data.account : null);
 
@@ -1033,7 +1038,7 @@ function authenticate(params, socket) {
   const token = typeof params.token === "string" && params.token ? params.token : null;
   socket.data.account = null;
   if (!token) return null;
-  if (!signedIn || token !== ADMIN_TOKEN) throw new MockError("UNAUTHENTICATED", "Sign in to continue.");
+  if ((!signedIn && !candidateStage) || token !== ADMIN_TOKEN) throw new MockError("UNAUTHENTICATED", "Sign in to continue.");
   socket.data.account = previewAccount();
   return socket.data.account;
 }
@@ -1041,7 +1046,7 @@ function authenticate(params, socket) {
 /** Answers to the WebSocket requests the careers page sends; anything else is "not available here". */
 const requests = {
   "auth.authenticate": authenticate,
-  "intern.snapshot": (_params, socket) => snapshot(adminOf(socket)),
+  "intern.snapshot": (_params, socket) => (candidateStage && socket.data.account?.role === "intern" ? candidate.snapshot(candidateStage, snapshot(null).data) : snapshot(adminOf(socket))),
   "story.public": () => [],
   "insights.subscribe": insights,
   "insights.unsubscribe": () => ({ ok: true }),
@@ -1338,6 +1343,13 @@ const staffRequests = {
 async function reply(socket, method, params) {
   try {
     if (Object.hasOwn(requests, method)) return { ok: true, data: await requests[method](params, socket) };
+    // The preview candidate's portal: an in-memory made-up intern (see mock-candidate.mjs).
+    if (candidateStage && socket.data.account?.role === "intern") {
+      if (!candidate.supports(method)) throw new MockError("SERVICE_UNAVAILABLE", "Not available in the preview service.");
+      const data = await candidate.execute(candidateStage, method, params);
+      if (candidate.isWrite(method)) changedTracks();
+      return { ok: true, data };
+    }
     if (Object.hasOwn(staffRequests, method) || method.startsWith("publicAssignment.") || method.startsWith("warnings.") || method.startsWith("worklog.") || method.startsWith("assessment.") || method.startsWith("handbook.") || method.startsWith("attendance.") || toolMockFor(method)) {
       if (!adminOf(socket)) throw new MockError("FORBIDDEN", `Sign in as the preview admin first: open http://127.0.0.1:${port}/__mock?admin=1, then reload.`);
       // Public assignments: the real module, on the in-memory store.
@@ -1401,7 +1413,7 @@ function cors(request) {
 }
 const json = (request, body, status = 200) => Response.json(body, { status, headers: cors(request) });
 const mockState = () => ({
-  ok: true, mock: true, roles: roles().map((role) => role.id), open, admin: signedIn, staff: staffMode, overview: overviewMode, offers: offersMock.mode, offerLatency: offersMock.latency, slack: slackOn, userGroups: slackGroupsAvailable, removalsPaused: slackRemovalsPaused,
+  ok: true, mock: true, candidate: candidateStage || null, roles: roles().map((role) => role.id), open, admin: signedIn, staff: staffMode, overview: overviewMode, offers: offersMock.mode, offerLatency: offersMock.latency, slack: slackOn, userGroups: slackGroupsAvailable, removalsPaused: slackRemovalsPaused,
   inviteLink: slackLinkState(), autoInvite: slackSettings.autoInvite, email: slackEmailOn,
   windows: Object.fromEntries(roles().map((role) => [role.id, trackWindow(role).phase])),
 });
@@ -1440,7 +1452,7 @@ const server = Bun.serve({
     // The intake window for the site-wide "applications extended" bar.
     if (request.method === "GET" && pathname === "/intern/public/window") return json(request, { ok: true, data: { ...(({ programEnabled, applicationDeadline, deadlineExtension }) => ({ programEnabled, applicationDeadline, deadlineExtension }))(settings()), roles: roles().map((role) => { const w = trackWindow(role); return { id: role.id, name: role.content.name, phase: w.phase, opensAt: w.opensAt, closesAt: w.closesAt, extension: w.extension }; }) } });
     if (request.method === "POST" && pathname === "/intern/auth/refresh") {
-      return signedIn
+      return signedIn || candidateStage
         ? json(request, { ok: true, data: { account: previewAccount(), token: ADMIN_TOKEN, expiresAt: new Date(Date.now() + 15 * MINUTE).toISOString() } })
         : json(request, { ok: false, error: { code: "UNAUTHENTICATED", message: "Sign in to continue." } }, 401);
     }
@@ -1453,6 +1465,7 @@ const server = Bun.serve({
       if (query.has("open")) open = query.get("open") !== "0";
       if (query.has("insightsRoles")) insightsRoles = Math.max(0, Math.trunc(Number(query.get("insightsRoles"))) || 0);
       if (query.has("admin")) signedIn = query.get("admin") === "1";
+      if (query.has("candidate")) { const value = query.get("candidate"); candidateStage = CANDIDATE_STAGES.includes(value) ? value : ""; candidate.reset(); }
       if (query.has("slack")) slackOn = query.get("slack") !== "0";
       if (query.has("groups")) slackGroupsAvailable = query.get("groups") !== "0";
       if (query.has("paused")) slackRemovalsPaused = Math.max(0, Math.trunc(Number(query.get("paused"))) || 0);

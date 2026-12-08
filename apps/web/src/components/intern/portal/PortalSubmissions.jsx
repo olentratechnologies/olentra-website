@@ -1,6 +1,15 @@
 "use client";
 
 import { useState } from "react";
+import { KitProvider, Segmented, useUrlParam } from "../dashboard/kit";
+
+/** The status tabs, kept in the address bar as ?status= (so the home page can link straight to "Changes requested"). */
+const STATUS_TABS = [
+  { value: "all", label: "All", status: null },
+  { value: "review", label: "Under review", status: "Submitted" },
+  { value: "changes", label: "Changes requested", status: "Changes requested" },
+  { value: "approved", label: "Approved", status: "Approved" },
+];
 import Link from "next/link";
 import {
   ArrowRight,
@@ -31,8 +40,11 @@ import styles from "./portal.module.css";
 
 export default function PortalSubmissions() {
   const { ready, my } = useInternship();
-  const [filter, setFilter] = useState("all");
-  const [selectedId, setSelectedId] = useState(null);
+  const [tabParam, setTab] = useUrlParam("status", "all", 12);
+  const tab = STATUS_TABS.find((item) => item.value === tabParam) || STATUS_TABS[0];
+  const filter = tab.status || "all";
+  // The open submission is in the address bar (?submission=), so a refresh or a shared link reopens it.
+  const [selectedId, setSelectedId] = useUrlParam("submission", "", 60);
   const [revision, setRevision] = useState(null);
   const action = useAction();
   if (!ready) return <Loading />;
@@ -47,7 +59,7 @@ export default function PortalSubmissions() {
   );
   const selected =
     submissions.find((submission) => submission.id === selectedId) || null;
-  const setSelected = (submission) => setSelectedId(submission?.id || null);
+  const setSelected = (submission) => setSelectedId(submission?.id || "");
   const filtered = submissions.filter(
     (submission) => filter === "all" || submission.status === filter,
   );
@@ -74,19 +86,15 @@ export default function PortalSubmissions() {
         <Panel>
           <div className={styles.panelHeader}>
             <h2>Submission history</h2>
-            <label className={styles.inlineFilter}>
-              <span className={styles.srOnly}>Filter submission status</span>
-              <select
-                value={filter}
-                onChange={(event) => setFilter(event.target.value)}
-              >
-                <option value="all">All submissions</option>
-                <option value="Submitted">Under review</option>
-                <option value="Changes requested">Changes requested</option>
-                <option value="Approved">Approved</option>
-              </select>
-            </label>
+            <span className={styles.muted}>{submissions.length} in total</span>
           </div>
+          {submissions.length > 0 && (
+            <div className={styles.taskTabs}>
+              <KitProvider>
+                <Segmented label="Show submissions" value={tab.value} onChange={setTab} items={STATUS_TABS.map((item) => ({ value: item.value, label: item.label, count: submissions.filter((entry) => !item.status || entry.status === item.status).length }))} />
+              </KitProvider>
+            </div>
+          )}
           <ErrorMessage>{action.error}</ErrorMessage>
           {filtered.length ? (
             <div className={styles.tableWrap}>
