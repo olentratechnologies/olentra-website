@@ -6,8 +6,8 @@ import type { Principal } from "../../shared/principal";
 import { dataScope, rowInScope } from "../../shared/test-scope";
 import { batchParam } from "../programs/batches";
 import { can, isAdmin } from "../access/policy";
-import { DEFAULT_ASSESSMENT_BRIEF, DEFAULT_ASSESSMENT_TITLE, extendedDueAt, validateDeliverables } from "../assessments/assessments";
-import { DEFAULT_CHECKLIST, DEFAULT_CRITERIA, handInSentence } from "../assessments/assessment-config.mjs";
+import { DEFAULT_ASSIGNMENT_BRIEF, DEFAULT_ASSIGNMENT_TITLE, extendedDueAt, validateDeliverables } from "./assignment-defaults";
+import { DEFAULT_CHECKLIST, DEFAULT_CRITERIA, handInSentence } from "./assignment-config.mjs";
 import { auditDecision } from "../audit/decision-audit";
 import {
   CLOSED_APPLICATION_STATUSES, DEFAULT_PUBLIC_DELIVERABLES, EXTEND_HOURS, PUBLIC_ASSIGNMENT_DECISIONS, PUBLIC_ASSIGNMENT_DEFAULTS, PUBLIC_ASSIGNMENT_LIMITS,
@@ -20,7 +20,7 @@ import {
  * was sent, opened from a personal link: only hashes of the link tokens are stored, a new token is
  * made for every email, and every emailed link keeps working. They hand in on the website, with no
  * sign-in. Staff configure assignments (`public_assignments`), send them to earlier applicants,
- * remind, extend and review. Separate from the Day-1 assignment, which follows an accepted offer.
+ * remind, extend and review.
  */
 type Row = Document & { _id: string };
 type Delivery = { status: "queued" | "retrying" | "sent" | "failed" | "skipped"; at: string; error: string | null };
@@ -62,7 +62,7 @@ export function createPublicAssignments({ collection, transact, enqueue }: {
   }
 
   /**
-   * Adds the Software Engineer assignment once (the current Day-1 brief, as it stands), sending
+   * Adds the Software Engineer assignment once (the default brief, as it stands), sending
    * automatically to new applicants of that role. Deleting or changing it afterwards sticks.
    */
   async function seed(now = new Date()) {
@@ -70,7 +70,7 @@ export function createPublicAssignments({ collection, transact, enqueue }: {
     if (await settings.findOne({ _id: SEED_FLAG }, { projection: { _id: 1 } })) return;
     const role = await programs.findOne({ _id: "software-engineer" }, { projection: { _id: 1 } });
     if (role) {
-      const setup = normalizePublicAssignmentSetup({ title: DEFAULT_ASSESSMENT_TITLE, brief: DEFAULT_ASSESSMENT_BRIEF, programIds: ["software-engineer"], autoSend: true, ...PUBLIC_ASSIGNMENT_DEFAULTS, deliverables: DEFAULT_PUBLIC_DELIVERABLES, criteria: DEFAULT_CRITERIA, checklist: DEFAULT_CHECKLIST });
+      const setup = normalizePublicAssignmentSetup({ title: DEFAULT_ASSIGNMENT_TITLE, brief: DEFAULT_ASSIGNMENT_BRIEF, programIds: ["software-engineer"], autoSend: true, ...PUBLIC_ASSIGNMENT_DEFAULTS, deliverables: DEFAULT_PUBLIC_DELIVERABLES, criteria: DEFAULT_CRITERIA, checklist: DEFAULT_CHECKLIST });
       await definitions.updateOne({ _id: SEEDED_ASSIGNMENT_ID }, { $setOnInsert: { ...setup, archived: false, version: 1, createdAt: now, createdBy: "system", createdByName: "System", updatedAt: now, updatedByName: "System" } }, { upsert: true });
     }
     await settings.updateOne({ _id: SEED_FLAG }, { $setOnInsert: { seededAt: now } }, { upsert: true });
@@ -427,7 +427,7 @@ export function createPublicAssignments({ collection, transact, enqueue }: {
       const id = text(p.id);
       return {
         assignment: id ? definitionView(await findDefinition(id)) : null, roles: await roleOptions(),
-        defaults: { title: DEFAULT_ASSESSMENT_TITLE, brief: DEFAULT_ASSESSMENT_BRIEF, ...PUBLIC_ASSIGNMENT_DEFAULTS, deliverables: DEFAULT_PUBLIC_DELIVERABLES, criteria: DEFAULT_CRITERIA, checklist: DEFAULT_CHECKLIST },
+        defaults: { title: DEFAULT_ASSIGNMENT_TITLE, brief: DEFAULT_ASSIGNMENT_BRIEF, ...PUBLIC_ASSIGNMENT_DEFAULTS, deliverables: DEFAULT_PUBLIC_DELIVERABLES, criteria: DEFAULT_CRITERIA, checklist: DEFAULT_CHECKLIST },
       };
     }
     if (method === "publicAssignment.save") {

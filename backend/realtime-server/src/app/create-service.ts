@@ -197,7 +197,6 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
         let portalUrl = `${siteOrigin}/intern/portal${notice.status.startsWith("offer-revi")?"/application#schedule-revision":""}`;
         if (notice.status === "offer-manual-reminder" || notice.status === "offer-extended") portalUrl = `${siteOrigin}/intern/portal/application`;
         if (notice.status === "onboarding-reminder") portalUrl = `${siteOrigin}/intern/portal/onboarding`;
-        if (notice.status.startsWith("assessment-")) portalUrl = `${siteOrigin}/intern/portal/assignment`;
         // A public assignment's personal link (a new token for every email; the page sends it back in a POST body).
         if (notice.status.startsWith("public-assignment-")) portalUrl = notice.assignmentToken ? `${siteOrigin}/careers/intern/assignment?token=${encodeURIComponent(notice.assignmentToken)}` : `${siteOrigin}/careers/intern`;
         if (notice.status.startsWith("handbook-")) portalUrl = `${siteOrigin}/intern/portal/handbook`;

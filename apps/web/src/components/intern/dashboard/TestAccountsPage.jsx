@@ -63,7 +63,7 @@ function TestAccountsWorkspace({ view, chooseView }) {
       <ScheduleBanner view={view} noun="test accounts" onChoose={chooseView} />
       <PageHeader
         title={view === "all" ? "Test accounts" : `${scheduleLabel(view)} test accounts`}
-        description="Apply, select, send an offer, accept it, onboard, read the handbook, do the Day-1 assignment, join projects, teams and the test meeting, and get a certificate, exactly like a real intern. They get the same emails at their own address and never reach real interns."
+        description="Apply, select, send an offer, accept it, onboard, read the handbook, join projects, teams and the test meeting, and get a certificate, exactly like a real intern. They get the same emails at their own address and never reach real interns."
       >
         <Link className={common.button} href={addHref}><Plus size={16} /> Add test account</Link>
         {!testMode && <Button variant="secondary" onClick={() => setTestMode(true)}><FlaskConical size={16} /> Turn on Test mode</Button>}
@@ -74,7 +74,7 @@ function TestAccountsWorkspace({ view, chooseView }) {
           <li><strong>Add a test account</strong> with an inbox you can read. Use +aliases, e.g. <code>you+test1@gmail.com</code>. Each email can apply once.</li>
           <li><strong>Turn on Test mode</strong> (top bar). Every page (Applications, Offers, Assignments, Handbook, Interns, Projects, Teams, Attendance, Certificates) then shows and acts on test accounts only, bulk actions included.</li>
           <li><strong>Move it through the stages</strong> like a real applicant: shortlist, interview, select, send the offer.</li>
-          <li><strong>Open portal</strong> once it&apos;s Selected to be the intern: accept the offer, onboard, sign the handbook, hand in the Day-1 assignment, join the test meeting.</li>
+          <li><strong>Open portal</strong> once it&apos;s Selected to be the intern: accept the offer, onboard, sign the handbook, join the test meeting.</li>
           <li><strong>Delete</strong> it when you&apos;re done. Everything about it goes, and its email can be used again.</li>
         </ol>
       </Panel>
@@ -99,7 +99,6 @@ function TestAccountsWorkspace({ view, chooseView }) {
                       <span className={styles.checks}>
                         <span data-on={item.checks.account}>Portal account</span>
                         <span data-on={item.checks.handbook}>Handbook</span>
-                        <span data-on={Boolean(item.checks.assignment)} title={item.checks.assignment || "Not sent"}>{item.checks.assignment ? `Day-1: ${item.checks.assignment}` : "Day-1"}</span>
                         <span data-on={item.checks.attendance === "Registered"} title={item.checks.attendance || "Not registered"}>Attendance</span>
                         <span data-on={item.checks.certificate}>Certificate</span>
                       </span>
@@ -182,7 +181,7 @@ function DeleteDialog({ item, onClose, onDeleted }) {
     } finally { setBusy(false); }
   }
   return (
-    <Modal open onOpenChange={(open) => { if (!open && !busy) onClose(); }} title={`Delete ${item.name}?`} description="Everything about this test account goes: application, offer, portal account, onboarding, handbook, Day-1 assignment, tasks, team places, attendance and its Zoom registration, and certificate. This can't be undone.">
+    <Modal open onOpenChange={(open) => { if (!open && !busy) onClose(); }} title={`Delete ${item.name}?`} description="Everything about this test account goes: application, offer, portal account, onboarding, handbook, tasks, team places, attendance and its Zoom registration, and certificate. This can't be undone.">
       <div className={styles.form}>
         <label>Type <strong>{item.email}</strong> to confirm<input value={confirm} onChange={(event) => setConfirm(event.target.value)} autoComplete="off" /></label>
       </div>

@@ -1,7 +1,7 @@
 // A public assignment: a take-home task emailed to applicants of chosen roles as soon as they
 // apply, opened from a personal link (no sign-in) and handed in on the website. Shared with the
-// dashboard and the applicant page, so keep it dependency-free apart from the Day-1 config it builds on.
-import { AssessmentConfigError, DEFAULT_CHECKLIST, DEFAULT_CRITERIA, normalizeAssessmentConfig } from "../assessments/assessment-config.mjs";
+// dashboard and the applicant page, so keep it dependency-free apart from the hand-in config it builds on.
+import { AssessmentConfigError, DEFAULT_CHECKLIST, DEFAULT_CRITERIA, normalizeAssessmentConfig } from "./assignment-config.mjs";
 
 export const PUBLIC_ASSIGNMENT_LIMITS = { title: 160, brief: 20_000, minHours: 1, maxHours: 336, minStartDays: 1, maxStartDays: 30, minReminderHours: 1, maxReminderHours: 72, minSecondChanceHours: 1, maxSecondChanceHours: 168, assignments: 20, roles: 12 };
 export const TIMER_MODES = [

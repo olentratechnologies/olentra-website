@@ -7,7 +7,7 @@ import type { SigninEmailTemplateVariant } from "../../modules/email-templates/s
 import { emailAction, emailMessage, emailOfferHelp, emailPanel, emailParagraph, emailSignOff, escapeEmailHtml as escapeHtml, offerHelpText, renderInternshipEmail, renderInternshipTextEmail } from "../../modules/email-templates/internship-email-layout.mjs";
 
 type SendResult = { ok: boolean; delivered: boolean; id?: string; error?: string };
-type ApplicantStatus = "instant-offer" | "direct-enrolled" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "assessment-assigned" | "assessment-reminder" | "assessment-extended" | "assessment-received" | "public-assignment-sent" | "public-assignment-reminder" | "public-assignment-not-opened" | "public-assignment-halfway" | "public-assignment-last-hour" | "public-assignment-start-nudge" | "public-assignment-extended" | "public-assignment-second-chance" | "public-assignment-received" | "handbook-published" | "handbook-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate" | "slack-invite" | "warning-first" | "warning-second" | "warning-final" | "internship-paused" | "internship-resumed";
+type ApplicantStatus = "instant-offer" | "direct-enrolled" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "public-assignment-sent" | "public-assignment-reminder" | "public-assignment-not-opened" | "public-assignment-halfway" | "public-assignment-last-hour" | "public-assignment-start-nudge" | "public-assignment-extended" | "public-assignment-second-chance" | "public-assignment-received" | "handbook-published" | "handbook-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate" | "slack-invite" | "warning-first" | "warning-second" | "warning-final" | "internship-paused" | "internship-resumed";
 
 interface ApplicantStatusEmailOptions {
   to: string;
@@ -18,7 +18,7 @@ interface ApplicantStatusEmailOptions {
   certificateVerifyUrl?: string;
   linkedinShareUrl?: string;
   schedule?: Record<string, any>;
-  assessment?: { title: string; dueAt: string; previousDueAt?: string; submitted?: boolean; videoUrl?: string; liveUrl?: string; repoUrl?: string; late?: boolean; handIn?: string; items?: { label: string; value: string }[]; hours?: number; mode?: "sent" | "start"; allowChanges?: boolean };
+  assessment?: { title: string; dueAt: string; previousDueAt?: string; submitted?: boolean; late?: boolean; handIn?: string; items?: { label: string; value: string }[]; hours?: number; mode?: "sent" | "start"; allowChanges?: boolean };
   handbook?: { title: string; version: string; updated?: boolean; changeNote?: string };
   pdfAttachment?: { filename: string; content: string | Buffer; contentType: string };
   slack?: { inviteUrl: string; expiresOn: string };
@@ -165,7 +165,7 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
       interviewTime: time,
       decisionDeadline: formatDeadline(options.schedule?.expiresOn) || "the deadline shown in your candidate portal",
       previousDeadline: formatDeadline(options.schedule?.previousExpiresOn) || "your earlier deadline",
-      assignmentTitle: String(options.assessment?.title || "Day-1 assignment"),
+      assignmentTitle: String(options.assessment?.title || "Assignment"),
       assignmentHandIn: String(options.assessment?.handIn || "a video walkthrough, your live website and your public GitHub repository"),
       assignmentDeadline: formatDeadline(options.assessment?.dueAt) || "the deadline shown in your candidate portal",
       previousAssignmentDeadline: formatDeadline(options.assessment?.previousDueAt) || "your earlier deadline",
@@ -186,11 +186,6 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
     if (offerHelp) body = body.split(LEGACY_LATER_START).join("").replace(/\n{3,}/g, "\n\n").trim();
     const details: string[] = [], buttons: { label: string; url: string }[] = [];
     const attachments: Attachment[] = [];
-    if(id.startsWith("assessment-")&&options.assessment) {
-      if(id==="assessment-received")details.push(...(options.assessment.items?options.assessment.items.map((item: { label: string; value: string })=>`${item.label}: ${item.value}`):[`Video: ${options.assessment.videoUrl}`,`Live website: ${options.assessment.liveUrl}`,`GitHub repository: ${options.assessment.repoUrl}`]),...(options.assessment.late?["Submitted after the deadline."]:[]));
-      else if(id==="assessment-extended")details.push(...(options.assessment.previousDueAt?[`Previous deadline: ${formatDeadline(options.assessment.previousDueAt)}`]:[]),`New deadline: ${formatDeadline(options.assessment.dueAt)}`,...(options.assessment.submitted?["You’ve already handed in. You can update your hand-in in the portal until the new deadline."]:[]));
-      else details.push(`Due: ${formatDeadline(options.assessment.dueAt)}`);
-    }
     if(id.startsWith("public-assignment-")&&options.assessment) {
       const assignment=options.assessment;
       if(id==="public-assignment-received")details.push(...(assignment.items||[]).map((item: { label: string; value: string })=>`${item.label}: ${item.value}`),...(assignment.late?["Handed in after the deadline."]:[]),...(assignment.allowChanges&&!assignment.late?["You can update your hand-in from the assignment page until the deadline."]:[]));
@@ -214,7 +209,7 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
       if(id==="internship-paused")details.push("While your internship is paused you can't start tasks, submit work or post updates, and your repository access is suspended.",`To discuss resuming, write to ${warning.supportEmail}.`);
       if(id==="internship-resumed")details.push(warning.cleared?"Your earlier warnings were cleared.":"Your earlier warnings still stand: one more lapse pauses your internship again.");
     }
-    if(id !== "application-received" && id !== "rejected" && !id.startsWith("interview-") && !id.startsWith("assessment-") && !id.startsWith("public-assignment-") && !id.startsWith("handbook-") && !id.startsWith("warning-") && !id.startsWith("internship-") && id!=="signin") {
+    if(id !== "application-received" && id !== "rejected" && !id.startsWith("interview-") && !id.startsWith("public-assignment-") && !id.startsWith("handbook-") && !id.startsWith("warning-") && !id.startsWith("internship-") && id!=="signin") {
       const schedule=options.schedule;
       if(schedule?.startOn && schedule?.endOn) {
         if(schedule.historical)details.push("This message records an earlier offer version. Your current accepted terms are available in Certificates & Documents.");
@@ -302,7 +297,6 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
     if (id === "offer-manual-reminder") buttons.push({ label: "Review my offer", url: options.portalUrl });
     // One button only: straight to the offer.
     if (id === "offer-extended") buttons.push({ label: "Review & accept my offer", url: options.portalUrl });
-    if (id === "assessment-assigned" || id === "assessment-reminder" || id === "assessment-extended") buttons.push({ label: "Open my assignment", url: options.portalUrl });
     if (id.startsWith("public-assignment-") && id !== "public-assignment-received") buttons.push({ label: "Open the assignment", url: options.portalUrl });
     if (id === "onboarding-reminder") buttons.push({ label: "Complete my onboarding", url: options.portalUrl });
     if (id.startsWith("warning-") || id.startsWith("internship-")) buttons.push({ label: "Open my portal", url: options.portalUrl });

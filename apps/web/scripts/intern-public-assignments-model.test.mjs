@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  DEFAULT_STATE, clearedFilters, deadlineOf, deadlineState, exportTable, filterChips, filterItems, listParams, missingNotice, readListState, rowActions,
-  sectionOf, sortItems, tileSelected, tiles, writeListState,
+  DEFAULT_STATE, clearedFilters, deadlineOf, deadlineState, decisionAllowed, exportTable, filterChips, filterItems, listParams, missingNotice, nextToReview,
+  pageOf, readListState, rowActions, scorecard, sectionOf, sortItems, tileSelected, tiles, timeLeft, writeListState,
 } from "../src/lib/intern/public-assignments-model.mjs";
 
 const H = 3_600_000, NOW = Date.parse("2026-12-07T10:00:00Z");
@@ -65,4 +65,22 @@ test("tiles, chips and export", () => {
   assert.equal(rows[0][headers.indexOf("Repo")], "https://github.com/x/y");
   assert.equal(rows[1][headers.indexOf("Deadline")], ITEMS[1].startBy);
   assert.match(missingNotice({ testMode: true }).message, /real records rather than Test mode/);
+});
+
+// Moved here from the removed Day-1 assignments model.
+test("paging, time left, the scorecard and the next hand-in to review", () => {
+  const list = [{ id: "c", submission: {} }, { id: "d", submission: {} }, { id: "e" }];
+  assert.deepEqual(pageOf(list, 9, 2), { rows: [list[2]], page: 2, pages: 2 });
+  assert.deepEqual(pageOf([], 4, 10), { rows: [], page: 1, pages: 1 });
+  assert.equal(timeLeft(new Date(NOW + 5 * H + 20 * 60_000).toISOString(), NOW), "5h 20m left");
+  assert.equal(timeLeft(new Date(NOW - 3 * H).toISOString(), NOW), "3h 0m overdue");
+  assert.equal(timeLeft(new Date(NOW + 72 * H).toISOString(), NOW), "3d left");
+  const criteria = [{ id: "a", label: "A" }, { id: "b", label: "B" }];
+  assert.deepEqual(scorecard(criteria, { a: 4 }, "Qualified"), { total: 4, max: 10, complete: false, missing: ["B"] });
+  assert.equal(scorecard(criteria, { a: 4, b: 5 }, "On hold").complete, true);
+  assert.equal(decisionAllowed({ submission: null }, "Qualified"), false);
+  assert.equal(decisionAllowed({ submission: null }, "Not qualified"), true);
+  assert.equal(nextToReview(list, "c").id, "d");
+  assert.equal(nextToReview(list, "d").id, "c");
+  assert.equal(nextToReview(list.slice(1), "d"), null);
 });

@@ -19,7 +19,7 @@ import {
   Widget, cx, kitStyles, useHotkeys,
 } from "./kit";
 import common from "./pages.module.css";
-import base from "./assignments/assignments-workspace.module.css";
+import base from "./workspace-page.module.css";
 import styles from "./teams.module.css";
 
 const LEFTOVER_OPTIONS = [

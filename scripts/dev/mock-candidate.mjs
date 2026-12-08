@@ -4,7 +4,7 @@
 //   offer       selected, an offer waiting for her decision
 //   onboarding  offer accepted, onboarding started (draft)
 //   review      onboarding submitted, waiting for approval
-//   active      an active intern: projects, tasks, Day-1 assignment, attendance, handbook, check-ins
+//   active      an active intern: projects, tasks, attendance, handbook, check-ins
 //   completed   internship complete, certificate issued
 // Shapes follow the real service (command-dispatcher intern.snapshot `my`, and each *.mine method).
 // Writes change this in-memory copy only; nothing is sent anywhere.
@@ -41,16 +41,6 @@ Start a task when you begin it, and submit your work with a link. Your mentor re
 
 ## Getting help
 Message the team from the portal, or write to intern.support@example.com.`;
-
-const ASSESSMENT_BRIEF = `## Build a small landing page
-
-Create a responsive one-page site for a fictional coffee brand.
-
-- A hero section with a call to action
-- A menu section with at least six items
-- Works on phones and desktops
-
-Record a short (2–3 minute) walkthrough video explaining your choices.`;
 
 function freshState(stage, role) {
   const program = role?.name || "Software Engineer Intern", programId = role?.id || "software-engineer";
@@ -128,17 +118,12 @@ function freshState(stage, role) {
   const handbook = joined ? { id: "HBK-MOCK-1", title: "Intern Handbook", summary: "How the internship works, what we expect, and how to get help.", version: 2, requiredVersion: 2, publishedAt: iso(-20 * DAY), requireAck: true, lockWork: true,
     acknowledged: true, needsAck: false, locks: false, status: "Acknowledged", readVersion: 2, acknowledgement: { version: 2, at: iso(-16 * DAY), name: ACCOUNT.name }, body: HANDBOOK_BODY,
     changes: [{ version: 2, important: true, note: "Added the daily update.", publishedAt: iso(-20 * DAY) }, { version: 1, important: false, note: "First version.", publishedAt: iso(-40 * DAY) }] } : null;
-  const assessment = joined || stage === "review" ? { id: "ASM-MOCK-C1", title: "Build a small landing page", brief: ASSESSMENT_BRIEF,
-    deliverables: [{ id: "videoUrl", label: "Walkthrough video", type: "video", required: true, hint: "A Loom or YouTube (unlisted) link." }, { id: "liveUrl", label: "Live website", type: "website", required: true, hint: "Netlify, Vercel or GitHub Pages." }, { id: "repoUrl", label: "GitHub repository", type: "github", required: true, hint: "A public repository." }],
-    checklist: ["Works on a phone", "Has a clear call to action", "Video under 3 minutes"], sentAt: iso(-20 * DAY), dueAt: stage === "review" ? iso(13 * 3_600_000) : iso(-19 * DAY), extendedAt: null, previousDueAt: null,
-    submission: stage === "review" ? null : { videoUrl: "https://example.com/video", liveUrl: "https://example.com/site", repoUrl: "https://github.com/example-ananya/coffee", notes: "", submittedAt: iso(-19.5 * DAY), late: false, version: 1, firstSubmittedAt: iso(-19.5 * DAY) },
-    reviewed: stage !== "review" } : null;
   const meeting = joined && !completed ? { seriesId: "ATS-MOCK-1", title: "Daily stand-up", description: "", startTime: "10:00", durationMinutes: 30, days: ["mon", "tue", "wed", "thu", "fri"], timezone: IST,
     internship: { startOn: civil(startOffset), endOn: civil(startOffset + 61) }, next: { date: civil(0), startAt: iso(2 * 3_600_000), endAt: iso(2.5 * 3_600_000), status: "Upcoming", today: true, sessionId: null }, registration: "Registered", canJoin: false } : null;
   const ATT = ["Present", "Present", "Late", "Present", "Absent", "Present", "Present", "Partial", "Present", "Excused", "Present", "Present"];
   const attendanceHistory = joined ? ATT.map((value, index) => ({ id: `ATR-${index}`, date: civil(-(index + 1)), title: "Daily stand-up", scheduledStartAt: iso(-(index + 1) * DAY), durationMinutes: 30, firstJoinAt: value === "Absent" ? null : iso(-(index + 1) * DAY), lastLeaveAt: value === "Absent" ? null : iso(-(index + 1) * DAY + 1_700_000), creditedSeconds: value === "Absent" ? 0 : value === "Partial" ? 900 : 1700, percent: value === "Absent" ? 0 : value === "Partial" ? 50 : 94, status: value, required: true, note: value === "Excused" ? "Excused" : "" })) : [];
   return {
-    stage, application, offer, onboarding, intern, projects, tasks, submissions, certificates, notifications, messages, resources, interview, handbook, assessment, meeting, attendanceHistory,
+    stage, application, offer, onboarding, intern, projects, tasks, submissions, certificates, notifications, messages, resources, interview, handbook, meeting, attendanceHistory,
     checkins: joined ? [{ id: "CHK-1", applicationId: APP_ID, week: "2026-W48", done: "Finished the search page and opened the PR.", blockers: "None", mood: 4, submittedOn: iso(-5 * DAY), reply: "Great progress, keep it up!", repliedBy: "Rahul Menon", repliedOn: iso(-4 * DAY) }] : [],
     worklogs: joined && !completed ? [{ id: `WLG-${APP_ID}-${civil(-1)}`, day: civil(-1), summary: "Wired up the ticket form validation.", link: "", hours: 4, taskId: "TASK-MOCK-3", taskTitle: "Add the raise-a-ticket form with validation", createdAt: iso(-DAY), updatedAt: iso(-DAY) }] : [],
     story: null, feedbackSubmitted: false, activityAcknowledged: true,
@@ -156,18 +141,6 @@ export function createCandidateMock({ roles = () => [] } = {}) {
   const err = (code, message) => Object.assign(new Error(message), { code });
 
   const methods = {
-    "assessment.mine": (params) => {
-      const a = s().assessment;
-      if (!a) return { assessment: null };
-      const status = a.reviewed ? "Reviewed" : a.submission ? (a.submission.late ? "Submitted late" : "Submitted") : Date.parse(a.dueAt) < Date.now() ? "Missed" : "Opened";
-      if (params?.peek) return { assessment: { id: a.id, title: a.title, dueAt: a.dueAt, extendedAt: a.extendedAt, previousDueAt: a.previousDueAt, status, submitted: Boolean(a.submission), reviewed: a.reviewed } };
-      return { assessment: { ...a, status } };
-    },
-    "assessment.submit": (params) => {
-      const a = s().assessment; if (!a) throw err("NOT_FOUND", "There is no assignment to hand in.");
-      const at = iso(); a.submission = { videoUrl: params.videoUrl || "", liveUrl: params.liveUrl || "", repoUrl: params.repoUrl || "", notes: params.notes || "", submittedAt: at, late: Date.parse(a.dueAt) < Date.now(), version: (a.submission?.version || 0) + 1, firstSubmittedAt: a.submission?.firstSubmittedAt || at };
-      return methods["assessment.mine"]({});
-    },
     "attendance.mine": (params) => {
       const meetings = s().meeting ? [s().meeting] : [];
       const items = s().attendanceHistory;

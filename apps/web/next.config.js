@@ -27,6 +27,17 @@ const nextConfig = {
         destination: '/Founders Images/mani.png',
         permanent: true,
       },
+      // The Day-1 assignment was removed (2026-12-08); old emails and notifications still link to it.
+      {
+        source: '/intern/dashboard/assignments',
+        destination: '/intern/dashboard/public-assignments',
+        permanent: false,
+      },
+      {
+        source: '/intern/portal/assignment',
+        destination: '/intern/portal',
+        permanent: false,
+      },
       // The company workspace is a separate app; keep old /dashboard links working.
       {
         source: '/dashboard/:path*',

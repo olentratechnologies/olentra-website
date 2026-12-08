@@ -72,12 +72,10 @@ test("next steps for an active intern, handbook first", () => {
   const steps = nextSteps({
     my, journey: { accepted: true },
     handbook: { pending: 1, locked: true, next: { title: "Intern Handbook", status: "Not opened" } },
-    assessment: { submitted: false, reviewed: false, dueAt: new Date(NOW + 5 * 3_600_000).toISOString(), title: "Landing page" },
     worklog: { current: null }, checkin: { current: { id: 1 } }, standards: { policy: {} }, repository: { stage: "connect", project: { name: "Portal" } },
   }, NOW);
-  assert.deepEqual(steps.map((step) => step.id), ["handbook", "assessment", "changes", "overdue", "github", "worklog"]);
+  assert.deepEqual(steps.map((step) => step.id), ["handbook", "changes", "overdue", "github", "worklog"]);
   assert.equal(steps[0].tone, "danger");
-  assert.equal(steps[1].tone, "warning");
   assert.deepEqual(nextSteps({}, NOW), []);
 });
 

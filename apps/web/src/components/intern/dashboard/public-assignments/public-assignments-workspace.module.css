@@ -1,5 +1,5 @@
 /* Public assignments page (/intern/dashboard/public-assignments). The page, list, table and review
-   drawer share the Day-1 Assignments styles (../assignments/assignments-workspace.module.css); this
+   drawer share the workspace page styles (../workspace-page.module.css); this
    file only adds the section tabs, the setup and email editors keep their own panels, and a few dialog
    fields. Colours are --ad-* only and sizes --ws-* only. */
 

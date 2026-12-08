@@ -31,7 +31,7 @@ import styles from "./offers-workspace.module.css";
 const TILE_HINTS = {
   all: "Every offer generated in this view: formal and instant offers and direct enrolments, including replaced versions.",
   Open: "Sent and waiting for the student to accept or decline before the deadline.",
-  Accepted: "Accepted by the student. Onboarding and the Day-1 assignment come next.",
+  Accepted: "Accepted by the student. Onboarding comes next.",
   closed: "Declined by the student, or the deadline passed without an answer.",
   rate: "Accepted offers as a share of every offer that was accepted, declined or expired. Offers still waiting, withdrawn or replaced aren't counted.",
 };

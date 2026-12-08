@@ -151,20 +151,6 @@ test("onboarding.remindAll with a batch reminds only that batch", async () => {
   expect(row("offers", "O-b1-pt").onboardingReminderAt).toBeUndefined();
 });
 
-test("assessment.eligible and sendMany stay inside the batch", async () => {
-  const { domain, store } = setup();
-  const eligible = await domain.execute("assessment.eligible", { batch: "Batch 2" }, admin, "");
-  expect(ids(eligible)).toEqual(["b2-ft", "moved"]);
-  expect(eligible.items.map((item: any) => item.batch)).toEqual(["Batch 2", "Batch 2"]);
-  expect(ids(await domain.execute("assessment.eligible", {}, admin, ""))).toEqual(["b1-ft", "b1-pt", "b2-ft", "moved"]);
-  const sent = await domain.execute("assessment.sendMany", { applicationIds: ["b1-ft", "b2-ft"], batch: "Batch 1" }, admin, key());
-  expect(sent).toMatchObject({ sent: 1, applicationIds: ["b1-ft"], skipped: [{ applicationId: "b2-ft" }] });
-  expect(store.collection("test_assessments").rows.map(item => item.applicationId)).toEqual(["b1-ft"]);
-  const listed = await domain.execute("assessment.list", { batch: "Batch 1" }, admin, "");
-  expect(listed.items.map((item: any) => [item.applicationId, item.batch])).toEqual([["b1-ft", "Batch 1"]]);
-  expect((await domain.execute("assessment.list", { batch: "Batch 2" }, admin, "")).total).toBe(0);
-});
-
 test("application.unprocessed and rejectMany: one batch only", async () => {
   const { domain, row } = setup();
   const second = await domain.execute("application.unprocessed", { batch: "Batch 2" }, admin, "");

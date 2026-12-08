@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useScope } from "../ScheduleSplit";
-import { BellRing, CalendarPlus, ChevronDown, CircleCheck, ClipboardList, MailX, ShieldCheck } from "lucide-react";
+import { BellRing, CalendarPlus, ChevronDown, CircleCheck, MailX, ShieldCheck } from "lucide-react";
 import { useDashboard } from "../DashboardProvider";
 import { useInternQuery } from "../../useInternQuery";
 import { Button, Modal, SearchBox, StatusBadge } from "../DashboardUI";
@@ -16,8 +16,8 @@ import styles from "./offers-workspace.module.css";
 
 /**
  * The follow-ups after sending offers, as one strip of cards with live counts: give more time,
- * tell expired candidates, approve onboarding, remind about onboarding and send the Day-1
- * assignment. Each card opens the same checklist dialog as before; nothing is sent until it's confirmed.
+ * tell expired candidates, approve onboarding and remind about onboarding. Each card opens the same
+ * checklist dialog as before; nothing is sent until it's confirmed.
  */
 export default function OfferFollowUps({ view, open, onToggle, onOffersChanged }) {
   const scope = view === "all" ? "all" : scheduleLabel(view).toLowerCase();
@@ -40,7 +40,6 @@ export default function OfferFollowUps({ view, open, onToggle, onOffersChanged }
             description="Check submitted details and documents, then make them active interns." action="Review" onOpen={openDialog} />
         )} />
         <OnboardingReminders view={view} />
-        <SendAssignment view={view} />
       </div>
     </section>
   );
@@ -365,90 +364,6 @@ function NotifyExpired({ view }) {
           <span className={legacy.reminderNote}>{count} of {pending.length} selected</span>
           <Button variant="ghost" onClick={() => setOpen(false)} disabled={busy}>Cancel</Button>
           <Button onClick={() => void send()} disabled={busy || !count || !listing.data}><MailX size={15} /> {busy ? "Sending…" : `Email ${count} ${count === 1 ? "candidate" : "candidates"}`}</Button>
-        </div>
-      </Modal>
-    </>
-  );
-}
-
-const ASSIGNED_HELP = { ...DELIVERY_HELP, skipped: "Not sent because they handed in, or their offer changed, before it went out." };
-const dueLabel = (iso) => (iso ? new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) : "");
-
-/**
- * "Send Day-1 assignment": everyone with an accepted offer who doesn't have the assignment yet,
- * all ticked. Each gets their own 24-hour deadline and the "Day-1 assignment" email.
- */
-function SendAssignment({ view }) {
-  // This page's batch (top bar) and schedule, for every list and bulk action below.
-  const scoped = useScope(view).params;
-  const { commands, notify } = useDashboard();
-  const listing = useInternQuery("assessment.eligible", scoped);
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [search, setSearch] = useState("");
-  const pickable = (item) => !item.sentAt;
-  const { chosen, setChosen, toggle, toggleShown, reset } = useChecklist(pickable);
-  const items = listing.data?.items || [];
-  const { counts: deliveryCounts, inFlight } = deliveryTally(items);
-  usePollWhileSending(open, inFlight, listing.refresh);
-  const term = search.trim().toLowerCase();
-  const shown = searchItems(items, term);
-  const shownPickable = shown.filter(pickable);
-  const allShownChosen = shownPickable.length > 0 && shownPickable.every((item) => chosen.has(item.applicationId));
-  const pending = items.filter(pickable);
-  const picked = pending.filter((item) => chosen.has(item.applicationId));
-
-  function openDialog() { reset(items); setSearch(""); setOpen(true); }
-  async function send() {
-    if (!listing.data || !picked.length) return;
-    setBusy(true);
-    try {
-      const result = await commands.sendAssessments({ ...scoped, applicationIds: picked.map((item) => item.applicationId) });
-      if (!result.ok) { notify(typeof result.error === "string" ? result.error : "Couldn’t send the assignment."); return; }
-      const { sent = 0, skipped = [], dueAt } = result.data || {};
-      notify(`Day-1 assignment sent to ${sent} ${sent === 1 ? "intern" : "interns"}${dueAt ? `, due ${dueLabel(dueAt)}` : ""}.${skipped.length ? ` ${skipped.length} skipped: ${skipped[0].reason}` : ""} Track it on the Assignments page.`);
-      setChosen(new Set());
-      await listing.refresh();
-    } finally { setBusy(false); }
-  }
-  const count = picked.length;
-  const sent = items.length - pending.length;
-  return (
-    <>
-      <FollowUpCard stage="After accepting" icon={ClipboardList} tone="teal" title="Send Day-1 assignment" loading={!listing.data && !listing.error} error={listing.error && !listing.data} onRetry={listing.refresh}
-        count={pending.length} total={items.length} countLabel="don’t have it yet" detail={sent ? `${sent} already sent` : null} failed={deliveryCounts.failed || 0}
-        description="The 24-hour assignment for interns who accepted their offer." action="Choose who gets it" onOpen={openDialog} />
-      <Modal open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }} title="Send Day-1 assignment" description="Ticked interns get their role’s Day-1 assignment in their portal and by email, with 24 hours from now to hand in what it asks for. Anyone who already has it is shown but can’t be picked. Edit the brief on the Assignments page.">
-        <DeliverySummary label="Assignment emails:" counts={deliveryCounts} query={listing} />
-        <div className={legacy.reminderToolbar}>
-          <SearchBox value={search} onChange={setSearch} placeholder="Search name or email…" />
-          <label className={legacy.checkRow}>
-            <input type="checkbox" checked={allShownChosen} disabled={!shownPickable.length} onChange={() => toggleShown(shownPickable, allShownChosen)} /> Select all{term ? " shown" : ""}
-          </label>
-        </div>
-        <ul className={legacy.reminderList}>
-          {shown.map((item) => {
-            const disabled = !pickable(item);
-            return (
-              <li key={item.applicationId} data-disabled={disabled}>
-                <label>
-                  <input type="checkbox" checked={!disabled && chosen.has(item.applicationId)} disabled={disabled} onChange={() => toggle(item.applicationId)} />
-                  <span>
-                    <strong>{item.name || item.email}</strong>
-                    <small>{item.email}{item.program ? ` · ${item.program}` : ""}</small>
-                    {item.sentAt && <small className={legacy.deadlineChange}>Sent {dueLabel(item.sentAt)} · due {dueLabel(item.dueAt)}</small>}
-                  </span>
-                  <DeliveryBadge delivery={item.delivery} empty={item.sentAt ? "Sent" : "Not sent yet"} help={ASSIGNED_HELP} />
-                </label>
-              </li>
-            );
-          })}
-          {!shown.length && <li className={legacy.reminderEmpty}>{term ? `No one matches “${search}”.` : "No accepted offers yet."}</li>}
-        </ul>
-        <div className={legacy.reminderActions}>
-          <span className={legacy.reminderNote}>{count} of {pending.length} selected</span>
-          <Button variant="ghost" onClick={() => setOpen(false)} disabled={busy}>Cancel</Button>
-          <Button onClick={() => void send()} disabled={busy || !count || !listing.data}><ClipboardList size={15} /> {busy ? "Sending…" : `Send to ${count} ${count === 1 ? "intern" : "interns"}`}</Button>
         </div>
       </Modal>
     </>

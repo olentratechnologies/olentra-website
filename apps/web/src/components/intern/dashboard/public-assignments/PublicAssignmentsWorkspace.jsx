@@ -23,9 +23,8 @@ import {
   Avatar, Button, EmptyState, ErrorState, FilterChip, IconButton, KitProvider, KpiTile, LockedState, Menu, Meter, Pager, Pill, SearchField, Segmented, Skeleton, SrOnly, StatusPill,
   TabSet, Tip, cx, formatExact, formatNumber, kitStyles, useHotkeys, useNow, useStoredState,
 } from "../kit";
-import { DECISION_TONES } from "../assignments/ReviewDrawer";
-import PublicReviewDrawer from "./PublicReviewDrawer";
-import base from "../assignments/assignments-workspace.module.css";
+import PublicReviewDrawer, { DECISION_TONES } from "./PublicReviewDrawer";
+import base from "../workspace-page.module.css";
 import own from "../public-assignments.module.css";
 import legacy from "../offers.module.css";
 import styles from "./public-assignments-workspace.module.css";

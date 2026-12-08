@@ -80,15 +80,8 @@ test("a bulk change never crosses between real applications and test accounts", 
   expect(testMode).toEqual([{ id: "real2", ok: false, error: "Only test accounts can be changed in Test mode." }]);
 });
 
-test("Day-1 assignment and onboarding audiences follow the mode", async () => {
+test("onboarding audiences follow the mode", async () => {
   const { domain } = world();
-  expect(ids((await domain.execute("assessment.eligible", {}, admin, "")).items)).toEqual(["real1", "real2"]);
-  expect(ids((await domain.execute("assessment.eligible", TEST, admin, "")).items)).toEqual(["test1"]);
-  // Sending to "everyone shown" in Test mode can't reach a real intern, even if its ID is sent.
-  const sent = await domain.execute("assessment.sendMany", { ...TEST, applicationIds: ["test1", "real1"] }, admin, key());
-  expect(sent.sent).toBe(1);
-  expect(ids((await domain.execute("assessment.list", TEST, admin, "")).items)).toEqual(["test1"]);
-  expect((await domain.execute("assessment.list", {}, admin, "")).items).toEqual([]);
   expect(ids((await domain.execute("onboarding.pending", {}, admin, "")).items)).toEqual(["real1", "real2"]);
   expect(ids((await domain.execute("onboarding.pending", TEST, admin, "")).items)).toEqual(["test1"]);
 });
@@ -128,6 +121,7 @@ test("Test Accounts: stages, a portal link only for test accounts from Selected,
   // Delete: real applications refused; the email must be typed; an active test intern can go.
   await expect(domain.execute("testAccount.delete", { applicationId: "real1", confirmEmail: "real1@x.test" }, admin, key())).rejects.toMatchObject({ code: "FORBIDDEN" });
   await expect(domain.execute("testAccount.delete", { applicationId: "test1", confirmEmail: "wrong@x.test" }, admin, key())).rejects.toThrow("email");
+  // Rows left from the removed Day-1 assignment still go with the account.
   store.seed("test_assessments", [{ _id: "AS-test1", applicationId: "test1", sentAt: "2026-11-28" }]);
   store.seed("test_team_memberships", [{ _id: "test1", teamId: "TEAM-1" }]);
   const result = await domain.execute("testAccount.delete", { applicationId: "test1", confirmEmail: "TEST1@x.test" }, admin, key());

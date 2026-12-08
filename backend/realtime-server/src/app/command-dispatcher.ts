@@ -79,7 +79,6 @@ import { HAS_VIDEO_BACKFILL, applicationSort, hasVideoLink, videoFilter } from "
 import { createOutbox, OUTBOX_MAX_ATTEMPTS, PermanentOutboxError, type OutboxRow } from "../modules/outbox/outbox";
 import { emailProgress } from "../modules/outbox/email-progress";
 import { createRejections } from "../modules/applications/rejections";
-import { assignmentHandIn, createAssessments, handedInItems } from "../modules/assessments/assessments";
 import { createPublicAssignments } from "../modules/public-assignments/public-assignments";
 import { createHandbooks, HANDBOOK_GATED_METHODS } from "../modules/handbooks/handbooks";
 import { createAttendanceSetup } from "../modules/attendance/attendance-setup";
@@ -160,7 +159,6 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       warnings.initialize(),
       feedback.initialize(),
       outbox.initialize(),
-      assessments.initialize(),
       publicAssignments.initialize(),
       handbooks.initialize(),
       attendance.initialize(),
@@ -379,20 +377,10 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
           if (preferences?.rejectionEmails !== true) return { suppressed: true };
         }
       }
-      // Day-1 assignment emails carry the assignment and are dropped once they no longer apply.
+      // Emails of the removed Day-1 assignment that were still queued when it went are dropped.
+      if ((status as string).startsWith("assessment-")) return { suppressed: true };
+      // Public assignment emails carry the assignment and a new personal link, and are dropped once they no longer apply.
       let assessment: ApplicantStatusNotice["assessment"];
-      if (status.startsWith("assessment-")) {
-        const row = await collection("assessments").findOne({ applicationId });
-        if (!row || row.review?.decision) return { suppressed: true };
-        const closedApplication = ["Withdrawn", "Declined", "Rejected"].includes(String(application.status));
-        // An extension also goes to interns who handed in: they can update their hand-in until the new deadline.
-        if (status === "assessment-extended" ? closedApplication : status !== "assessment-received" && (row.submission?.submittedAt || closedApplication)) return { suppressed: true };
-        if (status === "assessment-reminder" && Date.parse(row.dueAt) <= Date.now()) return { suppressed: true };
-        // Only the latest extension is announced, and only while that deadline still stands.
-        if (status === "assessment-extended" && (str(payload.dueAt) !== str(row.dueAt) || Date.parse(row.dueAt) <= Date.now())) return { suppressed: true };
-        assessment = { title: str(row.title), dueAt: str(row.dueAt), handIn: assignmentHandIn(row), ...(row.previousDueAt ? { previousDueAt: str(row.previousDueAt) } : {}), ...(row.submission?.submittedAt ? { submitted: true } : {}), ...(row.submission ? { videoUrl: str(row.submission.videoUrl), liveUrl: str(row.submission.liveUrl), repoUrl: str(row.submission.repoUrl), late: Boolean(row.submission.late), items: handedInItems(row) } : {}) };
-      }
-      // Public assignment emails carry a new personal link, and are dropped once they no longer apply.
       let assignmentToken: string | undefined;
       if (status.startsWith("public-assignment-")) {
         const check = await publicAssignments.deliveryCheck(payload, application as Row);
@@ -491,7 +479,6 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     enqueue: (payload, session) => outbox.enqueue("applicantStatus", payload, session),
     update: (params, actor, key) => execute("application.update", params, actor, key),
   });
-  const assessments = createAssessments({ collection, transact, enqueue: (payload, session) => outbox.enqueue("applicantStatus", payload, session) });
   const publicAssignments = createPublicAssignments({ collection, transact, enqueue: (payload, session) => outbox.enqueue("applicantStatus", payload, session) });
   const handbooks = createHandbooks({ collection, transact, enqueue: (payload, session) => outbox.enqueue("applicantStatus", payload, session) });
   const zoomConfig = zoom === undefined ? readZoomConfig() : null;
@@ -528,7 +515,6 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     if (rejections.supports(method)) return rejections.execute(method, params, actor, key);
     // Work waits until the intern has acknowledged every locking handbook aimed at them.
     if (actor?.role === "intern" && actor.applicationId && HANDBOOK_GATED_METHODS.has(method)) await handbooks.assertClear(actor.applicationId);
-    if (assessments.supports(method)) return assessments.execute(method, params, actor, key);
     if (publicAssignments.supports(method)) return publicAssignments.execute(method, params, actor, key);
     if (handbooks.supports(method)) return handbooks.execute(method, params, actor, key);
     if (attendance.supports(method)) return attendance.execute(method, params, actor, key);

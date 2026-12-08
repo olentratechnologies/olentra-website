@@ -3,13 +3,43 @@
  * so it is tested with plain Node (apps/web/scripts/intern-public-assignments-model.test.mjs): the
  * page's state and its address-bar form, filters, sorting, tiles, deadlines (a hand-in deadline, or a
  * date to start by) and which staff actions apply to a row. `publicAssignment.submissions` returns
- * every row at once, so filtering, sorting and paging happen here. Scorecard rules are shared with
- * the Day-1 assignments (assignments-model.mjs): the service applies the same ones.
+ * every row at once, so filtering, sorting and paging happen here. The scorecard rules match the
+ * service's.
  */
 import { PUBLIC_ASSIGNMENT_DECISIONS, PUBLIC_ASSIGNMENT_STATUSES } from "./public-assignment.mjs";
-import { timeLeft } from "./assignments-model.mjs";
 
-export { decisionAllowed, nextToReview, pageOf, scorecard, timeLeft } from "./assignments-model.mjs";
+/** One page of rows, with the page clamped to what exists. */
+export function pageOf(items, page, size) {
+  const pages = Math.max(1, Math.ceil(items.length / size));
+  const current = Math.min(Math.max(1, page), pages);
+  return { rows: items.slice((current - 1) * size, current * size), page: current, pages };
+}
+
+/** "5h 20m left" / "3h overdue" / "2d left". */
+export function timeLeft(iso, now = Date.now()) {
+  const ms = Date.parse(iso || "") - now;
+  if (!Number.isFinite(ms)) return "";
+  const abs = Math.abs(ms), h = Math.floor(abs / 3_600_000), m = Math.floor((abs % 3_600_000) / 60_000);
+  const text = h >= 48 ? `${Math.round(h / 24)}d` : h ? `${h}h ${m}m` : `${m}m`;
+  return ms >= 0 ? `${text} left` : `${text} overdue`;
+}
+
+/** The scorecard: { total, max, complete, missing } for these scores on these criteria. */
+export function scorecard(criteria = [], scores = {}, decision = "") {
+  const missing = criteria.filter((criterion) => !(Number(scores[criterion.id]) >= 1)).map((criterion) => criterion.label);
+  const total = criteria.reduce((sum, criterion) => sum + (Number(scores[criterion.id]) || 0), 0);
+  return { total, max: criteria.length * 5, complete: !missing.length && Boolean(decision), missing };
+}
+/** Only "Not qualified" can be recorded without a hand-in (the server enforces the same rule). */
+export const decisionAllowed = (item, decision) => Boolean(item?.submission) || decision === "Not qualified";
+
+/** The next row after `id` (wrapping) that is handed in and not reviewed yet, or null. */
+export function nextToReview(items = [], id = "") {
+  const waiting = (item) => item.id !== id && Boolean(item.submission) && !item.review;
+  const index = items.findIndex((item) => item.id === id);
+  return [...items.slice(index + 1), ...items.slice(0, Math.max(0, index))].find(waiting) || null;
+}
+
 export const STATUSES = PUBLIC_ASSIGNMENT_STATUSES;
 export const DECISIONS = PUBLIC_ASSIGNMENT_DECISIONS;
 export const STATUS_GROUPS = { waiting: ["Not opened", "Opened", "Started"], review: ["Submitted", "Submitted late"] };

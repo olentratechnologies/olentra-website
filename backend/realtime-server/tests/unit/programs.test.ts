@@ -7,7 +7,6 @@ import { isTrackEnabled } from "../../src/modules/insights/insights.service";
 import { DomainError, createInternshipDomain, type Principal } from "./domain";
 import { createMemoryDb } from "./memory-mongo";
 import { LAUNCHPAD_SEED_ID, launchpadRoles } from "../../src/modules/programs/launchpad-roles.mjs";
-import { normalizeAssessmentConfig } from "../../src/modules/assessments/assessment-config.mjs";
 
 const admin: Principal = { id: "admin", role: "company", staffRole: "admin", name: "Admin", email: "admin@example.test", applicationId: null, sessionVersion: 1 };
 const staff = (id: string, permissions: string[]): Principal => ({ id, role: "company", staffRole: `ROLE-${id}`, permissions, name: id, email: `${id}@example.test`, applicationId: null, sessionVersion: 1 } as any);
@@ -261,10 +260,6 @@ test("the Launchpad roles are valid, publishable and say what the plan says", ()
     expect(content.faq.map((row: any) => row.id)).toContain("work");
     expect(content.screening.focus.length).toBeGreaterThan(100);
     expect(role.terms).toEqual({ durationSpec: { quantity: 1, unit: "months" }, schedules: ["part_time"] });
-    expect(role.assignment.title.length).toBeLessThanOrEqual(160);
-    const config = normalizeAssessmentConfig(role.assignment);
-    expect(config.deliverables.some((item: any) => item.type === "github")).toBe(false);
-    expect(config.deliverables.map((item: any) => item.id)).toEqual(role.assignment.deliverables.map((item: any) => item.id));
   }
   expect(normalizeRoleContent(roles[0].content).form).toEqual({ linkedin: "required", github: "hidden", videoUrl: "optional" });
   expect(normalizeRoleContent(roles[1].content).form).toEqual({ linkedin: "optional", github: "required", videoUrl: "optional", githubLabel: "Portfolio or work samples" });
@@ -276,7 +271,7 @@ test("a role can rename its link field; an empty name is dropped", () => {
   expect(() => normalizeRoleContent({ name: "x", form: { githubLabel: "p".repeat(61) } })).toThrow("60");
 });
 
-test("seeding adds the Launchpad roles once, as closed drafts with their own assignment", async () => {
+test("seeding adds the Launchpad roles once, as closed drafts", async () => {
   const { store, seedRoles } = setup({ launchpad: true });
   // A role staff already made at one of the addresses is kept as it is.
   store.seed("test_programs", [{ _id: "seo-organic-growth", name: "Our SEO role", status: "draft", order: 4 }]);
@@ -292,8 +287,6 @@ test("seeding adds the Launchpad roles once, as closed drafts with their own ass
   expect(content.find((row: any) => row._id === "social-media-creative-content")).toMatchObject({ published: null, draft: { name: "Social Media & Creative Content Intern" } });
   expect(content.some((row: any) => row._id === "seo-organic-growth")).toBe(false);
   const settings = store.collection("test_settings").rows;
-  expect(settings.find((row: any) => row._id === "assessment:business-development")).toMatchObject({ title: "Day-1 Assignment: Business Research Exercise" });
-  expect(settings.some((row: any) => row._id === "assessment:seo-organic-growth")).toBe(false);
   expect(settings.some((row: any) => row._id === LAUNCHPAD_SEED_ID)).toBe(true);
   // Nothing new is public.
   expect(programs.filter((row: any) => isPublicRole(row)).map((row: any) => row._id)).toEqual(["software-engineer"]);

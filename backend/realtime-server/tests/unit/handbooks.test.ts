@@ -129,27 +129,28 @@ test("a minor fix keeps acknowledgements; an important change asks again and ema
 
 test("locked work waits for the handbook; unlocked, archived and acknowledged handbooks don't block", async () => {
   const { domain, create, publish, read, sign } = setup();
-  const submit = (who: string) => domain.execute("assessment.submit", { videoUrl: "https://loom.com/share/a", liveUrl: "https://a.vercel.app", repoUrl: "https://github.com/a/b" }, intern(who), key());
+  // Starting a task that doesn't exist: blocked first while the handbook locks work, "not found" once it doesn't.
+  const start = (who: string) => domain.execute("task.start", { taskId: "TASK-missing" }, intern(who), key());
   const { id } = await create();
   await publish(id);
-  for (const method of ["onboarding.submit", "task.start", "submission.create"]) await expect(domain.execute(method, {}, intern("formal"), key())).rejects.toMatchObject({ code: "HANDBOOK_REQUIRED" });
-  await expect(submit("formal")).rejects.toMatchObject({ code: "HANDBOOK_REQUIRED" });
+  for (const method of ["onboarding.submit", "task.start", "submission.create", "worklog.submit"]) await expect(domain.execute(method, {}, intern("formal"), key())).rejects.toMatchObject({ code: "HANDBOOK_REQUIRED" });
+  await expect(start("formal")).rejects.toMatchObject({ code: "HANDBOOK_REQUIRED" });
   // Reading is never blocked.
-  expect((await domain.execute("assessment.mine", { peek: true }, intern("formal"), "")).assessment).toBeNull();
+  expect(await domain.execute("handbook.mine", { peek: true }, intern("formal"), "")).toMatchObject({ locked: true });
   await read("formal", id, 1);
   await sign("formal", id, 1);
-  await expect(submit("formal")).rejects.toThrow("don't have an assignment");
+  await expect(start("formal")).rejects.toThrow("Task not found");
 
   // Information-only handbooks never lock.
   const info = await create({ title: "Slack etiquette", requireAck: false });
   await publish(info.id);
-  await expect(submit("joined")).rejects.toMatchObject({ code: "HANDBOOK_REQUIRED" });
+  await expect(start("joined")).rejects.toMatchObject({ code: "HANDBOOK_REQUIRED" });
   await domain.execute("handbook.archive", { id }, admin, key());
-  await expect(submit("joined")).rejects.toThrow("don't have an assignment");
+  await expect(start("joined")).rejects.toThrow("Task not found");
   expect((await domain.execute("handbook.mine", { peek: true }, intern("joined"), "")).handbooks.map((item: any) => item.title)).toEqual(["Slack etiquette"]);
   await expect(publish(id)).rejects.toThrow("Restore");
   await domain.execute("handbook.restore", { id }, admin, key());
-  await expect(submit("joined")).rejects.toMatchObject({ code: "HANDBOOK_REQUIRED" });
+  await expect(start("joined")).rejects.toMatchObject({ code: "HANDBOOK_REQUIRED" });
 });
 
 test("reminders: chosen interns, once an hour, dropped if they acknowledge before it goes out", async () => {

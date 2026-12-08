@@ -18,7 +18,6 @@ import {
   Check,
   ChevronDown,
   ClipboardCheck,
-  ClipboardList,
   FileClock,
   House,
   LogOut,
@@ -45,7 +44,6 @@ import "@olentra/ui/theme/workspace-foundation.css";
 import styles from "./portal.module.css";
 import handbookStyles from "./handbook.module.css";
 import { HandbookBanner, useHandbookStatus } from "./HandbookStatus";
-import { AssignmentExtensionBanner } from "./AssignmentExtension";
 // The header profile menu shares the admin dashboard's styles so both workspaces match.
 import dashboardStyles from "../dashboard/dashboard.module.css";
 import { useSiteFeatures } from "@olentra/site-features/react";
@@ -89,7 +87,6 @@ const navigation = [
     label: "My Projects",
     icon: BriefcaseBusiness,
   },
-  { href: "/intern/portal/assignment", label: "Day-1 Assignment", icon: ClipboardList, assessment: true },
   { href: "/intern/portal/attendance", label: "Attendance", icon: CalendarCheck, attendance: true },
   { href: "/intern/portal/submissions", label: "Submissions", icon: FileClock },
   { href: "/intern/portal/certificates", label: "Certificates & Documents", icon: Award },
@@ -124,16 +121,6 @@ export default function PortalShell({ children }) {
   }
   const pathname = usePathname();
   const router = useRouter();
-  // The Day-1 Assignment link only shows once one has been sent.
-  const assessmentPeek = useInternQuery("assessment.mine", { peek: true }, { enabled: account?.role === "intern" });
-  const hasAssessment = Boolean(assessmentPeek.data?.assessment);
-  // Re-check when the intern comes back to the tab, so a deadline extension shows without a reload.
-  const refreshAssessment = assessmentPeek.refresh;
-  useEffect(() => {
-    const onVisible = () => { if (document.visibilityState === "visible") void refreshAssessment(); };
-    document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [refreshAssessment]);
   // The Attendance link shows once the intern is expected at a meeting (or has attendance history).
   const attendancePeek = useInternQuery("attendance.mine", { peek: true }, { enabled: account?.role === "intern" });
   const hasAttendance = Boolean(attendancePeek.data?.hasAttendance);
@@ -295,7 +282,7 @@ export default function PortalShell({ children }) {
         </button>
         <p className={styles.workspaceLabel}>YOUR INTERNSHIP</p>
         <nav>
-          {navigation.filter((item) => (!item.assessment || hasAssessment) && (!item.handbook || hasHandbook) && (!item.attendance || hasAttendance)).map(({ href, label, icon: Icon, handbook: isHandbook }) => (
+          {navigation.filter((item) => (!item.handbook || hasHandbook) && (!item.attendance || hasAttendance)).map(({ href, label, icon: Icon, handbook: isHandbook }) => (
             <Link
               key={href}
               href={href}
@@ -427,7 +414,6 @@ export default function PortalShell({ children }) {
             <>
               {/* The dashboard has its own "Start here" card; the handbook page is where it leads. */}
               <StandingBanner standards={standards} />
-              <AssignmentExtensionBanner key={assessmentPeek.data?.assessment?.extendedAt || "none"} assessment={assessmentPeek.data?.assessment} onOpen={visiblePathname === "/intern/portal/assignment" ? undefined : navigate} />
               {!["/intern/portal", "/intern/portal/handbook"].includes(visiblePathname) && <HandbookBanner status={handbook} onOpen={navigate} />}
               {children}
             </>

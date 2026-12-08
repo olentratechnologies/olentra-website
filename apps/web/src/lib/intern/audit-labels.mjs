@@ -126,6 +126,7 @@ const LABELS = {
   "onboarding.reminded": () => "Sent an onboarding reminder",
   "application.rejectionEmailSent": () => "Sent a rejection email",
   "offer.expiryNotified": () => "Told a candidate their offer expired",
+  // The Day-1 assignment was removed (2026-12-08); these label its entries in older audit history.
   "assessment.sent": () => "Sent the Day-1 assignment",
   "assessment.reminded": () => "Reminded an intern about the Day-1 assignment",
   "assessment.reviewed": (detail) => `Reviewed a Day-1 assignment: ${detail?.decision || "?"}${detail?.total != null ? ` (${detail.total}/30)` : ""}`,

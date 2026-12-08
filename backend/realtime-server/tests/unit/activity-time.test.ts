@@ -37,7 +37,7 @@ test("only portal pages are recorded, without their query or fragment", () => {
 
 test("pages read as the portal names them; projects are named only when they are the intern's", () => {
   expect(portalPage("/intern/portal").label).toBe("Dashboard");
-  expect(portalPage("/intern/portal/assignment").label).toBe("Day-1 Assignment");
+  expect(portalPage("/intern/portal/handbook").label).toBe("Handbook");
   expect(portalPage("/intern/portal/somewhere-new").label).toBe("Portal");
   expect(portalPage("/intern/portal/projects/P-1", { "P-1": "Orchestrator" })).toEqual({ path: "/intern/portal/projects/P-1", label: "Project · Orchestrator", projectId: "P-1" });
   expect(portalPage("/intern/portal/projects/P-9", { "P-1": "Orchestrator" }).label).toBe("A project");

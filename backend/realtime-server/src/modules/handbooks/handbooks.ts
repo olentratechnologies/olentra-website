@@ -25,7 +25,7 @@ export const MAX_HANDBOOK_REMINDERS = 500;
 export const HANDBOOK_REMINDER_GAP_MS = 3600_000;
 export const HANDBOOK_SCHEDULES = ["full_time", "part_time"] as const;
 /** Intern actions that wait until every locking handbook is acknowledged. */
-export const HANDBOOK_GATED_METHODS = new Set(["assessment.submit", "onboarding.submit", "task.start", "submission.create", "worklog.submit"]);
+export const HANDBOOK_GATED_METHODS = new Set(["onboarding.submit", "task.start", "submission.create", "worklog.submit"]);
 const CLOSED_APPLICATION = ["Withdrawn", "Declined", "Rejected"];
 /** Invitation emails are queued in small transactions, so a big audience never makes one huge write. */
 const INVITE_CHUNK = 50;

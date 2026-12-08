@@ -51,7 +51,7 @@ export function createTestAccounts({ collection, transact, tests, portalLink, re
   onChanged: () => void;
 }) {
   const applications = collection("applications"), offers = collection("offers"), interns = collection("interns"), onboarding = collection("onboarding");
-  const interviews = collection("interviews"), assessments = collection("assessments"), acks = collection("handbook_acknowledgements");
+  const interviews = collection("interviews"), acks = collection("handbook_acknowledgements");
   const registrations = collection("attendance_registrations"), certificates = collection("certificates"), accounts = collection("accounts"), audit = collection("staff_audit");
   const methods = new Set(["testAccount.list", "testAccount.portalLink", "testAccount.delete"]);
 
@@ -79,23 +79,22 @@ export function createTestAccounts({ collection, transact, tests, portalLink, re
       for (const item of items) map.set(String(item[field]), item);
       return map;
     };
-    const [offerRows, internRows, forms, interviewRows, assessmentRows, ackRows, regRows, certRows, accountRows, staff] = await Promise.all([
+    const [offerRows, internRows, forms, interviewRows, ackRows, regRows, certRows, accountRows, staff] = await Promise.all([
       offers.find({ applicationId: { $in: ids } }, { projection: { applicationId: 1, status: 1, startOn: 1, endOn: 1 } }).toArray(),
       interns.find({ applicationId: { $in: ids } }, { projection: { applicationId: 1, status: 1, batch: 1 } }).toArray(),
       onboarding.find({ applicationId: { $in: ids } }, { projection: { applicationId: 1, status: 1 } }).toArray(),
       interviews.find({ applicationId: { $in: ids } }, { projection: { applicationId: 1, scheduledAt: 1, status: 1 } }).toArray(),
-      assessments.find({ applicationId: { $in: ids } }, { projection: { applicationId: 1, sentAt: 1, "submission.submittedAt": 1, "review.decision": 1 } }).toArray(),
       acks.find({ applicationId: { $in: ids } }, { projection: { applicationId: 1 } }).toArray(),
       registrations.find({ applicationId: { $in: ids } }, { projection: { applicationId: 1, status: 1, coveredFrom: 1, coveredTo: 1 } }).toArray(),
       certificates.find({ applicationId: { $in: ids } }, { projection: { applicationId: 1, certificateNumber: 1 } }).toArray(),
       accounts.find({ $or: [{ applicationId: { $in: ids } }, { applicationIds: { $in: ids } }], role: "intern" }, { projection: { applicationId: 1, applicationIds: 1 } }).toArray(),
       accounts.find({ _id: { $in: [...new Set(rows.map(row => text(row.testSubmittedBy)).filter(Boolean))] } }, { projection: { name: 1 } }).toArray(),
     ]);
-    const offerBy = latestBy(offerRows), internBy = latestBy(internRows), formBy = latestBy(forms), interviewBy = latestBy(interviewRows), assessmentBy = latestBy(assessmentRows);
+    const offerBy = latestBy(offerRows), internBy = latestBy(internRows), formBy = latestBy(forms), interviewBy = latestBy(interviewRows);
     const regBy = latestBy(regRows), certBy = latestBy(certRows), staffBy = new Map(staff.map(row => [row._id, String(row.name || "")]));
     const acked = new Set(ackRows.map(row => String(row.applicationId))), withAccount = new Set(accountRows.flatMap(row => accountApplicationIds(row)));
     const items = rows.map(application => {
-      const id = application._id, offer = offerBy.get(id), intern = internBy.get(id), assessment = assessmentBy.get(id), reg = regBy.get(id);
+      const id = application._id, offer = offerBy.get(id), intern = internBy.get(id), reg = regBy.get(id);
       return {
         applicationId: id, name: String(application.name || ""), email: String(application.email || ""), scheduleId: String(application.schedule || ""), program: String(application.program || ""),
         appliedOn: iso(application.appliedOn), createdBy: staffBy.get(text(application.testSubmittedBy)) || null, batch: text(intern?.batch) || text(application.batch),
@@ -104,7 +103,6 @@ export function createTestAccounts({ collection, transact, tests, portalLink, re
         checks: {
           account: withAccount.has(id),
           handbook: acked.has(id),
-          assignment: !assessment ? null : assessment.review?.decision ? `Reviewed: ${assessment.review.decision}` : assessment.submission?.submittedAt ? "Handed in" : "Sent",
           attendance: reg ? String(reg.status || "") : null,
           certificate: Boolean(certBy.get(id)),
         },

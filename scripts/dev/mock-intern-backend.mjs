@@ -44,10 +44,6 @@
 //   __mock?offerDeadline=40   Dev Mehta's waiting offer (OL-CTRL-PT-01) now ends 40 seconds from now
 //   __mock?latency=1500       the Offers page's answers arrive 1.5 seconds late (latency=0 stops it)
 //
-// The Day-1 assignments page (/intern/dashboard/assignments) runs the real assessments module on synthetic
-// interns in every state (scripts/dev/mock-assignments.mjs), as the signed-in preview account, so a
-// staff role without admin access gets the real "Admin access is required" error.
-//
 // Each track has its own application window, kept in memory, worked out with the real service's rules:
 //   __mock?windows=mixed   Software Engineer open (3 weeks), Business Development opening in 90 seconds,
 //                          Social Media past its deadline, SEO switched off
@@ -77,7 +73,6 @@ import { durationLabel } from "../../backend/realtime-server/src/modules/program
 import { overviewData, trimForStaff } from "./mock-overview-data.mjs";
 import { createApplicationsMock } from "./mock-applications.mjs";
 import { createOffersMock } from "./mock-offers.mjs";
-import { createAssignmentsMock } from "./mock-assignments.mjs";
 import { createProjectsMock } from "./mock-projects.mjs";
 import { createTeamsMock } from "./mock-teams.mjs";
 import { createCertificatesMock } from "./mock-certificates.mjs";
@@ -1234,7 +1229,6 @@ const applicationsMock = createApplicationsMock({ applications: applicationsSamp
 
 /** The Offers page: offers made from those applications (scripts/dev/mock-offers.mjs). */
 const offersMock = createOffersMock({ rows: applicationsMock.rows });
-/** Day-1 assignments (Assignments page, Offers → Send Day-1 assignment): the real module (scripts/dev/mock-assignments.mjs). */
 /** Projects, tasks and submissions (scripts/dev/mock-projects.mjs), for the same sample interns. */
 const projectsMock = createProjectsMock({ sample: applicationsSample });
 /** Teams of those interns (scripts/dev/mock-teams.mjs). */
@@ -1250,7 +1244,6 @@ const staffMock = createStaffMock();
 for (const method of ["staff.list", "staff.update", "role.list", "role.create", "role.update", "audit.list"]) toolMocks[method] = staffMock;
 const toolMockFor = (method) => Object.entries(toolMocks).find(([prefix]) => method.startsWith(prefix))?.[1] || null;
 const certificatesMock = createCertificatesMock({ sample: applicationsSample, roles: allRoles.map((role) => ({ id: role.id, name: role.content.name })) });
-const assignmentsMock = createAssignmentsMock({ roles: allRoles.map((role) => ({ id: role.id, name: role.content.name })) });
 
 let testSubmissions = 0;
 const staffRequests = {
@@ -1370,7 +1363,7 @@ async function reply(socket, method, params) {
       if (candidate.isWrite(method)) changedTracks();
       return { ok: true, data };
     }
-    if (Object.hasOwn(staffRequests, method) || method.startsWith("publicAssignment.") || method.startsWith("warnings.") || method.startsWith("worklog.") || method.startsWith("assessment.") || method.startsWith("handbook.") || method.startsWith("attendance.") || toolMockFor(method)) {
+    if (Object.hasOwn(staffRequests, method) || method.startsWith("publicAssignment.") || method.startsWith("warnings.") || method.startsWith("worklog.") || method.startsWith("handbook.") || method.startsWith("attendance.") || toolMockFor(method)) {
       if (!adminOf(socket)) throw new MockError("FORBIDDEN", `Sign in as the preview admin first: open http://127.0.0.1:${port}/__mock?admin=1, then reload.`);
       // Public assignments: the real module, on the in-memory store.
       if (method.startsWith("publicAssignment.")) {
@@ -1399,12 +1392,6 @@ async function reply(socket, method, params) {
         if (!/\.(list|get|tracking)$/.test(method)) changedTracks();
         return { ok: true, data };
       }
-      // Day-1 assignments: the real module, as the signed-in preview account (it checks the role itself).
-      if (method.startsWith("assessment.")) {
-        const data = await assignmentsMock.execute(method, params, adminOf(socket), `mock-${crypto.randomUUID().replaceAll("-", "")}`);
-        if (!/\.(list|eligible|remindable|extendable|get)$/.test(method)) changedTracks();
-        return { ok: true, data };
-      }
       // Work standards: the real warnings module on the sample interns.
       if (method.startsWith("warnings.") || method.startsWith("worklog.")) {
         const data = await workStandards.module.execute(method, params, ADMIN, `mock-${crypto.randomUUID().replaceAll("-", "")}`);
@@ -1413,7 +1400,7 @@ async function reply(socket, method, params) {
       }
       const data = await staffRequests[method](params, adminOf(socket));
       // Writes tell open pages to reload, as the real service does.
-      if (/\.(bulkUpdate|update|assign|bookmark|aiReviewRerun|aiReviewBackfill|erase|save|delete)$/.test(method) && method.startsWith("application") || ["applicant.erase", "view.save", "view.delete", "project.create", "project.update", "project.delete", "project.assign", "project.plan.save", "team.create", "team.createMany", "team.update", "team.addMembers", "team.removeMember", "team.moveMember", "team.archive", "team.restore", "team.setMentor", "team.assignProject", "team.unassignProject", "team.settings.save", "task.createMany", "certificate.generate", "offer.extendMany", "offer.notifyExpired", "onboarding.approveMany", "onboarding.remindAll", "assessment.sendMany"].includes(method)) changedTracks();
+      if (/\.(bulkUpdate|update|assign|bookmark|aiReviewRerun|aiReviewBackfill|erase|save|delete)$/.test(method) && method.startsWith("application") || ["applicant.erase", "view.save", "view.delete", "project.create", "project.update", "project.delete", "project.assign", "project.plan.save", "team.create", "team.createMany", "team.update", "team.addMembers", "team.removeMember", "team.moveMember", "team.archive", "team.restore", "team.setMentor", "team.assignProject", "team.unassignProject", "team.settings.save", "task.createMany", "certificate.generate", "offer.extendMany", "offer.notifyExpired", "onboarding.approveMany", "onboarding.remindAll"].includes(method)) changedTracks();
       return { ok: true, data };
     }
     return { ok: false, error: { code: "SERVICE_UNAVAILABLE", message: "Not available in the preview service." } };

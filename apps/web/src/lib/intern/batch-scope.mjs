@@ -9,7 +9,7 @@ export const ALL_BATCHES = "all";
 
 /** Pages that follow the top-bar batch (the dashboard section after /intern/dashboard/; "" is the overview). */
 export const BATCH_SCOPED_SECTIONS = new Set([
-  "", "applications", "analytics", "offers", "assignments", "public-assignments", "handbook", "attendance",
+  "", "applications", "analytics", "offers", "public-assignments", "handbook", "attendance",
   "activity", "test-accounts", "interns", "quidlo", "slack", "projects", "teams", "certificates",
 ]);
 

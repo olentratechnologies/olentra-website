@@ -28,7 +28,7 @@ const FIELD = {
 };
 const SUPPORT = "intern.support@olentratechnologies.com";
 
-/** "Day-1 Assignment: Build a Professional 3D Website" → a label, the lead words and an accented ending, like the careers hero. */
+/** "Assignment: Build a Professional 3D Website" → a label, the lead words and an accented ending, like the careers hero. */
 function splitTitle(title = "") {
   const colon = title.indexOf(":");
   const label = colon > 0 ? title.slice(0, colon).trim() : "";

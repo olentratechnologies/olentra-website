@@ -1,6 +1,6 @@
 // The candidate portal's home page, worked out without React so it can be unit-tested.
 // Everything here reads the snapshot's `my` plus the small per-feature answers the page already
-// loads (handbook, Day-1 assignment, daily update, weekly check-in); nothing new is fetched.
+// loads (handbook, daily update, weekly check-in); nothing new is fetched.
 
 const DAY = 86_400_000;
 const IST = "Asia/Kolkata";
@@ -93,7 +93,7 @@ export function dueLabel(civil, now = Date.now()) {
  * The candidate's next steps, most urgent first. Each: { id, tone, title, detail, href, cta }.
  * Tones: danger (deadline passed or changes requested), warning (due soon), blue (to do), green (done/waiting).
  */
-export function nextSteps({ my = {}, journey = {}, handbook, assessment, worklog, checkin, repository, standards } = {}, now = Date.now()) {
+export function nextSteps({ my = {}, journey = {}, handbook, worklog, checkin, repository, standards } = {}, now = Date.now()) {
   const steps = [];
   const application = my.application, intern = my.intern, active = application?.status === "Joined" && intern?.status === "Active";
   const add = (step) => steps.push(step);
@@ -105,10 +105,6 @@ export function nextSteps({ my = {}, journey = {}, handbook, assessment, worklog
     add({ id: "offer", tone: hours != null && hours <= 48 ? "warning" : "blue", title: "Review and accept your offer", detail: hours != null ? `Your offer is open for ${hours >= 48 ? `${Math.round(hours / 24)} more days` : `${hours} more hours`}.` : "Accept it to unlock onboarding.", href: journey.offerHref || "/intern/portal/application", cta: "Review offer" });
   }
   if (journey.expired) add({ id: "offer-expired", tone: "danger", title: "Your offer deadline has passed", detail: "Write to the internship team if you need more time.", href: "/intern/portal/application", cta: "View offer" });
-  if (assessment && !assessment.submitted && !assessment.reviewed) {
-    const ms = Date.parse(assessment.dueAt) - now;
-    add({ id: "assessment", tone: ms <= 0 ? "danger" : ms < DAY ? "warning" : "blue", title: `Hand in your Day-1 assignment`, detail: ms > 0 ? `${assessment.title} · due in ${ms >= DAY ? `${Math.round(ms / DAY)} days` : `${Math.max(1, Math.round(ms / 3_600_000))} hours`}` : `${assessment.title} · past its deadline; late hand-ins are still accepted`, href: "/intern/portal/assignment", cta: "Open assignment" });
-  }
   if (journey.accepted && !active && intern?.status !== "Completed" && my.onboarding?.status !== "Approved") {
     const submitted = my.onboarding?.status === "Submitted";
     add({ id: "onboarding", tone: submitted ? "green" : "blue", title: submitted ? "Onboarding under review" : "Complete your onboarding", detail: submitted ? "We’ll let you know as soon as your workspace opens." : "Accept the agreement and finish your profile to unlock your projects.", href: "/intern/portal/onboarding", cta: submitted ? "View onboarding" : "Continue onboarding" });

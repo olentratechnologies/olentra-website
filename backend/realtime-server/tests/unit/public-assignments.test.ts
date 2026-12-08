@@ -8,7 +8,7 @@ import { createInternshipMailer } from "../../src/infrastructure/email/mailer";
 import { createPublicAssignments, SEEDED_ASSIGNMENT_ID } from "../../src/modules/public-assignments/public-assignments";
 import { applicantPhase, canHandIn, hoursLabel, normalizePublicAssignmentSetup, publicAssignmentStatus, reminderSchedule, reminderStageDue, secondChanceDue } from "../../src/modules/public-assignments/public-assignment-config.mjs";
 import { createPublicAssignmentRoutes, PUBLIC_ASSIGNMENT_PATHS } from "../../src/interfaces/http/public-assignments.routes";
-import { DEFAULT_ASSESSMENT_BRIEF } from "../../src/modules/assessments/assessments";
+import { DEFAULT_ASSIGNMENT_BRIEF } from "../../src/modules/public-assignments/assignment-defaults";
 import { LAUNCHPAD_SEED_ID } from "../../src/modules/programs/launchpad-roles.mjs";
 
 const admin: Principal = { id: "admin", role: "company", staffRole: "admin", name: "Admin", email: "admin@example.test", applicationId: null, sessionVersion: 1 };
@@ -64,7 +64,7 @@ test("the Software Engineer assignment is seeded once from the current brief, se
   const rows = store.collection("test_public_assignments").rows as any[];
   expect(rows).toHaveLength(1);
   expect(rows[0]).toMatchObject({ _id: SEEDED_ASSIGNMENT_ID, programIds: ["software-engineer"], autoSend: true, acceptLate: true, allowChanges: true, timer: { mode: "sent", hours: 24 }, reminder: { enabled: true, hoursBefore: 4 } });
-  expect(rows[0].brief).toBe(DEFAULT_ASSESSMENT_BRIEF.trim());
+  expect(rows[0].brief).toBe(DEFAULT_ASSIGNMENT_BRIEF.trim());
   expect(rows[0].deliverables.map((item: any) => [item.id, item.type, item.required])).toEqual([["repoUrl", "github", true], ["liveUrl", "website", true], ["videoUrl", "video", false]]);
   // Deleting it sticks: the seed doesn't run again.
   rows.splice(0, 1);

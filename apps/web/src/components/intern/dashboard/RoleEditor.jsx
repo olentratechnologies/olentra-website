@@ -11,7 +11,6 @@ import { Button, Modal, PageHeader, Panel, Tabs } from "./DashboardUI";
 import { hasStaffPermission } from "./staffAccess";
 import { RoleStatusChips } from "./RolesPage";
 import { MediaPicker } from "./MediaLibrary";
-import AssignmentBriefEditor from "./AssignmentBriefEditor";
 import { mediaImage } from "@/lib/intern/media-upload.mjs";
 import RoleArt from "../RoleArt";
 import RoleCard from "../RoleCard";
@@ -40,7 +39,6 @@ const TABS = [
   { id: "page", label: "Role page" },
   { id: "form", label: "Application form" },
   { id: "search", label: "Search & sharing" },
-  { id: "assignment", label: "Day-1 assignment", adminOnly: true },
   { id: "history", label: "History" },
 ];
 /** Which tab holds the field a validation message is about. */
@@ -213,7 +211,7 @@ function RoleWorkspace({ role, refresh }) {
       <div className={styles.layout}>
         <div className={styles.main}>
           <div className={styles.toolbar}>
-            <Tabs items={TABS.filter((item) => !item.adminOnly || isAdmin).map((item) => item.id === "history" ? { ...item, count: role.revisions.length } : item)} value={tab} onChange={(value) => { setTab(value); if (value === "history" || value === "assignment") setMode("edit"); }} label="Role sections" />
+            <Tabs items={TABS.filter((item) => !item.adminOnly || isAdmin).map((item) => item.id === "history" ? { ...item, count: role.revisions.length } : item)} value={tab} onChange={(value) => { setTab(value); if (value === "history") setMode("edit"); }} label="Role sections" />
             {tab !== "history" && tab !== "assignment" && (
               <div className={styles.modeTabs} role="tablist" aria-label="Editor mode">
                 <button type="button" role="tab" aria-selected={mode === "edit"} onClick={() => setMode("edit")}><PenLine size={14} /> Edit</button>
@@ -223,11 +221,6 @@ function RoleWorkspace({ role, refresh }) {
           </div>
           {tab === "history" ? (
             <RoleHistory role={role} canRestore={canEdit} busy={busy} onRestore={(revision) => void restore(revision)} />
-          ) : tab === "assignment" ? (
-            <Panel>
-              <p className={styles.groupHint}>The task interns in this role get after accepting their offer. It saves straight away (it isn’t part of the role’s draft) and applies to assignments sent from now on.</p>
-              <AssignmentBriefEditor programId={role.id} roleName={role.name} />
-            </Panel>
           ) : mode === "preview" ? (
             <Panel>
               <p className={styles.muted}>How this role looks on the careers page{role.status === "published" ? " once you publish these changes" : " after you publish it"}. Stipend and fee are the live values.</p>

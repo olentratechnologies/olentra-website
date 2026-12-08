@@ -8,7 +8,6 @@ export type PortalPage = { path: string; label: string; projectId?: string };
 const SECTIONS: Record<string, string> = {
   "": "Dashboard",
   application: "My Application",
-  assignment: "Day-1 Assignment",
   attendance: "Attendance",
   certificates: "Certificates & Documents",
   handbook: "Handbook",
@@ -47,7 +46,6 @@ type ActionContext = { title: string; params: Record<string, unknown> };
 export const ACTION_LABELS: Record<string, (context: ActionContext) => string> = {
   "task.start": ({ title }) => title ? `Started task “${title}”` : "Started a task",
   "submission.create": ({ title }) => title ? `Submitted work for “${title}”` : "Submitted work",
-  "assessment.submit": () => "Handed in the Day-1 assignment",
   "onboarding.save": () => "Saved onboarding details",
   "onboarding.submit": () => "Submitted onboarding",
   "onboarding.document": () => "Uploaded an onboarding document",

@@ -1,6 +1,7 @@
-// What a Day-1 assignment asks for: the things to hand in, how it is scored and the intern's
-// self-check list. Each internship role can have its own; the default is the original Software
-// Engineer assignment. Shared with the dashboard and portal, so keep it dependency-free.
+// What an assignment asks for: the things to hand in, how it is scored and the applicant's
+// self-check list. Public assignments build on it (see public-assignment-config.mjs); the defaults
+// are the original Software Engineer assignment. Shared with the dashboard and the website, so keep
+// it dependency-free.
 
 /** How each hand-in item is checked. */
 export const DELIVERABLE_TYPES = [

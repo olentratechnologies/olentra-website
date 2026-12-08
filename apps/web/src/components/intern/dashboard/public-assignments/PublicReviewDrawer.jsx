@@ -7,8 +7,10 @@ import { useDashboard } from "../DashboardProvider";
 import { EXTEND_HOURS } from "@/lib/intern/public-assignment.mjs";
 import { CLOSED, DECISIONS, STATUS_HELP, deadlineOf, deadlineState, decisionAllowed, handedIn, isWebLink, rowActions, scorecard } from "@/lib/intern/public-assignments-model.mjs";
 import { Avatar, Button, ConfirmDialog, Drawer, IconButton, Meter, Pill, SkeletonRows, StatusPill, cx, formatExact, kitStyles, useHotkeys } from "../kit";
-import { DECISION_TONES } from "../assignments/ReviewDrawer";
-import styles from "../assignments/assignments-workspace.module.css";
+import styles from "../workspace-page.module.css";
+
+/** Pill colours for review decisions (also used by the submissions list). */
+export const DECISION_TONES = { Qualified: "green", "Not qualified": "danger", "On hold": "warning" };
 
 const HAND_IN_ICONS = { video: PlayCircle, website: Globe, github: Github, link: Link2, text: FileText };
 const message = (error, fallback) => (typeof error === "string" ? error : error?.message || fallback);

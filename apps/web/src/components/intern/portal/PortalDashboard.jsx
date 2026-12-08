@@ -37,7 +37,6 @@ export default function PortalDashboard() {
   const active = joined && my.intern?.status === "Active";
   const completed = my.intern?.status === "Completed";
   const canViewWork = active || (joined && completed);
-  const assessmentPeek = useInternQuery("assessment.mine", { peek: true }, { enabled: account?.role === "intern" });
   const worklog = useInternQuery("worklog.mine", {}, { enabled: active && Boolean(standards.policy) });
   const checkins = useInternQuery("checkin.list", { applicationId: my.application?.id }, { enabled: active && Boolean(my.application?.id) });
   const attendance = useInternQuery("attendance.mine", {}, { enabled: canViewWork });
@@ -49,7 +48,7 @@ export default function PortalDashboard() {
   const progress = internshipProgress(my, now);
   const tasks = taskSummary(my.tasks, now);
   const repository = portalRepositoryAccess(my.projects, my.application?.githubAccount, Boolean(data?.githubIntegration?.enabled));
-  const steps = nextSteps({ my, journey, handbook, assessment: assessmentPeek.data?.assessment, worklog: worklog.data, checkin: checkins.data, repository, standards }, now);
+  const steps = nextSteps({ my, journey, handbook, worklog: worklog.data, checkin: checkins.data, repository, standards }, now);
   const kpis = homeKpis({ my, attendancePercent: attendance.data?.summary?.percent ?? null }, now);
   const stepIndex = journey.steps.findIndex((step) => !step.done);
   const current = stepIndex === -1 ? journey.steps.length - 1 : stepIndex;

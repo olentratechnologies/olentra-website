@@ -21,7 +21,7 @@ export const applicationScope = (scope: DataScope): Document => (scope === "test
 
 /**
  * The set of test application IDs (small; cached briefly) and helpers to scope collections keyed
- * by `applicationId` (offers, interns, onboarding, assessments, tasks, …) or plain ID lists.
+ * by `applicationId` (offers, interns, onboarding, tasks, …) or plain ID lists.
  */
 export function createTestDirectory(applications: Collection<any>, { ttlMs = 5_000, now = Date.now }: { ttlMs?: number; now?: () => number } = {}) {
   let cache: { at: number; ids: Set<string> } | null = null;

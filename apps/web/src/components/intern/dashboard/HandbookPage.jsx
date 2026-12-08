@@ -396,7 +396,7 @@ function HandbookEditor({ handbook, defaultSchedule = "all", defaultBatch = "", 
           </label>
           <label className={styles.switchRow} data-disabled={!form.requireAck}>
             <input type="checkbox" checked={form.lockWork} onChange={(event) => set("lockWork")(event.target.checked)} disabled={archived || !form.requireAck} />
-            <span><strong>Lock work until acknowledged</strong><small>Day-1 assignment hand-in, onboarding submission and project tasks wait until they sign. Reading is never blocked.</small></span>
+            <span><strong>Lock work until acknowledged</strong><small>Onboarding submission and project tasks wait until they sign. Reading is never blocked.</small></span>
           </label>
         </Panel>
         <Panel className={styles.actionsPanel}>
@@ -454,7 +454,7 @@ function PublishDialog({ handbook, audienceCount, onClose, onPublished }) {
       <ul className={styles.publishSummary}>
         <li><Users size={14} /> For {audienceLabel(handbook.audience)}{audienceCount != null ? ` (${plural(audienceCount, "intern")} now)` : ""}</li>
         {asks ? <li><BellRing size={14} /> Each of them gets the “Intern handbook” email and an in-app notification. Interns who join later are emailed automatically within the hour.</li> : <li><BellRing size={14} /> No emails for this version.</li>}
-        {asks && handbook.lockWork && <li><Lock size={14} /> Their Day-1 assignment hand-in, onboarding submission and tasks wait until they sign.</li>}
+        {asks && handbook.lockWork && <li><Lock size={14} /> Their onboarding submission and tasks wait until they sign.</li>}
       </ul>
       <div className={offerStyles.reminderActions}>
         <Button variant="ghost" onClick={onClose} disabled={busy}>Cancel</Button>

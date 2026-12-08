@@ -54,7 +54,7 @@ live internship dashboard, candidate portal and application CSV exports.
 On first start the service also adds three Olentra Launchpad roles as closed drafts:
 Business Development Intern, Social Media & Creative Content Intern and SEO & Organic
 Growth Intern (`launchpad-roles.mjs`). Each comes with its content, a one-month part-time
-length, fee and stipend of ₹0 and its own Day-1 assignment. They stay hidden until staff
+length and fee and stipend of ₹0. They stay hidden until staff
 review and publish them under Roles, then switch them open. This import runs once; a role
 edited or deleted afterwards is never overwritten or re-created. On a role's Application
 form tab, "Name of the link field" renames the GitHub/portfolio link for roles that want
@@ -189,20 +189,10 @@ The original Software Engineer Intern content is seeded once from
 
 ### Per-role assignment, screening and terms
 
-- **Day-1 assignment.** Each role can have its own (`settings/assessment:<role>`,
-  edited from the role editor's Day-1 assignment tab or Assignments › Edit
-  brief):
-  - a title and brief;
-  - what interns hand in, as items of kind video, website, GitHub repository,
-    any link or written answer;
-  - the criteria reviewers score from 1 to 5;
-  - the interns' self-check list.
-
-  Roles without their own use the default (`settings/assessment`, the original
-  3D website assignment). Each sent assignment keeps a copy of its setup, so
-  later edits never change it. Hand-ins are checked against that copy, and
-  reviews score its own criteria. The emails' `{assignmentHandIn}` placeholder
-  names the required items; for the original setup it reads exactly as before.
+- **Assignments.** Candidates are tested before selection with public assignments
+  (Public assignments page). The Day-1 assignment for interns who accepted an
+  offer was removed on 2026-12-08; old rows stay in the `assessments` collection
+  and are still erased with the person.
 - **AI resume screening.** Applications to roles other than the original one are
   scored with a role-aware prompt (`ROLE_PROMPT_VERSION`): the role's work areas
   and skills, plus the role's optional "What we look for" notes. The same five

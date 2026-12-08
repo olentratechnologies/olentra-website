@@ -114,46 +114,6 @@ ${POLICIES}`,
       focus: "Prioritise communication, initiative and research skills, and genuine interest in business development. Professional experience is not required. Look for clear written English, any research, sales, outreach, college event or entrepreneurship activity, and an understanding of business fundamentals. MBA, BBA, B.Com, B.Tech and other relevant backgrounds are all welcome; do not rank by degree alone.",
     },
   },
-  assignment: {
-    title: "Day-1 Assignment: Business Research Exercise",
-    brief: `Welcome aboard! This is your first task at Olentra. You have **24 hours** from when you receive it.
-
-## The exercise
-Olentra Technologies builds software and AI-powered products for businesses. Imagine we want to offer our services to a new group of customers.
-
-1. **Pick one industry or customer group** you think is a good fit (for example clinics, logistics firms, coaching institutes or retailers) and say why in a few lines.
-2. **Find five real companies** in that group that could be potential clients. For each, note what they do, where they are, and one reason they might need our services.
-3. **Name two competitors** that already sell to this group, and one thing we could do differently.
-4. **Write one short outreach email** (under 150 words) to one of your five companies.
-
-This is a research exercise only. **Do not contact any company.**
-
-## What to hand in
-1. **Your research document:** a link to a Google Doc, Sheet or slide deck that anyone with the link can view.
-2. **Your approach:** a short written note on how you did the research and which tools you used.
-
-## AI tools
-You may use **any AI tools** you like. Check the facts yourself, and be ready to explain everything you submit.`,
-    deliverables: [
-      { id: "researchUrl", label: "Research document link", type: "link", required: true, hint: "A Google Doc, Sheet or slides that anyone with the link can view." },
-      { id: "approach", label: "How you approached it", type: "text", required: true, hint: "A few lines on your method and the tools you used." },
-    ],
-    criteria: [
-      { id: "research", label: "Research quality" },
-      { id: "accuracy", label: "Accuracy of the company details" },
-      { id: "reasoning", label: "Business reasoning" },
-      { id: "communication", label: "Written communication" },
-      { id: "initiative", label: "Initiative and presentation" },
-    ],
-    checklist: [
-      "One industry or customer group, with your reason",
-      "Five real companies, each with a reason they might need us",
-      "Two competitors and one thing we could do differently",
-      "One outreach email under 150 words",
-      "The document link opens for anyone",
-      "No company was contacted",
-    ],
-  },
 };
 
 const SOCIAL_MEDIA = {
@@ -244,48 +204,6 @@ ${POLICIES}`,
     screening: {
       focus: "Prioritise demonstrable creative skill and existing work samples over qualifications. Any educational background is welcome and professional experience is not required. Look for a portfolio, personal projects, video edits, designs or social media pages the candidate has made, plus an understanding of social media platforms, visual storytelling, basic content writing and attention to detail. A resume with no evidence of creative work is a weak match.",
     },
-  },
-  assignment: {
-    title: "Day-1 Assignment: Create a Short Social Media Piece",
-    brief: `Welcome aboard! This is your first task at Olentra. You have **24 hours** from when you receive it.
-
-## What to make
-Create **one piece of social media content** that introduces **Olentra Launchpad**, our free, remote internship program, to students and recent graduates. Choose one format:
-
-- **A short vertical video** (15 to 30 seconds) for Instagram Reels or YouTube Shorts, or
-- **A carousel or poster set** of three to five frames for Instagram or LinkedIn
-
-Then write the **caption** you would post with it, including a call to action and a few hashtags.
-
-Use only music, footage, fonts and images you are allowed to use. Do not post it publicly; just share the file with us.
-
-## What to hand in
-1. **Your creative work:** a link that anyone can view (Google Drive, Canva, YouTube unlisted or similar).
-2. **Caption and creative note:** the caption, plus a few lines on your idea, the audience you had in mind and the tools you used.
-3. **Portfolio (optional):** a link to other work you're proud of.
-
-## AI tools
-You may use **any AI tools** you like, including AI image and video generation. Be ready to explain everything you submit.`,
-    deliverables: [
-      { id: "workUrl", label: "Creative work link", type: "link", required: true, hint: "Google Drive, Canva or an unlisted video. Make sure anyone with the link can view it." },
-      { id: "creativeNote", label: "Caption and creative note", type: "text", required: true, hint: "The caption, your idea, the audience and the tools you used." },
-      { id: "portfolioUrl", label: "Portfolio link", type: "link", required: false, hint: "Optional: other work you're proud of." },
-    ],
-    criteria: [
-      { id: "quality", label: "Content quality" },
-      { id: "creativity", label: "Creativity and originality" },
-      { id: "craft", label: "Video editing or design skill" },
-      { id: "brand", label: "Fit with the Olentra brand" },
-      { id: "writing", label: "Caption and writing" },
-    ],
-    checklist: [
-      "One video (15 to 30 seconds) or a set of three to five frames",
-      "A caption with a call to action and hashtags",
-      "A short note on your idea, audience and tools",
-      "Only music, footage and images you are allowed to use",
-      "The link opens for anyone",
-      "Not posted publicly",
-    ],
   },
 };
 
@@ -378,51 +296,6 @@ ${POLICIES}`,
       focus: "Prioritise strong SEO knowledge and genuine interest in organic growth over academic qualifications. Any educational background is welcome and professional experience is not required, but SEO fundamentals are mandatory. Look for evidence of practical SEO: personal websites, blogs, courses, certifications or independent projects; keyword research; on-page, off-page and technical SEO; Search Console or Analytics; awareness of ethical practices. A resume with no sign of SEO knowledge is a weak match.",
     },
   },
-  assignment: {
-    title: "Day-1 Assignment: Mini SEO Audit",
-    brief: `Welcome aboard! This is your first task at Olentra. You have **24 hours** from when you receive it.
-
-## The exercise
-Run a short SEO audit of **https://www.olentratechnologies.com** using free tools only (for example Google PageSpeed Insights, Lighthouse, your browser's "view source", and a site: search).
-
-Cover these four areas:
-
-1. **On-page:** titles, meta descriptions, headings and internal links on the home page and two other pages.
-2. **Technical:** indexing and crawlability, mobile experience and Core Web Vitals.
-3. **Keywords:** five keywords the site should target, with your reason for each.
-4. **Competitors:** one competitor that ranks well, and what they do better.
-
-Finish with your **top five recommendations**, in priority order, each with the expected benefit. Be realistic: do not promise rankings or traffic numbers.
-
-This is a read-only exercise. **Do not change anything on the site or submit it to any tool that needs ownership.**
-
-## What to hand in
-1. **Your audit:** a link to a Google Doc, Sheet or slide deck that anyone with the link can view.
-2. **Top three fixes:** a short written summary of the three changes you would make first, and why.
-
-## AI tools
-You may use **any AI tools** you like. Check the findings yourself, and be ready to explain everything you submit.`,
-    deliverables: [
-      { id: "auditUrl", label: "SEO audit link", type: "link", required: true, hint: "A Google Doc, Sheet or slides that anyone with the link can view." },
-      { id: "topFixes", label: "Top three fixes", type: "text", required: true, hint: "The three changes you would make first, and why." },
-    ],
-    criteria: [
-      { id: "audit", label: "SEO audit quality" },
-      { id: "keywords", label: "Keyword research quality" },
-      { id: "technical", label: "Technical SEO understanding" },
-      { id: "recommendations", label: "Quality of recommendations" },
-      { id: "communication", label: "Clarity of the write-up" },
-    ],
-    checklist: [
-      "On-page review of the home page and two other pages",
-      "Technical review: indexing, mobile and Core Web Vitals",
-      "Five target keywords, each with a reason",
-      "One competitor and what they do better",
-      "Top five recommendations in priority order",
-      "No promised rankings or traffic numbers",
-      "The audit link opens for anyone",
-    ],
-  },
 };
 
 /** Marks the one-time import as done, so a role deleted later is not re-created on the next boot. */
@@ -430,5 +303,5 @@ export const LAUNCHPAD_SEED_ID = "seed:launchpad-roles-v1";
 
 const ROLES = [BUSINESS_DEVELOPMENT, SOCIAL_MEDIA, SEO];
 
-/** Deep, mutable copies: `{ id, content, terms, assignment }` for each role, in card order. */
+/** Deep, mutable copies: `{ id, content, terms }` for each role, in card order. */
 export const launchpadRoles = () => JSON.parse(JSON.stringify(ROLES.map(role => ({ ...role, terms: TERMS }))));

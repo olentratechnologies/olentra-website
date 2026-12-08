@@ -17,9 +17,9 @@ type Row = Record<string, any> & { _id: any };
 export async function eraseApplicant({ db, client, prefix, applicationId, beforeCommit, testAccount = false }: {
   db: Db; client: MongoClient; prefix: string; applicationId: string;
   /**
-   * A test account: may be erased while Active, and its Day-1 assignment, handbook progress, team
-   * places, Quidlo record, attendance and AI review go too. (GitHub access rows stay, so the GitHub
-   * sync removes repository access as usual.)
+   * A test account: may be erased while Active, and its handbook progress, team places, Quidlo
+   * record, attendance, AI review and old Day-1 assignment go too. (GitHub access rows stay, so the
+   * GitHub sync removes repository access as usual.)
    */
   testAccount?: boolean;
   /** Runs inside the transaction (used to write the audit row). */
@@ -75,6 +75,8 @@ export async function eraseApplicant({ db, client, prefix, applicationId, before
         if (only.length) removed.media = (await c("media").updateMany({ _id: { $in: only }, deletedAt: { $exists: false } }, { $set: { deletedAt: new Date(), deletedBy: "erasure", visibility: "private", alt: "", caption: "", purgePending: true }, $unset: { consent: "" } }, opts)).modifiedCount;
       }
       for (const name of ["offers", "offer_versions", "onboarding", "interns", "tasks", "submissions", "messages", "notifications", "stories", "interviews", "activity", "reviews", "checkins", "feedback", "resource_progress", "email_log", "activity_events", "activity_sessions", "activity_days", "slack_overrides", "slack_invites", "applicant_assignments", "warnings", "worklogs"]) await wipe(name, { applicationId });
+      // Hand-ins to the removed Day-1 assignment are still in the database; they go with the person.
+      await wipe("assessments", { applicationId });
       // Their acknowledgement of the portal activity notice goes with their account.
       await wipe("activity_notices", { _id: { $in: accountIds } });
       await wipe("certificates", { $or: [{ applicationId }, { internId: { $in: internIds } }] });
@@ -90,7 +92,7 @@ export async function eraseApplicant({ db, client, prefix, applicationId, before
       await wipe("commands", { $or: [{ "result.id": applicationId }, { "result.applicationId": applicationId }] });
       removed.projects = (await c("projects").updateMany({ team: applicationId }, { $pull: { team: applicationId } } as any, opts)).modifiedCount;
       if (testAccount) {
-        for (const name of ["assessments", "handbook_progress", "handbook_acknowledgements", "attendance_registrations", "attendance_records"]) await wipe(name, { applicationId });
+        for (const name of ["handbook_progress", "handbook_acknowledgements", "attendance_registrations", "attendance_records"]) await wipe(name, { applicationId });
         for (const name of ["quidlo_invites", "team_memberships"]) await wipe(name, { _id: applicationId });
         await wipe("ai_reviews", { $or: [{ _id: applicationId }, { applicationId }] });
         removed.teams = (await c("teams").updateMany({ members: applicationId }, { $pull: { members: applicationId } } as any, opts)).modifiedCount;

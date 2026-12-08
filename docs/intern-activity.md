@@ -14,7 +14,7 @@ activity notice:
 | Sign-ins (password or email link) and sign-outs | Keystrokes, mouse movements, scrolling detail |
 | When they are in the portal: online, idle, offline | Screenshots, camera, microphone |
 | Which portal page they are on, and since when | Message text, form contents |
-| Portal actions: task started, work submitted, Day-1 assignment, onboarding steps, offer decisions, handbook, check-ins, feedback, success story, “sent a message”, profile, learning resources, stand-up link, password change, GitHub connection | Device, browser, IP address |
+| Portal actions: task started, work submitted, onboarding steps, offer decisions, handbook, check-ins, feedback, success story, “sent a message”, profile, learning resources, stand-up link, password change, GitHub connection | Device, browser, IP address |
 | Time in the portal per IST day (active and idle) | Anything outside the portal |
 
 **States.** *Online*: a portal tab is open and used in the last 5 minutes. *Idle*: no mouse,

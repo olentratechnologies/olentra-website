@@ -1,7 +1,7 @@
 const dashboardTitles = Object.freeze({
   applications: "Applications", analytics: "Analytics", interns: "Interns",
   projects: "Projects", teams: "Teams", certificates: "Certificates", settings: "Settings",
-  staff: "Staff & Roles", attendance: "Attendance", "test-accounts": "Test Accounts", handbook: "Handbook", assignments: "Assignments", "public-assignments": "Public assignments", roles: "Internship roles", slack: "Slack",
+  staff: "Staff & Roles", attendance: "Attendance", "test-accounts": "Test Accounts", handbook: "Handbook", "public-assignments": "Public assignments", roles: "Internship roles", slack: "Slack",
 });
 const portalTitles = Object.freeze({
   application: "My Application", onboarding: "Onboarding", projects: "My Projects",

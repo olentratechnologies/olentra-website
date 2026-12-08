@@ -20,7 +20,7 @@ import {
   Widget, cx, formatDay, kitStyles, useHotkeys, useNow,
 } from "../kit";
 import { GeometricArtwork, TeamPicker } from "./ProjectParts";
-import base from "../assignments/assignments-workspace.module.css";
+import base from "../workspace-page.module.css";
 import common from "../pages.module.css";
 import art from "../portfolio.module.css";
 import styles from "./projects.module.css";

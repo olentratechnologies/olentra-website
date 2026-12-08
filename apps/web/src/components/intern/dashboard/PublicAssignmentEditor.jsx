@@ -9,7 +9,7 @@ import { useInternQuery } from "../useInternQuery";
 import QueryStatus from "./QueryStatus";
 import { Button, EmptyState, Panel } from "./DashboardUI";
 import { message, when } from "./PublicAssignmentReview";
-import { DELIVERABLE_TYPES } from "@/lib/intern/assessment-config.mjs";
+import { DELIVERABLE_TYPES } from "@/lib/intern/assignment-config.mjs";
 import { PUBLIC_ASSIGNMENT_LIMITS, PublicAssignmentConfigError, TIMER_MODES, hoursLabel, normalizePublicAssignmentSetup } from "@/lib/intern/public-assignment.mjs";
 import common from "./pages.module.css";
 import own from "./public-assignments.module.css";

@@ -1,6 +1,6 @@
-/* Staff Day-1 Assignments page (/intern/dashboard/assignments). Follows the Offers page's layout
-   (../offers/offers-workspace.module.css); cards, buttons, pills, menus, the drawer and states come from
-   ../kit. Colours are --ad-* only and sizes --ws-* only. The checklist dialogs keep ../offers.module.css. */
+/* Shared page layout for the Public assignments, Projects and Teams workspaces (header, tiles,
+   toolbar, table, review drawer). Cards, buttons, pills, menus, the drawer and states come from ./kit.
+   Colours are --ad-* only and sizes --ws-* only. */
 
 .page { container: assignments / inline-size; display: grid; gap: var(--ws-space-5); max-width: 1680px; margin: 0 auto; font-family: var(--ws-font-sans); color: var(--ad-text); }
 

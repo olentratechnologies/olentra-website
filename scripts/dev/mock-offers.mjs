@@ -2,7 +2,7 @@
 // offer versions are made, in the real database's shape, from synthetic applications, and the real
 // offer-list module turns them into rows and does the filtering, counting, sorting and paging.
 // Also covered: the follow-up checklists (onboarding approvals and reminders, extending offers,
-// expired-offer emails, Day-1 assignment) and their email delivery states. Everything lives in
+// expired-offer emails) and their email delivery states. Everything lives in
 // memory; no email is sent and nothing reaches the real service.
 //
 // Three sets of records:
@@ -24,7 +24,7 @@ const iso = (ms) => new Date(ms).toISOString();
 
 /** An empty set of records: `apps()` gives the applications its offers belong to. */
 function dataset(apps, now) {
-  const ds = { apps, offers: [], versions: [], onboarding: new Map(), assignments: new Map(), notified: new Set(), deliveries: new Map(), now };
+  const ds = { apps, offers: [], versions: [], onboarding: new Map(), notified: new Set(), deliveries: new Map(), now };
   ds.byId = (id) => ds.apps().find((row) => row.id === id);
   ds.at = (days) => iso(now + days * DAY);
   // The fields every offer document copies from its application.
@@ -82,11 +82,6 @@ function sampleDataset(rows, now) {
   // One reminder that bounced, so the "failed" state shows.
   const bounced = ds.accepted()[6];
   if (bounced) ds.deliveries.set(`onboarding:${bounced.applicationId}`, { status: "failed", at: at(-1), error: "Mailbox unavailable (550)." });
-  ds.accepted().slice(9, 13).forEach((offer, index) => {
-    const sentAt = at(-(index + 1) / 2);
-    ds.assignments.set(offer.applicationId, { sentAt, dueAt: iso(Date.parse(sentAt) + DAY) });
-    ds.deliveries.set(`assessment:${offer.applicationId}`, { status: "sent", at: sentAt });
-  });
   return ds;
 }
 
@@ -229,21 +224,9 @@ function handlers(ds) {
       }
       return { queued, skipped };
     },
-    "assessment.eligible": (params) => {
-      const items = ds.accepted().filter(inView(params)).map((offer) => ({ ...person(offer), ...(ds.assignments.get(offer.applicationId) || { sentAt: null, dueAt: null }), delivery: delivery("assessment", offer.applicationId) }));
-      return { count: items.length, pending: items.filter((item) => !item.sentAt).length, items };
-    },
-    "assessment.sendMany": (params) => {
-      const ids = [...chosen(params)].filter((id) => ds.accepted().some((offer) => offer.applicationId === id) && !ds.assignments.has(id));
-      const sentAt = iso(Date.now()), dueAt = iso(Date.now() + DAY);
-      ids.forEach((id) => ds.assignments.set(id, { sentAt, dueAt }));
-      send("assessment", ids);
-      return { sent: ids.length, skipped: [], dueAt };
-    },
   };
 }
 
-// assessment.eligible / sendMany are answered by the real assessments module (mock-assignments.mjs).
 const METHODS = ["offer.list", "offer.extendable", "offer.extendMany", "offer.expiredNotices", "offer.notifyExpired", "onboarding.reviewQueue", "onboarding.approveMany", "onboarding.pending", "onboarding.remindAll"];
 
 /** `rows`: the live sample applications (mock-applications.mjs), so erased applicants drop out. */

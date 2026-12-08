@@ -4,6 +4,9 @@ import { createTemplates } from "../../src/modules/templates/templates.service";
 import { createInternshipMailer } from "../../src/infrastructure/email/mailer";
 import { offerAcceptedShareText } from "../../src/app/create-service";
 import type { Principal } from "../../src/shared/principal";
+import { createOutbox } from "../../src/modules/outbox/outbox";
+import { createInternshipDomain } from "./domain";
+import { createMemoryDb } from "./memory-mongo";
 
 const admin: Principal = { id: "admin", role: "company", staffRole: "admin", name: "Admin", email: "admin@example.test", applicationId: null, sessionVersion: 1 };
 function fixture() {
@@ -23,11 +26,11 @@ const options = { schedule: {durationLabel:"1 calendar month",startOn:"2030-01-2
 
 test("all default templates render required links and details, with no portal links before selection", () => {
   const mailer = createInternshipMailer("");
-  expect(AUTOMATED_EMAILS).toHaveLength(44);
+  expect(AUTOMATED_EMAILS).toHaveLength(40);
   for (const definition of AUTOMATED_EMAILS) {
     const template = validateEmailTemplate(definition.id, definition);
     const rendered = mailer.renderAutomated(definition.id, options, template);
-    expect(rendered.html).toContain(["offer-manual-reminder", "offer-extended", "offer-expired", "onboarding-reminder", "assessment-assigned", "assessment-reminder", "assessment-extended", "assessment-received", "public-assignment-sent", "public-assignment-reminder", "public-assignment-not-opened", "public-assignment-halfway", "public-assignment-last-hour", "public-assignment-start-nudge", "public-assignment-second-chance", "public-assignment-extended", "public-assignment-received", "handbook-published", "handbook-reminder", "slack-invite", "warning-first", "warning-second", "warning-final", "internship-paused", "internship-resumed"].includes(definition.id) ? "Hi Alex," : "Alex &lt;Kumar&gt;");
+    expect(rendered.html).toContain(["offer-manual-reminder", "offer-extended", "offer-expired", "onboarding-reminder", "public-assignment-sent", "public-assignment-reminder", "public-assignment-not-opened", "public-assignment-halfway", "public-assignment-last-hour", "public-assignment-start-nudge", "public-assignment-second-chance", "public-assignment-extended", "public-assignment-received", "handbook-published", "handbook-reminder", "slack-invite", "warning-first", "warning-second", "warning-final", "internship-paused", "internship-resumed"].includes(definition.id) ? "Hi Alex," : "Alex &lt;Kumar&gt;");
     expect(rendered.html).toContain('bgcolor="#101827"');
     expect(rendered.html).toContain('bgcolor="#eaf0f6"');
     expect(rendered.html).not.toMatch(/<h1\b/i);
@@ -83,23 +86,6 @@ test("all default templates render required links and details, with no portal li
   }
 });
 
-test("the default Day-1 assignment emails talk about a hand-in, not links, so they fit every role", () => {
-  const mailer = createInternshipMailer("");
-  // An SEO intern hands in a document link and a written answer.
-  const assessment = { title: "Day-1 Assignment: Mini SEO Audit", dueAt: "2030-01-25T10:00:00.000Z", handIn: "your SEO audit link and your top three fixes", items: [{ label: "SEO audit link", value: "https://docs.example.test/audit" }, { label: "Top three fixes", value: "Titles, speed, schema" }] };
-  const render = (id: string) => mailer.renderAutomated(id as any, { ...options, programName: "SEO & Organic Growth Intern", assessment }, validateEmailTemplate(id, AUTOMATED_EMAILS.find(item => item.id === id)!));
-  const reminder = render("assessment-reminder");
-  expect(reminder.text).toContain("we haven’t received your hand-in yet.");
-  expect(reminder.text).toContain("Hand in your SEO audit link and your top three fixes in your candidate portal before the deadline.");
-  const received = render("assessment-received");
-  expect(received.text).toContain("You can update your hand-in in your candidate portal until we review it.");
-  expect(received.text).toContain("SEO audit link: https://docs.example.test/audit");
-  for (const id of ["assessment-assigned", "assessment-reminder", "assessment-extended", "assessment-received"]) {
-    const { text, html } = render(id);
-    for (const content of [text, html]) expect(content).not.toMatch(/your links|GitHub|live website|video/i);
-  }
-});
-
 test("the LinkedIn post suggested after accepting an offer suits every role", () => {
   expect(offerAcceptedShareText("SEO & Organic Growth Intern")).toContain("accepted into the Olentra Internship Program (SEO & Organic Growth Intern)!");
   // Apart from the role's own name, nothing in the text assumes an engineering role.
@@ -107,6 +93,18 @@ test("the LinkedIn post suggested after accepting an offer suits every role", ()
   expect(text).toContain("Looking forward to learning, contributing and growing with Olentra Technologies.");
   expect(text).toContain("#OlentraInternship #Internship #NewBeginnings");
   expect(text).not.toMatch(/#TechCareers|building|software|engineer|\bcod(e|ing)\b/i);
+});
+
+test("emails of the removed Day-1 assignment still waiting in the outbox are dropped, not sent or retried", async () => {
+  const store = createMemoryDb();
+  store.seed("test_applications", [{ _id: "app-1", name: "Ana Intern", email: "ana@x.test", status: "Selected", program: "Software Engineer Intern" }]);
+  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null, slack: null });
+  const sent: any[] = [];
+  domain.setHooks({ sendApplicantStatus: async (notice: any) => { sent.push(notice); } });
+  await createOutbox(store.collection("test_outbox") as any).enqueue("applicantStatus", { applicationId: "app-1", status: "assessment-reminder" });
+  await domain.processOutbox();
+  expect(sent).toEqual([]);
+  expect(store.collection("test_outbox").rows.map(row => row.status)).toEqual(["superseded"]);
 });
 
 test("template overrides persist across service instances; preview and delivery share rendering; reset restores defaults", async () => {

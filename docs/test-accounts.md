@@ -8,7 +8,7 @@ Test accounts are pretend applicants and interns. Admins use them to try the who
 
 ## Test mode (dashboard top bar, admins only)
 - **Off (normal):** test accounts are hidden from every list, count, chart and bulk action. That covers:
-  - Applications, offers, onboarding, Day-1 assignments and handbook tracking.
+  - Applications, offers, onboarding and handbook tracking.
   - Interns, projects, teams, Quidlo, attendance and certificates.
   - Analytics, the dashboard home, the weekly digest and review reminders.
   - The **public careers page**.
@@ -21,7 +21,7 @@ Test accounts are pretend applicants and interns. Admins use them to try the who
 - **Single records still open:** a test applicant's own page opens in either mode when you go to it directly. Only lists and group actions are scoped.
 
 ## Test Accounts page (`/intern/dashboard/test-accounts`)
-- It has Full-time and Part-time tabs. Each test account shows its stage (Applied → … → Joined → Completed) and progress: portal account, handbook, Day-1 assignment, attendance and certificate.
+- It has Full-time and Part-time tabs. Each test account shows its stage (Applied → … → Joined → Completed) and progress: portal account, handbook, attendance and certificate.
 - **Add test account** opens the real application form (resume, LinkedIn, Full-time/Part-time).
   - Use an inbox you can read, with +aliases (e.g. `you+test1@gmail.com`).
   - Test accounts get **the same emails** as real applicants and interns.
@@ -32,7 +32,7 @@ Test accounts are pretend applicants and interns. Admins use them to try the who
   - Each opening is audited.
 - **Delete** removes everything about the test account, even while it's an active intern:
   - application, portal account and sign-in data;
-  - offer, onboarding, handbook progress, Day-1 assignment;
+  - offer, onboarding, handbook progress;
   - tasks, submissions, team places, attendance rows and its **Zoom registration**;
   - its **Quidlo** invite, if any, and its certificate.
   - GitHub repository access is removed by the usual GitHub sync.
@@ -51,7 +51,7 @@ Test accounts are pretend applicants and interns. Admins use them to try the who
 ## Testing end to end
 1. Turn on Test mode. On Test Accounts, add a Full-time and a Part-time test account.
 2. Applications: shortlist, schedule an interview, select, then send the offer.
-3. Test Accounts → **Open portal**. As the intern, accept the offer, fill in onboarding, sign the handbook, and hand in the Day-1 assignment.
+3. Test Accounts → **Open portal**. As the intern, accept the offer, fill in onboarding and sign the handbook.
 4. Back as admin, in Test mode:
    - approve onboarding;
    - review the assignment;

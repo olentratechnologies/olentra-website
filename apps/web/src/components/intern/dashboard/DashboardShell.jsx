@@ -9,7 +9,7 @@ import EmailProgressBar from "./EmailProgressBar";
 import * as Dialog from "@radix-ui/react-dialog";
 import { InternThemeToggle } from "../InternTheme";
 import * as Popover from "@radix-ui/react-popover";
-import { Activity, ArrowDown, ArrowRight, ArrowUp, Bell, BookOpen, BriefcaseBusiness, CalendarCheck, CalendarDays, ChartNoAxesCombined, Check, ChevronDown, ClipboardCheck, ClipboardList, FileSignature, FlaskConical, Hash, Layers, Mail, Download, House, LogOut, Lightbulb, Menu, Search, Send, Settings, ShieldCheck, Users, X, Zap, FileCode2 } from "lucide-react";
+import { Activity, ArrowDown, ArrowRight, ArrowUp, Bell, BookOpen, BriefcaseBusiness, CalendarCheck, CalendarDays, ChartNoAxesCombined, Check, ChevronDown, ClipboardCheck, FileSignature, FlaskConical, Hash, Layers, Mail, Download, House, LogOut, Lightbulb, Menu, Search, Send, Settings, ShieldCheck, Users, X, Zap, FileCode2 } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { useInternship } from "@/components/intern/InternshipProvider";
 import { Clock3, UserPlus as UserPlusIcon, UsersRound, Video as VideoIcon } from "lucide-react";
@@ -38,7 +38,6 @@ const icons = {
   team: UsersRound,
   offer: FileSignature,
   clock: Clock3,
-  assignment: ClipboardList,
   publicAssignment: FileCode2,
   handbook: BookOpen,
   attendance: CalendarCheck,
