@@ -18,8 +18,12 @@ let connection: Awaited<ReturnType<typeof connectInternDatabase>>;
 let domain: ReturnType<typeof createInternshipDomain>;
 let server: Awaited<ReturnType<typeof createInternshipServer>>;
 const agentPort = 43000 + Math.floor(Math.random() * 2000);
-const admin: Principal = { id: "agent-admin", role: "company", staffRole: "admin", name: "Asha Admin", email: "admin@example.test", applicationId: null, sessionVersion: 1 };
-const manager: Principal = { id: "agent-manager", role: "company", staffRole: "manager", name: "Manu Manager", email: "manager@example.test", applicationId: null, sessionVersion: 1 };
+const staffRows = [
+  { _id: "agent-admin", role: "company", staffRole: "admin", name: "Asha Admin", email: "admin@example.test", sessionVersion: 1 },
+  { _id: "agent-manager", role: "company", staffRole: "manager", name: "Manu Manager", email: "manager@example.test", sessionVersion: 1 },
+];
+// Loaded the way a sign-in loads them, so each carries its role's permissions (the manager role's built-in ones).
+let admin: Principal, manager: Principal;
 let sequence = 0;
 const requestKey = () => `test-agent-${String(++sequence).padStart(10, "0")}`;
 const today = civilToday();
@@ -37,7 +41,10 @@ beforeAll(async () => {
   connection = await connectInternDatabase(uri!);
   domain = createInternshipDomain({ ...connection, prefix });
   await domain.initialize();
-  for (const actor of [admin, manager]) await domain.collection("accounts").insertOne({ _id: actor.id, role: "company", staffRole: actor.staffRole, name: actor.name, email: actor.email, sessionVersion: 1 });
+  for (const row of staffRows) await domain.collection("accounts").insertOne(row);
+  admin = (await domain.account("agent-admin"))!;
+  manager = (await domain.account("agent-manager"))!;
+  if (!admin || !manager || !manager.permissions?.includes("tasks.manage")) throw new Error("The test staff accounts did not resolve with their roles.");
   const people = [["AGT-A1", "Riya Sharma", false], ["AGT-A2", "Arjun Rao", false], ["AGT-A3", "Meera Iyer", false], ["AGT-T1", "Test Intern", true]] as const;
   for (const [applicationId, name, test] of people) {
     await domain.collection("applications").insertOne({ _id: applicationId, name, email: `${applicationId.toLowerCase()}@example.test`, programId: "software-engineer", program: "Software Engineer Intern", status: "Joined", batch: "Batch 1", schedule: "full_time", skills: ["TypeScript"], ...(test ? { test: true } : {}) });
