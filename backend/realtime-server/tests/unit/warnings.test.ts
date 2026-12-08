@@ -1,7 +1,9 @@
 import { expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { DEFAULT_POLICY, evaluateIntern, nextRunAt, normalizePolicy, validatePolicyInput, workingDaysSince, type InternFacts, type WarningPolicy } from "../../src/modules/warnings/policy";
 import { createWarnings } from "../../src/modules/warnings/warnings.service";
 import type { Principal } from "../../src/shared/principal";
+import { DomainError } from "../../src/shared/errors";
 import { memoryDb } from "./memory-db";
 
 // 2030-01-07 is a Monday. 10:30 IST = 05:00 UTC.
@@ -96,7 +98,14 @@ function setup() {
   const db = memoryDb();
   let clock = at("2030-01-07");
   const queued: any[] = [], notices: any[] = [];
-  const transact = async (_key: string, _actor: any, _input: any, run: any) => run({});
+  // Checks request IDs the way the real `transact` does (command-dispatcher.ts), so a key the
+  // real service would refuse fails here too instead of being hidden by the stand-in.
+  const keys: string[] = [];
+  const transact = async (key: string, _actor: any, _input: any, run: any) => {
+    if (!/^[A-Za-z0-9_-]{16,128}$/.test(key)) throw new DomainError("INVALID_REQUEST", "A valid idempotency key is required.");
+    keys.push(key);
+    return run({});
+  };
   const service = createWarnings({ collection: db.collection, transact: transact as any, now: () => clock, enqueue: async payload => { queued.push(payload); }, notice: async payload => { notices.push(payload); } });
   db.collection("applications").insertOne({ _id: "OL-1", name: "Asha Rao", email: "asha@example.test", program: "Software Engineer Intern" });
   db.collection("interns").insertOne({ _id: "INT-1", applicationId: "OL-1", status: "Active", startOn: "2030-01-01", mentorId: "MENTOR-1" });
@@ -104,22 +113,33 @@ function setup() {
   db.collection("accounts").insertOne({ _id: "MENTOR-1", role: "company", staffRole: "mentor", email: "mentor@example.test" });
   db.collection("tasks").insertOne({ _id: "TASK-1", applicationId: "OL-1", projectId: "PRJ-1", title: "Build the landing page", status: "Todo", createdOn: "2030-01-07T06:00:00.000Z", dueOn: "2030-02-01" });
   for (const week of ["2030-W01", "2030-W02", "2030-W03", "2030-W04"]) db.collection("checkins").insertOne({ _id: `CHK-${week}`, applicationId: "OL-1", week, submittedOn: "2030-01-01T05:00:00Z" });
-  return { db, service, queued, notices, set: (value: Date) => { clock = value; }, intern: () => db.rows("interns").get("INT-1") };
+  return { db, service, queued, notices, keys, set: (value: Date) => { clock = value; }, intern: () => db.rows("interns").get("INT-1") };
 }
 
 test("the daily check does nothing while off, and only from 10:00 IST on a working day", async () => {
   const { db, service, set } = setup();
   expect(await service.run(at("2030-01-09"))).toEqual({ skipped: "off" });
-  await service.execute("warnings.policy.save", { mode: "on" }, admin, "k1");
+  await service.execute("warnings.policy.save", { mode: "on" }, admin, "test-request-id-k1");
   expect(db.rows("settings").get("warnings").enforcedSince).toBe(at("2030-01-07").toISOString());
   set(at("2030-01-09", "04:00"));
   expect(await service.run(at("2030-01-09", "04:00"))).toEqual({ skipped: "not-due" }); // 09:30 IST
   expect(await service.run(at("2030-01-12"))).toEqual({ skipped: "not-due" }); // Saturday
 });
 
+test("the automatic run issues its warning with a request ID the real transact accepts (one per intern per day)", async () => {
+  // Regression: the run used "warning-run:<id>:<day>", which transact refuses (colons), so every
+  // automatic warning silently counted as failed in production.
+  const { service, set, keys } = setup();
+  await service.execute("warnings.policy.save", { mode: "on" }, admin, "test-request-id-k1");
+  set(at("2030-01-09"));
+  expect(await service.run(at("2030-01-09"))).toMatchObject({ due: 1, warned: 1, failed: 0 });
+  const expected = createHash("sha256").update("warning-run:OL-1:2030-01-09").digest("hex");
+  expect(keys).toContain(expected);
+});
+
 test("warnings climb to a final warning, then the internship pauses; staff can resume", async () => {
   const { db, service, queued, notices, set, intern } = setup();
-  await service.execute("warnings.policy.save", { mode: "on" }, admin, "k1");
+  await service.execute("warnings.policy.save", { mode: "on" }, admin, "test-request-id-k1");
   set(at("2030-01-09"));
   expect(await service.run(at("2030-01-09"))).toMatchObject({ due: 1, warned: 1 });
   expect(await service.run(at("2030-01-09", "08:00"))).toEqual({ skipped: "done" }); // once a day
@@ -129,10 +149,10 @@ test("warnings climb to a final warning, then the internship pauses; staff can r
   expect([...db.rows("notifications").values()].some(n => n.recipientRole === "intern" && n.title.startsWith("First warning"))).toBe(true);
 
   // The intern sees it and can answer.
-  const mine: any = await service.execute("warnings.mine", {}, internActor, "m1");
+  const mine: any = await service.execute("warnings.mine", {}, internActor, "test-request-id-m1");
   expect(mine.standing.level).toBe(1);
   expect(mine.warnings[0]).toMatchObject({ kind: "warning", label: "First warning", issuedBy: "Automatic check" });
-  await service.execute("warnings.acknowledge", { id: mine.warnings[0].id, response: "I was ill, starting today." }, internActor, "a1");
+  await service.execute("warnings.acknowledge", { id: mine.warnings[0].id, response: "I was ill, starting today." }, internActor, "test-request-id-a1");
   expect(db.rows("warnings").get(mine.warnings[0].id).response).toBe("I was ill, starting today.");
 
   for (const [day, status] of [["2030-01-11", "warning-second"], ["2030-01-15", "warning-final"]] as const) {
@@ -148,38 +168,38 @@ test("warnings climb to a final warning, then the internship pauses; staff can r
   expect(intern().status).toBe("Paused");
   expect(queued.at(-1).status).toBe("internship-paused");
   expect(await service.deliveryCheck("OL-1", "internship-paused", queued.at(-1).warningId)).toMatchObject({ label: "Internship paused" });
-  await expect(service.execute("worklog.submit", { summary: "Worked on the landing page layout" }, internActor, "w0")).rejects.toThrow("paused");
+  await expect(service.execute("worklog.submit", { summary: "Worked on the landing page layout" }, internActor, "test-request-id-w0")).rejects.toThrow("paused");
 
-  await service.execute("warnings.resume", { applicationId: "OL-1", note: "Spoke with Asha; back on track." }, admin, "r1");
+  await service.execute("warnings.resume", { applicationId: "OL-1", note: "Spoke with Asha; back on track." }, admin, "test-request-id-r1");
   expect(intern()).toMatchObject({ status: "Active", standing: { level: 3 } });
   expect(queued.at(-1).status).toBe("internship-resumed");
 });
 
 test("a daily update counts as work, a withdrawn warning lowers the level and its email is dropped", async () => {
   const { service, queued, set, intern } = setup();
-  await service.execute("warnings.policy.save", { mode: "on", rules: { notStarted: false } }, admin, "k1");
+  await service.execute("warnings.policy.save", { mode: "on", rules: { notStarted: false } }, admin, "test-request-id-k1");
   set(at("2030-01-08"));
-  await service.execute("worklog.submit", { summary: "Read the project brief and set up the repo", taskId: "TASK-1", hours: 3 }, internActor, "w1");
+  await service.execute("worklog.submit", { summary: "Read the project brief and set up the repo", taskId: "TASK-1", hours: 3 }, internActor, "test-request-id-w1");
   set(at("2030-01-09"));
   expect(await service.run(at("2030-01-09"))).toMatchObject({ due: 0 });
-  const issued: any = await service.execute("warnings.issue", { applicationId: "OL-1", note: "You missed the sprint demo without telling anyone." }, admin, "i1");
+  const issued: any = await service.execute("warnings.issue", { applicationId: "OL-1", note: "You missed the sprint demo without telling anyone." }, admin, "test-request-id-i1");
   expect(issued).toMatchObject({ action: "warning", level: 1 });
   expect(queued.at(-1).status).toBe("warning-first");
-  await service.execute("warnings.withdraw", { id: issued.id, reason: "The demo was moved." }, admin, "x1");
+  await service.execute("warnings.withdraw", { id: issued.id, reason: "The demo was moved." }, admin, "test-request-id-x1");
   expect(intern().standing.level).toBe(0);
   expect(await service.deliveryCheck("OL-1", "warning-first", issued.id)).toBeNull();
 });
 
 test("preview mode records who is due and sends nothing; mentors can't change the policy", async () => {
   const { service, queued, set } = setup();
-  await service.execute("warnings.policy.save", { mode: "preview" }, admin, "k1");
+  await service.execute("warnings.policy.save", { mode: "preview" }, admin, "test-request-id-k1");
   set(at("2030-01-09"));
   expect(await service.run(at("2030-01-09"))).toMatchObject({ mode: "preview", due: 1, warned: 0 });
   expect(queued).toHaveLength(0);
-  const overview: any = await service.execute("warnings.overview", {}, admin, "o1");
+  const overview: any = await service.execute("warnings.overview", {}, admin, "test-request-id-o1");
   expect(overview.counts).toMatchObject({ active: 1, due: 1 });
   expect(overview.due[0]).toMatchObject({ name: "Asha Rao", action: "warning", nextLevel: 1 });
   const mentor: Principal = { ...admin, id: "MENTOR-1", staffRole: "mentor", permissions: ["interns.read"] };
-  await expect(service.execute("warnings.policy.save", { mode: "on" }, mentor, "k2")).rejects.toThrow("Only an admin");
-  await expect(service.execute("warnings.pause", { applicationId: "OL-1", reason: "Not responding at all." }, mentor, "p1")).rejects.toThrow("can't issue warnings");
+  await expect(service.execute("warnings.policy.save", { mode: "on" }, mentor, "test-request-id-k2")).rejects.toThrow("Only an admin");
+  await expect(service.execute("warnings.pause", { applicationId: "OL-1", reason: "Not responding at all." }, mentor, "test-request-id-p1")).rejects.toThrow("can't issue warnings");
 });

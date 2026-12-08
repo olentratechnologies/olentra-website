@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { ClientSession, Collection, Document } from "mongodb";
 import { DomainError } from "../../shared/errors";
 import type { Principal } from "../../shared/principal";
@@ -190,7 +190,10 @@ export function createWarnings({ collection, transact, enqueue, notice, tests = 
       for (const { row, evaluation } of due) {
         const applicationId = String(row.applicationId);
         try {
-          const result = await transact(`warning-run:${applicationId}:${day}`, null, { applicationId, day }, session => apply(applicationId, { action: evaluation.action, reasons: evaluation.reasons, source: "automatic" }, null, session));
+          // One request ID per intern per day, hashed like the reminder jobs' so it passes transact's key check
+          // (letters, digits, - and _ only); the colons in the readable form made every automatic run fail.
+          const key = createHash("sha256").update(`warning-run:${applicationId}:${day}`).digest("hex");
+          const result = await transact(key, null, { applicationId, day }, session => apply(applicationId, { action: evaluation.action, reasons: evaluation.reasons, source: "automatic" }, null, session));
           if (result.action === "warning") outcome.warned++; else if (result.action === "pause") outcome.paused++; else outcome.recommended++;
           issued.push({ applicationId, name: result.name, action: result.action, level: result.level, mentorId: row.mentorId, reasons: evaluation.reasons });
         } catch (error) {
