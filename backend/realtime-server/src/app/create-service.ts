@@ -99,7 +99,7 @@ const unavailable = (origin: string | null, sendJson: (body: unknown, origin: st
 /** At most 20 certificate checks per connection per minute. */
 const VERIFY_LIMIT = 20, VERIFY_WINDOW_MS = 60_000;
 /** Commands whose payload may exceed 64 KB (long project plans, role content). Frames are capped at 768 KB. */
-const LARGE_FRAME_METHODS = new Set(["project.plan.save", "project.create", "program.saveDraft", "program.create"]);
+const LARGE_FRAME_METHODS = new Set(["project.plan.save", "project.create", "program.saveDraft", "program.create", "library.save", "library.approve"]);
 export const ROLE_CATALOG_PATH = "/intern/public/catalog";
 export const ROLE_PREVIEW_PATH = "/intern/public/catalog/preview";
 
@@ -336,7 +336,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
             }
           }
         })();
-      } else if (/^(project|task|submission|intern|certificate|team|agentProposal)\./.test(String(record.type))) {
+      } else if (/^(project|task|submission|intern|certificate|team|projectLibrary)\./.test(String(record.type))) {
         server?.publish(INTERN_TOPICS.work, event, false);
       } else {
         server?.publish(INTERN_TOPICS.applications, event, false);
@@ -448,8 +448,8 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
     const mediaRoutes = createMediaRoutes({ verify: async token => (await auth.verify(token)).account, ingest: domain.mediaIngest, read: domain.mediaRead, sendJson, limiter });
     const inviteRoutes = createInviteRoutes({ execute: (method, params, actor) => domain.execute(method, params, actor), limiter, sendJson });
     const agentRoutes = createAgentRoutes({ resolveKey: bearer => domain.resolveAgentKey(bearer), api: domain.agentApi, limiter, logger });
-    // AI agent proposals: expire undecided ones and resume approvals a restart interrupted.
-    const stopAgentProposals = runLeasedJob(jobLeases, "agent-proposals", 15_000, () => domain.runAgentProposals(), error => logger.error("Agent proposal upkeep failed", { error }));
+    // Project library: expire unreviewed projects and resume assignments a restart interrupted.
+    const stopProjectLibrary = runLeasedJob(jobLeases, "project-library", 15_000, () => domain.runProjectLibrary(), error => logger.error("Project library upkeep failed", { error }));
     const publicAssignmentRoutes = createPublicAssignmentRoutes({ execute: (method, params, actor, key) => domain.execute(method, params, actor, key ?? ""), limiter, sendJson });
     const siteFeatures = createSiteFeatureStore(domain.collection("site_features") as any);
     const nextRuntime: InternshipRuntime = {
@@ -476,7 +476,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
       async close() {
         localStopped = true;
         // Each job finishes its run in progress (briefly) and hands its lease back, so the next process picks it up at once.
-        await Promise.all([stopAgentProposals(), stopDirectWorker(), stopDirectCleanup(), stopOutbox(), stopGithubAccess(), stopQuidloSync(), stopSlackSync(), stopAttendance(), stopAiReview(), stopUploadCleanup(), stopRetention(), stopReminders(), stopWarnings(), stopTrackWindows(), stopActivityRetention(), stopActivitySessions()]);
+        await Promise.all([stopProjectLibrary(), stopDirectWorker(), stopDirectCleanup(), stopOutbox(), stopGithubAccess(), stopQuidloSync(), stopSlackSync(), stopAttendance(), stopAiReview(), stopUploadCleanup(), stopRetention(), stopReminders(), stopWarnings(), stopTrackWindows(), stopActivityRetention(), stopActivitySessions()]);
         await domain.activity.stop().catch(error => logger.warn("Intern activity could not be saved on shutdown", { error }));
         broadcastInsights.cancel(); broadcastViewers.cancel();
         await changes.close().catch(() => {});

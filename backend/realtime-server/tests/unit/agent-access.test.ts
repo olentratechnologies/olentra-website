@@ -71,9 +71,8 @@ function routes(limitHits = Infinity) {
   let hits = 0;
   const api: any = {
     context: async () => ({ ok: "context" }),
-    listInterns: async (_key: AgentKey, query: any) => { seen.push(["interns", query]); return { items: [] }; },
-    listTeams: async () => ({ items: [] }), recentProjects: async () => ({ projects: [] }),
-    listProposals: async (_key: AgentKey, query: any) => { seen.push(["proposals", query]); return { items: [] }; },
+    recentProjects: async (_key: AgentKey, query: any) => { seen.push(["projects", query]); return { projects: [] }; },
+    listLibrary: async (_key: AgentKey, query: any) => { seen.push(["library", query]); return { items: [] }; },
     submit: async (_key: AgentKey, items: unknown) => { seen.push(["submit", items]); return { accepted: 1 }; },
     withdraw: async (_key: AgentKey, id: string) => { seen.push(["withdraw", id]); return { id, status: "withdrawn" }; },
   };
@@ -90,27 +89,28 @@ test("the agent API needs a program key and answers only its own routes", async 
   expect(anonymous.headers.get("www-authenticate")).toContain("Bearer");
   expect((await call("/agent/v1/context", { headers: { authorization: "Bearer olk_wrong" } }, false)).status).toBe(401);
   expect((await call("/intern/health")).status).toBe(404);
-  expect((await call("/agent/v1/unknown")).status).toBe(404);
+  // Agents no longer see individual interns or teams.
+  for (const gone of ["/agent/v1/interns", "/agent/v1/teams", "/agent/v1/proposals"]) expect((await call(gone)).status).toBe(404);
   const ok = await call("/agent/v1/context");
   expect(ok.status).toBe(200);
   expect(ok.headers.get("cache-control")).toBe("no-store");
   expect(ok.headers.get("access-control-allow-origin")).toBeNull();
   expect(await ok.json()).toEqual({ ok: true, data: { ok: "context" } });
-  await call("/agent/v1/interns?batch=Batch%201&limit=5");
-  await call("/agent/v1/proposals?refs=OLE-24,OLE-25,bad%20ref&status=pending");
-  expect(seen).toEqual([["interns", { batch: "Batch 1", limit: "5" }], ["proposals", { ids: [], refs: ["OLE-24", "OLE-25"], status: "pending", cursor: undefined, limit: undefined }]]);
+  await call("/agent/v1/projects?sinceDays=90");
+  await call("/agent/v1/library?refs=OLE-24,OLE-25,bad%20ref&status=pending");
+  expect(seen).toEqual([["projects", { sinceDays: "90" }], ["library", { refs: ["OLE-24", "OLE-25"], status: "pending", cursor: undefined, limit: undefined }]]);
 });
 
-test("submissions must be JSON within the size limit; withdraw takes a proposal ID; limits answer 429", async () => {
+test("library submissions must be JSON within the size limit; withdraw takes a library ID; limits answer 429", async () => {
   const { call, seen } = routes();
-  expect((await call("/agent/v1/proposals", { method: "POST", body: "x", headers: { "content-type": "text/plain" } })).status).toBe(415);
-  expect((await call("/agent/v1/proposals", { method: "POST", body: "{", headers: { "content-type": "application/json" } })).status).toBe(400);
-  expect((await call("/agent/v1/proposals", { method: "POST", body: "[]", headers: { "content-type": "application/json", "content-length": String(MAX_AGENT_BODY_BYTES + 1) } })).status).toBe(400);
-  expect((await call("/agent/v1/proposals", { method: "POST", body: JSON.stringify({ proposals: [{ a: 1 }] }), headers: { "content-type": "application/json" } })).status).toBe(200);
-  const proposalId = "AGP-123e4567-e89b-12d3-a456-426614174000";
-  expect((await call(`/agent/v1/proposals/${proposalId}/withdraw`, { method: "POST" })).status).toBe(200);
-  expect((await call("/agent/v1/proposals/AGP-1/withdraw", { method: "POST" })).status).toBe(404);
-  expect(seen).toEqual([["submit", [{ a: 1 }]], ["withdraw", proposalId]]);
+  expect((await call("/agent/v1/library", { method: "POST", body: "x", headers: { "content-type": "text/plain" } })).status).toBe(415);
+  expect((await call("/agent/v1/library", { method: "POST", body: "{", headers: { "content-type": "application/json" } })).status).toBe(400);
+  expect((await call("/agent/v1/library", { method: "POST", body: "[]", headers: { "content-type": "application/json", "content-length": String(MAX_AGENT_BODY_BYTES + 1) } })).status).toBe(400);
+  expect((await call("/agent/v1/library", { method: "POST", body: JSON.stringify({ projects: [{ a: 1 }] }), headers: { "content-type": "application/json" } })).status).toBe(200);
+  const libraryId = "LIB-123e4567-e89b-12d3-a456-426614174000";
+  expect((await call(`/agent/v1/library/${libraryId}/withdraw`, { method: "POST" })).status).toBe(200);
+  expect((await call("/agent/v1/library/LIB-1/withdraw", { method: "POST" })).status).toBe(404);
+  expect(seen).toEqual([["submit", [{ a: 1 }]], ["withdraw", libraryId]]);
   const limited = routes(1);
   expect((await limited.call("/agent/v1/context")).status).toBe(200);
   expect((await limited.call("/agent/v1/context")).status).toBe(429);

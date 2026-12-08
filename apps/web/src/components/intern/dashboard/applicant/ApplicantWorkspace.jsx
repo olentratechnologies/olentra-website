@@ -18,6 +18,7 @@ import { hasStaffPermission } from "../staffAccess";
 import { downloadAttachment } from "@/lib/intern-attachments.mjs";
 import { useInternQuery } from "../../useInternQuery";
 import AssignmentEditor, { AssignExistingProject } from "../AssignmentEditor";
+import AssignFromLibrary from "../project-library/AssignFromLibrary";
 import RemoveFromProjectDialog from "../RemoveFromProjectDialog";
 import { linkIsForIntern } from "@/lib/intern/project-membership.mjs";
 import QueryStatus from "../QueryStatus";
@@ -514,6 +515,7 @@ export default function ApplicantWorkspace({ applicationId }) {
                       <div className={styles.cardHead}>
                         <h2 id="projects-title" className={styles.cardTitle}>Projects <span className={styles.count}>{projectListing.total}</span></h2>
                         {canManageProjects && activeIntern && <div className={styles.cardActions}>
+                          {canManageTasks && hasStaffPermission(account, "interns.read") && <Button onClick={() => setEditor({ action: "library" })}>Assign from library</Button>}
                           <Button onClick={() => setEditor({ action: "assign" })}>Assign existing project</Button>
                           <Button variant="primary" onClick={() => setEditor({ kind: "project", action: "create" })}>Create project</Button>
                         </div>}
@@ -634,7 +636,8 @@ export default function ApplicantWorkspace({ applicationId }) {
       })()}
       {removingProject && <RemoveFromProjectDialog project={removingProject} member={application} teamName={removingProject.teamSources?.[application.id] ? "a team" : ""} canReadTasks={canTasks} canDeleteTasks={canManageTasks} onClose={() => setRemovingProject(null)} onRemoved={() => { void projectQuery.refresh(); }} />}
       {editor?.action === "assign" && <AssignExistingProject application={application} onClose={() => setEditor(null)} />}
-      {editor && editor.action !== "assign" && <AssignmentEditor editor={editor} application={application} onClose={() => setEditor(null)} />}
+      {editor?.action === "library" && <AssignFromLibrary application={application} onClose={() => setEditor(null)} />}
+      {editor && editor.action !== "assign" && editor.action !== "library" && <AssignmentEditor editor={editor} application={application} onClose={() => setEditor(null)} />}
     </KitProvider>
   );
 }

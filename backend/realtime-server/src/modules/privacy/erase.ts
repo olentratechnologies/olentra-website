@@ -91,7 +91,14 @@ export async function eraseApplicant({ db, client, prefix, applicationId, before
       // Saved request results (kept a week for safe retries) can echo the application.
       await wipe("commands", { $or: [{ "result.id": applicationId }, { "result.applicationId": applicationId }] });
       removed.projects = (await c("projects").updateMany({ team: applicationId }, { $pull: { team: applicationId } } as any, opts)).modifiedCount;
-      // AI agent proposals that named this person (docs/agent-portal-connection.md): their id comes off every list in them.
+      // Project library assignments and suggestions that named this person (docs/agent-portal-connection.md).
+      removed.projectAssignments = (await c("project_assignments").updateMany(
+        { $or: [{ "target.applicationIds": applicationId }, { "final.applicationIds": applicationId }, { "approval.members": applicationId }] },
+        { $pull: { "target.applicationIds": applicationId, "final.applicationIds": applicationId, "approval.members": applicationId } } as any, opts,
+      )).modifiedCount;
+      await wipe("assignment_dismissals", { targetKey: applicationId });
+      await wipe("assignment_claims", { applicationId });
+      // Older AI agent proposals (replaced by the library) that named this person.
       removed.agentProposals = (await c("agent_proposals").updateMany(
         { $or: [{ applicationIds: applicationId }, { "approval.final.applicationIds": applicationId }, { "approval.members": applicationId }] },
         { $pull: { applicationIds: applicationId, "approval.final.applicationIds": applicationId, "approval.members": applicationId } } as any, opts,

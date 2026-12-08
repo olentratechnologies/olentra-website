@@ -246,6 +246,22 @@ const LABELS = {
   "agentProposal.rejected": (detail) => `Rejected an agent proposal${quoted(detail?.reason)}`,
   "agentProposal.takenOver": () => "Took over an agent proposal's approval",
   "agentProposal.released": () => "Returned an agent proposal to the queue",
+  // Project library (docs/agent-portal-connection.md).
+  "library.submitted": (detail) => `Sent ${detail?.accepted?.length ?? 0} library ${detail?.accepted?.length === 1 ? "project" : "projects"}${detail?.rejected ? ` (${detail.rejected} refused)` : ""}`,
+  "library.withdrawn": () => "Withdrew a library project",
+  "library.approved": (detail) => `Approved the library project "${detail?.title || "?"}"${detail?.edited ? " with edits" : ""}`,
+  "library.rejected": (detail) => `Rejected a library project${quoted(detail?.reason)}`,
+  "library.created": (detail) => `Added "${detail?.title || "?"}" to the library`,
+  "library.edited": (detail) => `Edited the library project "${detail?.title || "?"}"`,
+  "library.retired": (detail) => `Retired the library project "${detail?.title || "?"}"`,
+  "library.restored": (detail) => `Restored the library project "${detail?.title || "?"}"`,
+  "assignment.approved": (detail) => `Started ${detail?.started ?? "?"} library ${detail?.started === 1 ? "assignment" : "assignments"}${detail?.skipped ? ` (${detail.skipped} skipped)` : ""}`,
+  "assignment.created": (detail) => `Assigned a library project: ${detail?.tasks ?? "?"} ${detail?.tasks === 1 ? "task" : "tasks"} for ${interns(detail?.interns)}${detail?.skippedTasks ? `, ${detail.skippedTasks} skipped` : ""}`,
+  "assignment.cancelled": (detail) => `Cancelled a library assignment${quoted(detail?.reason)}`,
+  "assignment.takenOver": () => "Took over a library assignment",
+  "skill.saved": (detail) => `Saved the skill "${detail?.name || "?"}"`,
+  "skill.archived": () => "Retired a skill",
+  "skill.restored": () => "Restored a skill",
 };
 
 export function describeAudit(entry) {

@@ -26,9 +26,9 @@ export function createAgentRoutes({ resolveKey, api, limiter, logger }: {
 }) {
   async function body(request: Request) {
     if (!/^application\/json\b/i.test(request.headers.get("content-type") || "")) throw new DomainError("UNSUPPORTED_MEDIA_TYPE", "Send JSON (Content-Type: application/json).");
-    if (Number(request.headers.get("content-length") || 0) > MAX_AGENT_BODY_BYTES) throw new DomainError("INVALID_REQUEST", "The request is larger than 6 MB. Send fewer proposals at a time.");
+    if (Number(request.headers.get("content-length") || 0) > MAX_AGENT_BODY_BYTES) throw new DomainError("INVALID_REQUEST", "The request is larger than 6 MB. Send fewer projects at a time.");
     const text = await request.text();
-    if (new TextEncoder().encode(text).byteLength > MAX_AGENT_BODY_BYTES) throw new DomainError("INVALID_REQUEST", "The request is larger than 6 MB. Send fewer proposals at a time.");
+    if (new TextEncoder().encode(text).byteLength > MAX_AGENT_BODY_BYTES) throw new DomainError("INVALID_REQUEST", "The request is larger than 6 MB. Send fewer projects at a time.");
     try { return JSON.parse(text) as unknown; } catch { throw new DomainError("INVALID_REQUEST", "The request body isn't valid JSON."); }
   }
 
@@ -46,16 +46,14 @@ export function createAgentRoutes({ resolveKey, api, limiter, logger }: {
       const query = Object.fromEntries(q.entries());
       let data: unknown;
       if (method === "GET" && path === "/context") data = await api.context(key);
-      else if (method === "GET" && path === "/interns") data = await api.listInterns(key, query);
-      else if (method === "GET" && path === "/teams") data = await api.listTeams(key, query);
       else if (method === "GET" && path === "/projects") data = await api.recentProjects(key, query);
-      else if (method === "GET" && path === "/proposals") data = await api.listProposals(key, { ids: list(q.get("ids")), refs: list(q.get("refs")), status: q.get("status") || undefined, cursor: q.get("cursor") || undefined, limit: Number(q.get("limit")) || undefined });
-      else if (method === "POST" && path === "/proposals") {
+      else if (method === "GET" && path === "/library") data = await api.listLibrary(key, { refs: list(q.get("refs")), status: q.get("status") || undefined, cursor: q.get("cursor") || undefined, limit: Number(q.get("limit")) || undefined });
+      else if (method === "POST" && path === "/library") {
         const payload = await body(request);
-        const items = Array.isArray(payload) ? payload : payload && typeof payload === "object" ? (payload as Record<string, unknown>).proposals : undefined;
+        const items = Array.isArray(payload) ? payload : payload && typeof payload === "object" ? (payload as Record<string, unknown>).projects ?? (payload as Record<string, unknown>).items : undefined;
         data = await api.submit(key, items);
       } else {
-        const withdraw = method === "POST" ? /^\/proposals\/(AGP-[0-9a-f-]{36})\/withdraw$/.exec(path) : null;
+        const withdraw = method === "POST" ? /^\/library\/(LIB-[0-9a-f-]{36})\/withdraw$/.exec(path) : null;
         if (!withdraw) throw new DomainError("NOT_FOUND", "Endpoint not found.");
         data = await api.withdraw(key, withdraw[1]!);
       }

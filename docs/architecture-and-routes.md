@@ -48,9 +48,9 @@ backend/
   - Candidate pages use `/intern/portal/*`; staff uses `/intern/dashboard/*`.
 - **Agent API**: `/agent/v1/*` on its own loopback-only listener
   (`AGENT_API_PORT`, off by default), never on the public port. AI agents reach
-  it only through the MCP server, with a per-program key. They can read who can
-  take work and submit project proposals; staff approve them in
-  `/intern/dashboard/agent-proposals`. See
+  it only through the MCP server, with a per-program key. They read demand (no
+  names) and add reusable projects to the project library; staff approve them and
+  assign them to interns by skills in `/intern/dashboard/project-library`. See
   [agent-portal-connection.md](agent-portal-connection.md).
 
 ### 3. MCP Server (`backend/mcp-server` → `:3004`)
@@ -59,8 +59,8 @@ backend/
   that any AI tool (Paperclip, Claude Code, Cursor, …) connects to with a program
   key (`Authorization: Bearer olk_…`). It forwards each call to the private agent
   API and holds no secrets of its own.
-- **Tools**: `get_program_context`, `list_interns`, `list_teams`,
-  `list_recent_projects`, `submit_proposals`, `get_proposals`, `withdraw_proposal`.
+- **Tools**: `get_program_context`, `list_library`, `list_recent_projects`,
+  `submit_library_projects`, `withdraw_library_project`.
 - **Exposure**: `https://mcp.olentratechnologies.com/mcp` through the Cloudflare tunnel; `GET /health`.
 
 ---
@@ -116,7 +116,7 @@ backend/
 /intern/dashboard/projects       Project & task management
 /intern/dashboard/projects/[projectId]  Project page: overview, resources, team, tasks
 /intern/dashboard/teams          Intern teams: build teams for a batch, unassigned interns
-/intern/dashboard/agent-proposals AI agent project proposals to approve, edit or reject; admins manage agent keys
+/intern/dashboard/project-library Project library: assign library projects to interns by skills, review agents' projects, manage the library; admins manage skills and agent keys
 /intern/dashboard/teams/[teamId] Team page: overview, members, projects
 /intern/dashboard/quidlo         Quidlo Timesheets invites for interns who accepted an offer (admin)
 /intern/dashboard/certificates   Certificate issuance
@@ -318,20 +318,19 @@ presence HTTP routes are `/health` and `/stats`; its WebSocket endpoints are
 | Realtime | `GET` | `/intern/files/:id` | Download an authorized file |
 | Realtime | `POST` | `/integrations/zoom/webhook` | Zoom meeting events (signed), for attendance |
 | Realtime | `POST` | `/integrations/slack/events` | Slack Events API (signed): new members and profile changes |
-| Agent API (loopback `:3013`) | `GET` | `/agent/v1/context` | The key's internship roles, scope, today's date, due-date window, limits and rules |
-| Agent API | `GET` | `/agent/v1/interns` | Active interns in the key's roles: ID, first name, batch, schedule, skills, team, workload |
-| Agent API | `GET` | `/agent/v1/teams` | Active teams with interns in the key's roles |
-| Agent API | `GET` | `/agent/v1/projects` | Recent projects in the key's roles and the program's own proposals |
-| Agent API | `GET`/`POST` | `/agent/v1/proposals` | Proposal status / submit 1–20 proposals for staff approval |
-| Agent API | `POST` | `/agent/v1/proposals/:id/withdraw` | Withdraw a pending proposal |
+| Agent API (loopback `:3013`) | `GET` | `/agent/v1/context` | The key's roles and their length, the skill list, limits, rules and demand (counts only, no names) |
+| Agent API | `GET` | `/agent/v1/projects` | Recent projects in the key's roles |
+| Agent API | `GET`/`POST` | `/agent/v1/library` | This key's library projects and their status / add 1–20 projects for staff review |
+| Agent API | `POST` | `/agent/v1/library/:id/withdraw` | Withdraw a pending library project |
 | MCP | `POST` | `/mcp` | MCP Streamable HTTP endpoint for AI tools (program key required) |
 | MCP | `GET` | `/health` | MCP server liveness and whether the agent API answers |
 
 Internship portal and staff operations are JSON-RPC methods over `/ws/intern`;
 this cleanup does not rename methods, event topics, or the WebSocket path.
-Agent proposals add `agentProposal.list|get|approve|reject|retry` (staff with
-project rights) and `agentProposal.takeOver|finishWithout|release` and
-`agentKey.list|create|revoke` (admins).
+The project library adds `library.list|get|approve|reject|save|retire|restore`,
+`assignment.suggest|approve|list|dismiss|retry` and `skill.list` (staff with
+project rights), and `assignment.takeOver|finishWithout|cancel`,
+`skill.save|archive` and `agentKey.list|create|revoke` (admins).
 
 ---
 

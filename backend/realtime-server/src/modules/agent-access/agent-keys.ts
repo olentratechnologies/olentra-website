@@ -19,18 +19,17 @@ export const AGENT_KEY_METHODS = new Set(["agentKey.list", "agentKey.create", "a
 
 export type AgentScope = "real" | "test";
 export type AgentCaps = {
-  /** Proposals in one submit call. */
-  maxProposalsPerCall: number;
-  maxTasksPerProposal: number;
-  maxInternsPerProposal: number;
-  /** Proposals waiting for a decision at any one time. */
+  /** Library projects in one submit call. */
+  maxItemsPerCall: number;
+  maxTasksPerItem: number;
+  /** Library projects waiting for review at any one time. */
   maxPending: number;
-  /** Proposals submitted in any 24 hours. */
+  /** Library projects submitted in any 24 hours. */
   maxPerDay: number;
-  /** How far ahead a project may be due. */
-  maxDueDays: number;
+  /** The longest a library project may run. */
+  maxDurationDays: number;
 };
-export const DEFAULT_AGENT_CAPS: AgentCaps = { maxProposalsPerCall: 20, maxTasksPerProposal: 20, maxInternsPerProposal: 100, maxPending: 50, maxPerDay: 100, maxDueDays: 120 };
+export const DEFAULT_AGENT_CAPS: AgentCaps = { maxItemsPerCall: 20, maxTasksPerItem: 20, maxPending: 50, maxPerDay: 100, maxDurationDays: 120 };
 
 /** What the agent API knows about the caller: the program it acts for, never a person. */
 export type AgentKey = { id: string; label: string; programIds: string[]; scope: AgentScope; caps: AgentCaps };
@@ -52,7 +51,8 @@ export function createAgentKeys({ collection, transact, now = () => new Date(), 
     ]);
   }
 
-  const caps = (row: Row): AgentCaps => ({ ...DEFAULT_AGENT_CAPS, ...(row.caps && typeof row.caps === "object" ? row.caps : {}) });
+  // Only known limits are read, so limits stored by older versions are ignored.
+  const caps = (row: Row): AgentCaps => Object.fromEntries(Object.entries(DEFAULT_AGENT_CAPS).map(([name, fallback]) => [name, Number.isInteger(row.caps?.[name]) && row.caps[name] > 0 ? row.caps[name] : fallback])) as AgentCaps;
   const asKey = (row: Row): AgentKey => ({ id: row._id, label: String(row.label || ""), programIds: (row.programIds || []).map(String), scope: row.scope === "test" ? "test" : "real", caps: caps(row) });
 
   /** The key behind a bearer value, or null (wrong shape, unknown or revoked). */

@@ -12,7 +12,7 @@ import * as Popover from "@radix-ui/react-popover";
 import { Activity, ArrowDown, ArrowRight, ArrowUp, Bell, BookOpen, BriefcaseBusiness, CalendarCheck, CalendarDays, ChartNoAxesCombined, Check, ChevronDown, ClipboardCheck, FileSignature, FlaskConical, Hash, Layers, Mail, Download, House, LogOut, Lightbulb, Menu, Search, Send, Settings, ShieldCheck, Users, X, Zap, FileCode2 } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { useInternship } from "@/components/intern/InternshipProvider";
-import { Bot, Clock3, UserPlus as UserPlusIcon, UsersRound, Video as VideoIcon } from "lucide-react";
+import { Clock3, LibraryBig, UserPlus as UserPlusIcon, UsersRound, Video as VideoIcon } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { exportCsv } from "./DashboardUI";
 import styles from "./dashboard.module.css";
@@ -45,7 +45,7 @@ const icons = {
   roles: Layers,
   activity: Activity,
   slack: Hash,
-  bot: Bot,
+  library: LibraryBig,
 };
 
 function BackgroundWaves() {

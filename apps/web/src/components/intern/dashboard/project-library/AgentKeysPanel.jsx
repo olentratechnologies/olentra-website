@@ -5,9 +5,9 @@ import { Copy, KeyRound, Plus } from "lucide-react";
 import { useDashboard } from "../DashboardProvider";
 import { useInternQuery } from "../../useInternQuery";
 import { Button, ConfirmDialog, EmptyState, Pill, Widget } from "../kit";
-import { ageLabel } from "@/lib/intern/agent-proposals-model.mjs";
+import { ageLabel } from "@/lib/intern/project-library-model.mjs";
 import base from "../workspace-page.module.css";
-import styles from "./agent-proposals.module.css";
+import styles from "./project-library.module.css";
 
 /**
  * Admin-only: the keys AI agents use to reach the portal, one per internship program and tool.
