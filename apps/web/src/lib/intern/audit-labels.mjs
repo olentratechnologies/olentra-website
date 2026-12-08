@@ -237,6 +237,15 @@ const LABELS = {
   "warnings.excused": (detail) => `Recorded leave until ${formatAccessDate(detail?.until) || detail?.until || "?"}${quoted(detail?.reason)}`,
   "warnings.excuseEnded": () => "Ended an intern's leave",
   "activity.settingsChanged": (detail) => `Changed how long intern activity is kept from ${detail?.from ?? "?"} to ${detail?.to ?? "?"} days`,
+  // AI agents (docs/agent-portal-connection.md).
+  "agentKey.created": (detail) => `Made the agent key "${detail?.label || "?"}" (${detail?.scope === "test" ? "test accounts" : "real interns"})`,
+  "agentKey.revoked": (detail) => `Revoked the agent key "${detail?.label || "?"}"`,
+  "agentProposal.submitted": (detail) => `Sent ${detail?.accepted?.length ?? 0} project ${detail?.accepted?.length === 1 ? "proposal" : "proposals"}${detail?.rejected ? ` (${detail.rejected} refused)` : ""}`,
+  "agentProposal.withdrawn": () => "Withdrew a project proposal",
+  "agentProposal.approved": (detail) => `Approved an agent proposal: ${detail?.tasks ?? "?"} ${detail?.tasks === 1 ? "task" : "tasks"} for ${interns(detail?.interns)}${detail?.edited ? ", with edits" : ""}${detail?.skippedTasks ? `, ${detail.skippedTasks} skipped` : ""}`,
+  "agentProposal.rejected": (detail) => `Rejected an agent proposal${quoted(detail?.reason)}`,
+  "agentProposal.takenOver": () => "Took over an agent proposal's approval",
+  "agentProposal.released": () => "Returned an agent proposal to the queue",
 };
 
 export function describeAudit(entry) {
@@ -255,4 +264,5 @@ export const AUDIT_FILTERS = [
   { id: "activity", label: "Intern activity access" },
   { id: "publicAssignments", label: "Public assignments" },
   { id: "warnings", label: "Warnings & pauses" },
+  { id: "agent", label: "AI agents" },
 ];

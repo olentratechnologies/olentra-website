@@ -1,0 +1,23 @@
+{
+  "name": "@olentra/mcp-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Olentra MCP server: lets any AI tool read who can take work and submit intern project proposals for staff approval",
+  "scripts": {
+    "dev": "bun --watch src/index.ts",
+    "start": "bun src/index.ts",
+    "build": "bun build --target=bun --minify --outfile=dist/mcp-server.js src/index.ts",
+    "start:built": "bun dist/mcp-server.js",
+    "test": "bun test tests",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "^4.1.12"
+  },
+  "devDependencies": {
+    "bun-types": "latest",
+    "typescript": "^7.0.2"
+  }
+}

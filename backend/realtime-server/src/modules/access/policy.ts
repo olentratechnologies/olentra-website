@@ -47,6 +47,10 @@ export function authorizeStaff(method: string, params: Record<string, any>, acto
     // Changing the policy (warnings.policy.save) stays admin-only.
     "warnings.policy.get": ["interns.read"], "warnings.overview": ["interns.read"], "warnings.history": ["interns.read"], "warnings.check": ["interns.read"], "worklog.list": ["interns.read"],
     "warnings.issue": ["interns.read", "warnings.manage"], "warnings.withdraw": ["interns.read", "warnings.manage"], "warnings.pause": ["interns.read", "warnings.manage"], "warnings.resume": ["interns.read", "warnings.manage"], "warnings.excuse": ["interns.read", "warnings.manage"],
+    // AI agent proposals: staff who see projects see the queue; approving creates a project and its tasks.
+    // Agent keys and recovering a stuck approval (take over, finish without, release) stay admin-only (not listed).
+    "agentProposal.list": ["projects.read"], "agentProposal.get": ["projects.read"], "agentProposal.reject": ["projects.read", "projects.manage"],
+    "agentProposal.approve": ["projects.read", "projects.manage", "tasks.read", "tasks.manage"], "agentProposal.retry": ["projects.read", "projects.manage", "tasks.read", "tasks.manage"],
     "activity.live": ["activity.read"], "activity.feed": ["activity.read"], "activity.history": ["activity.read"], "activity.timeline": ["activity.read"], "activity.export": ["activity.read"], "activity.settings.get": ["activity.read"],
   };
   if (method === "project.list") {

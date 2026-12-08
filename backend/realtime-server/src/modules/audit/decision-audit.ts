@@ -23,6 +23,8 @@ export const AUDIT_AREAS = {
   integrations: /^(quidlo|slack)\./,
   /** Work standards: warnings, leave, pauses, resumes and the policy. */
   warnings: /^warnings\./,
+  /** AI agents: program keys, and proposals submitted, approved, rejected or recovered. */
+  agent: /^(agentKey|agentProposal)\./,
 } as const;
 export type AuditArea = keyof typeof AUDIT_AREAS;
 

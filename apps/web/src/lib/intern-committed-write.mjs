@@ -19,7 +19,10 @@ const backgroundWrites = new Set(["program.configure", "settings.update", "appli
   // Public assignments refresh their own lists and panels.
   "publicAssignment.save", "publicAssignment.archive", "publicAssignment.previewToken", "publicAssignment.send", "publicAssignment.remind", "publicAssignment.extend", "publicAssignment.resend", "publicAssignment.review", "publicAssignment.reopen",
   // Opening a test account's portal changes nothing; deleting one refreshes its own page.
-  "testAccount.portalLink", "testAccount.delete"]);
+  "testAccount.portalLink", "testAccount.delete",
+  // Agent proposals and keys refresh their own page; an approval's project and tasks follow in the background.
+  "agentProposal.approve", "agentProposal.reject", "agentProposal.retry", "agentProposal.takeOver", "agentProposal.finishWithout", "agentProposal.release",
+  "agentKey.create", "agentKey.revoke"]);
 const locallyReconciled = new Set(["program.configure", "settings.update"]);
 export const canRefreshInternWriteInBackground = method => backgroundWrites.has(method);
 export const canReconcileInternWrite = method => locallyReconciled.has(method);

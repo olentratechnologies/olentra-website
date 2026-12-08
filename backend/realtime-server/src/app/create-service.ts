@@ -47,6 +47,7 @@ import { createPresenceTracker } from "../modules/presence/presence-tracker";
 import { affectsInsights, createPublicInsights, throttle } from "../modules/insights/insights.service";
 import { createMediaStore } from "../infrastructure/files/media-store";
 import { MEDIA_READ_PATTERN, MEDIA_UPLOAD_PATH, createMediaRoutes } from "../interfaces/http/media.routes";
+import { MAX_AGENT_BODY_BYTES, createAgentRoutes } from "../interfaces/http/agent.routes";
 
 type Domain = ReturnType<typeof createInternshipDomain>;
 type RealtimeSocketData = PresenceSocketData | InternSocketData;
@@ -62,6 +63,7 @@ type InternshipRuntime = {
   inviteRoutes: ReturnType<typeof createInviteRoutes>;
   publicAssignmentRoutes: ReturnType<typeof createPublicAssignmentRoutes>;
   mediaRoutes: ReturnType<typeof createMediaRoutes>;
+  agentRoutes: ReturnType<typeof createAgentRoutes>;
   directUploads?: DirectUploads;
   limiter: RateLimiter;
   siteFeatures: ReturnType<typeof createSiteFeatureStore>;
@@ -80,6 +82,8 @@ type RealtimeServerOptions = {
   allowedOrigins?: string[];
   presenceBroadcastIntervalMs?: number;
   presenceLog?: boolean;
+  /** Loopback-only port for the AI agent API; omitted or null keeps it off. */
+  agentApiPort?: number | null;
 };
 
 type InternshipAttachOptions = {
@@ -332,7 +336,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
             }
           }
         })();
-      } else if (/^(project|task|submission|intern|certificate|team)\./.test(String(record.type))) {
+      } else if (/^(project|task|submission|intern|certificate|team|agentProposal)\./.test(String(record.type))) {
         server?.publish(INTERN_TOPICS.work, event, false);
       } else {
         server?.publish(INTERN_TOPICS.applications, event, false);
@@ -443,6 +447,9 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
     const slackRoutes = createSlackEventRoutes({ secret: domain.slackSigningSecret, teamId: domain.slackTeamId, ingest: delivery => domain.ingestSlackEvent(delivery), sendJson, logger });
     const mediaRoutes = createMediaRoutes({ verify: async token => (await auth.verify(token)).account, ingest: domain.mediaIngest, read: domain.mediaRead, sendJson, limiter });
     const inviteRoutes = createInviteRoutes({ execute: (method, params, actor) => domain.execute(method, params, actor), limiter, sendJson });
+    const agentRoutes = createAgentRoutes({ resolveKey: bearer => domain.resolveAgentKey(bearer), api: domain.agentApi, limiter, logger });
+    // AI agent proposals: expire undecided ones and resume approvals a restart interrupted.
+    const stopAgentProposals = runLeasedJob(jobLeases, "agent-proposals", 15_000, () => domain.runAgentProposals(), error => logger.error("Agent proposal upkeep failed", { error }));
     const publicAssignmentRoutes = createPublicAssignmentRoutes({ execute: (method, params, actor, key) => domain.execute(method, params, actor, key ?? ""), limiter, sendJson });
     const siteFeatures = createSiteFeatureStore(domain.collection("site_features") as any);
     const nextRuntime: InternshipRuntime = {
@@ -456,6 +463,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
       inviteRoutes,
       publicAssignmentRoutes,
       mediaRoutes,
+      agentRoutes,
       directUploads,
       limiter,
       siteFeatures,
@@ -468,7 +476,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
       async close() {
         localStopped = true;
         // Each job finishes its run in progress (briefly) and hands its lease back, so the next process picks it up at once.
-        await Promise.all([stopDirectWorker(), stopDirectCleanup(), stopOutbox(), stopGithubAccess(), stopQuidloSync(), stopSlackSync(), stopAttendance(), stopAiReview(), stopUploadCleanup(), stopRetention(), stopReminders(), stopWarnings(), stopTrackWindows(), stopActivityRetention(), stopActivitySessions()]);
+        await Promise.all([stopAgentProposals(), stopDirectWorker(), stopDirectCleanup(), stopOutbox(), stopGithubAccess(), stopQuidloSync(), stopSlackSync(), stopAttendance(), stopAiReview(), stopUploadCleanup(), stopRetention(), stopReminders(), stopWarnings(), stopTrackWindows(), stopActivityRetention(), stopActivitySessions()]);
         await domain.activity.stop().catch(error => logger.warn("Intern activity could not be saved on shutdown", { error }));
         broadcastInsights.cancel(); broadcastViewers.cancel();
         await changes.close().catch(() => {});
@@ -694,8 +702,21 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
     },
   });
 
+  // The AI agent API has its own loopback-only listener, so nothing that reaches the public port
+  // (Caddy, browsers) can reach it; only the MCP server on this machine does (docs/agent-portal-connection.md).
+  const agentServer = options.agentApiPort ? Bun.serve({
+    port: options.agentApiPort,
+    hostname: "127.0.0.1",
+    idleTimeout: 60,
+    maxRequestBodySize: MAX_AGENT_BODY_BYTES + 64 * 1024,
+    fetch: request => runtime
+      ? runtime.agentRoutes.handle(request)
+      : Response.json({ ok: false, error: { code: "SERVICE_UNAVAILABLE", message: "The internship service is starting. Retry shortly." } }, { status: 503, headers: { "Cache-Control": "no-store" } }),
+  }) : null;
+
   return {
     server,
+    agentServer,
     getStats: presence.getStats,
     attachInternship,
     async stop() {
@@ -703,13 +724,13 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
       stopped = true;
       await runtime?.close();
       presence.stop();
-      await server.stop(true);
+      await Promise.all([server.stop(true), agentServer?.stop(true)]);
     },
   };
 }
 
-export async function createInternshipServer({ domain, secret, port = 3003, hostname = "127.0.0.1", allowedOrigins = [], mailer = createInternshipMailer(undefined, undefined, id => domain.readAutomatedEmailTemplate(id)), siteOrigin = internshipEnv("INTERNSHIP_SITE_ORIGIN", "INTERN_SITE_ORIGIN") || "http://localhost:3000" }: { domain: Domain; secret: string; port?: number; hostname?: string; allowedOrigins?: string[]; mailer?: ReturnType<typeof createInternshipMailer>; siteOrigin?: string }) {
-  const instance = createRealtimeServer({ port, hostname, allowedOrigins });
+export async function createInternshipServer({ domain, secret, port = 3003, hostname = "127.0.0.1", allowedOrigins = [], mailer = createInternshipMailer(undefined, undefined, id => domain.readAutomatedEmailTemplate(id)), siteOrigin = internshipEnv("INTERNSHIP_SITE_ORIGIN", "INTERN_SITE_ORIGIN") || "http://localhost:3000", agentApiPort = null }: { domain: Domain; secret: string; port?: number; hostname?: string; agentApiPort?: number | null; allowedOrigins?: string[]; mailer?: ReturnType<typeof createInternshipMailer>; siteOrigin?: string }) {
+  const instance = createRealtimeServer({ port, hostname, allowedOrigins, agentApiPort });
   const internship = await instance.attachInternship({ domain, secret, mailer, siteOrigin });
   return { ...instance, auth: internship.auth };
 }

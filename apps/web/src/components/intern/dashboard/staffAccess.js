@@ -21,6 +21,8 @@ export function canOpenInternSection(account, section) {
     case "interns": return can("interns.read");
     case "projects": return can("projects.read") || can("projects.summary");
     case "teams": return can("teams.read") || can("projects.read");
+    // AI agent proposals: staff who see projects see the queue; deciding needs projects.manage + tasks.manage.
+    case "agent-proposals": return can("projects.read");
     case "certificates": return can("certificates.read");
     case "roles": return can("programs.view");
     case "activity": return can("activity.read");

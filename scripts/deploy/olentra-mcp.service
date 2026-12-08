@@ -1,0 +1,31 @@
+# The Olentra MCP server: lets AI tools read who can take work and propose intern projects
+# (docs/agent-portal-connection.md). It holds no secrets; callers bring a program key.
+# Install once: see scripts/deploy/README.md. Auto-deploy rebuilds and restarts it.
+[Unit]
+Description=Olentra MCP server for AI agents (Bun)
+After=network-online.target olentra-realtime.service
+Wants=network-online.target
+# Waits for the first build instead of restarting in a loop before it exists.
+ConditionPathExists=/home/ubuntu/olentra-website/backend/mcp-server/dist/mcp-server.js
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/olentra-website/backend/mcp-server
+Environment=MCP_PORT=3004
+Environment=MCP_HOST=127.0.0.1
+Environment=AGENT_API_URL=http://127.0.0.1:3013
+Environment=MCP_ALLOWED_HOSTS=mcp.olentratechnologies.com,127.0.0.1:3004,localhost:3004
+Environment=BUN_RUNTIME_TRANSPILER_CACHE_PATH=0
+ExecStart=/home/ubuntu/.bun/bin/bun dist/mcp-server.js
+Restart=always
+RestartSec=5
+KillSignal=SIGINT
+TimeoutStopSec=15
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+
+[Install]
+WantedBy=multi-user.target

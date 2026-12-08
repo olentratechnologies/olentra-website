@@ -4,7 +4,7 @@
 # A systemd timer (scripts/deploy/olentra-autodeploy.timer) runs this every
 # minute. When origin/main has a new commit whose GitHub checks all passed, it:
 #   1. moves the checkout to that commit,
-#   2. rebuilds only the apps the commit touched (web, admin, realtime, email),
+#   2. rebuilds only the apps the commit touched (web, admin, realtime, email, mcp),
 #   3. swaps each new build in, restarts that service and checks its health,
 #   4. puts the previous build back if the health check fails.
 # Web and admin are built in a separate copy, so the live site keeps serving
@@ -79,6 +79,7 @@ web=false;   touched '^(apps/web/|packages/|package(-lock)?\.json$)' && web=true
 admin=false; touched '^(apps/admin/|packages/|package(-lock)?\.json$)' && admin=true
 realtime=false; touched '^backend/realtime-server/' && realtime=true
 email=false;    touched '^backend/email-server/' && email=true
+mcp=false;      touched '^backend/mcp-server/' && mcp=true
 failed=()
 
 wait_for() { # url  — waits up to 60 s for a non-5xx answer
@@ -129,17 +130,23 @@ deploy_bun() { # name dir bundle port health-path
   cp -a "dist/$bundle" "dist/$bundle.previous" 2>/dev/null || true
   if ! bun run build > "$STATE_DIR/build-$name.log" 2>&1; then
     log "The $name build failed; the running $name is unchanged."; tail -20 "$STATE_DIR/build-$name.log"
-    [ -f "dist/$bundle.previous" ] && mv "dist/$bundle.previous" "dist/$bundle"; failed+=("$name"); cd "$APP_DIR"; return
+    if [ -f "dist/$bundle.previous" ]; then mv "dist/$bundle.previous" "dist/$bundle"; fi; failed+=("$name"); cd "$APP_DIR"; return
   fi
   sudo systemctl restart "olentra-$name"
   if ! wait_for "http://127.0.0.1:$port$path"; then
-    log "Rolling $name back to the previous bundle."
-    mv "dist/$bundle.previous" "dist/$bundle"; sudo systemctl restart "olentra-$name"; failed+=("$name")
+    # A brand-new service has no previous bundle to go back to; it just stays down until fixed.
+    if [ -f "dist/$bundle.previous" ]; then log "Rolling $name back to the previous bundle."; mv "dist/$bundle.previous" "dist/$bundle"; sudo systemctl restart "olentra-$name"; fi
+    failed+=("$name")
   else log "$name is live."; fi
   cd "$APP_DIR"
 }
 $realtime && deploy_bun realtime realtime-server realtime-server.js 3003 /intern/health
 $email && deploy_bun email email-server email-server.js 3001 /health
+# The MCP server needs its unit installed once (scripts/deploy/README.md); until then it is skipped.
+if $mcp; then
+  if systemctl cat olentra-mcp >/dev/null 2>&1; then deploy_bun mcp mcp-server mcp-server.js 3004 /health
+  else log "olentra-mcp isn't installed on this server yet; skipping it (see scripts/deploy/README.md)."; fi
+fi
 
 echo "$target" > "$STATE_DIR/deployed"
 if [ ${#failed[@]} -gt 0 ]; then

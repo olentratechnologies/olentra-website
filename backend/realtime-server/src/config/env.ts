@@ -9,6 +9,8 @@ export type RealtimeEnvironment = {
   siteOrigin: string;
   mongodbUri?: string;
   jwtSecret?: string;
+  /** Private loopback port for the AI agent API (`/agent/v1`); null keeps it off (the default). */
+  agentApiPort: number | null;
 };
 
 export type InternshipEnvironment = RealtimeEnvironment & {
@@ -81,7 +83,18 @@ export function readRealtimeEnvironment(env: NodeJS.ProcessEnv = process.env): R
     siteOrigin: value("INTERNSHIP_SITE_ORIGIN", "INTERN_SITE_ORIGIN", "SITE_ORIGIN") || "http://localhost:3000",
     mongodbUri,
     jwtSecret,
+    agentApiPort: agentApiPort(env),
   };
+}
+
+/**
+ * The agent API listens on its own loopback-only port, separate from the public one, so
+ * nothing that reaches the public port (Caddy, browsers) can ever reach it. Unset means off.
+ */
+export function agentApiPort(env: NodeJS.ProcessEnv = process.env): number | null {
+  const value = env.AGENT_API_PORT?.trim();
+  if (!value || /^(0|off|false|no)$/i.test(value)) return null;
+  return integerValue(value, "AGENT_API_PORT", 0, 1, 65535);
 }
 
 /** Returns the strict configuration used by legacy internship-only commands. */

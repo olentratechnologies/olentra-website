@@ -12,11 +12,13 @@ const realtime = createRealtimeServer({
   allowedOrigins: environment.allowedOrigins,
   presenceBroadcastIntervalMs: environment.presenceBroadcastIntervalMs,
   presenceLog: environment.presenceLog,
+  agentApiPort: environment.agentApiPort,
 });
 
 logger.info("Realtime server listening", {
   url: realtime.server.url.toString(),
   internship: "initializing asynchronously",
+  agentApi: realtime.agentServer ? realtime.agentServer.url.toString() : "off (set AGENT_API_PORT to enable)",
 });
 
 let connection: Awaited<ReturnType<typeof connectInternDatabase>> | null = null;

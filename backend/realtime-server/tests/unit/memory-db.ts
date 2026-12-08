@@ -1,6 +1,6 @@
 /**
  * Minimal in-memory MongoDB for unit tests of the team and project services: enough
- * filters ($in, $nin, $ne, $exists, $regex, $or, $and) and updates ($set, $unset, $inc,
+ * filters ($in, $nin, $ne, $exists, $regex, $gt/$gte/$lt/$lte, $or, $and) and updates ($set, $unset, $inc,
  * $addToSet, $pull) to run them for real against several interns' data at once.
  */
 const get = (doc: any, path: string): any[] => {
@@ -17,6 +17,8 @@ const test1 = (values: any[], condition: any): boolean => {
     if ("$ne" in condition) return values.every(v => v !== condition.$ne);
     if ("$exists" in condition) return values.some(v => v !== undefined) === condition.$exists;
     if ("$regex" in condition) { const re = new RegExp(condition.$regex, condition.$options); return values.some(v => typeof v === "string" && re.test(v)); }
+    const ranges = ["$gt", "$gte", "$lt", "$lte"].filter(op => op in condition);
+    if (ranges.length) return values.some(v => v !== undefined && v !== null && ranges.every(op => op === "$gt" ? v > condition.$gt : op === "$gte" ? v >= condition.$gte : op === "$lt" ? v < condition.$lt : v <= condition.$lte));
   }
   return values.some(v => v === condition);
 };
@@ -59,7 +61,7 @@ export function memoryDb() {
       countDocuments: async (filter: any) => find(filter).length,
       insertOne: async (doc: any) => { if (rows.has(doc._id)) throw Object.assign(new Error("duplicate"), { code: 11000 }); rows.set(doc._id, structuredClone(doc)); },
       insertMany: async (docs: any[]) => { for (const doc of docs) if (rows.has(doc._id)) throw Object.assign(new Error("duplicate"), { code: 11000 }); for (const doc of docs) rows.set(doc._id, structuredClone(doc)); },
-      updateOne: async (filter: any, update: any, options: any = {}) => { let doc = find(filter)[0]; if (!doc && options.upsert) { doc = { _id: filter._id }; rows.set(doc._id, doc); } if (doc) apply(doc, update); return { modifiedCount: doc ? 1 : 0 }; },
+      updateOne: async (filter: any, update: any, options: any = {}) => { let doc = find(filter)[0]; if (!doc && options.upsert) { doc = { _id: filter._id }; rows.set(doc._id, doc); } if (doc) apply(doc, update); return { matchedCount: doc ? 1 : 0, modifiedCount: doc ? 1 : 0 }; },
       updateMany: async (filter: any, update: any) => { const docs = find(filter); docs.forEach(doc => apply(doc, update)); return { modifiedCount: docs.length }; },
       deleteMany: async (filter: any) => { const docs = find(filter); for (const doc of docs) rows.delete(doc._id); return { deletedCount: docs.length }; },
       aggregate: (pipeline: any[]) => {

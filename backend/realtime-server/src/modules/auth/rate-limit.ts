@@ -20,6 +20,8 @@ export const RATE_LIMITS = {
   /** Handing in a public assignment. `target` is the link's token. */
   assignmentSubmit: { ip: { limit: 30, windowMs: HOUR }, target: { limit: 20, windowMs: HOUR }, message: "Too many hand-ins in a short time. Please wait a while and try again." },
   verifiedResume: { target: { limit: 3, windowMs: HOUR }, message: "Resume upload limit reached. Verify again to retry your application." },
+  /** The AI agent API, per program key (docs/agent-portal-connection.md). */
+  agentApi: { target: { limit: 600, windowMs: MINUTE }, message: "Too many agent API requests for this key. Slow down and retry in a minute." },
 } as const;
 export type RateLimitName = keyof typeof RATE_LIMITS;
 

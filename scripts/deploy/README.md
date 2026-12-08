@@ -16,6 +16,7 @@ deploys itself:
    | `apps/admin/`, `packages/`, root `package*.json` | `olentra-admin` (:3002) |
    | `backend/realtime-server/` | `olentra-realtime` (:3003) |
    | `backend/email-server/` | `olentra-email` (:3001) |
+   | `backend/mcp-server/` | `olentra-mcp` (:3004), once its unit is installed |
 
 3. Web and admin are built in `/home/ubuntu/olentra-build`, so the live site
    keeps serving until the new build is swapped in. Each service is
@@ -47,4 +48,23 @@ ssh ubuntu@129.159.20.255 sudo systemctl enable --now olentra-autodeploy.timer
 ```bash
 sudo cp ~/olentra-website/scripts/deploy/olentra-autodeploy.{service,timer} /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now olentra-autodeploy.timer
+```
+
+### MCP server for AI agents (docs/agent-portal-connection.md)
+
+Auto-deploy skips `backend/mcp-server/` until its unit is installed. The unit waits for the first
+build (`ConditionPathExists`), so it can be installed before the code arrives:
+
+```bash
+sudo cp ~/olentra-website/scripts/deploy/olentra-mcp.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable olentra-mcp
+```
+
+Its public name, `mcp.olentratechnologies.com`, goes through the Cloudflare tunnel. Add
+`- hostname: mcp.olentratechnologies.com` / `service: http://127.0.0.1:3004` above the catch-all
+rule in `/etc/cloudflared/config.yml`, then:
+
+```bash
+sudo cloudflared tunnel route dns olentra-intelligence mcp.olentratechnologies.com
+sudo systemctl restart cloudflared
 ```

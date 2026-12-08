@@ -33,6 +33,7 @@ jobs:
         run: |
           bun install --cwd backend/email-server --frozen-lockfile
           bun install --cwd backend/realtime-server --frozen-lockfile
+          bun install --cwd backend/mcp-server --frozen-lockfile
 
       - name: Check naming, routes, and documentation
         run: npm run test:naming
@@ -75,3 +76,9 @@ jobs:
 
       - name: Typecheck realtime server
         run: npm run realtime:typecheck
+
+      # The MCP server AI agents use to reach the portal (docs/agent-portal-connection.md).
+      - name: Test and typecheck MCP server
+        run: |
+          npm run mcp:test
+          npm run mcp:typecheck

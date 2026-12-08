@@ -75,6 +75,7 @@ import { createApplicationsMock } from "./mock-applications.mjs";
 import { createOffersMock } from "./mock-offers.mjs";
 import { createProjectsMock } from "./mock-projects.mjs";
 import { createTeamsMock } from "./mock-teams.mjs";
+import { createAgentProposalsMock } from "./mock-agent-proposals.mjs";
 import { createCertificatesMock } from "./mock-certificates.mjs";
 import { createHandbooksMock } from "./mock-handbooks.mjs";
 import { createAttendanceMock } from "./mock-attendance.mjs";
@@ -1240,6 +1241,10 @@ const handbooksMock = createHandbooksMock();
 const attendanceMock = createAttendanceMock();
 /** Live activity, templates, test accounts and Quidlo (scripts/dev/mock-workspace-tools.mjs): real modules, in memory. */
 const toolMocks = { "activity.": createActivityMock(), "template.": createTemplatesMock(), "testAccount.": createTestAccountsMock(), "quidlo.": createQuidloMock(), "invite.": createInvitesMock() };
+/** Agent proposals and agent keys (scripts/dev/mock-agent-proposals.mjs): the real modules, in memory. */
+const agentMock = createAgentProposalsMock();
+toolMocks["agentProposal."] = agentMock;
+toolMocks["agentKey."] = agentMock;
 const staffMock = createStaffMock();
 for (const method of ["staff.list", "staff.update", "role.list", "role.create", "role.update", "audit.list"]) toolMocks[method] = staffMock;
 const toolMockFor = (method) => Object.entries(toolMocks).find(([prefix]) => method.startsWith(prefix))?.[1] || null;
