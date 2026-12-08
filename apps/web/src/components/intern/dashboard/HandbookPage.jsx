@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Archive, ArrowDownToLine, ArrowLeft, BellRing, BookOpen, Copy, Eye, FileUp, Lock, PenLine, Plus, RotateCcw, Send, Trash2, Users } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { useInternQuery, useInternSearch } from "../useInternQuery";
@@ -59,8 +60,19 @@ export default function HandbookPage() {
   return <HandbookWorkspace key={view} view={view} chooseView={chooseView} />;
 }
 
+/** Sets or clears one address-bar parameter, keeping the rest (?schedule=…), the way Next syncs it. */
+function setParam(name, value) {
+  const params = new URLSearchParams(window.location.search);
+  if (value) params.set(name, value); else params.delete(name);
+  const text = params.toString(), next = `${window.location.pathname}${text ? `?${text}` : ""}`;
+  if (next !== `${window.location.pathname}${window.location.search}`) window.history.replaceState(null, "", next);
+}
+
 function HandbookWorkspace({ view, chooseView }) {
-  const [openId, setOpenId] = useState(null);
+  // The open handbook (or "new") lives in the address bar, so refresh and shared links keep it.
+  const searchParams = useSearchParams();
+  const [openId, setOpenIdState] = useState(() => (searchParams.get("handbook") || "").slice(0, 120) || null);
+  const setOpenId = (next) => { setOpenIdState(next); setParam("handbook", next); if (!next) setParam("tab", null); };
   const list = useInternQuery("handbook.list", scheduleParams(view));
   if (openId) {
     return <HandbookDetail key={openId} id={openId === "new" ? null : openId} view={view} list={list} onBack={() => { setOpenId(null); void list.refresh(); }} onCreated={(id) => { setOpenId(id); void list.refresh(); }} onOpen={(id) => { setOpenId(id); void list.refresh(); }} />;
@@ -121,7 +133,9 @@ function HandbookCard({ item, onOpen }) {
 function HandbookDetail({ id, view, list, onBack, onCreated, onOpen }) {
   const { commands, notify } = useDashboard();
   const query = useInternQuery("handbook.get", { id }, { enabled: Boolean(id) });
-  const [tab, setTab] = useState("editor");
+  const searchParams = useSearchParams();
+  const [tab, setTabState] = useState(() => (id && ["tracking", "versions"].includes(searchParams.get("tab")) ? searchParams.get("tab") : "editor"));
+  const setTab = (next) => { setTabState(next); setParam("tab", next === "editor" ? null : next); };
   const [busy, setBusy] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const handbook = query.data?.handbook;

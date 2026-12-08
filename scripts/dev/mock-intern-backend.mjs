@@ -30,6 +30,24 @@
 // kept in Slack on purpose; "Keep in Slack on purpose" and "Undo" change that for anyone who finished.
 // Reload the dashboard after switching admin on. Other dashboard pages answer "not available".
 //
+// The dashboard Overview (/intern/dashboard) gets made-up applications, interns, offers, interviews,
+// projects, tasks, certificates and activity (scripts/dev/mock-overview-data.mjs):
+//   __mock?overview=empty  a brand-new program with no data yet (MOCK_OVERVIEW=empty at start); overview=full brings it back
+//   __mock?staff=viewer    sign in as a staff role with the real service's default permissions instead of
+//                          the admin (MOCK_STAFF at start): admin, manager, recruiter, mentor or viewer.
+//                          The snapshot is trimmed for that role the way the real service trims it.
+//
+// The Offers page (/intern/dashboard/offers) gets offers for those applications (scripts/dev/mock-offers.mjs);
+// in Test mode (the dashboard's switch) it gets two synthetic test-account offers instead:
+//   __mock?offers=controlled  a small fixed set with known IDs (OL-CTRL-FT-01…03, OL-CTRL-PT-01…03), for
+//                             checking links, schedules and labels; offers=sample goes back
+//   __mock?offerDeadline=40   Dev Mehta's waiting offer (OL-CTRL-PT-01) now ends 40 seconds from now
+//   __mock?latency=1500       the Offers page's answers arrive 1.5 seconds late (latency=0 stops it)
+//
+// The Day-1 assignments page (/intern/dashboard/assignments) runs the real assessments module on synthetic
+// interns in every state (scripts/dev/mock-assignments.mjs), as the signed-in preview account, so a
+// staff role without admin access gets the real "Admin access is required" error.
+//
 // Each track has its own application window, kept in memory, worked out with the real service's rules:
 //   __mock?windows=mixed   Software Engineer open (3 weeks), Business Development opening in 90 seconds,
 //                          Social Media past its deadline, SEO switched off
@@ -56,6 +74,16 @@ import { createInternshipMailer } from "../../backend/realtime-server/src/infras
 import realEstateAssignment from "./assignment-3d-real-estate.json" with { type: "json" };
 import { INTERNSHIP_OPPORTUNITIES } from "../../backend/realtime-server/src/modules/programs/opportunities.mjs";
 import { durationLabel } from "../../backend/realtime-server/src/modules/programs/schedule.mjs";
+import { overviewData, trimForStaff } from "./mock-overview-data.mjs";
+import { createApplicationsMock } from "./mock-applications.mjs";
+import { createOffersMock } from "./mock-offers.mjs";
+import { createAssignmentsMock } from "./mock-assignments.mjs";
+import { createProjectsMock } from "./mock-projects.mjs";
+import { createTeamsMock } from "./mock-teams.mjs";
+import { createCertificatesMock } from "./mock-certificates.mjs";
+import { createHandbooksMock } from "./mock-handbooks.mjs";
+import { createAttendanceMock } from "./mock-attendance.mjs";
+import { createActivityMock, createInvitesMock, createQuidloMock, createStaffMock, createTemplatesMock, createTestAccountsMock } from "./mock-workspace-tools.mjs";
 
 const port = Number(process.env.MOCK_PORT || 3103);
 const clampRoles = (value) => Math.min(4, Math.max(0, Math.trunc(Number(value)) || 0));
@@ -159,8 +187,21 @@ const snapshot = (account = null) => ({
     opportunities: { ...INTERNSHIP_OPPORTUNITIES, duration: SHARED_DURATION },
     programs: roles().map((role) => ({ id: role.id, name: role.content.name, fee: role.fee, stipend: role.stipend, enabled: trackState[role.id].enabled, window: trackWindow(role), status: "published", order: role.order, accent: role.content.accent, duration: role.duration, durationSpec: role.durationSpec, schedules: role.schedules })),
     settings: settings(),
+    // Staff get the Overview's data; a brand-new program (overview=empty) has none yet.
+    // The applications come from the Applications page's store, so changes made there show here too.
+    ...(account ? trimForStaff(overviewMode === "full" ? { ...overviewData({ roles: roles().map((role) => ({ id: role.id, name: role.content.name })) }), applications: applicationsMock.rows.map((row) => structuredClone(row)) } : { analytics: emptyAnalytics() }, account) : {}),
   },
 });
+let overviewMode = process.env.MOCK_OVERVIEW === "empty" ? "empty" : "full";
+/** Analytics for a program with no applications yet: twelve empty months. */
+function emptyAnalytics() {
+  const now = new Date();
+  const months = Array.from({ length: 12 }, (_, index) => {
+    const date = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 11 + index, 1));
+    return { label: date.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" }), month: date.toISOString().slice(0, 7), applications: 0, programs: {} };
+  });
+  return { statusCounts: {}, byProgram: {}, totalApplications: 0, months, previousMonths: [], skills: [], views: null };
+}
 
 // ---- The preview admin and the Slack page ----
 
@@ -168,6 +209,16 @@ let signedIn = process.env.MOCK_ADMIN === "1";
 let slackOn = process.env.MOCK_SLACK !== "0";
 const ADMIN_TOKEN = "mock-preview-admin";
 const ADMIN = Object.freeze({ id: "STAFF-MOCK-ADMIN", role: "company", name: "Preview Admin", email: "admin@example.com", applicationId: null, sessionVersion: 1, staffRole: "admin", permissions: [] });
+/** The real service's default staff roles (staff.service.ts), for __mock?staff=… */
+const STAFF_PERMISSIONS = {
+  manager: ["overview.read", "projects.summary", "interns.read", "projects.read", "projects.manage", "teams.read", "teams.manage", "tasks.read", "tasks.manage", "messages.interns", "notifications.read"],
+  recruiter: ["overview.read", "applications.read", "applications.review", "resumes.read", "messages.applicants", "notifications.read"],
+  mentor: ["overview.read", "projects.summary", "interns.read", "projects.read", "teams.read", "tasks.read", "submissions.read", "submissions.feedback", "messages.interns", "notifications.read"],
+  viewer: ["overview.read", "projects.summary"],
+};
+let staffMode = Object.hasOwn(STAFF_PERMISSIONS, process.env.MOCK_STAFF || "") ? process.env.MOCK_STAFF : "admin";
+/** Who the preview signs in as: the admin, or a staff member with one of the default roles. */
+const previewAccount = () => staffMode === "admin" ? ADMIN : Object.freeze({ ...ADMIN, id: `STAFF-MOCK-${staffMode.toUpperCase()}`, name: `Preview ${staffMode[0].toUpperCase()}${staffMode.slice(1)}`, email: `${staffMode}@example.com`, staffRole: staffMode, permissions: STAFF_PERMISSIONS[staffMode] });
 /** The admin this socket signed in as, while admin previews are switched on. */
 const adminOf = (socket) => (signedIn && socket.data.account ? socket.data.account : null);
 
@@ -983,8 +1034,8 @@ function authenticate(params, socket) {
   socket.data.account = null;
   if (!token) return null;
   if (!signedIn || token !== ADMIN_TOKEN) throw new MockError("UNAUTHENTICATED", "Sign in to continue.");
-  socket.data.account = ADMIN;
-  return ADMIN;
+  socket.data.account = previewAccount();
+  return socket.data.account;
 }
 
 /** Answers to the WebSocket requests the careers page sends; anything else is "not available here". */
@@ -1024,6 +1075,25 @@ const assignments = (() => {
     Object.assign(copy("meera"), { sentAt: iso(-1), dueAt: iso(23) });
     Object.assign(copy("kabir"), { sentAt: iso(-40), dueAt: iso(-16) });
     Object.assign(copy("sara"), { sentAt: iso(-28), dueAt: iso(-4), openedAt: iso(-27), submission: handIn(true) });
+    // A second assignment with a "start within 3 days" timer (Business Development), one applicant who
+    // hasn't started and one who has, and two Test mode applicants (shown only in Test mode).
+    const base = collection("public_assignments").rows[0];
+    collection("public_assignments").rows.push({
+      ...structuredClone(base), _id: "PAD-MOCK-BD", title: "Pitch a product", brief: "## Your task\nRecord a 3-minute pitch and share a short deck.", programIds: ["business-development"], autoSend: false,
+      timer: { mode: "start", startWithinDays: 3, hours: 48 }, sampleVideo: null,
+      deliverables: [{ id: "pitchVideo", label: "Pitch video", type: "video", required: true, hint: "" }, { id: "slideDeck", label: "Slide deck", type: "link", required: true, hint: "" }],
+      criteria: [{ id: "persuasion", label: "Persuasion" }, { id: "research", label: "Market research" }, { id: "clarity", label: "Clarity" }],
+    });
+    memory.seed("applications", [
+      { _id: "OL-MOCK-PRIYA", name: "Priya Menon", email: "priya@example.com", program: "Business Development Intern", programId: "business-development", status: "Applied", appliedOn: day(-1) },
+      { _id: "OL-MOCK-TEST-ZOYA", name: "Test Zoya Ali", email: "zoya.test@example.com", program: "Software Engineer Intern", programId: "software-engineer", status: "Applied", appliedOn: day(0), test: true },
+      { _id: "OL-MOCK-TEST-OM", name: "Test Om Rao", email: "om.test@example.com", program: "Business Development Intern", programId: "business-development", status: "Applied", appliedOn: day(0), test: true },
+    ]);
+    await module.execute("publicAssignment.send", { assignmentId: "PAD-MOCK-BD", applicationIds: ["OL-MOCK-NEHA", "OL-MOCK-PRIYA"] }, ADMIN, "mock-send-0000000002");
+    await module.execute("publicAssignment.send", { assignmentId: SEEDED_ASSIGNMENT_ID, applicationIds: ["OL-MOCK-TEST-ZOYA"], testMode: true }, ADMIN, "mock-send-0000000003");
+    await module.execute("publicAssignment.send", { assignmentId: "PAD-MOCK-BD", applicationIds: ["OL-MOCK-TEST-OM"], testMode: true }, ADMIN, "mock-send-0000000004");
+    Object.assign(copy("priya"), { sentAt: iso(-26), openedAt: iso(-25), startedAt: iso(-3), dueAt: iso(45), startBy: null });
+    Object.assign(copy("test-zoya"), { openedAt: iso(-0.5), submission: handIn() });
   })();
   /** A working personal link for a sample applicant, as their email would carry it. */
   async function link(name) {
@@ -1080,17 +1150,70 @@ const workStandards = (() => {
     { _id: "WRN-MOCK-KP", applicationId: id("kiran"), kind: "pause", source: "automatic", status: "active", issuedAt: iso(-1), day: civil(-1), issuedBy: null, reasons: [reason("overdue", "Task overdue", "“SEO audit” is past its due date and hasn't been submitted.")], acknowledgedAt: null },
     { _id: "WRN-MOCK-TL", applicationId: id("tara"), kind: "excuse", source: "manual", status: "active", until: civil(3), note: "University exams", issuedAt: iso(-1), day: civil(-1), issuedBy: { id: ADMIN.id, name: "Preview Admin" }, reasons: [] },
   ]);
-  /** `intern.list` for the Interns page: filters by status, pages, and counts like the real query. */
+  // The Overview's sample interns join the five above, so the Interns page has a realistic list
+  // (and the same people the Overview shows). Their standing is good unless set below.
+  const sample = overviewData({ roles: allRoles.map((role) => ({ id: role.id, name: role.content.name })) });
+  const joined = new Set(sample.interns.map((row) => row.applicationId));
+  const MENTORS = [{ id: "STAFF-MOCK-MENTOR", name: "Priya Nair" }, { id: "STAFF-MOCK-MENTOR2", name: "Arjun Mehta" }, { id: "STAFF-MOCK-MENTOR3", name: "Sana Qureshi" }];
+  memory.seed("applications", sample.applications.filter((row) => joined.has(row.id)).map(({ id: _id, history, ...row }) => ({ _id, ...row, status: "Joined" })));
+  memory.seed("interns", sample.interns.map(({ id: _id, ...row }, index) => ({ _id, ...row, mentorId: index % 4 === 3 ? null : MENTORS[index % 3].id, mentorName: index % 4 === 3 ? "" : MENTORS[index % 3].name, standing: index === 2 ? { level: 1, lastWarningAt: iso(-2) } : { level: 0 } })));
+  const projectsOf = (applicationId) => sample.projects.filter((project) => project.team.includes(applicationId)).map(({ id, name, status, program }) => ({ id, name, status, program }));
+
+  /** `intern.list` for the Interns page: filters, searches, sorts, pages and counts like the real query. */
   async function list(params = {}) {
     const apps = new Map(collection("applications").rows.map((row) => [row._id, row]));
-    const all = collection("interns").rows.map((row) => ({ ...structuredClone(row), id: row._id, application: { ...apps.get(row.applicationId), id: row.applicationId }, projects: [{ id: "PRJ-MOCK", name: "Olentra website refresh", status: "In progress" }] }));
-    const statuses = Object.fromEntries(["Active", "Paused", "Completed", "Dropped"].map((status) => [status, all.filter((row) => row.status === status).length]).filter(([, count]) => count));
-    const wanted = String(params.status || "all").toLowerCase();
-    const rows = all.filter((row) => wanted === "all" || row.status.toLowerCase() === wanted).sort((a, b) => a.application.name.localeCompare(b.application.name));
-    const page = Math.max(1, Number(params.page) || 1), pageSize = Math.max(1, Number(params.pageSize) || 20);
-    return { items: rows.slice((page - 1) * pageSize, page * pageSize), total: rows.length, page, pageSize, counts: { statuses, programs: {} }, batches: ["Dec 2026"] };
+    const text = (value) => String(value ?? "").toLowerCase();
+    let all = collection("interns").rows.map((row) => {
+      const application = { ...apps.get(row.applicationId), id: row.applicationId };
+      const projects = projectsOf(row.applicationId);
+      return { ...structuredClone(row), id: row._id, application, projects: projects.length ? projects : row._id.startsWith("INT-MOCK-") ? [{ id: "PRJ-MOCK", name: "Olentra website refresh", status: "In progress" }] : [] };
+    });
+    // Filters before the status tab (the counts reflect them, as the real query's do).
+    if (params.schedule === "full_time" || params.schedule === "part_time") all = all.filter((row) => row.application.schedule === params.schedule);
+    if (params.programId && params.programId !== "all") all = all.filter((row) => row.application.programId === params.programId);
+    if (params.batch && params.batch !== "all") all = all.filter((row) => row.batch === params.batch);
+    for (const term of [params.search, params.query].map(text).filter(Boolean)) {
+      all = all.filter((row) => [row.application.name, row.application.email, row.application.program, row.batch, row.status, ...row.projects.map((project) => project.name)].some((value) => text(value).includes(term)));
+    }
+    const tally = (key) => all.reduce((counts, row) => { const value = key(row); if (value != null) counts[value] = (counts[value] || 0) + 1; return counts; }, {});
+    const wanted = text(params.status || "all");
+    const sortKey = { name: (row) => row.application.name, email: (row) => row.application.email, program: (row) => row.application.program, batch: (row) => row.batch, project: (row) => row.projects[0]?.name || "", status: (row) => row.status, joinedOn: (row) => row.joinedOn }[params.sortField] || ((row) => row.application.name);
+    const direction = params.sortDirection === "desc" ? -1 : 1;
+    const rows = all.filter((row) => wanted === "all" || text(row.status) === wanted).sort((a, b) => direction * text(sortKey(a)).localeCompare(text(sortKey(b))));
+    const page = Math.max(1, Number(params.page) || 1), pageSize = Math.min(100, Math.max(1, Number(params.pageSize) || 20));
+    return {
+      items: rows.slice((page - 1) * pageSize, page * pageSize), total: rows.length, page, pageSize,
+      counts: { statuses: tally((row) => row.status), programs: tally((row) => row.application.programId), schedules: tally((row) => row.application.schedule) },
+      batches: [...new Set(collection("interns").rows.map((row) => row.batch).filter(Boolean))].sort(),
+    };
   }
-  return { module, list };
+  /** Admins link a mentor to an intern. */
+  function assignMentor(params = {}) {
+    const intern = collection("interns").rows.find((row) => row._id === params.internId || row._id === params.id);
+    if (!intern) throw new MockError("NOT_FOUND", "This intern no longer exists.");
+    const mentor = MENTORS.find((row) => row.id === params.mentorId) || null;
+    Object.assign(intern, { mentorId: mentor?.id || null, mentorName: mentor?.name || "" });
+    return { id: intern._id, mentorId: intern.mentorId };
+  }
+  /** Status changes from the Interns page (complete, drop, reactivate). */
+  function update(params = {}) {
+    const intern = collection("interns").rows.find((row) => row._id === params.id);
+    if (!intern) throw new MockError("NOT_FOUND", "This intern no longer exists.");
+    if (["Active", "Paused", "Completed", "Dropped"].includes(params.patch?.status)) intern.status = params.patch.status;
+    return { id: intern._id, status: intern.status };
+  }
+  const MOODS = ["great", "good", "okay", "stuck"];
+  /** Weekly check-ins for one intern (made up from their id, so they stay the same). */
+  function checkins(params = {}) {
+    const applicationId = String(params.applicationId || "");
+    const recent = [0, 1, 2].map((weeks) => ({
+      id: `CHK-${applicationId}-${weeks}`, week: isoWeekOf(new Date(Date.now() - weeks * 7 * DAY)), mood: MOODS[(applicationId.length + weeks) % MOODS.length],
+      done: ["Shipped the onboarding screens and fixed two layout bugs.", "Finished the keyword research sheet and drafted three posts.", "Paired with my mentor on the API and wrote tests."][weeks],
+      blockers: weeks === 0 ? "Waiting on access to the staging database." : "", reply: weeks === 2 ? "Great progress, keep it up!" : "", repliedBy: weeks === 2 ? "Priya Nair" : "",
+    }));
+    return { recent, streak: 3, canReply: true };
+  }
+  return { module, list, assignMentor, update, checkins, mentors: () => MENTORS };
 })();
 function isoWeekOf(date) {
   const day = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
@@ -1100,12 +1223,63 @@ function isoWeekOf(date) {
   return `${day.getUTCFullYear()}-W${String(Math.ceil(((day - yearStart) / DAY + 1) / 7)).padStart(2, "0")}`;
 }
 
+/** The Applications page: the sample applications in memory (scripts/dev/mock-applications.mjs). */
+const applicationsSample = overviewData({ roles: allRoles.map((role) => ({ id: role.id, name: role.content.name })) });
+const applicationsMock = createApplicationsMock({ applications: applicationsSample.applications, offers: applicationsSample.offers, onboarding: applicationsSample.onboarding, interns: applicationsSample.interns });
+
+/** The Offers page: offers made from those applications (scripts/dev/mock-offers.mjs). */
+const offersMock = createOffersMock({ rows: applicationsMock.rows });
+/** Day-1 assignments (Assignments page, Offers → Send Day-1 assignment): the real module (scripts/dev/mock-assignments.mjs). */
+/** Projects, tasks and submissions (scripts/dev/mock-projects.mjs), for the same sample interns. */
+const projectsMock = createProjectsMock({ sample: applicationsSample });
+/** Teams of those interns (scripts/dev/mock-teams.mjs). */
+const teamsMock = createTeamsMock({ sample: applicationsSample, projects: projectsMock.projects });
+/** Certificates of the interns who completed (scripts/dev/mock-certificates.mjs). */
+/** The intern handbook (scripts/dev/mock-handbooks.mjs): the real module, in memory. */
+const handbooksMock = createHandbooksMock();
+/** Zoom attendance (scripts/dev/mock-attendance.mjs): the real module with a fake Zoom, in memory. */
+const attendanceMock = createAttendanceMock();
+/** Live activity, templates, test accounts and Quidlo (scripts/dev/mock-workspace-tools.mjs): real modules, in memory. */
+const toolMocks = { "activity.": createActivityMock(), "template.": createTemplatesMock(), "testAccount.": createTestAccountsMock(), "quidlo.": createQuidloMock(), "invite.": createInvitesMock() };
+const staffMock = createStaffMock();
+for (const method of ["staff.list", "staff.update", "role.list", "role.create", "role.update", "audit.list"]) toolMocks[method] = staffMock;
+const toolMockFor = (method) => Object.entries(toolMocks).find(([prefix]) => method.startsWith(prefix))?.[1] || null;
+const certificatesMock = createCertificatesMock({ sample: applicationsSample, roles: allRoles.map((role) => ({ id: role.id, name: role.content.name })) });
+const assignmentsMock = createAssignmentsMock({ roles: allRoles.map((role) => ({ id: role.id, name: role.content.name })) });
+
+let testSubmissions = 0;
 const staffRequests = {
+  // Test application: checked like the real command's basics, then answered with a new synthetic ID (no email is sent).
+  "application.submitTest": (params) => {
+    if (!params.resumeAttachmentId) throw new MockError("INVALID_REQUEST", "Attach a resume.");
+    roleById(String(params.programId));
+    testSubmissions += 1;
+    return { applicationId: `OL-TEST-MOCK-${String(testSubmissions).padStart(3, "0")}` };
+  },
+  ...applicationsMock.requests,
+  ...offersMock.requests,
+  ...projectsMock.requests,
+  ...teamsMock.requests,
+  ...certificatesMock.requests,
   // The emails behind Public assignments → Emails (the real templates; saving isn't kept).
   "automatedEmail.list": () => AUTOMATED_EMAILS.map((definition) => ({ ...definition, customized: false })),
   "automatedEmail.preview": (params) => mailer.renderAutomated(String(params.id), { name: "Alex Kumar", programName: "Software Engineer Intern", portalUrl: "http://localhost:3000/careers/intern/assignment?token=sample-only", assessment: { title: "Build a Professional 3D Website", dueAt: new Date(Date.now() + DAY).toISOString(), previousDueAt: new Date().toISOString(), handIn: "your GitHub repository and your live deployment", hours: 24, mode: "sent", allowChanges: true, submitted: true, items: [{ label: "GitHub repository", value: "https://github.com/alex/3d-site" }] } }, { subject: String(params.subject || ""), body: String(params.body || "") }),
   // Settings → Application windows, with the real validation and extension rules.
-  "program.list": () => ({ max: 12, items: roles().map((role) => ({ id: role.id, slug: role.id, name: role.content.name, status: "published", order: role.order, version: trackState[role.id].version, enabled: trackState[role.id].enabled, fee: role.fee, stipend: role.stipend, applications: [180, 12, 9, 4][role.order] ?? 0, interns: 0, windowConfig: { ...storedWindow(trackRow(role)), extensions: [] }, window: trackWindow(role) })) }),
+  "program.list": () => ({ max: 12, items: roles().map((role) => ({ id: role.id, slug: role.id, name: role.content.name, status: "published", publishedRevision: role.revision, updatedAt: role.publishedAt, updatedBy: "Preview admin", order: role.order, version: trackState[role.id].version, enabled: trackState[role.id].enabled, fee: role.fee, stipend: role.stipend, applications: [180, 12, 9, 4][role.order] ?? 0, interns: 0, windowConfig: { ...storedWindow(trackRow(role)), extensions: [] }, window: trackWindow(role) })) }),
+  // One role, shaped like the real `program.get` (list fields + draft, published, media, revisions).
+  // The role editor and the test-application form read it; saving drafts isn't kept in the preview.
+  "program.get": (params) => {
+    const role = roleById(String(params.id)), state = trackState[role.id];
+    return {
+      id: role.id, slug: role.id, name: role.content.name, draftName: role.content.name, status: "published", order: role.order,
+      version: state.version, enabled: state.enabled, fee: role.fee, stipend: role.stipend, payType: "stipend",
+      duration: role.duration, durationSpec: role.durationSpec, schedules: role.schedules,
+      publishedRevision: role.revision, publishedAt: role.publishedAt, publishedBy: "Preview admin", hasUnpublishedChanges: false, updatedAt: role.publishedAt, updatedBy: "Preview admin",
+      applications: [180, 12, 9, 4][role.order] ?? 0, interns: 0, windowConfig: { ...storedWindow(trackRow(role)), extensions: [] }, window: trackWindow(role),
+      draft: role.content, published: role.content, media: [],
+      revisions: [{ revision: role.revision, note: "First version", publishedAt: role.publishedAt, publishedBy: "Preview admin" }],
+    };
+  },
   "program.setWindow": (params) => {
     const role = roleById(String(params.id)); checkVersion(role, params);
     const state = trackState[role.id];
@@ -1128,8 +1302,14 @@ const staffRequests = {
     changedTracks(); return { ids, opensAt: window.opensAt, closesAt: window.closesAt };
   },
   "notification.list": () => ({ items: [], total: 0, page: 1, pageSize: 20 }),
-  "intern.list": (params) => workStandards.list(params),
-  "staff.mentors": () => [],
+  "intern.list": (params) => (params.eligible === true ? certificatesMock.eligible(params, (next) => workStandards.list(next)) : workStandards.list(params)),
+  "intern.assignMentor": (params) => { const result = workStandards.assignMentor(params); changedTracks(); return result; },
+  "intern.update": (params) => { const result = workStandards.update(params); changedTracks(); return result; },
+  "checkin.list": (params) => workStandards.checkins(params),
+  "checkin.reply": () => ({ ok: true }),
+  "message.list": () => ({ items: [], total: 0, page: 1, pageSize: 20 }),
+  "message.send": () => ({ ok: true }),
+  "staff.mentors": () => workStandards.mentors(),
   "email.progress": () => ({ active: false, since: null, total: 0, sent: 0, failed: 0, skipped: 0, groups: [] }),
   "slack.overview": slackOverview,
   "slack.list": slackList,
@@ -1158,14 +1338,39 @@ const staffRequests = {
 async function reply(socket, method, params) {
   try {
     if (Object.hasOwn(requests, method)) return { ok: true, data: await requests[method](params, socket) };
-    if (Object.hasOwn(staffRequests, method) || method.startsWith("publicAssignment.") || method.startsWith("warnings.") || method.startsWith("worklog.")) {
+    if (Object.hasOwn(staffRequests, method) || method.startsWith("publicAssignment.") || method.startsWith("warnings.") || method.startsWith("worklog.") || method.startsWith("assessment.") || method.startsWith("handbook.") || method.startsWith("attendance.") || toolMockFor(method)) {
       if (!adminOf(socket)) throw new MockError("FORBIDDEN", `Sign in as the preview admin first: open http://127.0.0.1:${port}/__mock?admin=1, then reload.`);
       // Public assignments: the real module, on the in-memory store.
       if (method.startsWith("publicAssignment.")) {
         await assignments.ready;
-        const data = await assignments.module.execute(method, params, ADMIN, `mock-${crypto.randomUUID().replaceAll("-", "")}`);
+        // As the signed-in preview account, so each staff role gets the real permission checks.
+        const data = await assignments.module.execute(method, params, adminOf(socket), `mock-${crypto.randomUUID().replaceAll("-", "")}`);
         // Only real changes tell pages to reload (a read that did would make them reload forever).
         if (!/\.(list|get|submissions|eligible|forApplication|previewToken)$/.test(method)) changedTracks();
+        return { ok: true, data };
+      }
+      // Live activity, templates, test accounts and Quidlo: real modules, as the signed-in preview account.
+      if (toolMockFor(method)) {
+        const data = await toolMockFor(method).execute(method, params, adminOf(socket));
+        if (/\.(save|delete|invite|resend|remove|sync|update|create)$/.test(method)) changedTracks();
+        return { ok: true, data };
+      }
+      // Zoom attendance: the real module with a fake Zoom, as the signed-in preview account.
+      if (method.startsWith("attendance.")) {
+        const data = await attendanceMock.execute(method, params, adminOf(socket));
+        if (!/^attendance\.(setup|sessions|session|report|registrations|identity|mine)$/.test(method)) changedTracks();
+        return { ok: true, data };
+      }
+      // The handbook: the real module, as the signed-in preview account.
+      if (method.startsWith("handbook.")) {
+        const data = await handbooksMock.execute(method, params, adminOf(socket));
+        if (!/\.(list|get|tracking)$/.test(method)) changedTracks();
+        return { ok: true, data };
+      }
+      // Day-1 assignments: the real module, as the signed-in preview account (it checks the role itself).
+      if (method.startsWith("assessment.")) {
+        const data = await assignmentsMock.execute(method, params, adminOf(socket), `mock-${crypto.randomUUID().replaceAll("-", "")}`);
+        if (!/\.(list|eligible|remindable|extendable|get)$/.test(method)) changedTracks();
         return { ok: true, data };
       }
       // Work standards: the real warnings module on the sample interns.
@@ -1174,7 +1379,10 @@ async function reply(socket, method, params) {
         if (!/\.(get|overview|history|list|mine)$/.test(method) && !(method === "warnings.check" && params.apply !== true)) changedTracks();
         return { ok: true, data };
       }
-      return { ok: true, data: await staffRequests[method](params) };
+      const data = await staffRequests[method](params, adminOf(socket));
+      // Writes tell open pages to reload, as the real service does.
+      if (/\.(bulkUpdate|update|assign|bookmark|aiReviewRerun|aiReviewBackfill|erase|save|delete)$/.test(method) && method.startsWith("application") || ["applicant.erase", "view.save", "view.delete", "project.create", "project.update", "project.delete", "project.assign", "project.plan.save", "team.create", "team.createMany", "team.update", "team.addMembers", "team.removeMember", "team.moveMember", "team.archive", "team.restore", "team.setMentor", "team.assignProject", "team.unassignProject", "team.settings.save", "task.createMany", "certificate.generate", "offer.extendMany", "offer.notifyExpired", "onboarding.approveMany", "onboarding.remindAll", "assessment.sendMany"].includes(method)) changedTracks();
+      return { ok: true, data };
     }
     return { ok: false, error: { code: "SERVICE_UNAVAILABLE", message: "Not available in the preview service." } };
   } catch (error) {
@@ -1193,7 +1401,7 @@ function cors(request) {
 }
 const json = (request, body, status = 200) => Response.json(body, { status, headers: cors(request) });
 const mockState = () => ({
-  ok: true, mock: true, roles: roles().map((role) => role.id), open, admin: signedIn, slack: slackOn, userGroups: slackGroupsAvailable, removalsPaused: slackRemovalsPaused,
+  ok: true, mock: true, roles: roles().map((role) => role.id), open, admin: signedIn, staff: staffMode, overview: overviewMode, offers: offersMock.mode, offerLatency: offersMock.latency, slack: slackOn, userGroups: slackGroupsAvailable, removalsPaused: slackRemovalsPaused,
   inviteLink: slackLinkState(), autoInvite: slackSettings.autoInvite, email: slackEmailOn,
   windows: Object.fromEntries(roles().map((role) => [role.id, trackWindow(role).phase])),
 });
@@ -1206,6 +1414,13 @@ const server = Bun.serve({
     // `/ws/intern` is the internship socket; `/ws` is visitor presence, which only needs to connect.
     if (pathname === "/ws/intern" || pathname === "/ws" || (pathname === "/" && request.headers.get("upgrade"))) return server.upgrade(request, { data: { intern: pathname === "/ws/intern" } }) ? undefined : new Response("Expected a WebSocket.", { status: 426 });
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(request) });
+    // Uploads (the test-application resume): accepted and thrown away; nothing is stored or scanned.
+    if (request.method === "GET" && pathname === "/intern/files/config") return json(request, { ok: true, data: { directUploads: false } });
+    if (request.method === "POST" && pathname === "/intern/files") {
+      return request.arrayBuffer().then((body) => body.byteLength > 5 * 1024 * 1024
+        ? json(request, { ok: false, error: { code: "INVALID_REQUEST", message: "The file is larger than 5 MB." } }, 400)
+        : json(request, { ok: true, data: { id: `ATT-MOCK-${crypto.randomUUID().slice(0, 8)}`, accessToken: crypto.randomUUID(), name: request.headers.get("x-file-name") || "resume.pdf" } }));
+    }
     if (request.method === "GET" && pathname === "/intern/public/catalog") return json(request, { ok: true, data: catalog() });
     // A public assignment's page: open, start and hand in with the personal link (the real module).
     const assignmentRoute = request.method === "POST" ? { "/intern/assignments/view": "publicAssignment.view", "/intern/assignments/start": "publicAssignment.start", "/intern/assignments/submit": "publicAssignment.submit" }[pathname] : null;
@@ -1226,7 +1441,7 @@ const server = Bun.serve({
     if (request.method === "GET" && pathname === "/intern/public/window") return json(request, { ok: true, data: { ...(({ programEnabled, applicationDeadline, deadlineExtension }) => ({ programEnabled, applicationDeadline, deadlineExtension }))(settings()), roles: roles().map((role) => { const w = trackWindow(role); return { id: role.id, name: role.content.name, phase: w.phase, opensAt: w.opensAt, closesAt: w.closesAt, extension: w.extension }; }) } });
     if (request.method === "POST" && pathname === "/intern/auth/refresh") {
       return signedIn
-        ? json(request, { ok: true, data: { account: ADMIN, token: ADMIN_TOKEN, expiresAt: new Date(Date.now() + 15 * MINUTE).toISOString() } })
+        ? json(request, { ok: true, data: { account: previewAccount(), token: ADMIN_TOKEN, expiresAt: new Date(Date.now() + 15 * MINUTE).toISOString() } })
         : json(request, { ok: false, error: { code: "UNAUTHENTICATED", message: "Sign in to continue." } }, 401);
     }
     // Signing out ends nothing here: __mock?admin=0 does.
@@ -1244,6 +1459,11 @@ const server = Bun.serve({
       if (query.has("link")) setSlackLink(query.get("link"));
       if (query.has("email")) slackEmailOn = query.get("email") !== "0";
       if (query.has("windows")) setWindows(query.get("windows"));
+      if (query.has("overview")) overviewMode = query.get("overview") === "empty" ? "empty" : "full";
+      if (query.has("staff")) staffMode = Object.hasOwn(STAFF_PERMISSIONS, query.get("staff")) ? query.get("staff") : "admin";
+      if (query.has("offers")) offersMock.setMode(query.get("offers"));
+      if (query.has("offerDeadline")) offersMock.setDeadline(query.get("offerDeadline"));
+      if (query.has("latency")) offersMock.setLatency(query.get("latency"));
       if (query.has("assignment")) return assignments.link(query.get("assignment")).then((link) => json(request, link ? { ok: true, link } : { ok: false, error: "No such sample applicant." }));
       // Tell connected pages to fetch the snapshot again, as the real service does after a change.
       server.publish("intern", JSON.stringify({ type: "event", event: "intern.changed" }));

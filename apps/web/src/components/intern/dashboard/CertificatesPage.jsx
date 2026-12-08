@@ -1,6 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { pickListing } from "@/lib/intern/offers-model.mjs";
+import { internQueryScope } from "@/lib/intern-query-scope.mjs";
+import { KitProvider, Segmented } from "./kit";
 import Link from "next/link";
 import CompanyBrand from "@/components/intern/CompanyBrand";
 import {
@@ -19,7 +23,6 @@ import {
   Avatar,
   Button,
   EmptyState,
-  FilterMenu,
   Modal,
   PageHeader,
   Pagination,
@@ -39,12 +42,21 @@ import { internshipRoleName } from "@/lib/intern/role-name.mjs";
 import StoriesReview from "./StoriesReview";
 
 export function CertificatesPage() {
-  const { data, query, notify, generateCertificates, account } = useDashboard();
+  const { data, query, notify, generateCertificates, account, testMode } = useDashboard();
   const isAdmin = account?.staffRole === "admin";
-  const [search, setSearch] = useState("");
-  const [track, setTrack] = useState("all");
-  const [status, setStatus] = useState("all");
-  const [page, setPage] = useState(1);
+  // Search, role and page live in the address bar (?q=, ?role=, ?page=), so a view can be shared.
+  const searchParams = useSearchParams();
+  const [search, setSearch] = useState(() => (searchParams.get("q") || "").slice(0, 120));
+  const [track, setTrack] = useState(() => searchParams.get("role") || "all");
+  const status = "all";
+  const [page, setPage] = useState(() => Math.max(1, Math.trunc(Number(searchParams.get("page"))) || 1));
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const set = (key, value, fallback) => { if (!value || value === fallback) params.delete(key); else params.set(key, String(value)); };
+    set("q", search.trim(), ""); set("role", track, "all"); set("page", page, 1);
+    const text = params.toString(), next = `${window.location.pathname}${text ? `?${text}` : ""}`;
+    if (next !== `${window.location.pathname}${window.location.search}`) window.history.replaceState(null, "", next);
+  }, [search, track, page]);
   const [previewId, setPreviewId] = useState(null);
   const [bulkOpen, setBulkOpen] = useState(false);
   const [bulkSearch, setBulkSearch] = useState("");
@@ -64,10 +76,17 @@ export function CertificatesPage() {
   const eligibleCountQuery = useInternQuery("intern.list", { eligible: true, page: 1, pageSize: 1 }, { enabled: isAdmin });
   const eligibleTotal = eligibleCountQuery.data?.total;
   const bulkQuery = useInternQuery("intern.list", { eligible: true, search: debouncedBulkSearch, page: eligiblePage, pageSize: 20 }, { enabled: isAdmin && bulkOpen && eligibleTotal > 0 });
-  const listing = listQuery.data || { items: [], total: 0 };
+  // While another page or filter loads, the rows on screen stay (same account and Test mode only), marked stale.
+  const scope = internQueryScope(account, testMode);
+  const lastList = useRef(null);
+  if (listQuery.data && listQuery.data !== lastList.current?.data) lastList.current = { scope, data: listQuery.data };
+  const shownList = pickListing(listQuery.data, lastList.current, scope);
+  const stale = shownList.stale || search.trim() !== debouncedSearch.trim();
+  const listing = shownList.data || { items: [], total: 0 };
   const summary = summaryQuery.data;
   const eligibleListing = bulkQuery.data || { items: [], total: 0 };
-  useEffect(() => { setPage(1); }, [search, query, track, status]);
+  const firstFilters = useRef(true);
+  useEffect(() => { if (firstFilters.current) { firstFilters.current = false; return; } setPage(1); }, [search, query, track]);
   useEffect(() => { setEligiblePage(1); }, [bulkSearch]);
   useEffect(() => {
     if (!listQuery.data || page <= 1) return;
@@ -143,6 +162,7 @@ export function CertificatesPage() {
     matchingEligible.length > 0 &&
     matchingEligible.every((intern) => selected.includes(intern.id));
   return (
+    <KitProvider>
     <div className={common.page}>
       <PageHeader
         title="Certificates"
@@ -188,7 +208,7 @@ export function CertificatesPage() {
             .map((program) => ({ program, count: summary?.counts?.programs?.[program.id] || 0 }))
             .sort((a, b) => b.count - a.count || (a.program.order ?? 0) - (b.program.order ?? 0))
             .slice(0, 3)
-            .map(({ program, count }) => ({ id: `role-${program.id}`, label: program.name, value: summary ? count : "—", icon: "users", tone: "purple", active: track === program.id, onSelect: () => showTrack(program.id) })),
+            .map(({ program, count }) => ({ id: `role-${program.id}`, label: program.name.replace(/\s+Intern$/i, ""), hint: `Certificates issued for ${program.name}`, value: summary ? count : "—", icon: "users", tone: "purple", active: track === program.id, onSelect: () => showTrack(program.id) })),
         ]}
       />
       <Panel ref={listRef} className={styles.certificatesPanel} aria-busy={listQuery.loading || listQuery.refreshing}>
@@ -208,47 +228,14 @@ export function CertificatesPage() {
             placeholder="Search recipient or certificate ID..."
           />
           <div className={common.filters}>
-            <FilterMenu>
-              <label>
-                Internship program
-                <select
-                  value={track}
-                  onChange={(event) => { setTrack(event.target.value); setPage(1); }}
-                >
-                  <option value="all">All programs</option>
-                  {data.programs.filter((program) => program.status !== "draft").map((program) => (
-                    <option value={program.id} key={program.id}>
-                      {program.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Certificate status
-                <select
-                  value={status}
-                  onChange={(event) => { setStatus(event.target.value); setPage(1); }}
-                >
-                  <option value="all">All statuses</option>
-                  <option value="Issued">Issued</option>
-                </select>
-              </label>
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  setTrack("all");
-                  setStatus("all");
-                  setSearch("");
-                }}
-              >
-                Clear filters
-              </Button>
-            </FilterMenu>
+            <Segmented label="Role" value={track} onChange={(value) => { setTrack(value); setPage(1); }}
+              items={[{ value: "all", label: "All roles" }, ...data.programs.filter((program) => program.status !== "draft").map((program) => ({ value: program.id, label: program.name.replace(/\s+Intern$/i, ""), count: summary?.counts?.programs?.[program.id] }))]} />
+            {(search || track !== "all") && <Button variant="ghost" onClick={() => { setTrack("all"); setSearch(""); }}>Clear filters</Button>}
           </div>
         </div>
         <QueryStatus query={listQuery} label="certificates"/>
         <div className={common.tableWrap}>
-          <table className={common.table}>
+          <table className={common.table} data-stale={stale || undefined} style={stale ? { opacity: 0.55, pointerEvents: "none" } : undefined} aria-busy={stale || undefined}>
             <thead>
               <tr>
                 <th>Recipient</th>
@@ -562,6 +549,7 @@ export function CertificatesPage() {
         )}
       </Modal>
     </div>
+    </KitProvider>
   );
 }
 

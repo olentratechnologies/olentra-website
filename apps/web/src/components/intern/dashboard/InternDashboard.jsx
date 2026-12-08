@@ -1,528 +1,175 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import * as Dialog from "@radix-ui/react-dialog";
-import * as Popover from "@radix-ui/react-popover";
-import {
-  ArrowDown,
-  ArrowRight,
-  ArrowUp,
-  Bell,
-  BriefcaseBusiness,
-  CalendarDays,
-  ChartNoAxesCombined,
-  Check,
-  ChevronDown,
-  ClipboardCheck,
-  Download,
-  House,
-  Lightbulb,
-  Menu,
-  Search,
-  Send,
-  Settings,
-  ShieldCheck,
-  Users,
-  X,
-  Zap,
-} from "lucide-react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { Award, Check, Hourglass, Inbox, Star, Users } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
-import { applicationsHref, hasStaffPermission } from "./staffAccess";
-import { dashboardInsights, dashboardQuickActions } from "@/lib/intern/dashboard-insights.mjs";
-import { usePathname, useRouter } from "next/navigation";
+import { hasStaffPermission } from "./staffAccess";
 import { exportCsv } from "./DashboardUI";
+import { dashboardQuickActions } from "@/lib/intern/dashboard-insights.mjs";
 import {
-  ApplicationsAreaChart,
-  InsightGlyph,
-  MetricGlyph,
-  PlanetArtwork,
-  ProgramDonut,
-  Sparkline,
-} from "./DashboardVisuals";
-import styles from "./dashboard.module.css";
+  agenda, attentionItems, civilDay, greeting, internsSummary, overviewKpis, pipeline, recentApplications,
+  rolePerformance, summaryRows, topSkills,
+} from "@/lib/intern/overview-model.mjs";
+import { KitProvider, KpiTile, SrOnly, formatExact, useHotkeys, useNow, useStoredState } from "./kit";
+import { DEFAULT_LAYOUT, WIDGETS, mergeLayout, packRows, visibleWidgets } from "./overview/layout.mjs";
+import { CustomizeDialog, OverviewHeader, ShortcutsDialog } from "./overview/OverviewHeader";
+import { TrendWidget } from "./overview/TrendWidget";
+import {
+  ActivityWidget, AgendaWidget, AttentionWidget, InternsWidget, PipelineWidget, QuickActionsWidget,
+  RecentApplicationsWidget, RolesWidget, SkillsWidget,
+} from "./overview/widgets";
+import styles from "./overview/overview.module.css";
 
-const icons = {
-  home: House,
-  clipboard: ClipboardCheck,
-  chart: ChartNoAxesCombined,
-  users: Users,
-  briefcase: BriefcaseBusiness,
-  certificate: ShieldCheck,
-  settings: Settings,
-  download: Download,
-  send: Send,
-  application: ClipboardCheck,
-};
-const colors = {
-  blue: "#2583ff",
-  green: "#12b889",
-  purple: "#9852ff",
-  orange: "#ff9c29",
-};
-const subtitles = {
-  applications: "Every new opportunity to learn, build, and grow.",
-  analytics: "A closer look at how your internship program is growing.",
-  interns: "Meet the people building what comes next.",
-  projects: "Real-world work. Meaningful progress.",
-  certificates: "Celebrate every milestone and achievement.",
-  settings: "Make your internship workspace work for you.",
-};
-const formatDate = (value) =>
-  new Date(`${value.slice(0, 10)}T12:00:00`).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+const KPI_ICONS = { inbox: Inbox, hourglass: Hourglass, star: Star, check: Check, users: Users, award: Award };
 
-function Avatar({ application }) {
-  return (
-    <span
-      className={styles.personAvatar}
-      style={{ "--avatar-color": application.avatarColor }}
-      aria-hidden="true"
-    >
-      {application.initials}
-    </span>
-  );
-}
-
-function Status({ value }) {
-  return (
-    <span className={styles.status} data-status={value.toLowerCase()}>
-      {value}
-    </span>
-  );
-}
-
+/**
+ * The staff Overview (/intern/dashboard): headline numbers, what needs attention, the week ahead,
+ * trends and the newest applications, built from the dashboard snapshot. Every number is worked out
+ * in lib/intern/overview-model.mjs; the building blocks come from ./kit. Each staff member can hide,
+ * reorder and densify sections (saved per account in this browser).
+ */
 export default function InternDashboard() {
-  const {
-    data,
-    seed,
-    query,
-    dateRange,
-    setDateRange,
-    notify,
-    setNotificationDialog,
-    account,
-  } = useDashboard();
-  const canApplications = hasStaffPermission(account, "applications.read");
-  const canNotifications = hasStaffPermission(account, "notifications.read");
-  // Both panels are computed from live data (they used to read empty placeholder lists).
-  const insights = dashboardInsights(data.analytics);
-  // Roles that have (or had) applicants: drafts never do, and archived ones only matter while they still have a share.
-  const chartRoles = (data.programs || []).filter((program) => program.status !== "draft" && (program.status !== "archived" || program.share > 0));
-  const quickActions = dashboardQuickActions({ isAdmin: account?.staffRole === "admin", can: (permission) => hasStaffPermission(account, permission) });
-  const [periodId, setPeriodId] = useState("1Y");
+  const { data, account, notify, setNotificationDialog, connected, reload, staffEvents, testMode } = useDashboard();
   const router = useRouter();
-  const section = "dashboard";
+  const now = useNow(60_000);
+  const isAdmin = account?.staffRole === "admin";
+  const can = useCallback((permission) => hasStaffPermission(account, permission), [account]);
+  const context = { data, can, isAdmin };
+
+  // When the data on screen last changed (the snapshot object is replaced on every update).
+  const [updatedAt, setUpdatedAt] = useState(null);
+  useEffect(() => { setUpdatedAt(Date.now()); }, [data]);
+
+  // ---- Layout: order, hidden sections and density, saved per staff account ----
+  const [savedLayout, setSavedLayout] = useStoredState(account?.id ? `olentra.intern.overview.v1:${account.id}` : null, DEFAULT_LAYOUT);
+  const layout = useMemo(() => mergeLayout(savedLayout), [savedLayout]);
+  const available = WIDGETS.filter((widget) => widget.available(context)).map((widget) => widget.id);
+  const rows = packRows(visibleWidgets(layout, context));
+  const density = layout.density;
+
+  // ---- Everything the page shows, worked out once per update ----
+  const kpis = useMemo(() => overviewKpis({ data, can, now }), [data, can, now]);
+  const attention = useMemo(() => attentionItems({ data, can, isAdmin, now }), [data, can, isAdmin, now]);
+  const days = useMemo(() => agenda({ data, can, isAdmin, now }), [data, can, isAdmin, now]);
+  const flow = useMemo(() => pipeline(data.analytics, { canApplications: can("applications.read") }), [data.analytics, can]);
+  const roles = useMemo(() => rolePerformance({ data, now }), [data, now]);
+  const skills = useMemo(() => topSkills(data.analytics, 8), [data.analytics]);
+  const summary = useMemo(() => internsSummary({ data, now, can }), [data, now, can]);
+
+  // ---- Live: highlight applications as they arrive and say so to screen readers ----
+  const [newIds, setNewIds] = useState(() => new Set());
+  const [announcement, setAnnouncement] = useState("");
   useEffect(() => {
-    setPeriodId(
-      data.dateRanges.find((range) => range.id === dateRange)?.chartPeriod ||
-        "1Y",
-    );
-  }, [dateRange, data.dateRanges]);
-  const applications = data.applications;
-  const activities = data.activity;
-  const period =
-    data.chart.periods.find((item) => item.id === periodId) ||
-    data.chart.periods[0];
-  const filteredApplications = applications.filter((application) =>
-    `${application.name} ${application.email} ${application.program} ${application.status}`
-      .toLowerCase()
-      .includes(query.toLowerCase()),
-  );
-  const metrics = data.metrics.map((metric) => {
-    const range = seed.metricsByRange?.[dateRange]?.find(
-      (item) => item.id === metric.id,
-    );
-    const initial =
-      seed.metrics.find((item) => item.id === metric.id)?.value || 1;
-    return {
-      ...metric,
-      ...(range || {}),
-      value:
-        dateRange === "30d"
-          ? metric.value
-          : Math.round((metric.value * (range?.value || initial)) / initial),
-    };
-  });
-  function navigate(next) {
-    router.push(
-      next === "dashboard" ? "/intern/dashboard" : `/intern/dashboard/${next}`,
-    );
-  }
-  function changeDateRange(value) {
-    setDateRange(value);
-    setPeriodId(
-      data.dateRanges.find((range) => range.id === value).chartPeriod,
-    );
-  }
-  function exportReport() {
-    exportCsv(
-      "olentra-internship-report.csv",
-      ["Name", "Email", "Program", "Applied On", "Status"],
-      filteredApplications.map((item) => [
-        item.name,
-        item.email,
-        item.program,
-        item.appliedOn,
-        item.status,
-      ]),
-    );
-    notify("Your internship report has been exported.");
-  }
-  function quickAction(id) {
-    if (id === "export") exportReport();
+    if (!connected || !staffEvents || !can("applications.read")) return undefined;
+    const timers = [];
+    const stop = staffEvents.listen((event) => {
+      if (event.event !== "intern.application_created" || !event.applicationId) return;
+      setNewIds((ids) => new Set(ids).add(event.applicationId));
+      setAnnouncement(`New application from ${event.name || "an applicant"}.`);
+      timers.push(setTimeout(() => setNewIds((ids) => { const next = new Set(ids); next.delete(event.applicationId); return next; }), 90_000));
+    });
+    return () => { stop(); timers.forEach(clearTimeout); };
+  }, [connected, staffEvents, can]);
+
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshingRef = useRef(false);
+  const refresh = useCallback(async () => {
+    if (refreshingRef.current) return;
+    refreshingRef.current = true; setRefreshing(true);
+    try { await reload(); setAnnouncement(`Overview refreshed at ${formatExact(Date.now())}.`); }
+    finally { refreshingRef.current = false; setRefreshing(false); }
+  }, [reload]);
+
+  // ---- Export and print ----
+  const exportData = useCallback((kind) => {
+    const stamp = civilDay(Date.now());
+    if (kind === "applications" && can("applications.read")) {
+      const rowsToExport = recentApplications(data.applications, { limit: Infinity, now: Date.now() });
+      exportCsv(`olentra-applications-${stamp}.csv`, ["Name", "Email", "Role", "Received (IST)", "Status", "AI recommendation"],
+        rowsToExport.map((row) => [row.name, row.email, row.program, row.receivedAt ? formatExact(row.receivedAt) : row.appliedOn, row.status, row.aiRecommendation || ""]));
+      notify(`Exported ${rowsToExport.length} recent applications.`);
+      return;
+    }
+    const table = summaryRows({ kpis, flow: data.analytics ? flow : null, roles: data.analytics ? roles : [] });
+    exportCsv(`olentra-overview-${stamp}.csv`, table[0], table.slice(1));
+    notify("Your overview summary has been exported.");
+  }, [can, data.applications, data.analytics, kpis, flow, roles, notify]);
+  const print = useCallback(() => {
+    const root = document.documentElement;
+    const done = () => { root.removeAttribute("data-printing"); window.removeEventListener("afterprint", done); };
+    root.setAttribute("data-printing", "overview");
+    window.addEventListener("afterprint", done);
+    window.print();
+  }, []);
+
+  // ---- Dialogs and keyboard ----
+  const [customizing, setCustomizing] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const go = useCallback((path, permission) => { if (!permission || can(permission)) router.push(path); }, [can, router]);
+  useHotkeys({
+    "g a": () => go("/intern/dashboard/applications", "applications.read"),
+    "g i": () => go("/intern/dashboard/interns", "interns.read"),
+    "g p": () => go("/intern/dashboard/projects", can("projects.summary") ? "projects.summary" : "projects.read"),
+    "g n": () => go("/intern/dashboard/analytics", "overview.read"),
+    r: refresh,
+    e: () => exportData("summary"),
+    c: () => setCustomizing(true),
+    "?": () => setShortcutsOpen((open) => !open),
+  }, { inDialogs: ["?"] });
+
+  const quickActions = [
+    ...dashboardQuickActions({ isAdmin, can }),
+    ...(can("projects.read") || can("projects.summary") ? [{ id: "projects", label: "Projects" }] : []),
+    { id: "customize", label: "Customize overview" },
+    { id: "shortcuts", label: "Keyboard shortcuts" },
+  ];
+  const quickAction = (id) => {
+    if (id === "export") exportData("summary");
     else if (id === "notifications") setNotificationDialog(true);
-    else navigate(id);
-  }
-  const setSelectedApplication = (application) =>
-    router.push(`/intern/dashboard/applications/${application.id}`);
-  const activityList = (all = false) => !activities.length ? (
-    <p className={styles.insightEmpty}>No recent activity yet. New applications and decisions will show up here.</p>
-  ) : (
-    <ol className={styles.activityList}>
-      {activities.slice(0, all ? 10 : 4).map((activity) => {
-        const Icon = icons[activity.icon] || ClipboardCheck;
-        return (
-          <li key={activity.id}>
-            <span className={styles.activityIcon} data-tone={activity.tone}>
-              <Icon size={15} strokeWidth={2.2} />
-            </span>
-            <div>
-              <div className={styles.activityLine}>
-                <strong>{activity.title}</strong>
-                <time>{activity.time}</time>
-              </div>
-              <p>{activity.detail}</p>
-            </div>
-          </li>
-        );
-      })}
-    </ol>
-  );
+    else if (id === "customize") setCustomizing(true);
+    else if (id === "shortcuts") setShortcutsOpen(true);
+    else router.push(`/intern/dashboard/${id}`);
+  };
+
+  const widgets = {
+    attention: (props) => <AttentionWidget items={attention} {...props} />,
+    agenda: (props) => <AgendaWidget days={days} {...props} />,
+    trend: (props) => <TrendWidget analytics={data.analytics} programs={data.programs} {...props} />,
+    pipeline: (props) => <PipelineWidget flow={flow} {...props} />,
+    recent: (props) => <RecentApplicationsWidget applications={data.applications} programs={data.programs} truncated={Boolean(data.truncated?.applications)} newIds={newIds} now={now} {...props} />,
+    activity: (props) => <ActivityWidget activity={data.activity || []} now={now} {...props} />,
+    roles: (props) => <RolesWidget rows={roles} canManage={can("programs.view")} {...props} />,
+    skills: (props) => <SkillsWidget skills={skills} {...props} />,
+    interns: (props) => <InternsWidget summary={summary} canInterns={can("interns.read")} canProjects={can("projects.read") || can("projects.summary")} {...props} />,
+    quick: (props) => <QuickActionsWidget actions={quickActions} onAction={quickAction} {...props} />,
+  };
 
   return (
-    <>
-      <div className={styles.welcomeRow}>
-        <div>
-          <h1>
-            {section === "dashboard" ? (
-              <>
-                Welcome back, {data.user.firstName}!{" "}
-                <span
-                  className={styles.wave}
-                  role="img"
-                  aria-label="Waving hand"
-                >
-                  👋
-                </span>
-              </>
-            ) : (
-              data.navigation.find((item) => item.id === section)?.label
-            )}
-          </h1>
-          <p>
-            {section === "dashboard"
-              ? "Here’s what’s happening with your Olentra Internship Program."
-              : subtitles[section]}
-          </p>
+    <KitProvider>
+      <div className={styles.page} data-density={density} data-print-root>
+        <OverviewHeader
+          greeting={greeting(now)} name={data.user.firstName} programName={data.settings.programName} now={now}
+          connected={connected} updatedAt={updatedAt} refreshing={refreshing} onRefresh={refresh}
+          onExport={exportData} onPrint={print} onCustomize={() => setCustomizing(true)} onShortcuts={() => setShortcutsOpen(true)}
+          canExportApplications={can("applications.read")} testMode={testMode}
+        />
+        {kpis.length > 0 && (
+          <section className={styles.kpis} aria-label="Headline numbers" style={{ "--kpi-count": kpis.length }}>
+            {kpis.map((tile, index) => <KpiTile key={tile.id} {...tile} icon={KPI_ICONS[tile.icon]} density={density} stagger={index} />)}
+          </section>
+        )}
+        <div className={styles.rows}>
+          {rows.map((row, rowIndex) => (
+            <div key={row.ids.join("+")} className={styles.row} data-pattern={row.pattern}>
+              {row.ids.map((id, index) => <Fragment key={id}>{widgets[id]({ density, stagger: Math.min(10, kpis.length + rowIndex * 2 + index) })}</Fragment>)}
+            </div>
+          ))}
         </div>
-        <label className={styles.dateSelect}>
-          <CalendarDays size={19} />
-          <select
-            aria-label="Dashboard date range"
-            value={dateRange}
-            onChange={(event) => changeDateRange(event.target.value)}
-          >
-            {data.dateRanges.map((range) => (
-              <option key={range.id} value={range.id}>
-                {range.label}
-              </option>
-            ))}
-          </select>
-          <ChevronDown size={15} />
-        </label>
+        <SrOnly aria-live="polite">{announcement}</SrOnly>
       </div>
-
-      <>
-        <section
-          className={styles.metrics}
-          aria-label="Internship program statistics"
-        >
-          {metrics.map((metric) => {
-            const body = (
-              <>
-                <MetricGlyph
-                  type={metric.icon}
-                  tone={metric.tone}
-                  className={styles.metricGlyph}
-                />
-                <div className={styles.metricText}>
-                  <strong>{metric.value.toLocaleString("en-US")}</strong>
-                  <span>{metric.label}</span>
-                </div>
-                {metric.change != null && <span className={styles.metricChange}><ArrowUp size={15} strokeWidth={2.5} /> +{metric.change}%</span>}
-                <div className={styles.sparkline}>
-                  <Sparkline
-                    values={metric.trend}
-                    color={colors[metric.tone]}
-                    id={metric.id}
-                  />
-                </div>
-              </>
-            );
-            // A card opens Applications filtered to what it counts, for staff who can see applications.
-            const href = canApplications ? applicationsHref(metric.id) : null;
-            return href ? (
-              <Link key={metric.id} href={href} className={`${styles.metricCard} ${styles.metricCardLink}`} data-tone={metric.tone} title={`Open ${String(metric.label).toLowerCase()}`}>
-                {body}
-              </Link>
-            ) : (
-              <article key={metric.id} className={styles.metricCard} data-tone={metric.tone}>
-                {body}
-              </article>
-            );
-          })}
-        </section>
-
-        <div className={styles.dashboardGrid}>
-          <div className={styles.primaryColumn}>
-            <div className={styles.chartsRow}>
-              <section
-                className={`${styles.panel} ${styles.overview}`}
-                aria-labelledby="applications-overview-title"
-              >
-                <div className={styles.panelHeader}>
-                  <h2 id="applications-overview-title">
-                    <ChartNoAxesCombined
-                      className={styles.headingChartIcon}
-                      size={23}
-                    />{" "}
-                    Applications Overview
-                  </h2>
-                  <div className={styles.periodTabs} aria-label="Chart period">
-                    {data.chart.periods
-                      .filter((item) => item.id !== "7D")
-                      .map((item) => (
-                        <button
-                          key={item.id}
-                          onClick={() => setPeriodId(item.id)}
-                          aria-pressed={periodId === item.id}
-                          className={
-                            periodId === item.id ? styles.periodActive : ""
-                          }
-                        >
-                          {item.label}
-                        </button>
-                      ))}
-                  </div>
-                </div>
-                <div className={styles.chartLegend}>
-                  {data.programs.map((program) => (
-                    <span key={program.id}>
-                      <i style={{ background: program.color }} />
-                      {program.name}
-                    </span>
-                  ))}
-                </div>
-                <div className={styles.chartBody}>
-                  <ApplicationsAreaChart
-                    period={period}
-                    className={styles.areaChart}
-                  />
-
-                </div>
-              </section>
-              <section
-                className={`${styles.panel} ${styles.programSplit}`}
-                aria-labelledby="program-split-title"
-              >
-                <h2 id="program-split-title">
-                  <span className={styles.programHeadingIcon}>✥</span> Program
-                </h2>
-                <ProgramDonut
-                  programs={chartRoles}
-                  className={styles.programDonut}
-                />
-                <div className={styles.programLegend}>
-                  {chartRoles.map((program) => (
-                    <div key={program.id}>
-                      <i style={{ background: program.color }} />
-                      <span>
-                        {program.name}
-                        <small>({program.detail})</small>
-                      </span>
-                      <strong>{program.share}%</strong>
-                    </div>
-                  ))}
-                </div>
-              </section>
-            </div>
-
-            <div className={styles.bottomRow}>
-              <section
-                className={`${styles.panel} ${styles.insights}`}
-                aria-labelledby="key-insights-title"
-              >
-                <h2 id="key-insights-title">
-                  <Lightbulb size={23} className={styles.bulbIcon} /> Key
-                  Insights
-                </h2>
-                <div className={styles.insightGrid}>
-                  {!insights.length && (
-                    <p className={styles.insightEmpty}>Insights appear once your role can view program analytics.</p>
-                  )}
-                  {insights.map((insight) => (
-                    <article key={insight.id} className={styles.insightCard}>
-                      <InsightGlyph
-                        type={insight.icon}
-                        className={styles.insightGlyph}
-                      />
-                      <strong>{insight.value}</strong>
-                      <p>
-                        {insight.label}
-                        {insight.change != null && (
-                          <span>
-                            (
-                            {insight.change < 0 ? (
-                              <ArrowDown size={13} />
-                            ) : (
-                              <ArrowUp size={13} />
-                            )}{" "}
-                            {insight.change > 0 ? "+" : ""}
-                            {Math.abs(insight.change)}%)
-                          </span>
-                        )}
-                      </p>
-                    </article>
-                  ))}
-                </div>
-              </section>
-              {canApplications && <section
-                className={`${styles.panel} ${styles.recentApplications}`}
-                aria-labelledby="recent-applications-title"
-              >
-                <div className={styles.panelHeader}>
-                  <h2 id="recent-applications-title">Recent Applications</h2>
-                  <button
-                    className={styles.viewAll}
-                    onClick={() => navigate("applications")}
-                  >
-                    View All <ArrowRight size={13} />
-                  </button>
-                </div>
-                <div className={styles.tableScroll}>
-                  <table className={styles.recentTable}>
-                    <thead>
-                      <tr>
-                        <th>Name</th>
-                        <th>Program</th>
-                        <th>Applied On</th>
-                        <th>Status</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredApplications.slice(0, 5).map((application) => (
-                        <tr key={application.id}>
-                          <td>
-                            <button
-                              onClick={() =>
-                                setSelectedApplication(application)
-                              }
-                            >
-                              <Avatar application={application} />
-                              {application.name}
-                            </button>
-                          </td>
-                          <td>{application.program}</td>
-                          <td>{formatDate(application.appliedOn)}</td>
-                          <td>
-                            <Status value={application.status} />
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  {filteredApplications.length === 0 && (
-                    <p className={styles.emptyState}>
-                      No applications match “{query}”.
-                    </p>
-                  )}
-                  {data.truncated?.applications && query && (
-                    <p className={styles.truncatedNote}>
-                      Only the newest {applications.length} applications are searched here.{" "}
-                      <button type="button" className={styles.viewAll} onClick={() => navigate("applications")}>
-                        Search all applications <ArrowRight size={13} />
-                      </button>
-                    </p>
-                  )}
-                </div>
-              </section>}
-            </div>
-          </div>
-
-          <div className={styles.rightRail}>
-            <section
-              className={styles.quickActions}
-              aria-labelledby="quick-actions-title"
-            >
-              <PlanetArtwork className={styles.quickPlanet} />
-              <div className={styles.quickOrbit} />
-              <h2 id="quick-actions-title">
-                <Zap size={23} fill="#ffe3a5" stroke="#fff3ca" /> Quick Actions
-              </h2>
-              <div className={styles.quickActionList}>
-                {quickActions.map((action) => {
-                  const Icon = icons[action.icon] || ArrowRight;
-                  return (
-                    <button
-                      key={action.id}
-                      onClick={() => quickAction(action.id)}
-                    >
-                      <Icon size={19} />
-                      <span>{action.label}</span>
-                      {action.id !== "export" && (
-                        <ArrowRight size={16} className={styles.quickArrow} />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
-            {canNotifications && <section
-              className={`${styles.panel} ${styles.activity}`}
-              aria-labelledby="recent-activity-title"
-            >
-              <div className={styles.panelHeader}>
-                <h2 id="recent-activity-title">Recent Activity</h2>
-                <Popover.Root>
-                  <Popover.Trigger asChild>
-                    <button className={styles.activityViewAll}>
-                      View All <ArrowRight size={12} />
-                    </button>
-                  </Popover.Trigger>
-                  <Popover.Portal>
-                    <Popover.Content
-                      className={`${styles.popover} ${styles.notificationsPopover}`}
-                      align="end"
-                      sideOffset={10}
-                      collisionPadding={16}
-                    >
-                      <div className={styles.popoverHeading}>
-                        <h2>All activity</h2>
-                      </div>
-                      {activityList(true)}
-                    </Popover.Content>
-                  </Popover.Portal>
-                </Popover.Root>
-              </div>
-              {activityList()}
-            </section>}
-          </div>
-        </div>
-      </>
-    </>
+      <CustomizeDialog open={customizing} onOpenChange={setCustomizing} layout={layout} onChange={setSavedLayout} onReset={() => setSavedLayout(DEFAULT_LAYOUT)} available={available} />
+      <ShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+    </KitProvider>
   );
 }

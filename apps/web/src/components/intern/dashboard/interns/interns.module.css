@@ -1,0 +1,149 @@
+/* Staff Interns page (/intern/dashboard/interns). Cards, buttons, pills and states come from ../kit;
+   colours are --ad-* only and sizes --ws-* only, so light, dark and the dark presets all work. */
+
+.page {
+  container: interns / inline-size;
+  display: grid;
+  gap: var(--ws-space-5);
+  max-width: 1560px;
+  margin: 0 auto;
+  font-family: var(--ws-font-sans);
+  color: var(--ad-text);
+}
+
+/* ---- Header ---------------------------------------------------------------------------------- */
+.header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--ws-space-4); }
+.title { margin: 0; font-size: clamp(1.6rem, 1.2rem + 1.4vw, var(--ws-text-4xl)); font-weight: var(--ws-weight-bold); letter-spacing: var(--ws-tracking-display); line-height: var(--ws-leading-tight); }
+.subtitle { margin: var(--ws-space-2) 0 0; max-width: 62ch; color: var(--ad-muted); font-size: var(--ws-text-base); line-height: var(--ws-leading-normal); }
+.headerActions { display: flex; flex-wrap: wrap; gap: var(--ws-space-2); }
+
+/* ---- Status tiles ------------------------------------------------------------------------------ */
+.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ws-space-3); }
+@container interns (min-width: 600px) { .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container interns (min-width: 980px) { .tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--ws-space-4); } }
+.standards:empty { display: none; }
+
+/* ---- List card -------------------------------------------------------------------------------- */
+.listCard { position: relative; gap: var(--ws-space-4); overflow: hidden; }
+.progress { position: absolute; inset: 0 0 auto; height: 2px; overflow: hidden; background: color-mix(in srgb, var(--ad-blue) 18%, transparent); }
+.progress::after { content: ""; position: absolute; inset: 0 auto 0 -40%; width: 40%; background: var(--ad-blue); animation: indeterminate 1.1s var(--ws-ease-standard) infinite; }
+@keyframes indeterminate { to { left: 100%; } }
+@media (prefers-reduced-motion: reduce) { .progress::after { animation: none; left: 0; width: 100%; opacity: 0.5; } }
+
+.toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ws-space-3); }
+.toolbarScroll { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.toolbarRight { display: flex; flex: 1 1 320px; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--ws-space-2); }
+.search { flex: 1 1 240px; max-width: 360px; }
+.filterCount { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; color: var(--ad-primary-text); border-radius: var(--ws-radius-pill); background: var(--ad-blue); font-size: var(--ws-text-2xs); }
+.filterPanel { display: grid; gap: var(--ws-space-3); width: 300px; padding: var(--ws-space-4); }
+.field { display: grid; gap: 6px; color: var(--ad-muted); font-size: var(--ws-text-xs); font-weight: var(--ws-weight-semibold); }
+.field select, .field input, .field textarea, .select {
+  min-height: var(--ws-target);
+  padding: 0 var(--ws-space-3);
+  color: var(--ad-text);
+  border: 1px solid var(--ad-border);
+  border-radius: var(--ws-radius-sm);
+  background: var(--ad-field);
+  font: var(--ws-weight-medium) var(--ws-text-sm) / 1.4 var(--ws-font-sans);
+}
+.field textarea { padding: var(--ws-space-2) var(--ws-space-3); resize: vertical; }
+.field select:focus-visible, .field input:focus-visible, .field textarea:focus-visible, .select:focus-visible { outline: none; border-color: var(--ad-focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ad-focus) 22%, transparent); }
+.select { min-height: 32px; max-width: 170px; padding: 0 var(--ws-space-2); font-size: var(--ws-text-xs); }
+.filterActions { display: flex; justify-content: space-between; gap: var(--ws-space-2); padding-top: var(--ws-space-2); border-top: 1px solid var(--ad-border); }
+
+.chipRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ws-space-2); min-height: 32px; }
+.bulkBar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ws-space-2); width: 100%; padding: var(--ws-space-2) var(--ws-space-3); border: 1px solid var(--ad-blue-border); border-radius: var(--ws-radius-md); background: var(--ad-blue-soft); animation: fadeIn var(--ws-duration-fast) var(--ws-ease-standard); }
+.bulkBar strong { margin-right: auto; color: var(--ad-link); font-size: var(--ws-text-sm); }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(-2px); } }
+
+/* ---- Table ------------------------------------------------------------------------------------ */
+.tableWrap { overflow-x: auto; margin: 0 calc(var(--ws-space-5) * -1); padding: 0 var(--ws-space-5); }
+.table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--ws-text-sm); }
+.table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: var(--ws-space-2) 10px;
+  color: var(--ad-subtle);
+  border-bottom: 1px solid var(--ad-border);
+  background: color-mix(in srgb, var(--ad-panel) 92%, transparent);
+  font-size: var(--ws-text-xs);
+  font-weight: var(--ws-weight-semibold);
+  text-align: left;
+  white-space: nowrap;
+}
+.table td { padding: var(--ws-space-3) 10px; border-bottom: 1px solid color-mix(in srgb, var(--ad-border) 60%, transparent); vertical-align: middle; }
+.table[data-density="compact"] td { padding-block: var(--ws-space-2); }
+.table tbody tr { cursor: pointer; transition: background var(--ws-duration-fast); }
+.table tbody tr:hover td { background: var(--ad-panel-alt); }
+.table tbody tr[data-selected] td { background: color-mix(in srgb, var(--ad-blue-soft) 70%, transparent); }
+.table tbody tr:last-child td { border-bottom: 0; }
+.checkCell { width: 36px; padding-right: 0 !important; }
+.checkCell input { width: 16px; height: 16px; accent-color: var(--ad-blue); cursor: pointer; }
+.actionsCell { width: 44px; text-align: right; }
+.person { display: flex; align-items: center; gap: var(--ws-space-3); min-width: 190px; }
+.person > div { min-width: 0; }
+.person small { display: block; overflow: hidden; max-width: 24ch; color: var(--ad-subtle); font-size: var(--ws-text-xs); text-overflow: ellipsis; white-space: nowrap; }
+.nameButton { margin-right: var(--ws-space-2); padding: 0; color: var(--ad-text); border: 0; background: none; font: var(--ws-weight-semibold) var(--ws-text-sm) / 1.3 var(--ws-font-sans); text-align: left; cursor: pointer; }
+.nameButton:hover { color: var(--ad-link); text-decoration: underline; }
+.nameButton:focus-visible { outline: none; box-shadow: var(--ws-focus-ring); border-radius: 4px; }
+.roleChip { display: inline-flex; align-items: center; gap: 6px; max-width: 20ch; font-size: var(--ws-text-sm); white-space: nowrap; }
+.roleChip span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.roleDot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--swatch); }
+.secondary { display: block; margin-top: 2px; color: var(--ad-subtle); font-size: var(--ws-text-xs); }
+.timeline { display: grid; gap: 6px; min-width: 120px; font-size: var(--ws-text-xs); font-weight: var(--ws-weight-medium); color: var(--ad-muted); }
+.timeline > div { height: 6px; }
+.projectCell { display: inline-flex; align-items: center; gap: 6px; max-width: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 4px; }
+.projectCell b { padding: 0 6px; color: var(--ad-muted); border-radius: var(--ws-radius-pill); background: var(--ad-panel-soft); font-size: var(--ws-text-2xs); }
+.projectCell:focus-visible { outline: none; box-shadow: var(--ws-focus-ring); }
+.standingButton { padding: 2px; border: 0; border-radius: var(--ws-radius-sm); background: transparent; cursor: pointer; }
+.standingButton:hover { background: var(--ad-panel-soft); }
+.standingButton:focus-visible { outline: none; box-shadow: var(--ws-focus-ring); }
+.muted { color: var(--ad-subtle); font-size: var(--ws-text-xs); }
+
+/* Narrower: drop the least important columns, then switch to cards. */
+@container interns (max-width: 1180px) { .colMentor { display: none; } }
+@container interns (max-width: 1020px) { .colProject { display: none; } }
+@container interns (max-width: 720px) {
+  .tableWrap { margin: 0; padding: 0; }
+  .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table, .table tbody, .table tr, .table td { display: block; width: 100%; }
+  .table tbody tr { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--ws-space-2) var(--ws-space-3); padding: var(--ws-space-3) 0; border-bottom: 1px solid var(--ad-border); }
+  .table td { padding: 0 !important; border: 0; }
+  .table td.checkCell { display: none; }
+  .table td:nth-child(2) { grid-column: 1 / -1; padding-right: 40px !important; }
+  .table td.actionsCell { position: absolute; top: var(--ws-space-3); right: 0; width: auto; }
+  .table .colTimeline { grid-column: 1 / -1; display: block; }
+  .table .colProject, .table .colMentor { display: none; }
+  .person { min-width: 0; }
+  .roleChip { max-width: 100%; }
+}
+
+/* ---- Drawer contents ------------------------------------------------------------------------- */
+.drawerBadges { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ws-space-2); margin-bottom: var(--ws-space-4); }
+.overviewTab { display: grid; gap: var(--ws-space-4); }
+.timelineCard { display: grid; gap: var(--ws-space-2); padding: var(--ws-space-4); border: 1px solid var(--ad-border); border-radius: var(--ws-radius-lg); background: var(--ad-card); }
+.timelineTop { display: flex; justify-content: space-between; font-size: var(--ws-text-sm); }
+.timelineTop span { color: var(--ad-subtle); font-variant-numeric: tabular-nums; }
+.timelineEnds { display: flex; justify-content: space-between; color: var(--ad-subtle); font-size: var(--ws-text-xs); }
+.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ws-space-3); margin: 0; }
+.facts > div { display: grid; gap: 4px; min-width: 0; padding: var(--ws-space-3); border: 1px solid var(--ad-border); border-radius: var(--ws-radius-md); background: var(--ad-panel-alt); }
+.facts dt { display: flex; align-items: center; gap: 6px; color: var(--ad-subtle); font-size: var(--ws-text-xs); font-weight: var(--ws-weight-semibold); }
+.facts dd { margin: 0; overflow: hidden; font-size: var(--ws-text-sm); font-weight: var(--ws-weight-medium); text-overflow: ellipsis; }
+.facts dd a { color: var(--ad-link); }
+.facts .select { max-width: 100%; width: 100%; }
+@media (max-width: 480px) { .facts { grid-template-columns: 1fr; } }
+.subheading { display: flex; align-items: center; gap: 6px; margin: var(--ws-space-2) 0 0; color: var(--ad-subtle); font-size: var(--ws-text-2xs); font-weight: var(--ws-weight-bold); letter-spacing: var(--ws-tracking-caps); text-transform: uppercase; }
+.projectList { display: grid; gap: var(--ws-space-2); margin: 0; padding: 0; list-style: none; }
+.projectList li { display: flex; align-items: center; justify-content: space-between; gap: var(--ws-space-3); padding: var(--ws-space-2) var(--ws-space-3); border: 1px solid var(--ad-border); border-radius: var(--ws-radius-md); }
+.projectList a { color: var(--ad-text); font-weight: var(--ws-weight-semibold); text-decoration: none; }
+.projectList a:hover { color: var(--ad-link); text-decoration: underline; }
+.messages { display: grid; gap: var(--ws-space-4); }
+.thread { display: grid; gap: var(--ws-space-2); margin: 0; padding: 0; list-style: none; }
+.thread li { padding: var(--ws-space-3); border: 1px solid var(--ad-border); border-radius: var(--ws-radius-md); background: var(--ad-panel-alt); }
+.thread p { margin: 4px 0 0; color: var(--ad-muted); font-size: var(--ws-text-sm); white-space: pre-wrap; }
+.composer { display: grid; gap: var(--ws-space-3); padding-top: var(--ws-space-4); border-top: 1px solid var(--ad-border); }
+.composerActions { display: flex; justify-content: flex-end; }
+.error { margin: 0; color: var(--ad-danger); font-size: var(--ws-text-sm); }
+.inlineError { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ws-space-2); margin: 0; padding: var(--ws-space-2) var(--ws-space-3); color: var(--ad-danger); border: 1px solid var(--ad-danger-border); border-radius: var(--ws-radius-md); background: var(--ad-danger-bg); font-size: var(--ws-text-sm); }
+.facts .roleChip { max-width: 100%; }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { UserPlus } from "lucide-react";
 import { Button, Panel } from "./DashboardUI";
 import common from "./pages.module.css";
 import styles from "./applicant.module.css";
@@ -26,11 +27,11 @@ export default function StaffAccountControls({ application, commands, notify }) 
     } finally { setBusy(false); }
   }
   return <Panel>
-    <h2 className={styles.panelHeading}>Help an applicant access their account</h2>
-    <p>Verify the applicant’s identity before creating their account.</p>
+    <h2 className={styles.panelHeading}><UserPlus size={16} aria-hidden="true" /> Help an applicant access their account</h2>
+    <p className={styles.panelLead}>Verify the applicant’s identity before creating their account.</p>
     <form className={styles.recoveryForm} onSubmit={createAccount}>
       <label className={common.field}>Password<input type="password" minLength={12} maxLength={256} required value={password} onChange={event => setPassword(event.target.value)} autoComplete="new-password"/></label>
-      {error && <p role="alert">{error}</p>}
+      {error && <p className={styles.panelError} role="alert">{error}</p>}
       <Button type="submit" disabled={busy}>{busy ? "Creating…" : "Create account"}</Button>
     </form>
   </Panel>;

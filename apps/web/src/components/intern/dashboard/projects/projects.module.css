@@ -1,0 +1,42 @@
+/* Projects page (/intern/dashboard/projects). The page, header, list card and toolbar come from
+   ../assignments/assignments-workspace.module.css; the cover artwork keeps ../portfolio.module.css.
+   This file lays out the tiles, the card grid and the contributions list. --ad-* colours and
+   --ws-* sizes only. */
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: var(--ws-space-3); }
+
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: var(--ws-space-4); transition: opacity var(--ws-duration-fast); }
+.grid[data-stale] { opacity: 0.55; pointer-events: none; }
+.card { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid var(--ad-border); border-radius: var(--ws-radius-xl); background: var(--ad-panel); box-shadow: var(--ws-elevation-1); transition: box-shadow var(--ws-duration-fast), transform var(--ws-duration-fast); }
+.card:hover { box-shadow: var(--ws-elevation-2); }
+.card:focus-within { box-shadow: var(--ws-elevation-2), 0 0 0 2px var(--ad-blue-border); }
+.cover { width: 100%; border: 0; border-radius: 0; cursor: pointer; }
+.cover:focus-visible { outline: none; box-shadow: inset var(--ws-focus-ring); }
+.body { display: flex; flex: 1; flex-direction: column; gap: var(--ws-space-2); padding: var(--ws-space-4); }
+.name { margin: 0; font-size: var(--ws-text-lg); font-weight: var(--ws-weight-bold); letter-spacing: var(--ws-tracking-tight); line-height: var(--ws-leading-snug); }
+.name a { color: var(--ad-text); text-decoration: none; }
+.name a:hover { color: var(--ad-link); text-decoration: underline; }
+.name a:focus-visible { outline: none; box-shadow: var(--ws-focus-ring); border-radius: var(--ws-radius-xs); }
+.description { display: -webkit-box; margin: 0; overflow: hidden; color: var(--ad-muted); font-size: var(--ws-text-sm); line-height: var(--ws-leading-normal); -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ws-space-2); color: var(--ad-subtle); font-size: var(--ws-text-xs); }
+.progressRow { display: flex; justify-content: space-between; margin-top: var(--ws-space-1); color: var(--ad-muted); font-size: var(--ws-text-xs); }
+.progressRow strong { color: var(--ad-text); font-variant-numeric: tabular-nums; }
+.footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ws-space-2); margin-top: auto; padding-top: var(--ws-space-2); }
+.avatars { display: inline-flex; align-items: center; }
+.avatars > * + * { margin-left: -8px; box-shadow: 0 0 0 2px var(--ad-panel); }
+.more { display: inline-grid; place-items: center; width: 28px; height: 28px; color: var(--ad-muted); border-radius: 50%; background: var(--ad-panel-soft); font-size: var(--ws-text-2xs); font-weight: var(--ws-weight-bold); }
+.muted { color: var(--ad-subtle); font-size: var(--ws-text-xs); }
+.due { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--ad-muted); font-size: var(--ws-text-xs); }
+.dueTag { padding: 1px 8px; color: var(--tone); border-radius: var(--ws-radius-pill); background: var(--tone-bg); font-size: var(--ws-text-2xs); font-weight: var(--ws-weight-semibold); }
+.plan:empty { display: none; }
+
+.contributionSearch { max-width: 360px; margin-bottom: var(--ws-space-3); }
+.contributions { display: grid; margin: 0; padding: 0; list-style: none; }
+.contributions li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: var(--ws-space-3); padding: var(--ws-space-3) 0; border-top: 1px solid color-mix(in srgb, var(--ad-border) 60%, transparent); }
+.contributions li:first-child { border-top: 0; }
+.contributionText { display: grid; gap: 2px; min-width: 0; font-size: var(--ws-text-sm); }
+.contributionText strong { font-weight: var(--ws-weight-semibold); }
+.contributionText span { color: var(--ad-muted); }
+.contributionText a { width: fit-content; color: var(--ad-link); font-size: var(--ws-text-xs); font-weight: var(--ws-weight-semibold); text-decoration: none; }
+.contributionText a:hover { text-decoration: underline; }
+.when { color: var(--ad-subtle); font-size: var(--ws-text-xs); white-space: nowrap; }

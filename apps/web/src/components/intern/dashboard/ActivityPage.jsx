@@ -8,6 +8,7 @@ import { useInternQuery, useInternSearch } from "../useInternQuery";
 import QueryStatus from "./QueryStatus";
 import { Avatar, Button, EmptyState, PageHeader, Panel, Tabs, exportCsv } from "./DashboardUI";
 import { hasStaffPermission } from "./staffAccess";
+import { KitProvider, LockedState, useUrlParam } from "./kit";
 import { EventList, StatusPill, useNow } from "./ActivityParts";
 import {
   DEFAULT_KINDS, KIND_FILTERS, activityEventCsv, activitySummaryCsv, dayLabel, eventMatchesKinds, formatDuration,
@@ -386,7 +387,9 @@ export default function ActivityPage() {
   const isAdmin = account?.staffRole === "admin";
   // Names link to the applicant page only for staff who can open it.
   const linkable = hasStaffPermission(account, "applications.read");
-  const [tab, setTab] = useState("live");
+  // The view lives in the address bar (?view=history|log), so a refresh or shared link keeps it.
+  const [view, setTab] = useUrlParam("view", "live");
+  const tab = ["live", "history", "log"].includes(view) ? view : "live";
   // The "In the portal now" status filter, here so the Online and Idle counts can set it.
   const [liveStatus, setLiveStatus] = useState("all");
   const livePanelRef = useRef(null);
@@ -400,7 +403,7 @@ export default function ActivityPage() {
     // After the Live tab renders, so the panel is there to scroll to.
     requestAnimationFrame(() => livePanelRef.current?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" }));
   };
-  if (!allowed) return <div className={page.page}><PageHeader title="Live activity" /><Panel><p role="alert">Your internship role doesn’t include viewing intern activity. An internship admin can grant it in Staff &amp; Roles.</p></Panel></div>;
+  if (!allowed) return <KitProvider><div className={page.page}><PageHeader title="Live activity" /><Panel><LockedState what="intern activity (Staff & Roles → activity.read)" /></Panel></div></KitProvider>;
   return (
     <div className={`${page.page} ${styles.activity}`}>
       <PageHeader title="Live activity" description="Who is in the intern portal right now, what they are doing, and how they used it over time.">

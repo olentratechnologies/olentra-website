@@ -24,7 +24,11 @@ const appliedLabel = (iso) => (iso ? new Date(iso).toLocaleDateString("en-IN", {
  * never got the rejection email. Rejects the ticked ones and sends the "Application not selected"
  * email, even if Settings → Rejection emails is off. Admin only.
  */
-export default function RejectUnprocessed({ view, onDone }) {
+/**
+ * `renderTrigger({ open, count, disabled })`, when given, draws the button that opens the dialog
+ * (the redesigned Applications page uses its own button); otherwise the original button is shown.
+ */
+export default function RejectUnprocessed({ view, onDone, renderTrigger }) {
   const { commands, notify } = useDashboard();
   const listing = useInternQuery("application.unprocessed", scheduleParams(view));
   const [open, setOpen] = useState(false);
@@ -99,9 +103,11 @@ export default function RejectUnprocessed({ view, onDone }) {
   const actionLabel = [toReject ? `Reject ${toReject}` : "", sendEmail && picked.length ? `email ${picked.length}` : ""].filter(Boolean).join(" and ") || "Choose applicants";
   return (
     <>
-      <Button variant="secondary" onClick={openDialog} disabled={!listing.data || !items.length} title="Reject applications nobody has processed, and send the rejection email">
-        <UserX size={16} /> Reject unprocessed{listing.data ? ` (${items.length})` : ""}
-      </Button>
+      {renderTrigger ? renderTrigger({ open: openDialog, count: listing.data ? items.length : null, disabled: !listing.data || !items.length }) : (
+        <Button variant="secondary" onClick={openDialog} disabled={!listing.data || !items.length} title="Reject applications nobody has processed, and send the rejection email">
+          <UserX size={16} /> Reject unprocessed{listing.data ? ` (${items.length})` : ""}
+        </Button>
+      )}
       <Modal open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }} title="Reject unprocessed applications" description="Everyone still at Applied or Under Review, plus anyone rejected earlier who never got the rejection email. Ticked applicants are moved to Rejected and get the “Application not selected” email, even if rejection emails are off in Settings. You can edit that email in Settings → Automated emails.">
         <div className={styles.reminderToolbar}>
           <label className={styles.extendDays}>

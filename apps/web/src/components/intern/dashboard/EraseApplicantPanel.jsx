@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Button, Panel } from "./DashboardUI";
 import common from "./pages.module.css";
@@ -34,11 +35,11 @@ export default function EraseApplicantPanel({ application, commands, notify, onD
     } finally { setBusy(false); onBusyChange?.(false); }
   }
   return <Panel>
-    <h2 className={styles.panelHeading}>Delete application</h2>
-    <p>Permanently deletes this application, the applicant’s account, files, messages and internship records. It can’t be undone, and active interns must be completed or dropped first.</p>
+    <h2 className={styles.panelHeading} data-tone="danger"><Trash2 size={16} aria-hidden="true" /> Delete application</h2>
+    <p className={styles.panelLead}>Permanently deletes this application, the applicant’s account, files, messages and internship records. It can’t be undone, and active interns must be completed or dropped first.</p>
     <form className={styles.recoveryForm} onSubmit={erase}>
       <label className={common.field}>Type {application.email} to confirm<input type="email" required value={confirmEmail} onChange={event => setConfirmEmail(event.target.value)} autoComplete="off" spellCheck={false}/></label>
-      {error && <p role="alert">{error}</p>}
+      {error && <p className={styles.panelError} role="alert">{error}</p>}
       <Button type="submit" variant="danger" disabled={!matches || busy}>{busy ? "Deleting…" : "Delete permanently"}</Button>
     </form>
   </Panel>;

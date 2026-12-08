@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Bell, CalendarClock, Check, Layers, Save, Settings2, ShieldCheck, X, Zap } from "lucide-react";
+import { useUrlParam } from "./kit";
 import { useDashboard } from "./DashboardProvider";
 import { Button, PageHeader, Panel, Tabs } from "./DashboardUI";
 import { isProgramAvailable, normalizeCompensationMode } from "@/lib/intern/program-availability.mjs";
@@ -104,9 +105,10 @@ const RETENTION_OPTIONS = [
 
 export default function SettingsPage() {
   const { data, commands, notify, updateSettings } = useDashboard();
-  const [tab, setTab] = useState("general");
+  // The open section lives in the address bar (?tab=), so a refresh or shared link keeps it.
+  const [tabParam, setTab] = useUrlParam("tab", "general");
+  const tab = SETTINGS_TABS.some((item) => item.id === tabParam) ? tabParam : "general";
   // Other pages link straight to a section, for example ?tab=github from "Add repository".
-  useEffect(() => { const wanted = new URLSearchParams(window.location.search).get("tab"); if (SETTINGS_TABS.some(item => item.id === wanted)) setTab(wanted); }, []);
   const [batch, setBatch] = useState(data.settings.defaultBatch || "");
   const [leadDays, setLeadDays] = useState(normalizeLeadDays(data.settings.onboardingLeadDays));
   const [name, setName] = useState(data.settings.programName || "Olentra Internship Program");

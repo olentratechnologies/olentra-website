@@ -1,0 +1,11 @@
+/* Public assignments page (/intern/dashboard/public-assignments). The page, list, table and review
+   drawer share the Day-1 Assignments styles (../assignments/assignments-workspace.module.css); this
+   file only adds the section tabs, the setup and email editors keep their own panels, and a few dialog
+   fields. Colours are --ad-* only and sizes --ws-* only. */
+
+.sections { display: grid; gap: var(--ws-space-5); }
+.submissions { display: grid; gap: var(--ws-space-5); }
+.sectionActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--ws-space-2); }
+.field { display: grid; gap: 6px; margin-bottom: var(--ws-space-3); color: var(--ad-muted); font-size: var(--ws-text-xs); font-weight: var(--ws-weight-semibold); }
+.field select { min-height: var(--ws-target); padding: 0 var(--ws-space-3); color: var(--ad-text); border: 1px solid var(--ad-border); border-radius: var(--ws-radius-sm); background: var(--ad-field); font: var(--ws-weight-medium) var(--ws-text-sm) / 1.4 var(--ws-font-sans); }
+.field select:focus-visible { outline: none; border-color: var(--ad-focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ad-focus) 22%, transparent); }

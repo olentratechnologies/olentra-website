@@ -1,0 +1,129 @@
+/* Workspace foundation: the size, shape and motion scale for the staff dashboard (and, later, the
+   intern portal). Colours stay in sky-tokens.css (--ad-*); these --ws-* tokens only add what the
+   palette never had: a type scale, spacing, corner radius, elevation, motion and layering.
+   Additive only: nothing here changes an existing --ad-* value, and pages that never read --ws-*
+   (the sign-in pages also carry data-intern-theme) look exactly as before. */
+html[data-admin-theme],
+html[data-intern-theme] {
+  /* Type: a 1.125 scale from 12px, in rem so browser zoom and text-size settings apply. */
+  --ws-font-sans: var(--font-inter), "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ws-font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --ws-text-2xs: 0.6875rem; /* 11 */
+  --ws-text-xs: 0.75rem;    /* 12 */
+  --ws-text-sm: 0.8125rem;  /* 13 */
+  --ws-text-md: 0.875rem;   /* 14 */
+  --ws-text-base: 0.9375rem;/* 15 */
+  --ws-text-lg: 1.0625rem;  /* 17 */
+  --ws-text-xl: 1.25rem;    /* 20 */
+  --ws-text-2xl: 1.5rem;    /* 24 */
+  --ws-text-3xl: 1.875rem;  /* 30 */
+  --ws-text-4xl: 2.25rem;   /* 36 */
+  --ws-leading-tight: 1.15;
+  --ws-leading-snug: 1.3;
+  --ws-leading-normal: 1.5;
+  --ws-tracking-tight: -0.02em;
+  --ws-tracking-display: -0.035em;
+  --ws-tracking-caps: 0.06em;
+  --ws-weight-regular: 450;
+  --ws-weight-medium: 560;
+  --ws-weight-semibold: 650;
+  --ws-weight-bold: 750;
+
+  /* Spacing: a 4px grid. */
+  --ws-space-0: 0;
+  --ws-space-1: 0.25rem;
+  --ws-space-2: 0.5rem;
+  --ws-space-3: 0.75rem;
+  --ws-space-4: 1rem;
+  --ws-space-5: 1.25rem;
+  --ws-space-6: 1.5rem;
+  --ws-space-8: 2rem;
+  --ws-space-10: 2.5rem;
+  --ws-space-12: 3rem;
+
+  /* Shape. */
+  --ws-radius-xs: 6px;
+  --ws-radius-sm: 10px;
+  --ws-radius-md: 14px;
+  --ws-radius-lg: 18px;
+  --ws-radius-xl: 22px;
+  --ws-radius-pill: 999px;
+  --ws-border-width: 1px;
+
+  /* Elevation (built on the palette's shadows, so dark mode keeps its own depth). */
+  --ws-elevation-1: var(--ad-shadow);
+  --ws-elevation-2: var(--ad-shadow-lift);
+  --ws-elevation-overlay: var(--ad-modal-shadow);
+
+  /* Motion. Durations collapse to zero for people who ask for reduced motion (below). */
+  --ws-duration-instant: 80ms;
+  --ws-duration-fast: 140ms;
+  --ws-duration-base: 220ms;
+  --ws-duration-slow: 420ms;
+  --ws-ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --ws-ease-emphasized: cubic-bezier(0.3, 0, 0, 1.15);
+  --ws-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+
+  /* Focus: one ring everywhere, visible on light and dark surfaces. */
+  --ws-focus-ring: 0 0 0 2px var(--ad-panel), 0 0 0 4px var(--ad-focus);
+
+  /* Layers. */
+  --ws-z-raised: 2;
+  --ws-z-sticky: 20;
+  --ws-z-popover: 60;
+  --ws-z-overlay: 80;
+  --ws-z-toast: 90;
+
+  /* Touch targets (WCAG 2.2 target size): 44px on coarse pointers, 36px with a mouse. */
+  --ws-target: 36px;
+
+  /* Status tones, mapped onto the palette so every state reads the same on every page. */
+  --ws-tone-info: var(--ad-blue);
+  --ws-tone-info-bg: var(--ad-blue-soft);
+  --ws-tone-info-border: var(--ad-blue-border);
+  --ws-tone-accent: var(--ad-purple);
+  --ws-tone-accent-bg: var(--ad-purple-soft);
+  --ws-tone-success: var(--ad-success);
+  --ws-tone-success-bg: var(--ad-success-bg);
+  --ws-tone-success-border: var(--ad-success-border);
+  --ws-tone-warning: var(--ad-warning);
+  --ws-tone-warning-bg: var(--ad-warning-bg);
+  --ws-tone-warning-border: var(--ad-warning-border);
+  --ws-tone-danger: var(--ad-danger);
+  --ws-tone-danger-bg: var(--ad-danger-bg);
+  --ws-tone-danger-border: var(--ad-danger-border);
+  --ws-tone-neutral: var(--ad-muted);
+  --ws-tone-neutral-bg: var(--ad-panel-soft);
+  --ws-tone-neutral-border: var(--ad-border);
+
+  /* Skeleton shimmer. */
+  --ws-skeleton: color-mix(in srgb, var(--ad-border) 55%, transparent);
+  --ws-skeleton-shine: color-mix(in srgb, var(--ad-panel) 70%, transparent);
+}
+
+@media (pointer: coarse) {
+  html[data-admin-theme],
+  html[data-intern-theme] { --ws-target: 44px; }
+}
+
+/* Printing one part of a page: set data-printing on <html> just before window.print() and mark
+   the part with data-print-root. Everything else (sidebar, top bar, toasts) is left off the page. */
+@media print {
+  html[data-printing] body * { visibility: hidden !important; }
+  html[data-printing] [data-print-root],
+  html[data-printing] [data-print-root] * { visibility: visible !important; animation: none !important; transition: none !important; }
+  html[data-printing] [data-print-root] { position: absolute; inset: 0 auto auto 0; width: 100%; padding: 0 !important; }
+  html[data-printing] [data-print-root] section,
+  html[data-printing] [data-print-root] article { break-inside: avoid; box-shadow: none !important; }
+  html[data-printing] [data-print-hide] { display: none !important; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-admin-theme],
+  html[data-intern-theme] {
+    --ws-duration-instant: 0ms;
+    --ws-duration-fast: 0ms;
+    --ws-duration-base: 0ms;
+    --ws-duration-slow: 0ms;
+  }
+}

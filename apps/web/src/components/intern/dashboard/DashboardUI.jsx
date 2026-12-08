@@ -4,19 +4,10 @@ import Link from "next/link";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Popover from "@radix-ui/react-popover";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import {
-  ArrowDown,
-  ArrowUp,
-  ChevronLeft,
-  ChevronRight,
-  Filter,
-  MoreHorizontal,
-  Search,
-  SearchX,
-  Star,
-  X,
-} from "lucide-react";
-import { MetricGlyph, Sparkline } from "./DashboardVisuals";
+import { ChevronLeft, ChevronRight, CircleCheck, Clock3, FileText, Filter, MoreHorizontal, Rocket, Search, SearchX, Star, Trophy, Users, X } from "lucide-react";
+import { KitProvider, KpiTile } from "./kit";
+// The --ws-* size and motion tokens the shared styles below use (also loaded by ./kit).
+import "@olentra/ui/theme/workspace-foundation.css";
 import styles from "./pages.module.css";
 import dashboardStyles from "./dashboard.module.css";
 import { csvCell } from "@/lib/csv-cell.mjs";
@@ -63,12 +54,13 @@ export function Panel({ children, className = "", ...props }) {
     </section>
   );
 }
-const cardName = (label) => (typeof label === "string" ? label.toLowerCase() : "these");
-const SPARK_COLORS = { blue: "#2583ff", green: "#11b98b", purple: "#9954ff", orange: "#f4a249", pink: "#ee668e" };
+const STAT_TONES = { blue: "blue", green: "green", purple: "purple", orange: "warning", pink: "danger", danger: "danger", warning: "warning", teal: "teal" };
+const STAT_ICONS = { users: Users, clock: Clock3, check: CircleCheck, trophy: Trophy, star: Star, rocket: Rocket, application: FileText };
 /**
- * Summary cards. An item with `onSelect` is a button (`active` marks the card whose filter is on, and
- * `scrollTo` is scrolled into view after a click, so the filtered list shows); one with `href` is a link
- * to another page; anything else is a plain card.
+ * Summary cards, drawn as the workspace kit's headline tiles. An item with `onSelect` is a toggle
+ * (`active` marks the card whose filter is on, and `scrollTo` is scrolled into view after a click, so
+ * the filtered list shows); one with `href` is a link to another page; anything else is a plain card.
+ * A value that isn't a number (such as "—" while loading, or "4.5") is shown as given.
  */
 export function StatCards({ items, scrollTo = null }) {
   const select = (item) => {
@@ -84,46 +76,19 @@ export function StatCards({ items, scrollTo = null }) {
     setTimeout(() => { if (Math.abs(target.getBoundingClientRect().top) > 24) go(); }, 700);
   };
   return (
-    <div className={styles.statGrid}>
-      {items.map((item) => {
-        const tone = item.tone || "blue";
-        const body = (
-          <>
-            <MetricGlyph type={item.icon || "users"} tone={tone} className={styles.statGlyph} />
-            <div>
-              <strong>{typeof item.value === "number" ? item.value.toLocaleString("en-US") : item.value}</strong>
-              <span>{item.label}</span>
-            </div>
-            {item.change != null && (
-              <small data-negative={item.change < 0}>
-                {item.change < 0 ? <ArrowDown size={12} /> : <ArrowUp size={12} />}{" "}
-                {item.change > 0 ? "+" : ""}
-                {item.change}%
-              </small>
-            )}
-            <div className={styles.statSpark}>
-              <Sparkline values={item.trend || []} color={SPARK_COLORS[tone] || SPARK_COLORS.blue} />
-            </div>
-          </>
-        );
-        const key = item.id || item.label;
-        if (item.onSelect) {
+    <KitProvider>
+      <div className={styles.statGrid}>
+        {items.map((item, index) => {
+          const numeric = typeof item.value === "number";
           return (
-            <button type="button" key={key} className={`${styles.statCard} ${styles.statCardAction}`} data-tone={tone} data-active={item.active ? "true" : undefined} aria-pressed={Boolean(item.active)} title={item.hint || (item.active ? "Show all again" : `Show ${cardName(item.label)}`)} onClick={() => select(item)}>
-              {body}
-            </button>
+            <KpiTile key={item.id || item.label} label={item.label} value={numeric ? item.value : 0} tone={STAT_TONES[item.tone] || "blue"} icon={STAT_ICONS[item.icon]}
+              hint={item.hint} stagger={index} trend={item.trend} delta={item.change != null ? { value: item.change } : undefined}
+              empty={!numeric && (item.value === "—" || item.value == null)} format={numeric ? undefined : () => String(item.value)}
+              href={item.onSelect ? undefined : item.href} selected={Boolean(item.active)} onSelect={item.onSelect ? () => select(item) : undefined} />
           );
-        }
-        if (item.href) {
-          return (
-            <Link key={key} href={item.href} className={`${styles.statCard} ${styles.statCardAction}`} data-tone={tone} title={item.hint || `Open ${cardName(item.label)}`}>
-              {body}
-            </Link>
-          );
-        }
-        return <article className={styles.statCard} data-tone={tone} key={key}>{body}</article>;
-      })}
-    </div>
+        })}
+      </div>
+    </KitProvider>
   );
 }
 export function Tabs({ items, value, onChange, label = "Page sections" }) {

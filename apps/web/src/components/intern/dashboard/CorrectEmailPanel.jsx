@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { MailCheck } from "lucide-react";
 import { Button, Panel } from "./DashboardUI";
 import common from "./pages.module.css";
 import styles from "./applicant.module.css";
@@ -47,20 +48,20 @@ export default function CorrectEmailPanel({ application, commands, notify }) {
   }
 
   return <Panel>
-    <h2 className={styles.panelHeading}>Correct email address</h2>
-    <p>Use this when emails to <strong>{current}</strong> bounce because of a typo. It updates all of this person’s applications and their account, and signs them out.</p>
-    {suggestion && <p>This looks mistyped. Did they mean <button type="button" className={styles.linkButton} onClick={() => setEmail(suggestion)}>{suggestion}</button>?</p>}
+    <h2 className={styles.panelHeading}><MailCheck size={16} aria-hidden="true" /> Correct email address</h2>
+    <p className={styles.panelLead}>Use this when emails to <strong>{current}</strong> bounce because of a typo. It updates all of this person’s applications and their account, and signs them out.</p>
+    {suggestion && <p className={styles.panelNote}>This looks mistyped. Did they mean <button type="button" className={styles.suggestButton} onClick={() => setEmail(suggestion)}>{suggestion}</button>?</p>}
     <form className={styles.recoveryForm} onSubmit={correct}>
       <label className={common.field}>Correct email address<input type="email" required maxLength={254} value={email} onChange={event => setEmail(event.target.value)} placeholder="name@gmail.com" autoComplete="off" spellCheck={false}/></label>
-      {nextTypo && <p role="status">This also looks mistyped. Did you mean {nextTypo}?</p>}
+      {nextTypo && <p className={styles.panelNote} role="status">This also looks mistyped. Did you mean {nextTypo}?</p>}
       <fieldset className={styles.resendChoices}>
         <legend>Send again to the new address</legend>
         <label><input type="checkbox" checked={confirmation} onChange={event => setConfirmation(event.target.checked)}/> “Application received” email</label>
         <label><input type="checkbox" checked={assignment} onChange={event => setAssignment(event.target.checked)}/> Assignment link, if they have one that’s still open</label>
         {statusLabel && <label><input type="checkbox" checked={statusEmail} onChange={event => setStatusEmail(event.target.checked)}/> {statusLabel}</label>}
       </fieldset>
-      {error && <p role="alert">{error}</p>}
-      {notes.map(note => <p key={note} role="status">{note}</p>)}
+      {error && <p className={styles.panelError} role="alert">{error}</p>}
+      {notes.map(note => <p key={note} className={styles.panelNote} role="status">{note}</p>)}
       <Button type="submit" disabled={!next || next === current || busy}>{busy ? "Saving…" : "Correct email"}</Button>
     </form>
   </Panel>;

@@ -18,8 +18,9 @@ const CHUNK = 100;
  * "Review onboarding": everyone who submitted onboarding and is waiting for approval. Expand a row to
  * check their details and documents; "Approve selected" approves their waiting documents and their
  * onboarding in one click, so they become active interns and can see projects and tasks.
+ * `renderTrigger({ open, count, ready, loading, error, retry })` replaces the default button.
  */
-export default function OnboardingApprovals({ view }) {
+export default function OnboardingApprovals({ view, renderTrigger }) {
   const { commands, notify } = useDashboard();
   const queue = useInternQuery("onboarding.reviewQueue", scheduleParams(view));
   const [open, setOpen] = useState(false);
@@ -75,9 +76,11 @@ export default function OnboardingApprovals({ view }) {
   const readyCount = items.filter((item) => item.ready).length;
   return (
     <>
-      <Button variant="secondary" onClick={openDialog} disabled={!queue.data || !items.length} title="Interns who submitted onboarding and are waiting for your approval">
-        <ShieldCheck size={15} /> Review onboarding{queue.data ? ` (${items.length})` : ""}
-      </Button>
+      {renderTrigger ? renderTrigger({ open: openDialog, count: items.length, ready: readyCount, loading: !queue.data && !queue.error, error: Boolean(queue.error && !queue.data), retry: queue.refresh }) : (
+        <Button variant="secondary" onClick={openDialog} disabled={!queue.data || !items.length} title="Interns who submitted onboarding and are waiting for your approval">
+          <ShieldCheck size={15} /> Review onboarding{queue.data ? ` (${items.length})` : ""}
+        </Button>
+      )}
       <Modal open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }} title="Review & approve onboarding" description="Everyone who submitted onboarding and is waiting for approval. Expand a row to check their details and documents. “Approve selected” approves their uploaded documents and their onboarding; they become active interns, can see projects and tasks, and get the “Onboarding approved” email." className={styles.approvalsModal}>
         <div className={styles.reminderToolbar}>
           <SearchBox value={search} onChange={setSearch} placeholder="Search name, email or role…" />

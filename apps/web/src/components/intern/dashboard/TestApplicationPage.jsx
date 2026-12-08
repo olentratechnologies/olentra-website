@@ -3,13 +3,13 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeft, FlaskConical, Send } from "lucide-react";
+import { ArrowLeft, BrainCircuit, CircleCheck, EyeOff, FlaskConical, Info, Mail, Send, Workflow } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { useInternQuery } from "../useInternQuery";
-import { Button, PageHeader, Panel } from "./DashboardUI";
+import { Button } from "./DashboardUI";
+import { KitProvider, LockedState, cx, kitStyles } from "./kit";
 import { INTERN_SCHEDULES } from "@/lib/intern/opportunities.mjs";
 import { saveAttachment } from "@/lib/intern-attachments.mjs";
-import styles from "./applicant.module.css";
 import own from "./TestApplicationPage.module.css";
 
 const errorText = (error, fallback) => (typeof error === "string" ? error : error?.message || fallback);
@@ -63,8 +63,9 @@ export default function TestApplicationPage() {
 
   if (!isAdmin) {
     return (
-      <div>
-        <PageHeader title="Test application" description="Only admins can submit test applications." />
+      <div className={own.page}>
+        <Header />
+        <section className={kitStyles.widget}><LockedState what="test applications" /></section>
       </div>
     );
   }
@@ -116,60 +117,99 @@ export default function TestApplicationPage() {
   }
 
   return (
-    <div>
-      <PageHeader
-        title="Test application"
-        description="Apply as a test candidate, even while applications are closed. It follows the real flow: confirmation email, AI resume review, timeline and notifications. It becomes a test account: hidden from real lists and counts, and worked on in Test mode."
-      >
-        <Link href="/intern/dashboard/test-accounts" className={own.back}><ArrowLeft size={15} /> Back to Test Accounts</Link>
-      </PageHeader>
+    <KitProvider>
+      <div className={own.page}>
+        <Header />
 
-      {saved && (
-        <Panel className={own.success} role="status">
-          <FlaskConical size={18} aria-hidden="true" />
-          <div>
-            <strong>Test application submitted for {saved.name}</strong>
-            <p>The confirmation email is on its way to {saved.email}, and the AI resume review has been queued.</p>
-            {saved.applicationId && <Link href={`/intern/dashboard/applications/${saved.applicationId}`}>Open the application ({saved.applicationId})</Link>}
-            {" · "}<Link href="/intern/dashboard/test-accounts">See all test accounts</Link>
-          </div>
-        </Panel>
-      )}
+        {saved && (
+          <section className={cx(kitStyles.toned, own.success)} data-tone="green" role="status">
+            <CircleCheck size={20} aria-hidden="true" />
+            <div>
+              <strong>Test application submitted for {saved.name}</strong>
+              <p>The confirmation email is on its way to {saved.email}, and the AI resume review has been queued.</p>
+              <div className={own.successLinks}>
+                {saved.applicationId && <Link href={`/intern/dashboard/applications/${saved.applicationId}`}>Open the application ({saved.applicationId})</Link>}
+                <Link href="/intern/dashboard/test-accounts">See all test accounts</Link>
+              </div>
+            </div>
+          </section>
+        )}
 
-      <Panel>
-        <form ref={formRef} className={`${styles.modalForm} ${own.form}`} onSubmit={submit} noValidate>
-          <p className={own.note}>
-            Emails go to the address you enter, so use one you can read (for example yourname+test1@gmail.com). Each email can apply once; delete the test account from Test Accounts to reuse it.
-          </p>
-          <div className={own.grid}>
-            <label>Full name<input name="fullName" autoComplete="off" required maxLength={120} disabled={busy} /></label>
-            <label>Email<input name="email" type="email" autoComplete="off" required disabled={busy} /></label>
-            <label>
-              Track
-              <select value={chosenId} onChange={(event) => { setProgramId(event.target.value); setError(""); }} disabled={busy}>
-                {programs.map((program) => <option key={program.id} value={program.id}>{program.name}{program.enabled === false ? " (closed to the public)" : ""}</option>)}
-              </select>
-            </label>
-            <fieldset className={own.radios} disabled={busy}>
-              <legend>Schedule{scheduleOptions.length === 1 ? ` (this role is ${scheduleOptions[0].label.toLowerCase()} only)` : ""}</legend>
-              {scheduleOptions.map((option) => (
-                <label key={option.id}><input type="radio" name="schedule" value={option.id} checked={chosenSchedule === option.id} onChange={() => setSchedule(option.id)} />{option.label}</label>
-              ))}
+        <div className={own.layout}>
+          <form ref={formRef} className={cx(kitStyles.widget, own.form)} onSubmit={submit} noValidate aria-busy={busy || undefined}>
+            <fieldset className={own.section} disabled={busy}>
+              <legend>Applicant</legend>
+              <div className={own.grid}>
+                <label className={own.field}><span>Full name</span><input name="fullName" autoComplete="off" required maxLength={120} /></label>
+                <label className={own.field}><span>Email</span><input name="email" type="email" autoComplete="off" required /></label>
+              </div>
+              <p className={own.hint}><Mail size={14} aria-hidden="true" /> Emails go to this address, so use one you can read (for example yourname+test1@gmail.com). Each email can apply once; delete the test account from Test Accounts to reuse it.</p>
             </fieldset>
-            {/* The three profile links follow the chosen role's own application form, as on the careers page. */}
-            {formModes.linkedin !== "hidden" && <label>LinkedIn profile{formModes.linkedin === "required" ? "" : " (optional)"}<input name="linkedin" type="url" placeholder="https://www.linkedin.com/in/…" required={formModes.linkedin === "required"} disabled={busy} /></label>}
-            {formModes.github !== "hidden" && <label>{linkName}{formModes.github === "required" ? "" : " (optional)"}<input name="github" type="url" placeholder={formModes.githubLabel ? "https://" : "https://github.com/…"} required={formModes.github === "required"} disabled={busy} /></label>}
-            {formModes.videoUrl !== "hidden" && <label>Intro video link{formModes.videoUrl === "required" ? "" : " (optional)"}<input name="videoUrl" type="url" placeholder="https://…" required={formModes.videoUrl === "required"} disabled={busy} /></label>}
-            <label>Resume (PDF, DOC or DOCX, up to 5 MB)<input name="resume" type="file" accept=".pdf,.doc,.docx" required disabled={busy} /></label>
-          </div>
-          {formLoading && <p className={own.note} role="status">Loading this role’s application form…</p>}
-          {!formLoading && roleQuery.error && !roleQuery.data && <p className={own.note} role="status">Couldn’t load this role’s application form, so the standard fields are shown. The role’s own rules are still checked when you submit.</p>}
-          {error && <p className={styles.fieldError} role="alert">{error}</p>}
-          <div className={styles.modalActions}>
-            <Button type="submit" disabled={busy || formLoading}><Send size={15} />{busy ? "Submitting…" : "Submit test application"}</Button>
-          </div>
-        </form>
-      </Panel>
-    </div>
+
+            <fieldset className={own.section} disabled={busy}>
+              <legend>Role</legend>
+              <div className={own.grid}>
+                <label className={own.field}>
+                  <span>Track</span>
+                  <select value={chosenId} onChange={(event) => { setProgramId(event.target.value); setError(""); }}>
+                    {programs.map((program) => <option key={program.id} value={program.id}>{program.name}{program.enabled === false ? " (closed to the public)" : ""}</option>)}
+                  </select>
+                </label>
+                <fieldset className={own.choices}>
+                  <legend>Schedule{scheduleOptions.length === 1 ? ` (this role is ${scheduleOptions[0].label.toLowerCase()} only)` : ""}</legend>
+                  <div className={own.choiceRow}>
+                    {scheduleOptions.map((option) => (
+                      <label key={option.id} className={own.choice}><input type="radio" name="schedule" value={option.id} checked={chosenSchedule === option.id} onChange={() => setSchedule(option.id)} /><span>{option.label}</span></label>
+                    ))}
+                  </div>
+                </fieldset>
+              </div>
+            </fieldset>
+
+            <fieldset className={own.section} disabled={busy}>
+              <legend>Profile links</legend>
+              <div className={own.grid}>
+                    {/* The three profile links follow the chosen role's own application form, as on the careers page. */}
+                    {formModes.linkedin !== "hidden" && <label className={own.field}><span>LinkedIn profile{formModes.linkedin === "required" ? "" : <em> (optional)</em>}</span><input name="linkedin" type="url" placeholder="https://www.linkedin.com/in/…" required={formModes.linkedin === "required"} /></label>}
+                    {formModes.github !== "hidden" && <label className={own.field}><span>{linkName}{formModes.github === "required" ? "" : <em> (optional)</em>}</span><input name="github" type="url" placeholder={formModes.githubLabel ? "https://" : "https://github.com/…"} required={formModes.github === "required"} /></label>}
+                    {formModes.videoUrl !== "hidden" && <label className={own.field}><span>Intro video link{formModes.videoUrl === "required" ? "" : <em> (optional)</em>}</span><input name="videoUrl" type="url" placeholder="https://…" required={formModes.videoUrl === "required"} /></label>}
+              </div>
+              {formLoading && <p className={own.hint} role="status">Loading this role’s application form…</p>}
+              {!formLoading && roleQuery.error && !roleQuery.data && <p className={own.hint} role="status"><Info size={14} aria-hidden="true" /> Couldn’t load this role’s application form, so the standard fields are shown. The role’s own rules are still checked when you submit.</p>}
+            </fieldset>
+
+            <fieldset className={own.section} disabled={busy}>
+              <legend>Resume</legend>
+              <label className={own.field}><span>Resume file <em>(PDF, DOC or DOCX, up to 5 MB)</em></span><input name="resume" type="file" accept=".pdf,.doc,.docx" required /></label>
+            </fieldset>
+
+            {error && <p className={own.error} role="alert">{error}</p>}
+            <div className={own.actions}>
+              <Button type="submit" disabled={busy || formLoading}><Send size={15} />{busy ? "Submitting…" : "Submit test application"}</Button>
+            </div>
+          </form>
+
+          <aside className={cx(kitStyles.widget, own.aside)} aria-labelledby="test-flow-title">
+            <h2 id="test-flow-title"><FlaskConical size={16} aria-hidden="true" /> What happens next</h2>
+            <ul className={own.steps}>
+              <li><Mail size={15} aria-hidden="true" /><span><strong>Real emails.</strong> The applicant gets the same confirmation email as a public applicant.</span></li>
+              <li><BrainCircuit size={15} aria-hidden="true" /><span><strong>AI resume review.</strong> The resume is queued for review like any other.</span></li>
+              <li><Workflow size={15} aria-hidden="true" /><span><strong>Same timeline.</strong> Notifications and the application timeline follow the real flow, even while applications are closed.</span></li>
+              <li><EyeOff size={15} aria-hidden="true" /><span><strong>Kept apart.</strong> It becomes a test account: hidden from real lists and counts, and worked on in Test mode.</span></li>
+            </ul>
+          </aside>
+        </div>
+      </div>
+    </KitProvider>
+  );
+}
+
+function Header() {
+  return (
+    <header className={own.header}>
+      <Link href="/intern/dashboard/test-accounts" className={own.back}><ArrowLeft size={15} aria-hidden="true" /> Test Accounts</Link>
+      <h1>Test application</h1>
+      <p>Apply as a test candidate to try the application flow end to end.</p>
+    </header>
   );
 }

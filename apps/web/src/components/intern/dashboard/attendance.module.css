@@ -110,29 +110,21 @@
   gap: 6px;
   margin: 6px 0;
 }
-.seriesTabs {
+.seriesPicker {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin: 4px 0;
+  max-width: 100%;
+  overflow-x: auto;
 }
-.seriesTabs button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 7px 14px;
-  border: 1px solid var(--ad-border, #d4e0ff);
-  border-radius: 999px;
-  background: var(--ad-panel, #fff);
-  color: var(--ad-muted, #385781);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
+.sections {
+  margin-top: 4px;
 }
-.seriesTabs button[aria-selected="true"] {
-  border-color: var(--ad-blue, #2563eb);
-  background: var(--ad-blue-soft, #e8f0ff);
-  color: var(--ad-blue, #2563eb);
+.sections [role="tab"] svg {
+  flex: none;
+}
+.sections [role="tabpanel"] {
+  display: grid;
+  gap: 16px;
 }
 .seriesHead {
   display: flex;
@@ -406,8 +398,11 @@
 }
 .inlineLabel {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
   font-size: 13px;
   font-weight: 600;
   color: var(--ad-muted, #385781);
@@ -515,4 +510,9 @@
   overflow: auto;
   font-size: 13px;
   color: var(--ad-muted, #385781);
+}
+
+.inlineLabel select {
+  min-width: 0;
+  max-width: 100%;
 }

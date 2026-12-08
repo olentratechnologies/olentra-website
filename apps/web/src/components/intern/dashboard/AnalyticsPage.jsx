@@ -2,6 +2,7 @@
 
 import { useId, useMemo, useState } from "react";
 import { CalendarDays, ChevronDown, Maximize2, Search } from "lucide-react";
+import { useUrlParam } from "./kit";
 import { useDashboard } from "./DashboardProvider";
 import { applicationsHref, hasStaffPermission } from "./staffAccess";
 import { EmptyState, Modal, PageHeader, Panel, StatCards, Tabs } from "./DashboardUI";
@@ -133,7 +134,9 @@ function ProgramPerformance({ months, role = "all", roleName = "All roles", larg
 export default function AnalyticsPage() {
   const { data, account } = useDashboard();
   const canApplications = hasStaffPermission(account, "applications.read");
-  const [tab, setTab] = useState("overview");
+  // The open view lives in the address bar (?tab=statuses|skills|feedback).
+  const [tabParam, setTab] = useUrlParam("tab", "overview");
+  const tab = ["overview", "statuses", "skills", "feedback"].includes(tabParam) ? tabParam : "overview";
   const [range, setRange] = useState("6m");
   const [expanded, setExpanded] = useState(false);
   const [skillQuery, setSkillQuery] = useState("");

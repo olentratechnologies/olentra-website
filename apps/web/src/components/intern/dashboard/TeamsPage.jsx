@@ -1,14 +1,23 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Download, Plus, Settings2, Shuffle, Sparkles, UsersRound } from "lucide-react";
+import { useSearchParams } from "next/navigation";
+import { Archive, ArrowRight, Download, Plus, SearchX, Settings2, Shuffle, Sparkles, UsersRound } from "lucide-react";
 import { useInternship } from "../InternshipProvider";
 import { useInternQuery, useInternSearch } from "../useInternQuery";
 import { canManageTeams } from "./staffAccess";
 import QueryStatus from "./QueryStatus";
-import { Avatar, Button, EmptyState, Modal, PageHeader, Pagination, Panel, SearchBox, Tabs, exportCsv } from "./DashboardUI";
+import { Avatar, Button, Modal, Pagination, SearchBox, exportCsv } from "./DashboardUI";
+import { pickListing } from "@/lib/intern/offers-model.mjs";
+import { internQueryScope } from "@/lib/intern-query-scope.mjs";
+import { PAGE_SIZE, batchTiles, coverage, readListState, teamProgress, writeListState } from "@/lib/intern/teams-model.mjs";
+import {
+  Avatar as KitAvatar, Button as KitButton, EmptyState as KitEmptyState, ErrorState, IconButton, KitProvider, KpiTile, Meter, Pager, Pill, SearchField, Segmented, Skeleton,
+  Widget, cx, kitStyles, useHotkeys,
+} from "./kit";
 import common from "./pages.module.css";
+import base from "./assignments/assignments-workspace.module.css";
 import styles from "./teams.module.css";
 
 const LEFTOVER_OPTIONS = [
@@ -271,94 +280,129 @@ function estimate(count, size, leftover) {
   return `${count} interns → ${full} teams, ${rest} of them with ${size + 1} members.`;
 }
 
-export function TeamCard({ team, usualSize }) {
+/** One team: members, batch and role, projects, mentor and task progress. */
+export function TeamCard({ team, usualSize, disabled = false }) {
   const shown = team.members.slice(0, 6);
-  return <article className={styles.card}>
+  const percent = teamProgress(team);
+  return <article className={styles.card} data-disabled={disabled || undefined}>
     <div className={styles.cardTop}>
-      <h2><Link href={teamHref(team.id)}>{team.name}</Link></h2>
-      {team.memberCount > usualSize && <span className={styles.note}>Above usual size</span>}
+      <h2><Link href={teamHref(team.id)} aria-disabled={disabled || undefined} tabIndex={disabled ? -1 : undefined} onClick={event => { if (disabled) event.preventDefault(); }}>{team.name}</Link></h2>
+      {team.status === "Archived" ? <Pill tone="neutral" dot={false}>Archived</Pill> : team.memberCount > usualSize && <Pill tone="warning" dot={false}>Above usual size</Pill>}
     </div>
     <p className={styles.meta}>{[team.batch || "No batch", team.program].filter(Boolean).join(" · ")}</p>
     <div className={styles.avatars} aria-label={`${team.memberCount} members`}>
-      {shown.map(member => <Avatar key={member.id} person={member} size={30} />)}
+      {shown.map(member => <KitAvatar key={member.id} name={member.name} initials={member.initials} color={member.avatarColor} size={30} />)}
       {team.memberCount > shown.length && <span className={styles.more}>+{team.memberCount - shown.length}</span>}
       <span className={styles.memberCount}>{team.memberCount} {team.memberCount === 1 ? "member" : "members"}</span>
     </div>
     <div className={styles.projects}>
-      {team.projects.length ? team.projects.map(project => <span key={project.id} className={styles.projectChip}>{project.name}</span>) : <span className={styles.noProject}>No project yet</span>}
+      {team.projects.length ? team.projects.map(project => <Link key={project.id} className={styles.projectChip} href={`/intern/dashboard/projects/${encodeURIComponent(project.id)}`}>{project.name}</Link>) : <span className={styles.noProject}>No project yet</span>}
     </div>
-    {(team.mentorName || team.progress?.total > 0) && <p className={styles.meta}>{[team.mentorName && `Mentor: ${team.mentorName}`, team.progress?.total > 0 && `${team.progress.approved} of ${team.progress.total} tasks approved`].filter(Boolean).join(" · ")}</p>}
-    {team.progress?.total > 0 && <span className={styles.progressTrack} role="progressbar" aria-label={`${team.name} tasks approved`} aria-valuenow={Math.round(team.progress.approved / team.progress.total * 100)} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${Math.round(team.progress.approved / team.progress.total * 100)}%` }} /></span>}
-    <Link className={styles.cardLink} href={teamHref(team.id)}>Open team <ArrowRight size={13} /></Link>
+    {team.mentorName && <p className={styles.meta}>Mentor: {team.mentorName}</p>}
+    {percent !== null && <div className={styles.progress}>
+      <span className={styles.progressLabel}><span>Tasks approved</span><strong>{team.progress.approved} of {team.progress.total}</strong></span>
+      <Meter value={percent} max={100} tone={percent >= 100 ? "green" : "blue"} label={`${team.name}: ${percent}% of tasks approved`} />
+    </div>}
+    <Link className={styles.cardLink} href={teamHref(team.id)} aria-disabled={disabled || undefined} tabIndex={disabled ? -1 : undefined} onClick={event => { if (disabled) event.preventDefault(); }}>Open team <ArrowRight size={13} aria-hidden="true" /></Link>
   </article>;
 }
 
+/**
+ * Teams: batch tiles (who still needs a team), Active / Archived, batch and search, all kept in the
+ * address bar, and the team cards. Build teams, New team and Team settings open the same dialogs as
+ * before. While another filter loads, the cards on screen stay but can't be opened; another
+ * account's or Test mode's never show.
+ */
 export default function TeamsPage() {
-  const { data, account, commands, notify } = useInternship();
+  const { data, account, commands, notify, testMode } = useInternship();
+  const canManage = canManageTeams(account);
+  const scope = internQueryScope(account, testMode);
+  const searchParams = useSearchParams();
+  const [state, setState] = useState(() => readListState(searchParams.toString()));
+  const update = useCallback((patch, keepPage = false) => setState(current => ({ ...current, ...patch, page: keepPage ? (patch.page ?? current.page) : 1 })), []);
+  useEffect(() => {
+    const next = `${window.location.pathname}${writeListState(state, window.location.search)}`;
+    if (next !== `${window.location.pathname}${window.location.search}`) window.history.replaceState(null, "", next);
+  }, [state]);
+  const [dialog, setDialog] = useState(null);
   const [exporting, setExporting] = useState(false);
+  const searchRef = useRef(null);
+  useHotkeys({ "/": () => searchRef.current?.focus() });
+  const term = useInternSearch(state.search);
+  const list = useInternQuery("team.list", { status: state.status, batch: state.batch, search: term, page: state.page, pageSize: PAGE_SIZE });
+  const batchesQuery = useInternQuery("team.batches", {});
+  const settingsQuery = useInternQuery("team.settings", {});
+  const settings = settingsQuery.data || { size: 5, leftover: "smaller" };
+  const batches = batchesQuery.data?.batches || [];
+  const tiles = batchTiles(batches);
+  const without = batches.reduce((sum, item) => sum + item.unassigned, 0);
+  const last = useRef(null);
+  if (list.data && list.data !== last.current?.data) last.current = { scope, data: list.data };
+  const shown = pickListing(list.data, last.current, scope);
+  const listing = shown.data;
+  const stale = shown.stale || (Boolean(listing) && state.search.trim() !== term.trim());
+  const counts = listing?.counts || {};
+
   async function download() {
     setExporting(true);
-    const result = await commands.teamRead("team.export", { status: tab, batch });
+    const result = await commands.teamRead("team.export", { status: state.status, batch: state.batch });
     setExporting(false);
     if (!result.ok) { notify(result.error); return; }
     const rows = result.data.rows;
     if (!rows.length) { notify("There are no teams to download."); return; }
     exportCsv(`olentra-teams-${new Date().toISOString().slice(0, 10)}.csv`, ["Team", "Batch", "Program", "Status", "Member", "Email", "College", "GitHub", "Team lead", "Mentor", "Projects"], rows.map(row => [row.team, row.batch, row.program, row.status, row.member, row.email, row.college, row.github, row.lead, row.mentor, row.projects]));
   }
-  const canManage = canManageTeams(account);
-  const [tab, setTab] = useState("Active");
-  const [batch, setBatch] = useState("all");
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
-  const [dialog, setDialog] = useState(null);
-  const term = useInternSearch(search);
-  const list = useInternQuery("team.list", { status: tab, batch, search: term, page, pageSize: 24 });
-  const batchesQuery = useInternQuery("team.batches", {});
-  const settingsQuery = useInternQuery("team.settings", {});
-  const settings = settingsQuery.data || { size: 5, leftover: "smaller" };
-  const batches = batchesQuery.data?.batches || [];
-  const without = batches.reduce((sum, item) => sum + item.unassigned, 0);
-  const counts = list.data?.counts || {};
 
-  return <div className={common.page}>
-    <PageHeader title="Teams" description="Group interns into teams and give each team a project.">
-      <Button variant="ghost" onClick={download} disabled={exporting}><Download size={15} /> {exporting ? "Preparing…" : "Download CSV"}</Button>
-      {canManage && <>
-        <Button variant="ghost" onClick={() => setDialog("settings")} disabled={!settingsQuery.data}><Settings2 size={15} /> Team settings</Button>
-        <Button variant="secondary" onClick={() => setDialog("new")} disabled={!batchesQuery.data}><Plus size={15} /> New team</Button>
-        <Button onClick={() => setDialog("build")} disabled={!batchesQuery.data || !settingsQuery.data}><UsersRound size={15} /> Build teams</Button>
-      </>}
-    </PageHeader>
-    <QueryStatus query={batchesQuery} label="batches" compact />
-    {batches.length > 0 && <ul className={styles.batchStrip} aria-label="Batches">
-      {batches.map(item => <li key={item.batch || "none"}>
-        <strong>{item.batch || "No batch"}</strong>
-        <span>{item.active} active</span>
-        <span data-tone={item.unassigned ? "amber" : "green"}>{item.unassigned ? `${item.unassigned} without a team` : "Everyone in a team"}</span>
-      </li>)}
-    </ul>}
-    <div className={styles.toolbar}>
-      <Tabs items={[{ id: "Active", label: "Active", count: counts.Active ?? undefined }, { id: "Archived", label: "Archived", count: counts.Archived ?? undefined }]} value={tab} onChange={value => { setTab(value); setPage(1); }} label="Team status" />
-      <div className={common.filters}>
-        <label className={styles.inlineSelect}><span className={styles.srOnly}>Batch</span>
-          <select value={batch} onChange={event => { setBatch(event.target.value); setPage(1); }}>
-            <option value="all">All batches</option>
-            {batches.map(item => <option key={item.batch || "none"} value={item.batch}>{item.batch || "No batch"}</option>)}
-          </select>
-        </label>
-        <SearchBox value={search} onChange={value => { setSearch(value); setPage(1); }} placeholder="Search teams or interns..." />
-      </div>
+  return <KitProvider>
+    <div className={base.page}>
+      <header className={base.header}>
+        <div>
+          <h1 className={base.title}>Teams</h1>
+          <p className={base.subtitle}>Group interns into teams and give each team a project. Build teams splits a whole batch in one go.</p>
+        </div>
+        <div className={base.headerActions}>
+          <KitButton icon={Download} onClick={() => void download()} disabled={exporting}>{exporting ? "Preparing…" : "Download CSV"}</KitButton>
+          {canManage && <>
+            <IconButton label="Team settings" icon={Settings2} onClick={() => setDialog("settings")} disabled={!settingsQuery.data} />
+            <KitButton icon={Plus} onClick={() => setDialog("new")} disabled={!batchesQuery.data}>New team</KitButton>
+            <KitButton variant="primary" icon={UsersRound} onClick={() => setDialog("build")} disabled={!batchesQuery.data || !settingsQuery.data}>Build teams</KitButton>
+          </>}
+        </div>
+      </header>
+
+      <section className={styles.tiles} aria-label="Batches">
+        {batchesQuery.data ? tiles.map((tile, index) => (
+          <KpiTile key={tile.id || "none"} label={tile.label} value={tile.active} tone={tile.unassigned ? "warning" : "green"} stagger={index} footnote={`active · ${coverage(tile)}`}
+            selected={state.batch === tile.id} onSelect={() => update({ batch: state.batch === tile.id && tile.id !== "all" ? "all" : tile.id })} />
+        )) : Array.from({ length: 3 }, (_, index) => <Skeleton key={index} height={104} radius={18} />)}
+      </section>
+      {batchesQuery.error && !batchesQuery.data && <ErrorState message="The batches couldn't load." onRetry={batchesQuery.refresh} />}
+
+      <section className={cx(kitStyles.widget, base.listCard)} aria-labelledby="teams-list-title" aria-busy={list.loading || list.refreshing || undefined}>
+        <h2 id="teams-list-title" className={kitStyles.srOnly}>Team list</h2>
+        {(list.refreshing || shown.stale) && <span className={base.progress} aria-hidden="true" />}
+        <div className={base.toolbar}>
+          <Segmented label="Team status" value={state.status} onChange={status => update({ status })} items={[{ value: "Active", label: "Active", count: listing ? counts.Active || 0 : undefined }, { value: "Archived", label: "Archived", count: listing ? counts.Archived || 0 : undefined }]} />
+          <SearchField ref={searchRef} className={base.search} value={state.search} onChange={value => update({ search: value })} placeholder="Search teams or interns…" label="Search teams" shortcut="/" />
+          {(state.search || state.batch !== "all") && <button type="button" className={kitStyles.linkButton} onClick={() => update({ search: "", batch: "all" })}>Clear filters</button>}
+        </div>
+        {list.error && !listing ? <ErrorState message={typeof list.error === "string" ? list.error : "The teams couldn't load."} onRetry={list.refresh} />
+          : !listing ? <div className={styles.grid}>{Array.from({ length: 6 }, (_, index) => <Skeleton key={index} height={230} radius={18} />)}</div>
+            : listing.items.length ? <div className={styles.grid} data-stale={stale || undefined}>
+              {listing.items.map(team => <TeamCard key={team.id} team={team} usualSize={settings.size} disabled={stale} />)}
+            </div>
+              : <KitEmptyState icon={state.status === "Archived" ? Archive : term || state.batch !== "all" ? SearchX : UsersRound} title={state.status === "Archived" ? "No archived teams" : term || state.batch !== "all" ? "No teams match" : "No teams yet"}
+                action={canManage && state.status === "Active" && !term ? <KitButton variant="primary" icon={UsersRound} onClick={() => setDialog("build")}>Build teams</KitButton> : null}>
+                {state.status === "Archived" ? "Teams you archive appear here." : canManage ? "Use Build teams to split a batch into teams, or create one team at a time." : "Teams will appear here once they’re created."}
+              </KitEmptyState>}
+        {listing && listing.total > PAGE_SIZE && <Pager page={state.page} size={PAGE_SIZE} total={listing.total} summary={`Showing ${(state.page - 1) * PAGE_SIZE + 1}–${Math.min(listing.total, state.page * PAGE_SIZE)} of ${listing.total}`} onPage={page => update({ page }, true)} />}
+      </section>
+      {without > 0 && state.status === "Active" && <Unassigned canManage={canManage} batch={state.batch} />}
     </div>
-    <QueryStatus query={list} label="teams" />
-    {list.data?.items.length ? <div className={styles.grid} aria-busy={list.loading || list.refreshing}>
-      {list.data.items.map(team => <TeamCard key={team.id} team={team} usualSize={settings.size} />)}
-    </div> : list.data ? <Panel><EmptyState title={tab === "Archived" ? "No archived teams" : term || batch !== "all" ? "No teams match" : "No teams yet"} description={tab === "Archived" ? "Teams you archive appear here." : canManage ? "Use Build teams to split a batch into teams, or create one team at a time." : "Teams will appear here once they’re created."} /></Panel> : null}
-    {list.data && <Pagination page={page} pageSize={24} total={list.data.total} onChange={setPage} />}
-    {without > 0 && tab === "Active" && <Unassigned canManage={canManage} batch={batch} />}
     {dialog === "settings" && <TeamSettingsDialog settings={settings} onClose={() => setDialog(null)} />}
     {dialog === "new" && <NewTeamDialog batches={batches} onClose={() => setDialog(null)} />}
     {dialog === "build" && <BuildTeamsDialog batches={batches} settings={settings} programs={data.programs || []} onClose={() => setDialog(null)} />}
-  </div>;
+  </KitProvider>;
 }
 
 /** Interns not in a team yet, with a quick way to add each one to a team. */
@@ -376,14 +420,13 @@ function Unassigned({ canManage, batch }) {
     setBusy("");
     notify(result.ok ? `${person.name} added.` : result.error);
   }
-  return <Panel className={styles.unassigned}>
-    <div className={common.panelTitle}><h2>Not in a team <span className={styles.count}>{query.data?.total ?? ""}</span></h2></div>
-    <p className={common.muted}>These active interns can join a team, or work on their own with an individual project.</p>
-    <SearchBox value={search} onChange={value => { setSearch(value); setPage(1); }} placeholder="Search interns..." />
-    <QueryStatus query={query} label="interns" />
+  return <Widget id="unassigned" title="Not in a team" icon={UsersRound} tone="warning" info="Active interns without a team. They can join one, or work on their own with an individual project."
+    actions={query.data ? <Pill tone="warning" dot={false}>{query.data.total}</Pill> : null}
+    status={query.error && !query.data ? "error" : !query.data ? "loading" : "ready"} error="These interns couldn't load." onRetry={query.refresh}>
+    <SearchField className={styles.unassignedSearch} value={search} onChange={value => { setSearch(value); setPage(1); }} placeholder="Search interns…" label="Search interns without a team" />
     <ul className={styles.unassignedList}>
       {(query.data?.items || []).map(person => <li key={person.id}>
-        <Avatar person={person} size={30} />
+        <KitAvatar name={person.name} initials={person.initials} color={person.avatarColor} size={32} />
         <span className={styles.personText}><strong>{person.name}</strong><small>{[person.college, person.batch, person.program].filter(Boolean).join(" · ")}</small></span>
         {canManage && <label className={styles.inlineSelect}><span className={styles.srOnly}>Add {person.name} to a team</span>
           <select value="" disabled={busy === person.id || !teamsQuery.data?.items.length} onChange={event => event.target.value && add(person, event.target.value)}>
@@ -392,9 +435,10 @@ function Unassigned({ canManage, batch }) {
           </select>
         </label>}
       </li>)}
+      {query.data && !query.data.items.length && <li className={styles.empty}>No one matches “{search}”.</li>}
     </ul>
-    {query.data?.total > 10 && <Pagination page={page} pageSize={10} total={query.data.total} onChange={setPage} />}
-  </Panel>;
+    {query.data?.total > 10 && <Pager page={page} size={10} total={query.data.total} summary={`Showing ${(page - 1) * 10 + 1}–${Math.min(query.data.total, page * 10)} of ${query.data.total}`} onPage={setPage} />}
+  </Widget>;
 }
 
 export { UnassignedPicker };

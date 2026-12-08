@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ShieldCheck, UserPlus, Users } from "lucide-react";
+import { useUrlParam } from "./kit";
 import { Button, PageHeader, Panel, Tabs } from "./DashboardUI";
 import { useDashboard } from "./DashboardProvider";
 import { useInternQuery } from "../useInternQuery";
@@ -21,7 +22,9 @@ function changePermission(current, permission, checked) {
 }
 export default function StaffRolesPage() {
   const { account, commands, notify } = useDashboard();
-  const [tab, setTab] = useState("staff");
+  // The open tab lives in the address bar (?tab=roles|audit).
+  const [tabParam, setTab] = useUrlParam("tab", "staff");
+  const tab = ["staff", "roles", "audit"].includes(tabParam) ? tabParam : "staff";
   const [pageNumber, setPageNumber] = useState(1), [form, setForm] = useState(blankStaff), [editingRole, setEditingRole] = useState(null), [roleForm, setRoleForm] = useState({ name: "", permissions: [] });
   const [resetId, setResetId] = useState(null), [resetPassword, setResetPassword] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const isAdmin = account?.staffRole === "admin";

@@ -454,137 +454,7 @@
 .largeChart {
   height: 330px;
 }
-.headerActions {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-}
-.filterCount {
-  display: inline-grid;
-  place-items: center;
-  width: 17px;
-  height: 17px;
-  background: color-mix(in srgb, var(--ad-panel, #ffffff) 21%, transparent);
-  border-radius: 5px;
-  font-size: 10px;
-}
-.internTabsRow {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 18px;
-  margin-top: 19px;
-}
-.internSearch {
-  width: 230px;
-  flex: none;
-  padding-bottom: 8px;
-}
-.filterPanel {
-  padding: 17px 20px;
-  margin: 0 0 15px;
-}
-.filterFields {
-  display: flex;
-  align-items: flex-end;
-  flex-wrap: wrap;
-  gap: 17px;
-}
-.filterFields label {
-  display: grid;
-  gap: 7px;
-  color: var(--ad-subtle, #7188b1);
-  font-size: 11px;
-}
-.filterFields select {
-  min-width: 180px;
-  height: 36px;
-  padding: 0 30px 0 11px;
-  color: var(--ad-muted, #385281);
-  background: color-mix(in srgb, var(--ad-panel, #ffffff) 65%, transparent);
-  border: 1px solid var(--ad-border, #cfddff);
-  border-radius: 8px;
-  font-size: 12px;
-}
-.filterFields option {
-  color: var(--ad-muted, #385281);
-  background: var(--ad-panel, #f6f9ff);
-}
-.internTablePanel {
-  padding: 0;
-  overflow: hidden;
-}
-.sortButton {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font-size: inherit;
-  text-align: left;
-  white-space: nowrap;
-}
-.sortButton svg {
-  opacity: 0.65;
-}
-.sortButton:hover {
-  color: var(--ad-blue, #246be8);
-}
-.internPerson {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--ad-muted, #253f72);
-  text-decoration: none;
-}
-.internPerson strong {
-  display: block;
-  font-size: 12px;
-  font-weight: 550;
-}
-.internPerson small {
-  display: block;
-  color: var(--ad-subtle, #8b9bbd);
-  font-size: 10px;
-  margin-top: 4px;
-}
-.internPerson:hover strong {
-  color: var(--ad-blue, #246fff);
-}
-.projectLink {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--ad-muted, #3c598c);
-  font-size: 11px;
-  text-decoration: none;
-}
-.projectLink:hover {
-  color: var(--ad-blue, #2673e6);
-}
-.projectLink > span {
-  color: var(--ad-subtle, #8497bc);
-  padding: 2px 5px;
-  border-radius: 5px;
-  background: var(--ad-panel-alt, #e8eeff);
-  font-size: 9px;
-}
-.unassigned {
-  color: var(--ad-subtle, #9ba9c5);
-  font-size: 11px;
-}
-.batchText {
-  font-size: 11px;
-  color: var(--ad-subtle, #536c99);
-}
-.actionsHeading {
-  text-align: right;
-}
-.rowActions {
-  text-align: right;
-}
+
 @media (max-width: 1280px) {
   .analyticsGrid {
     grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
@@ -670,16 +540,7 @@
   .chartHeaderRight {
     margin-left: auto;
   }
-  .internTabsRow {
-    align-items: stretch;
-    flex-direction: column-reverse;
-    gap: 4px;
-  }
-  .internSearch {
-    width: 100%;
-    max-width: 320px;
-    padding-bottom: 3px;
-  }
+
   .conversionSteps {
     grid-template-columns: 1fr;
   }
@@ -785,9 +646,6 @@
   .description {
     font-size: 11px;
   }
-  .headerActions {
-    gap: 6px;
-  }
   .rangeSelect {
     height: 35px;
     padding: 0 9px;
@@ -796,25 +654,7 @@
   .rangeSelect select {
     font-size: 11px;
   }
-  .filterFields {
-    gap: 13px;
-  }
-  .filterFields label {
-    flex: 1;
-  }
-  .filterFields select {
-    min-width: 130px;
-    width: 100%;
-  }
-  .internPerson {
-    gap: 8px;
-  }
-  .internPerson strong {
-    font-size: 11px;
-  }
-  .internPerson small {
-    font-size: 9px;
-  }
+
 }
 
 .feedbackComments {
@@ -840,32 +680,7 @@
   color: var(--ad-muted);
 }
 
-.mentorSelect {
-  max-width: 160px;
-  padding: 5px 8px;
-  border: 1px solid var(--ad-border);
-  border-radius: 8px;
-  background: var(--ad-panel);
-  color: var(--ad-text);
-  font: inherit;
-  font-size: 13px;
-}
-
 .chartHeader, .chartHeaderRight, .legend { flex-wrap: wrap; }
 
 /* Interns: the Standing column opens Warnings & standing. */
-.standingButton {
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  cursor: pointer;
-  text-align: left;
-}
-.standingButton:focus-visible {
-  outline: 3px solid var(--ad-focus, #75a5ff);
-  border-radius: 999px;
-}
-.standingModal.standingModal {
-  width: min(760px, calc(100vw - 32px));
-}
+

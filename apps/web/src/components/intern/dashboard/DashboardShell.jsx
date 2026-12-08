@@ -15,13 +15,6 @@ import { useInternship } from "@/components/intern/InternshipProvider";
 import { Clock3, UserPlus as UserPlusIcon, UsersRound, Video as VideoIcon } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { exportCsv } from "./DashboardUI";
-import {
-  ApplicationsAreaChart,
-  InsightGlyph,
-  MetricGlyph,
-  ProgramDonut,
-  Sparkline,
-} from "./DashboardVisuals";
 import styles from "./dashboard.module.css";
 import { useSiteFeatures } from "@olentra/site-features/react";
 import WorkspaceLoading from "@/components/intern/WorkspaceLoading";

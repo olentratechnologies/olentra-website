@@ -1,0 +1,68 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  DEFAULT_STATE, clearedFilters, deadlineOf, deadlineState, exportTable, filterChips, filterItems, listParams, missingNotice, readListState, rowActions,
+  sectionOf, sortItems, tileSelected, tiles, writeListState,
+} from "../src/lib/intern/public-assignments-model.mjs";
+
+const H = 3_600_000, NOW = Date.parse("2026-12-07T10:00:00Z");
+const at = (hours) => new Date(NOW + hours * H).toISOString();
+const row = (id, name, status, extra = {}) => ({ id, name, email: `${id}@example.com`, program: "Software Engineer Intern", title: "Build a 3D site", status, sentAt: at(-5), dueAt: at(10), ...extra });
+const ITEMS = [
+  row("a", "Aarav", "Submitted", { submission: { submittedAt: at(-1), repoUrl: "https://github.com/x/y" }, deliverables: [{ id: "repoUrl", label: "Repo" }] }),
+  row("n", "Neha", "Not opened", { dueAt: null, startBy: at(2), title: "Pitch a product", program: "Business Development Intern" }),
+  row("p", "Priya", "Started", { dueAt: at(45) }),
+  row("k", "Kabir", "Missed", { dueAt: at(-16) }),
+  row("d", "Diya", "Reviewed", { submission: {}, review: { decision: "Qualified", total: 27, max: 30 } }),
+];
+
+test("page state round-trips; admin-only sections fall back for other staff", () => {
+  const state = { ...DEFAULT_STATE, section: "emails", assignment: "PAD-1", status: "waiting", decision: "On hold", search: "neha", sort: "deadline", page: 2, size: 50, review: "PAS-1" };
+  assert.deepEqual(readListState(writeListState(state)), state);
+  assert.equal(writeListState(DEFAULT_STATE), "");
+  assert.deepEqual(readListState("?section=secret&status=x&size=7"), { ...DEFAULT_STATE });
+  assert.equal(sectionOf({ section: "setup" }, false), "submissions");
+  assert.equal(sectionOf({ section: "setup" }, true), "setup");
+  assert.deepEqual(listParams({ assignment: "PAD-1" }, false), {}, "only admins pick one assignment");
+  assert.deepEqual(listParams({ assignment: "PAD-1" }, true), { assignmentId: "PAD-1" });
+});
+
+test("filters include Started in waiting, and search covers the assignment title", () => {
+  assert.deepEqual(filterItems(ITEMS, { status: "waiting" }).map((item) => item.id), ["n", "p"]);
+  assert.deepEqual(filterItems(ITEMS, {}, "pitch").map((item) => item.id), ["n"]);
+  assert.deepEqual(filterItems(ITEMS, { decision: "Qualified" }).map((item) => item.id), ["d"]);
+  assert.deepEqual(sortItems(ITEMS, "deadline").map((item) => item.id).slice(0, 2), ["k", "n"], "start-by dates sort with deadlines");
+});
+
+test("deadlines: a date to start by is labelled as such", () => {
+  assert.equal(deadlineOf(ITEMS[1]), ITEMS[1].startBy);
+  assert.deepEqual(deadlineState(ITEMS[1], NOW), { label: "2h 0m left to start", tone: "warning", toStart: true });
+  assert.equal(deadlineState(ITEMS[3], NOW).tone, "danger");
+  assert.equal(deadlineState(ITEMS[0], NOW), null);
+});
+
+test("row actions follow the staff member's rights and the row's state", () => {
+  const admin = { canReview: true, canManage: true }, recruiter = { canReview: true, canManage: false }, reader = {};
+  assert.deepEqual(rowActions(ITEMS[2], admin, NOW), { review: true, reopen: false, extend: true, resend: true, remind: true });
+  assert.deepEqual(rowActions(ITEMS[2], recruiter, NOW), { review: true, reopen: false, extend: false, resend: false, remind: false });
+  assert.deepEqual(rowActions(ITEMS[4], reader, NOW), { review: false, reopen: false, extend: false, resend: false, remind: false });
+  assert.equal(rowActions(ITEMS[3], admin, NOW).resend, false, "no fresh link after the deadline");
+  assert.equal(rowActions({ ...ITEMS[2], applicationStatus: "Withdrawn" }, admin, NOW).extend, false);
+  assert.equal(rowActions(ITEMS[4], admin, NOW).reopen, true);
+});
+
+test("tiles, chips and export", () => {
+  const data = { total: 5, counts: { Submitted: 1, "Not opened": 1, Started: 1, Missed: 1, Reviewed: 1 }, decisions: { Qualified: 1 } };
+  const list = tiles(data);
+  assert.deepEqual(list.map((tile) => tile.value), [5, 2, 1, 1, 1]);
+  assert.equal(list[1].footnote, "1 started");
+  assert.equal(tileSelected(list[4], { status: "all", decision: "Qualified" }), true);
+  const chips = filterChips({ ...DEFAULT_STATE, assignment: "PAD-1", status: "review" }, [{ id: "PAD-1", title: "Pitch a product" }]);
+  assert.deepEqual(chips.map((chip) => chip.label), ["Pitch a product", "To review"]);
+  assert.deepEqual(filterChips({ ...DEFAULT_STATE, ...clearedFilters() }), []);
+  const { headers, rows } = exportTable(ITEMS.slice(0, 2));
+  assert.equal(headers.includes("Repo"), true);
+  assert.equal(rows[0][headers.indexOf("Repo")], "https://github.com/x/y");
+  assert.equal(rows[1][headers.indexOf("Deadline")], ITEMS[1].startBy);
+  assert.match(missingNotice({ testMode: true }).message, /real records rather than Test mode/);
+});

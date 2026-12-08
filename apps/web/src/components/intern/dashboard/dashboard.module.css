@@ -336,188 +336,9 @@
 .profileButton > svg {
   margin-left: 0;
 }
-.welcomeRow {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 20px;
-  margin-bottom: 22px;
-}
-.welcomeRow h1 {
-  font-size: 31px;
-  line-height: 1.3;
-  font-weight: 750;
-  letter-spacing: -1.1px;
-}
-.welcomeRow p {
-  margin-top: 6px;
-  font-size: 17px;
-  line-height: 1.45;
-  color: var(--ad-muted, #2e4b81);
-  letter-spacing: -0.25px;
-}
-.wave {
-  display: inline-block;
-  margin-left: 3px;
-  font-size: 29px;
-  vertical-align: 1px;
-}
-.dateSelect {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex: none;
-  margin-top: 6px;
-  height: 43px;
-  padding: 0 14px;
-  border: 1px solid color-mix(in srgb, var(--ad-border, #b2c5ff) 56%, transparent);
-  border-top-color: color-mix(in srgb, var(--ad-border, #ffffff) 53%, transparent);
-  border-radius: 16px;
-  background: linear-gradient(120deg, color-mix(in srgb, var(--ad-panel, #f3f4ff) 51%, transparent), color-mix(in srgb, var(--ad-panel-alt, #e4e8ff) 61%, transparent));
-  box-shadow: 0 3px 4px #536dbc16;
-  color: var(--ad-text, #13275e);
-}
-.dateSelect select {
-  appearance: none;
-  background: transparent;
-  border: none;
-  outline: none;
-  cursor: pointer;
-  padding: 0 4px 0 0;
-  color: inherit;
-  font-size: 13px;
-  font-weight: 550;
-  width: 91px;
-}
-.dateSelect select option {
-  background: var(--ad-panel-alt, #f1f5ff);
-  color: var(--ad-text, #142557);
-}
-.dateSelect > svg:last-child {
-  pointer-events: none;
-}
-.metrics {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 18px;
-  max-width: 1316px;
-  margin-bottom: 18px;
-}
-.metricCard {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: 15px;
-  height: 124px;
-  padding: 16px 17px;
-  overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--ad-border, #bfd9ff) 56%, transparent);
-  border-top-color: color-mix(in srgb, var(--ad-border, #ffffff) 81%, transparent);
-  border-radius: 20px;
-  background: linear-gradient(120deg, color-mix(in srgb, var(--ad-panel, #f9fdff) 60%, transparent), color-mix(in srgb, var(--ad-panel-soft, #e2eeff) 54%, transparent));
-  box-shadow:
-    0 3px 6px #5284c713,
-    inset 0 1px #ffffff26;
-}
+
 /* A metric card that opens the Applications page filtered to it. */
-.metricCardLink {
-  color: inherit;
-  text-decoration: none;
-  cursor: pointer;
-  transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
-}
-.metricCardLink:hover {
-  transform: translateY(-2px);
-  border-color: color-mix(in srgb, var(--ad-primary, #2583ff) 45%, transparent);
-  box-shadow: 0 8px 18px #5284c724;
-}
-.metricCardLink:focus-visible {
-  outline: 2px solid var(--ad-primary, #2583ff);
-  outline-offset: 2px;
-}
-@media (prefers-reduced-motion: reduce) {
-  .metricCardLink { transition: none; }
-  .metricCardLink:hover { transform: none; }
-}
-.metricCard[data-tone="green"] {
-  background: linear-gradient(120deg, color-mix(in srgb, var(--ad-blue-soft, #f6ffff) 68%, transparent), color-mix(in srgb, var(--ad-panel-alt, #e5f1ff) 60%, transparent));
-  border-color: color-mix(in srgb, var(--ad-border, #bce4f5) 55%, transparent);
-  border-top-color: color-mix(in srgb, var(--ad-border, #ffffff) 60%, transparent);
-}
-.metricCard[data-tone="purple"] {
-  background: linear-gradient(120deg, color-mix(in srgb, var(--ad-purple-soft, #fffaff) 69%, transparent), color-mix(in srgb, var(--ad-panel-soft, #e7deff) 69%, transparent));
-  border-color: color-mix(in srgb, var(--ad-border, #d6c8ff) 50%, transparent);
-  border-top-color: color-mix(in srgb, var(--ad-border, #ffffff) 60%, transparent);
-}
-.metricCard[data-tone="orange"] {
-  background: linear-gradient(120deg, color-mix(in srgb, var(--ad-warning-bg, #fffffd) 74%, transparent), color-mix(in srgb, var(--ad-purple-soft, #f1e7f0) 69%, transparent));
-  border-color: color-mix(in srgb, var(--ad-danger-border, #f2dce2) 50%, transparent);
-  border-top-color: color-mix(in srgb, var(--ad-border, #ffffff) 60%, transparent);
-}
-.metricGlyph {
-  width: 66px;
-  height: 66px;
-  margin: -3px 0 0 -3px;
-  flex: none;
-}
-.metricText {
-  display: grid;
-  gap: 1px;
-  position: relative;
-  z-index: 1;
-  padding-top: 3px;
-  min-width: 0;
-}
-.metricText > strong {
-  font-size: 27px;
-  font-weight: 750;
-  line-height: 1.3;
-  letter-spacing: -0.8px;
-}
-.metricText > span {
-  font-size: 13px;
-  color: var(--ad-muted, #304c86);
-  white-space: nowrap;
-  letter-spacing: -0.25px;
-}
-.metricChange {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  position: absolute;
-  right: 23px;
-  top: 28px;
-  color: var(--ad-success, #00ad68);
-  font-size: 13px;
-  font-weight: 650;
-  letter-spacing: -0.3px;
-}
-.sparkline {
-  position: absolute;
-  left: 18px;
-  right: 12px;
-  bottom: 0;
-  height: 48px;
-  opacity: 0.95;
-}
-.sparkline svg {
-  width: 100%;
-  height: 100%;
-}
-.dashboardGrid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 310px;
-  gap: 16px;
-}
-.primaryColumn,
-.rightRail {
-  min-width: 0;
-}
-.chartsRow {
-  display: grid;
-  grid-template-columns: minmax(0, 2.69fr) minmax(0, 1fr);
-  gap: 16px;
-}
+
 .panel {
   min-width: 0;
   border: 1px solid color-mix(in srgb, var(--ad-border, #cbd7ff) 65%, transparent);
@@ -528,93 +349,7 @@
     0 2px 5px #7d94d01a,
     inset 0 1px #ffffff29;
 }
-.panelHeader {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-}
-.overview {
-  height: 309px;
-  padding: 14px 15px 12px 16px;
-}
-.headingChartIcon {
-  color: var(--ad-blue, #2379ff);
-  fill: color-mix(in srgb, var(--ad-blue, #2783ff) 14%, transparent);
-}
-.periodTabs {
-  display: flex;
-  align-items: center;
-  flex: none;
-  width: 199px;
-  height: 28px;
-  padding: 2px;
-  border: 1px solid var(--ad-border, #d8e0ff);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--ad-panel-alt, #f0f4ff) 44%, transparent);
-}
-.periodTabs button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: 1;
-  height: 24px;
-  border: 0;
-  border-radius: 12px;
-  background: transparent;
-  color: var(--ad-muted, #355083);
-  font-size: 12px;
-  transition: 0.15s;
-}
-.periodTabs button:hover {
-  background: var(--ad-panel-soft, #dce6ff);
-}
-.periodTabs .periodActive {
-  background: var(--ad-primary-gradient, linear-gradient(140deg, #507aff, #3071ff));
-  color: var(--ad-primary-text, white);
-  box-shadow: var(--ad-period-shadow,
-    0 2px 5px #4970ff55,
-    inset 0 1px #93bdff);
-}
-.chartLegend {
-  display: flex;
-  justify-content: center;
-  gap: 17px;
-  height: 43px;
-  padding-top: 14px;
-  padding-right: 53px;
-  color: var(--ad-muted, #2c447c);
-}
-.chartLegend span {
-  display: inline-flex;
-  align-items: flex-start;
-  gap: 5px;
-  font-size: 10px;
-  white-space: nowrap;
-}
-.chartLegend i,
-.programLegend i {
-  flex: none;
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  margin-top: 3px;
-}
-.chartBody {
-  display: flex;
-  align-items: stretch;
-  gap: 12px;
-  height: 218px;
-}
-.areaChart {
-  display: block;
-  width: 100%;
-  height: 100%;
-  min-width: 0;
-  flex: 1;
-  overflow: visible;
-}
+
 .growthCard {
   align-self: flex-start;
   display: flex;
@@ -660,368 +395,14 @@
   white-space: nowrap;
   letter-spacing: -0.3px;
 }
-.programSplit {
-  height: 309px;
-  padding: 15px 16px 13px;
-}
-.programHeadingIcon {
-  color: var(--ad-blue, #6748ff);
-  font-size: 22px;
-  line-height: 1;
-  text-shadow: 1px 1px #3ad9fd;
-}
-.programDonut {
-  display: block;
-  width: 170px;
-  height: 170px;
-  margin: 8px auto 7px;
-}
-.programLegend {
-  display: grid;
-  gap: 12px;
-  padding: 0 12px 0 9px;
-}
-.programLegend > div {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  font-size: 11px;
-  line-height: 1.25;
-}
-.programLegend i {
-  height: 12px;
-  width: 12px;
-  margin-top: 2px;
-  box-shadow: 0 1px 3px #0055d51a;
-}
-.programLegend span {
-  flex: 1;
-  font-weight: 500;
-}
-.programLegend small {
-  display: block;
-  font-size: 11px;
-  color: var(--ad-muted, #30457e);
-  font-weight: 400;
-}
-.programLegend strong {
-  margin-top: 1px;
-  font-size: 12px;
-  font-weight: 700;
-}
-.bottomRow {
-  display: grid;
-  grid-template-columns: minmax(0, 0.87fr) minmax(0, 1fr);
-  gap: 16px;
-  margin-top: 16px;
-}
-.insights {
-  padding: 16px;
-  height: 233px;
-}
-.bulbIcon {
-  stroke: var(--ad-warning, #eeb342);
-  fill: color-mix(in srgb, var(--ad-warning, #ffdd80) 33%, transparent);
-  filter: drop-shadow(0 0 4px #ffe5a4);
-}
-.insightGrid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 15px;
-  margin-top: 15px;
-}
-.truncatedNote {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  margin: 10px 4px 0;
-  font-size: 12px;
-  color: var(--ad-muted, #64748b);
-}
 
-.insightEmpty {
-  grid-column: 1 / -1;
-  color: var(--ad-subtle, #64789c);
-  font-size: 13px;
-}
-.insightCard {
-  min-height: 158px;
-  padding: 10px 14px;
-  border: 1px solid var(--ad-border, #d3e1ff);
-  border-top-color: var(--ad-border, #e4eaff);
-  border-radius: 13px;
-  background: linear-gradient(130deg, color-mix(in srgb, var(--ad-panel-alt, #eef4ff) 72%, transparent), color-mix(in srgb, var(--ad-panel-alt, #e6eeff) 53%, transparent));
-  box-shadow: 0 2px 3px #597be00b;
-}
-.insightGlyph {
-  display: block;
-  width: 43px;
-  height: 43px;
-  margin-left: -3px;
-  margin-bottom: 3px;
-}
-.insightCard > strong {
-  display: block;
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: -0.7px;
-  line-height: 1.35;
-}
-.insightCard > p {
-  font-size: 13px;
-  line-height: 1.45;
-  margin-top: 2px;
-  color: var(--ad-muted, #2d457e);
-  letter-spacing: -0.1px;
-}
-.insightCard p > span {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  font-weight: 600;
-  color: var(--ad-success, #08af6c);
-  white-space: nowrap;
-}
-.recentApplications {
-  height: 233px;
-  padding: 12px 15px 10px;
-}
-.viewAll {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-  min-height: 27px;
-  padding: 3px 10px;
-  border: 1px solid var(--ad-border, #d4dfff);
-  border-radius: 11px;
-  background: color-mix(in srgb, var(--ad-panel, #ffffff) 44%, transparent);
-  color: var(--ad-blue, #064aff);
-  font-size: 11px !important;
-  box-shadow: 0 2px 4px #4879db0a;
-}
-.viewAll:hover {
-  background: var(--ad-panel-alt, #e5edff);
-}
-.tableScroll {
-  margin-top: 6px;
-  overflow-x: auto;
-}
-.recentTable {
-  width: 100%;
-  border-collapse: separate;
-  border-spacing: 0;
-  font-size: 11px;
-  line-height: 1.25;
-  white-space: nowrap;
-  color: var(--ad-muted, #263c73);
-}
-.recentTable th {
-  padding: 6px 7px;
-  height: 29px;
-  border: 1px solid var(--ad-border, #d6ddf9);
-  border-right: none;
-  background: color-mix(in srgb, var(--ad-panel-alt, #e9eaff) 46%, transparent);
-  text-align: left;
-  font-weight: 400;
-}
-.recentTable th:first-child {
-  border-radius: 9px 0 0 9px;
-  padding-left: 3px;
-}
-.recentTable th:last-child {
-  border-radius: 0 9px 9px 0;
-  border-right: 1px solid var(--ad-border, #d6ddf9);
-}
-.recentTable td {
-  height: 29px;
-  padding: 3px 7px;
-  border-bottom: 1px solid var(--ad-border, #dfe5ff);
-  letter-spacing: -0.25px;
-}
-.recentTable td:first-child {
-  padding-left: 2px;
-}
-.recentTable td:last-child {
-  padding-right: 0;
-}
-.recentTable tr:nth-child(odd) td {
-  background: color-mix(in srgb, var(--ad-panel, #ffffff) 38%, transparent);
-}
-.recentTable tr:last-child td {
-  border-bottom: none;
-}
-.recentTable td button {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 0;
-  background: transparent;
-  border: none;
-  color: inherit;
-  font-size: inherit;
-  white-space: nowrap;
-}
-.recentTable td button:hover {
-  color: var(--ad-link, #1554dc);
-}
-.personAvatar {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--avatar-color, var(--ad-subtle, #668acb)), white 72%),
-    color-mix(in srgb, var(--avatar-color, var(--ad-subtle, #668acb)), white 40%)
-  );
-  border: 1px solid color-mix(in srgb, var(--ad-border, #ffffff) 85%, transparent);
-  color: var(--ad-muted, #243a69);
-  font-size: 7px;
-  font-weight: 700;
-  box-shadow: 0 1px 2px #17396920;
-}
-.status {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 7px;
-  padding: 3px 9px;
-  line-height: 1.15;
-  font-size: 11px;
-  color: var(--ad-blue, #6432e9);
-  background: var(--ad-purple-soft, #e7dbff);
-}
-.status[data-status="selected"],
-.status[data-status="joined"] {
-  color: var(--ad-success, #06975d);
-  background: var(--ad-success-bg, #c6efe1);
-}
-.status[data-status="shortlisted"] {
-  color: var(--ad-link, #0055ee);
-  background: var(--ad-blue-soft, #c5ddff);
-}
 .emptyState {
   padding: 30px 8px;
   font-size: 13px;
   text-align: center;
   color: var(--ad-subtle, #57709d);
 }
-.rightRail {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.quickActions {
-  position: relative;
-  /* Grows with the number of actions a role can use (admins see five). */
-  min-height: 284px;
-  padding: 19px 16px 18px;
-  overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--ad-blue, #4282d4) 37%, transparent);
-  border-top-color: var(--ad-border-strong, #77cfff);
-  border-radius: 18px;
-  background: var(--ad-quick-actions-bg,
-    radial-gradient(ellipse at 1% 0%, #0045f8, transparent 56%),
-    radial-gradient(ellipse at 66% 86%, var(--ad-inverse, #162d62), transparent 74%),
-    linear-gradient(145deg, #0045f8, var(--ad-inverse, #173a79) 60%, var(--ad-inverse, #0c1c44)));
-  box-shadow: var(--ad-period-shadow,
-    0 3px 5px #4c71af20,
-    inset 0 1px #b4eaff44);
-  color: white;
-}
-.quickActions h2 {
-  position: relative;
-  z-index: 2;
-  font-size: 16px;
-  font-weight: 550;
-  letter-spacing: -0.2px;
-}
-.quickActions h2 > svg {
-  filter: drop-shadow(0 0 6px #b6f2ff);
-}
-.quickPlanet {
-  position: absolute;
-  width: 139px;
-  height: 99px;
-  right: -22px;
-  top: -9px;
-  transform: rotate(-7deg);
-  opacity: 0.95;
-}
-.quickOrbit {
-  position: absolute;
-  top: 59px;
-  right: -90px;
-  width: 238px;
-  height: 262px;
-  border: 1px solid color-mix(in srgb, var(--ad-border-strong, #6bd5ff) 36%, transparent);
-  border-radius: 50%;
-  transform: rotate(24deg);
-  background: linear-gradient(150deg, color-mix(in srgb, var(--ad-blue, #3f9cda) 29%, transparent), color-mix(in srgb, var(--ad-inverse, #0e2a5e) 4%, transparent) 60%);
-  box-shadow: -10px -4px 25px #3aabff25;
-}
-.quickActionList {
-  display: grid;
-  gap: 9px;
-  margin-top: 20px;
-  position: relative;
-  z-index: 2;
-}
-.quickActionList button {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  height: 43px;
-  padding: 0 13px;
-  border: 1px solid color-mix(in srgb, var(--ad-border-strong, #a4c8ff) 7%, transparent);
-  border-top-color: color-mix(in srgb, var(--ad-border-strong, #acd1ff) 21%, transparent);
-  border-radius: 13px;
-  color: #fff;
-  background: linear-gradient(105deg, color-mix(in srgb, var(--ad-blue, #65a3fc) 26%, transparent), color-mix(in srgb, var(--ad-subtle, #557bb9) 17%, transparent));
-  box-shadow:
-    inset 0 1px #ffffff0b,
-    0 2px 3px #09204b16;
-  text-align: left;
-  transition:
-    background 0.18s,
-    transform 0.18s;
-}
-.quickActionList button:hover {
-  background: color-mix(in srgb, var(--ad-blue, #6099ed) 36%, transparent);
-  transform: translateX(2px);
-}
-.quickActionList button > svg:first-child {
-  flex: none;
-}
-.quickActionList button > span {
-  font-size: 12.5px;
-  letter-spacing: -0.1px;
-}
-.quickActionList .quickArrow {
-  margin-left: auto;
-  color: var(--ad-subtle, #abc3e4);
-}
-.activity {
-  flex: 1;
-  min-height: 257px;
-  padding: 12px 16px;
-}
-.activityViewAll {
-  display: flex;
-  align-items: center;
-  flex: none;
-  gap: 2px;
-  padding: 0;
-  font-size: 10px !important;
-  color: var(--ad-blue, #0750ff);
-  background: none;
-  border: none;
-}
+
 .activityList {
   list-style: none;
   display: grid;
@@ -1242,11 +623,7 @@
   border-radius: 14px;
   background: color-mix(in srgb, var(--ad-panel-alt, #e9efff) 53%, transparent);
 }
-.applicantProfile .personAvatar {
-  width: 44px;
-  height: 44px;
-  font-size: 14px;
-}
+
 .applicantProfile h3 {
   font-size: 16px;
   font-weight: 600;
@@ -1386,53 +763,16 @@
   .main {
     padding-bottom: max(46px, calc(100vh - 895px));
   }
-  .metricChange {
-    right: 23px;
-  }
 }
 @media (max-width: 1500px) {
   .main {
     padding: 24px;
   }
-  .dashboardGrid {
-    grid-template-columns: minmax(0, 1fr) 285px;
-    gap: 14px;
-  }
-  .chartsRow {
-    grid-template-columns: minmax(0, 2.55fr) minmax(0, 1fr);
-    gap: 14px;
-  }
-  .metricCard {
-    gap: 9px;
-    padding: 16px 12px;
-  }
-  .metricGlyph {
-    width: 57px;
-    height: 57px;
-  }
-  .metricText > strong {
-    font-size: 25px;
-  }
-  .metricChange {
-    right: 14px;
-    top: 26px;
-    font-size: 11px;
-  }
-  .metricText > span {
-    font-size: 11.5px;
-  }
-  .overview {
-    padding: 14px 12px;
-  }
+
   .dashboard h2 {
     font-size: 15px;
   }
-  .periodTabs {
-    width: 165px;
-  }
-  .chartBody {
-    gap: 5px;
-  }
+
   .growthCard {
     flex-basis: 105px;
   }
@@ -1442,59 +782,7 @@
   .growthCard small {
     font-size: 9px;
   }
-  .programSplit {
-    padding: 15px 12px;
-  }
-  .programDonut {
-    width: 157px;
-    height: 170px;
-  }
-  .programLegend {
-    padding: 0 1px;
-  }
-  .programLegend > div {
-    gap: 8px;
-    font-size: 10.5px;
-  }
-  .programLegend small {
-    font-size: 10px;
-  }
-  .insights {
-    padding: 16px 12px;
-  }
-  .insightGrid {
-    gap: 10px;
-  }
-  .insightCard {
-    padding: 10px;
-  }
-  .insightCard > strong {
-    font-size: 21px;
-  }
-  .insightCard > p {
-    font-size: 11.5px;
-  }
-  .recentApplications {
-    padding: 12px 10px;
-  }
-  .recentTable {
-    font-size: 10px;
-  }
-  .recentTable td,
-  .recentTable th {
-    padding-left: 5px;
-    padding-right: 5px;
-  }
-  .recentTable td button {
-    gap: 4px;
-  }
-  .status {
-    font-size: 10px;
-    padding: 3px 6px;
-  }
-  .activity {
-    padding: 12px;
-  }
+
   .activityList {
     padding-left: 0;
     gap: 14px;
@@ -1526,58 +814,11 @@
     margin-left: 185px;
     padding: 22px;
   }
-  .welcomeRow h1 {
-    font-size: 27px;
-  }
-  .welcomeRow p {
-    font-size: 14px;
-  }
-  .metrics {
-    gap: 12px;
-  }
-  .metricCard {
-    height: 119px;
-    gap: 6px;
-    padding-left: 10px;
-  }
-  .metricGlyph {
-    width: 49px;
-    height: 49px;
-  }
-  .metricText > strong {
-    font-size: 23px;
-  }
-  .metricChange {
-    right: 12px;
-    top: 64px;
-  }
-  .metricText > span {
-    font-size: 11px;
-  }
-  .dashboardGrid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .chartsRow {
-    grid-template-columns: minmax(0, 2.7fr) minmax(0, 1fr);
-  }
+
   .dashboard h2 {
     font-size: 16px;
   }
-  .rightRail {
-    display: grid;
-    grid-template-columns: minmax(0, 0.87fr) minmax(0, 1fr);
-    gap: 16px;
-  }
-  .quickActions {
-    min-height: 257px;
-  }
-  .quickActionList {
-    margin-top: 14px;
-    gap: 7px;
-  }
-  .quickActionList button {
-    height: 39px;
-  }
+
   .activityList {
     gap: 13px;
   }
@@ -1590,12 +831,7 @@
   .activityList li p {
     font-size: 11px;
   }
-  .recentTable {
-    font-size: 11px;
-  }
-  .insightCard > p {
-    font-size: 12px;
-  }
+
   .sidebarFooter {
     font-size: 9.5px;
     padding-left: 4px;
@@ -1627,127 +863,11 @@
   .topbarDivider {
     display: none;
   }
-  .welcomeRow h1 {
-    font-size: 25px;
-  }
-  .welcomeRow p {
-    max-width: 335px;
-    font-size: 13px;
-  }
-  .dateSelect {
-    gap: 6px;
-    padding: 0 10px;
-  }
-  .dateSelect select {
-    font-size: 11px;
-    width: 79px;
-  }
-  .metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .metricChange {
-    top: 27px;
-    right: 15px;
-  }
-  .metricGlyph {
-    width: 57px;
-    height: 57px;
-  }
-  .metricText > span {
-    font-size: 12px;
-  }
-  .chartsRow {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
-  }
+
   .growthCard {
     display: none;
   }
-  .overview .panelHeader {
-    flex-direction: row;
-    align-items: center;
-    gap: 8px;
-  }
-  .overview {
-    height: 321px;
-  }
-  .chartLegend {
-    height: 40px;
-    gap: 10px;
-    padding-right: 0;
-  }
-  .chartLegend span {
-    font-size: 8px;
-  }
-  .chartBody {
-    height: 202px;
-  }
-  .programSplit {
-    height: 230px;
-    display: grid;
-    grid-template-columns: 46% 1fr;
-    column-gap: 20px;
-    align-items: center;
-  }
-  .programSplit h2 {
-    grid-column: 1 / -1;
-  }
-  .programDonut {
-    margin: 8px auto 0;
-  }
-  .areaChart svg text {
-    font-size: 14px;
-  }
-  .bottomRow {
-    grid-template-columns: 1fr;
-    gap: 14px;
-    margin-top: 14px;
-  }
-  .insights {
-    height: auto;
-    padding: 16px;
-  }
-  .insightGrid {
-    margin-top: 13px;
-  }
-  .insightCard {
-    min-height: 143px;
-    padding: 10px 14px;
-  }
-  .insightCard > p {
-    font-size: 12px;
-  }
-  .recentApplications {
-    padding: 15px;
-    height: auto;
-    min-height: 232px;
-  }
-  .recentTable {
-    font-size: 12px;
-  }
-  .status {
-    font-size: 11px;
-  }
-  .rightRail {
-    grid-template-columns: 1fr;
-    gap: 14px;
-  }
-  .quickActions {
-    height: auto;
-    min-height: 205px;
-  }
-  .quickActionList {
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-    margin-top: 22px;
-  }
-  .quickActionList button {
-    height: 47px;
-  }
-  .activity {
-    min-height: 265px;
-    padding: 16px;
-  }
+
   .activityList {
     margin-top: 16px;
   }
@@ -1876,205 +996,12 @@
     width: 33px;
     font-size: 11px;
   }
-  .welcomeRow {
-    flex-wrap: wrap;
-    gap: 13px;
-    margin-bottom: 17px;
-  }
-  .welcomeRow h1 {
-    font-size: 25px;
-    letter-spacing: -0.9px;
-  }
-  .wave {
-    font-size: 24px;
-  }
-  .welcomeRow p {
-    max-width: none;
-    font-size: 12px;
-    margin-top: 5px;
-  }
-  .dateSelect {
-    margin-top: 0;
-    height: 35px;
-    border-radius: 11px;
-  }
-  .dateSelect > svg {
-    width: 16px;
-  }
-  .metrics {
-    gap: 11px;
-    margin-bottom: 14px;
-  }
-  .metricCard {
-    height: 115px;
-    padding: 13px 10px;
-    gap: 5px;
-    border-radius: 16px;
-  }
-  .metricGlyph {
-    width: 48px;
-    height: 48px;
-  }
-  .metricText {
-    padding-top: 1px;
-  }
-  .metricText > strong {
-    font-size: 23px;
-  }
-  .metricText > span {
-    font-size: 10px;
-    letter-spacing: -0.3px;
-  }
-  .metricChange {
-    top: 69px;
-    right: 12px;
-    z-index: 1;
-    font-size: 10px;
-  }
-  .metricChange svg {
-    width: 12px;
-  }
-  .sparkline {
-    height: 42px;
-    left: 11px;
-  }
-  .chartsRow {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
-  }
+
   .dashboard h2 {
     font-size: 15px;
     letter-spacing: -0.45px;
   }
-  .overview {
-    height: 292px;
-    padding: 14px 12px;
-  }
-  .overview .panelHeader {
-    flex-direction: row;
-    align-items: center;
-    gap: 6px;
-  }
-  .overview h2 {
-    font-size: 13px;
-    gap: 5px;
-  }
-  .overview h2 svg {
-    width: 19px;
-  }
-  .periodTabs {
-    width: 132px;
-    height: 26px;
-  }
-  .periodTabs button {
-    height: 22px;
-    font-size: 10px;
-  }
-  .chartLegend {
-    height: 39px;
-    gap: 13px;
-    padding-top: 15px;
-  }
-  .chartLegend span {
-    font-size: 9px;
-  }
-  .chartBody {
-    height: 203px;
-  }
-  .areaChart svg text {
-    font-size: 15px;
-  }
-  .programSplit {
-    height: auto;
-    min-height: 225px;
-    padding: 15px;
-    display: grid;
-    grid-template-columns: 46% 1fr;
-    column-gap: 12px;
-    align-items: center;
-  }
-  .programSplit h2 {
-    grid-column: 1 / -1;
-    align-self: start;
-  }
-  .programDonut {
-    width: 160px;
-    max-width: 100%;
-    height: 160px;
-    margin: 8px auto 0;
-  }
-  .programLegend {
-    gap: 24px;
-    padding: 5px 0 0;
-  }
-  .programLegend > div {
-    gap: 7px;
-    font-size: 11px;
-  }
-  .programLegend i {
-    width: 9px;
-    height: 9px;
-  }
-  .programLegend strong {
-    font-size: 11px;
-  }
-  .programLegend small {
-    font-size: 10px;
-  }
-  .bottomRow {
-    margin-top: 14px;
-  }
-  .insights {
-    padding: 14px;
-  }
-  .insightGrid {
-    gap: 8px;
-  }
-  .insightCard {
-    min-height: 153px;
-    padding: 10px 8px;
-    border-radius: 11px;
-  }
-  .insightGlyph {
-    width: 36px;
-    height: 36px;
-  }
-  .insightCard > strong {
-    font-size: 18px;
-  }
-  .insightCard > p {
-    font-size: 10.5px;
-  }
-  .recentApplications {
-    padding: 14px 12px;
-  }
-  .recentTable {
-    min-width: 445px;
-    font-size: 10.5px;
-  }
-  .recentTable td {
-    height: 33px;
-  }
-  .viewAll {
-    padding: 3px 8px;
-    font-size: 10px !important;
-  }
-  .quickActions {
-    padding: 18px 14px;
-  }
-  .quickActionList {
-    gap: 8px;
-  }
-  .quickActionList button {
-    padding: 0 10px;
-    gap: 7px;
-  }
-  .quickActionList button > span {
-    font-size: 11px;
-  }
-  .quickActionList .quickArrow {
-    width: 13px;
-  }
+
   .activityLine strong {
     font-size: 11.5px;
   }
@@ -2094,34 +1021,7 @@
     font-size: 11px;
   }
 }
-@media (max-width: 360px) {
-  .metricText > span {
-    white-space: normal;
-    font-size: 9.5px;
-    line-height: 1.2;
-  }
-  .metricText > strong {
-    font-size: 21px;
-  }
-  .overview .panelHeader {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 9px;
-  }
-  .overview {
-    height: 320px;
-  }
-  .insightCard {
-    padding-left: 7px;
-    padding-right: 7px;
-  }
-  .insightCard > strong {
-    font-size: 16px;
-  }
-  .insightCard > p {
-    font-size: 10px;
-  }
-}
+
 @media (max-height: 800px) and (min-width: 681px) {
   .sidebar {
     padding-bottom: 24px;
@@ -2205,8 +1105,7 @@
 :global(html[data-intern-theme]) .bellButton:hover { border-color: var(--ad-blue); color: var(--ad-link); }
 :global(html[data-intern-theme]) .topbarDivider { background: var(--ad-border); }
 :global(html[data-intern-theme]) .profileText small { color: var(--ad-subtle); }
-:global(html[data-intern-theme]) .panel,
-:global(html[data-intern-theme]) .metricCard {
+:global(html[data-intern-theme]) .panel {
   border: 1px solid var(--ad-border);
   background: var(--ad-card);
   box-shadow: var(--ad-shadow);

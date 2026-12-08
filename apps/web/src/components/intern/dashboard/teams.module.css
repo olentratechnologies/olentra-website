@@ -132,3 +132,38 @@
 @media (max-width: 560px) {
   .progressLine { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ==== Workspace uplift (Teams page on ../kit) ===================================================
+   The tiles, card grid, cards and "Not in a team" list in the kit's look. --ad-* / --ws-* only. */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: var(--ws-space-3); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: var(--ws-space-4); transition: opacity var(--ws-duration-fast); }
+.grid[data-stale] { opacity: 0.55; pointer-events: none; }
+.card { display: flex; flex-direction: column; gap: var(--ws-space-2); min-width: 0; padding: var(--ws-space-4); color: var(--ad-text); border: 1px solid var(--ad-border); border-radius: var(--ws-radius-xl); background: var(--ad-panel); box-shadow: var(--ws-elevation-1); transition: box-shadow var(--ws-duration-fast); }
+.card:hover, .card:focus-within { box-shadow: var(--ws-elevation-2); }
+.cardTop { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--ws-space-2); }
+.cardTop h2 { margin: 0; font-size: var(--ws-text-lg); font-weight: var(--ws-weight-bold); letter-spacing: var(--ws-tracking-tight); }
+.cardTop h2 a { color: var(--ad-text); text-decoration: none; }
+.cardTop h2 a:hover { color: var(--ad-link); text-decoration: underline; }
+.cardTop h2 a:focus-visible, .cardLink:focus-visible, .projectChip:focus-visible { outline: none; box-shadow: var(--ws-focus-ring); border-radius: var(--ws-radius-xs); }
+.meta { margin: 0; color: var(--ad-muted); font-size: var(--ws-text-sm); }
+.avatars { display: flex; align-items: center; gap: 0; }
+.avatars > span + span { margin-left: -8px; box-shadow: 0 0 0 2px var(--ad-panel); }
+.more { display: inline-grid; place-items: center; width: 30px; height: 30px; color: var(--ad-muted); border-radius: 50%; background: var(--ad-panel-soft); font-size: var(--ws-text-2xs); font-weight: var(--ws-weight-bold); }
+.memberCount { margin-left: var(--ws-space-3) !important; box-shadow: none !important; color: var(--ad-subtle); font-size: var(--ws-text-xs); }
+.projects { display: flex; flex-wrap: wrap; gap: 6px; }
+.projectChip { display: inline-flex; align-items: center; padding: 2px 10px; color: var(--ad-link); border: 1px solid var(--ad-blue-border); border-radius: var(--ws-radius-pill); background: var(--ad-blue-soft); font-size: var(--ws-text-xs); font-weight: var(--ws-weight-semibold); text-decoration: none; }
+.projectChip:hover { text-decoration: underline; }
+.noProject { color: var(--ad-subtle); font-size: var(--ws-text-xs); font-style: normal; }
+.progress { display: grid; gap: 6px; }
+.progressLabel { display: flex; justify-content: space-between; color: var(--ad-muted); font-size: var(--ws-text-xs); }
+.progressLabel strong { color: var(--ad-text); font-variant-numeric: tabular-nums; }
+.cardLink { display: inline-flex; align-items: center; gap: 4px; width: fit-content; margin-top: auto; padding-top: var(--ws-space-2); color: var(--ad-link); font-size: var(--ws-text-sm); font-weight: var(--ws-weight-semibold); text-decoration: none; }
+.cardLink:hover { text-decoration: underline; }
+.unassignedSearch { max-width: 360px; margin-bottom: var(--ws-space-3); }
+.unassignedList { display: grid; margin: 0; padding: 0; list-style: none; }
+.unassignedList li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ws-space-3); padding: var(--ws-space-3) 0; border-top: 1px solid color-mix(in srgb, var(--ad-border) 60%, transparent); }
+.unassignedList li:first-child { border-top: 0; }
+.unassignedList .personText { flex: 1 1 200px; display: grid; gap: 2px; min-width: 0; font-size: var(--ws-text-sm); }
+.unassignedList .personText small { color: var(--ad-subtle); font-size: var(--ws-text-xs); }
+.inlineSelect select { min-height: var(--ws-target); padding: 0 var(--ws-space-3); color: var(--ad-text); border: 1px solid var(--ad-border); border-radius: var(--ws-radius-sm); background: var(--ad-field); font: var(--ws-weight-medium) var(--ws-text-sm) / 1.4 var(--ws-font-sans); }
+.empty { color: var(--ad-subtle); font-size: var(--ws-text-sm); }

@@ -615,11 +615,11 @@
   margin: 0 0 14px;
   padding: 10px 12px;
   border-radius: 10px;
-  border: 1px solid color-mix(in srgb, #d97706 40%, transparent);
-  background: color-mix(in srgb, #d97706 9%, transparent);
+  border: 1px solid var(--ad-warning-border);
+  background: var(--ad-warning-bg);
   font-size: 13px;
 }
 .scheduleNotice[data-schedule="part_time"] {
-  border-color: color-mix(in srgb, #7c3aed 40%, transparent);
-  background: color-mix(in srgb, #7c3aed 9%, transparent);
+  border-color: color-mix(in srgb, var(--ad-purple) 40%, transparent);
+  background: var(--ad-purple-soft);
 }

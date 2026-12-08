@@ -11,6 +11,7 @@ import QueryStatus from "./QueryStatus";
 import { Button, Modal, PageHeader, Panel, Tabs } from "./DashboardUI";
 import MediaLibrary from "./MediaLibrary";
 import { hasStaffPermission } from "./staffAccess";
+import { useUrlParam } from "./kit";
 import ReferenceArt from "../ReferenceArt";
 import { DEFAULT_ACCENT, roleSlugProblem, slugifyRole } from "@/lib/intern/roles.mjs";
 import { roleWindow } from "@/lib/intern/role-window.mjs";
@@ -42,7 +43,7 @@ export function RoleStatusChips({ role }) {
   return (
     <span className={styles.chips}>
       {role.status === "draft" && <span className={styles.chip}>Draft</span>}
-      {role.status === "published" && <span className={styles.chip} data-tone="blue">Published · revision {role.publishedRevision}</span>}
+      {role.status === "published" && <span className={styles.chip} data-tone="blue">Published{role.publishedRevision ? ` · revision ${role.publishedRevision}` : ""}</span>}
       {role.status === "archived" && <span className={styles.chip}>Archived</span>}
       {role.hasUnpublishedChanges && role.status === "published" && <span className={styles.chip} data-tone="warning">Unpublished changes</span>}
       {role.status !== "archived" && (!role.enabled ? <span className={styles.chip}>Not accepting applications</span>
@@ -59,7 +60,9 @@ export default function RolesPage() {
   const list = useInternQuery("program.list");
   const [creating, setCreating] = useState(false);
   const [moving, setMoving] = useState(false);
-  const [view, setView] = useState("roles");
+  const VIEWS = ["roles", "careers", "media"];
+  const [viewParam, setView] = useUrlParam("tab", "roles");
+  const view = VIEWS.includes(viewParam) ? viewParam : "roles";
   const items = useMemo(() => list.data?.items || [], [list.data]);
   const active = items.filter((role) => role.status !== "archived");
   const archived = items.filter((role) => role.status === "archived");
@@ -145,7 +148,7 @@ function RoleTile({ role, canMove = false, moving = false, onUp, onDown }) {
           <span><strong>{plural(role.applications, "application")}</strong></span>
           <span><strong>{plural(role.interns, "active intern")}</strong></span>
         </p>
-        <span className={styles.muted}>Updated {when(role.updatedAt)}{role.updatedBy ? ` by ${role.updatedBy}` : ""}</span>
+        {role.updatedAt && <span className={styles.muted}>Updated {when(role.updatedAt)}{role.updatedBy ? ` by ${role.updatedBy}` : ""}</span>}
       </div>
     </article>
   );

@@ -11,6 +11,9 @@ import { scheduleLabel } from "@/lib/intern/schedule-split.mjs";
 import common from "./pages.module.css";
 import offerStyles from "./offers.module.css";
 import styles from "./attendance.module.css";
+import { Segmented } from "./kit";
+
+export const SCHEDULE_ITEMS = [{ value: "all", label: "All" }, { value: "full_time", label: "Full-time" }, { value: "part_time", label: "Part-time" }];
 
 const TZ = "Asia/Kolkata";
 const CORRECTABLE = ["Present", "Late", "Partial", "Absent", "Excused"];
@@ -80,23 +83,25 @@ export function AutoDecisions({ series, onChanged }) {
 }
 
 /** Meetings of a series, newest first, and the chosen day in detail. */
-export function AttendanceSessions({ series }) {
+export function AttendanceSessions({ series, picked, onPick }) {
   const list = useInternQuery("attendance.sessions", { id: series.id, limit: 60 });
-  const [picked, setPicked] = useState("");
   const items = list.data?.items || [];
-  const sessionId = picked || items[0]?.id || "";
+  // A day from a link that isn't one of this meeting's days falls back to the newest, with a note.
+  const missing = Boolean(picked && list.data && !items.some((item) => item.id === picked));
+  const sessionId = list.data ? (missing ? items[0]?.id : picked || items[0]?.id) || "" : "";
   return (
     <>
       <Panel aria-busy={list.loading || list.refreshing}>
         <div className={common.toolbar}>
           <label className={styles.inlineLabel}>Meeting
-            <select className={offerStyles.select} value={sessionId} onChange={(event) => setPicked(event.target.value)} disabled={!items.length}>
+            <select className={offerStyles.select} value={sessionId} onChange={(event) => onPick(event.target.value === items[0]?.id ? "" : event.target.value)} disabled={!items.length}>
               {items.map((item) => <option key={item.id} value={item.id}>{day(item.date)} · {item.status}{item.finalizedAt ? "" : ` · sync ${item.syncStatus.toLowerCase()}`}</option>)}
             </select>
           </label>
           <Button variant="ghost" onClick={() => void list.refresh()}><RefreshCw size={14} /> Refresh</Button>
         </div>
         <QueryStatus query={list} label="meetings" compact />
+        {missing && <p className={styles.muted} role="status">The day in this link isn&apos;t one of this meeting&apos;s days. Showing the latest.</p>}
         {list.data && !items.length && <EmptyState title="No meetings yet" description="Each day's meeting appears here 2 hours before it starts, with the interns expected to attend. Live joins show as soon as the meeting starts." />}
       </Panel>
       {sessionId && <SessionDay key={sessionId} sessionId={sessionId} onChanged={() => list.refresh()} />}
@@ -178,11 +183,7 @@ function SessionDay({ sessionId, onChanged }) {
         <div className={common.toolbar}>
           <p className={styles.muted}>{data.percentRule}</p>
           <div className={common.filters}>
-            <select aria-label="Schedule" className={offerStyles.select} value={schedule} onChange={(event) => setSchedule(event.target.value)}>
-              <option value="all">Full-time &amp; Part-time</option>
-              <option value="full_time">Full-time</option>
-              <option value="part_time">Part-time</option>
-            </select>
+            <Segmented label="Schedule" value={schedule} onChange={setSchedule} items={SCHEDULE_ITEMS} />
             <select aria-label="Status" className={offerStyles.select} value={status} onChange={(event) => setStatus(event.target.value)}>
               <option value="all">All statuses</option>
               {STATUS_FILTERS.map((value) => <option key={value} value={value}>{value}</option>)}

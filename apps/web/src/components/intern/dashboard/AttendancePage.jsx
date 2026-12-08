@@ -11,7 +11,8 @@ import { scheduleLabel } from "@/lib/intern/schedule-split.mjs";
 import common from "./pages.module.css";
 import offerStyles from "./offers.module.css";
 import styles from "./attendance.module.css";
-import { AttendanceReports, AttendanceSessions, AutoDecisions } from "./AttendanceRecords";
+import { AttendanceReports, AttendanceSessions, AutoDecisions, SCHEDULE_ITEMS } from "./AttendanceRecords";
+import { KitProvider, LockedState, Segmented, TabSet, useUrlParam } from "./kit";
 
 const WEBHOOK_URL = "https://ws.olentratechnologies.com/integrations/zoom/webhook";
 const SCOPES = [
@@ -46,12 +47,19 @@ export default function AttendancePage() {
   const isAdmin = account?.role === "company" && account?.staffRole === "admin";
   const query = useInternQuery("attendance.setup", {}, { enabled: isAdmin });
   const [editing, setEditing] = useState(null);
-  const [openId, setOpenId] = useState(null);
-  if (!isAdmin) return <div className={common.page}><PageHeader title="Attendance" description="Only admins can set up attendance." /></div>;
+  // The open meeting, its section and the chosen day live in the address bar (?meeting=, ?section=, ?day=).
+  const [openId, setOpenIdParam] = useUrlParam("meeting");
+  const [section, setSection] = useUrlParam("section", "attendance");
+  const [day, setDay] = useUrlParam("day");
+  const setOpenId = (id) => { setOpenIdParam(id); setDay(""); };
+  if (!isAdmin) return <div className={common.page}><PageHeader title="Attendance" description="Daily Zoom meeting attendance for interns." /><Panel><LockedState what="attendance (admins only)" /></Panel></div>;
   const data = query.data;
   const series = data?.series || [];
-  const open = series.find((item) => item.id === openId) || series[0] || null;
+  const found = series.find((item) => item.id === openId);
+  const open = found || series[0] || null;
+  const missing = Boolean(openId && data && !found);
   return (
+    <KitProvider>
     <div className={common.page}>
       <PageHeader title="Attendance" description="Daily Zoom meeting attendance for interns: who joined, when, for how long, and who was late or absent. Interns join through their own link from the portal; only their Zoom connection is recorded.">
         <Button onClick={() => setEditing("new")} disabled={!data}><Plus size={16} /> Add meeting</Button>
@@ -66,14 +74,16 @@ export default function AttendancePage() {
           <Button onClick={() => setEditing("new")}><Plus size={16} /> Add meeting</Button>
         </Panel>
       )}
+      {missing && open && <p className={styles.notice} role="status"><CircleAlert size={16} /> The meeting in this link isn&apos;t set up any more. Showing “{open.title}”.</p>}
       {series.length > 1 && (
-        <div className={styles.seriesTabs} role="tablist" aria-label="Meetings">
-          {series.map((item) => <button key={item.id} type="button" role="tab" aria-selected={open?.id === item.id} onClick={() => setOpenId(item.id)}>{item.title}</button>)}
+        <div className={styles.seriesPicker}>
+          <Segmented label="Meetings" value={open?.id || ""} onChange={setOpenId} items={series.map((item) => ({ value: item.id, label: item.title }))} />
         </div>
       )}
-      {open && <SeriesPanel key={open.id} series={open} connection={data.connection} batches={data.batches || []} onEdit={() => setEditing(open)} onChanged={() => query.refresh()} />}
-      {editing && <SeriesDialog series={editing === "new" ? null : editing} batches={data?.batches || []} onClose={() => setEditing(null)} onSaved={async (saved) => { setEditing(null); setOpenId(saved.id); await query.refresh(); }} />}
+      {open && <SeriesPanel key={open.id} series={open} connection={data.connection} batches={data.batches || []} section={section} onSection={setSection} day={missing ? "" : day} onDay={setDay} onEdit={() => setEditing(open)} onChanged={() => query.refresh()} />}
+      {editing && <SeriesDialog series={editing === "new" ? null : editing} batches={data?.batches || []} onClose={() => setEditing(null)} onSaved={async (saved) => { setEditing(null); if (saved.id !== open?.id) setOpenId(saved.id); await query.refresh(); }} />}
     </div>
+    </KitProvider>
   );
 }
 
@@ -114,10 +124,12 @@ function Connection({ data }) {
   );
 }
 
-function SeriesPanel({ series, connection, batches, onEdit, onChanged }) {
+const SECTIONS = ["attendance", "reports", "registrations", "identity"];
+
+function SeriesPanel({ series, connection, batches, section, onSection, day, onDay, onEdit, onChanged }) {
   const { commands, notify } = useDashboard();
   const [busy, setBusy] = useState("");
-  const [tab, setTab] = useState("attendance");
+  const tab = SECTIONS.includes(section) ? section : "attendance";
   const check = series.zoomCheck;
   async function run(name, action, success) {
     setBusy(name);
@@ -167,13 +179,12 @@ function SeriesPanel({ series, connection, batches, onEdit, onChanged }) {
       )}
       {series.lastRegistrationSync && <p className={styles.muted}>Last registration run {when(series.lastRegistrationSync.at)} by {series.lastRegistrationSync.by}: {series.lastRegistrationSync.registered} new{series.lastRegistrationSync.updated ? `, ${series.lastRegistrationSync.updated} re-registered` : ""}, {series.lastRegistrationSync.failed} failed{series.lastRegistrationSync.needsUpdate ? `, ${series.lastRegistrationSync.needsUpdate} need re-registering` : ""}. New interns are registered automatically every hour, each for their own internship dates.</p>}
       <AutoDecisions series={series} onChanged={onChanged} />
-      <div className={styles.seriesTabs} role="tablist" aria-label="Meeting sections">
-        <button type="button" role="tab" aria-selected={tab === "attendance"} onClick={() => setTab("attendance")}><CalendarDays size={14} /> Attendance</button>
-        <button type="button" role="tab" aria-selected={tab === "reports"} onClick={() => setTab("reports")}><BarChart3 size={14} /> Reports</button>
-        <button type="button" role="tab" aria-selected={tab === "registrations"} onClick={() => setTab("registrations")}><UserPlus size={14} /> Registrations</button>
-        <button type="button" role="tab" aria-selected={tab === "identity"} onClick={() => setTab("identity")}><Fingerprint size={14} /> Identity check</button>
-      </div>
-      {tab === "attendance" ? <AttendanceSessions series={series} /> : tab === "reports" ? <AttendanceReports series={series} batches={batches} /> : tab === "registrations" ? <Registrations series={series} /> : <IdentityCheck series={series} />}
+      <TabSet label="Meeting sections" value={tab} onChange={onSection} className={styles.sections} items={[
+        { value: "attendance", label: <><CalendarDays size={14} /> Attendance</>, content: tab === "attendance" && <AttendanceSessions series={series} picked={day} onPick={onDay} /> },
+        { value: "reports", label: <><BarChart3 size={14} /> Reports</>, content: tab === "reports" && <AttendanceReports series={series} batches={batches} /> },
+        { value: "registrations", label: <><UserPlus size={14} /> Registrations</>, content: tab === "registrations" && <Registrations series={series} /> },
+        { value: "identity", label: <><Fingerprint size={14} /> Identity check</>, content: tab === "identity" && <IdentityCheck series={series} /> },
+      ]} />
     </>
   );
 }
@@ -248,11 +259,7 @@ function Registrations({ series }) {
       <div className={common.toolbar}>
         <p className={styles.muted}>{data ? `${data.total} interns expected · ${Object.entries(data.counts).map(([status, count]) => `${count} ${status.toLowerCase()}`).join(" · ")}` : ""}</p>
         <div className={common.filters}>
-          <select aria-label="Schedule" className={offerStyles.select} value={schedule} onChange={(event) => setSchedule(event.target.value)}>
-            <option value="all">Full-time &amp; Part-time</option>
-            <option value="full_time">Full-time</option>
-            <option value="part_time">Part-time</option>
-          </select>
+          <Segmented label="Schedule" value={schedule} onChange={setSchedule} items={SCHEDULE_ITEMS} />
           {stale.length > 0 && <Button variant="secondary" onClick={() => setRedoing(stale)}><RefreshCw size={14} /> Re-register {stale.length} with their dates</Button>}
           <Button variant="ghost" onClick={() => void query.refresh()}><RefreshCw size={14} /> Refresh</Button>
         </div>
