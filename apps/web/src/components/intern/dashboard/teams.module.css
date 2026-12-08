@@ -98,6 +98,9 @@
 .warn { color: var(--ad-warning, #855000) !important; }
 .rowActions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .projectIcon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: var(--ad-blue-soft, #e3edff); color: var(--ad-link, #2465d4); flex: none; }
+.memberRows > .updateRow { align-items: flex-start; }
+.announcementBody { margin: 6px 0 0; color: var(--ad-text, #071443); font-size: 13px; line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
+.updateCheck { display: flex; align-items: center; gap: 8px; color: var(--ad-muted, #344f87); font-size: 13px; }
 
 @media (max-width: 900px) {
   .overview { grid-template-columns: minmax(0, 1fr); }

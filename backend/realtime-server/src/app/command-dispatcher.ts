@@ -659,7 +659,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       const ownApplicationPromise = actor?.role === "intern" && actor.applicationId ? applications.findOne({ _id: actor.applicationId }) : Promise.resolve(null);
       const resourcesPromise = resources.snapshot(actor);
       const hasPasswordPromise = actor ? credentials.countDocuments({ userId: actor.id }, { limit: 1 }).then(count => count > 0) : Promise.resolve(false);
-      const [info, lifecycleData, communicationData, applicationItems, ownApplication, basicInternApplications] = await Promise.all([
+      const [info, lifecycleData, communicationData, applicationItems, ownApplication, basicInternApplications, myTeam] = await Promise.all([
         actor?.role === "company" ? publicData() : anonymousData(),
         lifecycle.snapshot(actor, dataScope(params, actor)),
         ownApplicationPromise.then(app => communications.snapshot(actor, app, dataScope(params, actor))),
@@ -670,6 +670,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         actor?.role === "company" && !isAdmin(actor) && !can(actor, "applications.read") && can(actor, "interns.read")
           ? mentorScope(actor, collection("interns")).then(scope => applications.find({ status: "Joined", ...(scope ? { _id: { $in: scope } } : {}) }, { projection: { _id: 1, name: 1, email: 1, program: 1, programId: 1, initials: 1, avatarColor: 1, status: 1 } }).limit(500).toArray())
           : Promise.resolve([]),
+        actor?.role === "intern" && actor.applicationId ? teams.myTeam(actor.applicationId) : Promise.resolve(null),
       ]);
       const data: Record<string, any> = { ...info, user: actor, applications: [], accounts: actor ? [actor] : [], interns: [], projects: [], tasks: [], submissions: [], offers: [], onboarding: [], certificates: [], interviews: [], messages: [], notifications: [], resources: [], activity: [], metrics: [] };
       Object.assign(data, lifecycleData, communicationData);
@@ -695,7 +696,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         if (!can(actor, "overview.read")) data.analytics = null;
       }
       if (ownApplication) data.applications = [publicApplication(ownApplication, false)];
-      if (actor?.role === "intern" && actor.applicationId) data.myTeam = await teams.myTeam(actor.applicationId);
+      if (actor?.role === "intern" && actor.applicationId) data.myTeam = myTeam;
       // A person with applications to several roles can switch between them in the portal.
       const myApplications = actor?.role === "intern" && (actor.applicationIds?.length || 0) > 1
         ? (await applications.find({ _id: { $in: actor.applicationIds } }, { projection: { program: 1, programId: 1, status: 1, appliedOn: 1 } }).toArray()).map(row => ({ id: row._id, program: row.program, programId: row.programId, status: row.status, appliedOn: row.appliedOn, active: row._id === actor.applicationId }))

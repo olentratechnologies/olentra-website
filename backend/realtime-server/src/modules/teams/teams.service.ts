@@ -8,11 +8,17 @@ import { can } from "../access/policy";
 import { mentorScope } from "../access/mentor-scope";
 import { auditDecision } from "../audit/decision-audit";
 import { linksWithout } from "../lifecycle/link-audience";
+import { validCivilDate } from "../programs/schedule.mjs";
 import { TEAM_READ_METHODS, TEAM_WRITE_METHODS } from "./team-methods";
 import { LEFTOVERS, MIXES, TEAM_SIZE_MAX, TEAM_SIZE_MIN, planTeams, type Leftover, type Mix } from "./team-planner";
 
 type Row = InternshipRow;
 type Transact = <T>(key: string, actor: Principal | null, input: unknown, fn: (session: ClientSession) => Promise<T>) => Promise<T>;
+type Announcement = { id: string; title: string; body: string; pinned: boolean; createdOn: string };
+const MILESTONE_STATUSES = ["Planned", "In progress", "Completed"] as const;
+type Milestone = { id: string; title: string; projectId: string | null; ownerId: string | null; dueOn: string; status: typeof MILESTONE_STATUSES[number] };
+type Counts = { total: number; approved: number; underReview: number };
+type TaskGroup = Counts & { id: string; title: string; projectId: string; dueOn: string | null; myTaskId: string | null; myStatus: string | null };
 
 const READ = TEAM_READ_METHODS, WRITE = TEAM_WRITE_METHODS;
 export const TEAM_METHODS = new Set([...READ, ...WRITE]);
@@ -29,6 +35,40 @@ const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
 const validId = (value: unknown) => typeof value === "string" && /^[\w-]{1,80}$/.test(value);
 const escaped = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").slice(0, 120);
 const nameKey = (value: string) => value.toLowerCase().replace(/\s+/g, " ");
+
+function contentText(value: unknown, label: string, max: number) {
+  const result = text(value);
+  if (!result || result.length > max) throw new DomainError("INVALID_REQUEST", `Enter ${label} of up to ${max} characters.`);
+  return result;
+}
+
+function contentId(value: unknown) {
+  if (value === undefined || value === null || value === "") return null;
+  if (!validId(value)) throw new DomainError("INVALID_REQUEST", "Choose a valid record.");
+  return value as string;
+}
+
+function announcementRows(team: Row): Announcement[] { return team.announcements || []; }
+function milestoneRows(team: Row): Milestone[] { return team.milestones || []; }
+
+function visibleAnnouncements(team: Row) {
+  return announcementRows(team)
+    .map(({ id, title, body, pinned, createdOn }) => ({ id, title, body, pinned, createdOn }))
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdOn.localeCompare(a.createdOn) || a.id.localeCompare(b.id));
+}
+
+function visibleMilestones(team: Row, people: ReadonlyMap<string, { name: string }>, projectIds?: ReadonlySet<string>) {
+  return milestoneRows(team)
+    .filter(item => !projectIds || !item.projectId || projectIds.has(item.projectId))
+    .map(({ id, title, projectId, ownerId, dueOn, status }) => ({ id, title, projectId, ownerId, ownerName: ownerId ? people.get(ownerId)?.name ?? null : null, dueOn, status }))
+    .sort((a, b) => a.dueOn.localeCompare(b.dueOn) || a.id.localeCompare(b.id));
+}
+
+function countTasks(counts: Counts, status: string, count: number) {
+  counts.total += count;
+  if (status === "Approved") counts.approved += count;
+  if (status === "Under review") counts.underReview += count;
+}
 
 function teamName(value: unknown) {
   const name = text(value).replace(/\s+/g, " ");
@@ -205,6 +245,39 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
     return result;
   }
 
+  /** Count each task only while both its project and its assignee belong to the team view. */
+  async function internWork(team: Row, projectRows: Row[], applicationId: string) {
+    const progress: Counts = { total: 0, approved: 0, underReview: 0 };
+    const groups = new Map<string, TaskGroup>();
+    if (!projectRows.length) return { progress, taskGroups: [] };
+    const currentMembers = new Set<string>(team.members);
+    const filter = { $or: projectRows.map(project => ({ projectId: project._id, applicationId: { $in: (project.team || []).filter((member: string) => currentMembers.has(member)) } })) };
+    const [totals, rows] = await Promise.all([
+      tasks.aggregate<{ _id: string; count: number }>([{ $match: filter }, { $group: { _id: "$status", count: { $sum: 1 } } }]).toArray(),
+      tasks.find({ ...filter, teamId: team._id, teamTaskId: { $exists: true } }, {
+        projection: { title: 1, projectId: 1, applicationId: 1, status: 1, dueOn: 1, teamTaskId: 1, teamTitle: 1, teamDueOn: 1 },
+      }).sort({ _id: 1 }).toArray(),
+    ]);
+    for (const row of totals) countTasks(progress, row._id, row.count);
+    for (const row of rows) {
+      if (!row.teamTaskId) continue;
+      const group = groups.get(row.teamTaskId) || {
+        id: row.teamTaskId, title: row.teamTitle || "Team assignment", projectId: row.projectId, dueOn: row.teamDueOn || null,
+        total: 0, approved: 0, underReview: 0, myTaskId: null, myStatus: null,
+      };
+      countTasks(group, row.status, 1);
+      if (row.applicationId === applicationId) {
+        group.myTaskId = row._id;
+        group.myStatus = row.status;
+        group.title = row.title;
+        group.dueOn = row.dueOn || null;
+      }
+      groups.set(group.id, group);
+    }
+    const taskGroups = [...groups.values()].sort((a, b) => (a.dueOn || "9999").localeCompare(b.dueOn || "9999") || a.id.localeCompare(b.id));
+    return { progress, taskGroups };
+  }
+
   /** Active interns who aren't in any active team. */
   async function unassigned(filters: { batch?: string; program?: string; search?: string; scope?: DataScope }) {
     const rows = await interns.find({ status: "Active", ...(filters.batch ? { batch: filters.batch } : {}) }, { projection: { applicationId: 1, batch: 1 } }).limit(5000).toArray();
@@ -281,6 +354,8 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
         ...summary,
         members: members.map(memberId => ({ ...(details.get(memberId) || { id: memberId, name: "Intern" }), internStatus: internBy.get(memberId)?.status || null, mentorName: internBy.get(memberId)?.mentorName || null, openTasks: openBy.get(memberId) || 0 })),
         projects: projectRows.map(row => ({ id: row._id, name: row.name, status: row.status, dueOn: row.dueOn, missing: members.filter(member => !(row.team || []).includes(member)) })),
+        announcements: visibleAnnouncements(team),
+        milestones: visibleMilestones(team, details),
       };
     }
     if (method === "team.tasks") {
@@ -393,7 +468,56 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
       }
       const team = method === "team.restore" ? await teams.findOne({ _id: text(p.id) }, opts) : await activeTeam(p.id, session);
       if (!team) throw new DomainError("NOT_FOUND", "This team no longer exists.");
+      const teamId = team._id;
       const members: string[] = team.members || [], projectIds: string[] = team.projectIds || [];
+      async function publishContent(field: "announcements" | "milestones", rows: Announcement[] | Milestone[], detail: Record<string, string>) {
+        await teams.updateOne({ _id: teamId }, { $set: { [field]: rows, updatedOn: now }, $inc: { revision: 1 } }, opts);
+        await auditDecision(audit, session, actor, method, teamId, detail);
+        await record(method, members, session);
+      }
+      if (method === "team.announcement.save") {
+        const input = p.announcement || {}, announcementId = contentId(input.id);
+        const rows = announcementRows(team);
+        const existing = rows.find(item => item.id === announcementId);
+        if (announcementId && !existing) throw new DomainError("NOT_FOUND", "This announcement no longer exists.");
+        const announcement: Announcement = {
+          id: existing?.id || id("ANN"), title: contentText(input.title, "an announcement title", 120),
+          body: contentText(input.body, "an announcement", 2000), pinned: input.pinned === true, createdOn: existing?.createdOn || now,
+        };
+        await publishContent("announcements", [...rows.filter(item => item.id !== announcement.id), announcement], { announcementId: announcement.id });
+        return { id: team._id, announcement };
+      }
+      if (method === "team.announcement.delete") {
+        const announcementId = contentId(p.announcementId);
+        const rows = announcementRows(team);
+        if (!announcementId || !rows.some(item => item.id === announcementId)) throw new DomainError("NOT_FOUND", "This announcement no longer exists.");
+        await publishContent("announcements", rows.filter(item => item.id !== announcementId), { announcementId });
+        return { id: team._id, announcementId };
+      }
+      if (method === "team.milestone.save") {
+        const input = p.milestone || {}, milestoneId = contentId(input.id);
+        const rows = milestoneRows(team);
+        const existing = rows.find(item => item.id === milestoneId);
+        if (milestoneId && !existing) throw new DomainError("NOT_FOUND", "This milestone no longer exists.");
+        const projectId = contentId(input.projectId), ownerId = contentId(input.ownerId);
+        if (projectId && (!projectIds.includes(projectId) || !await projects.findOne({ _id: projectId }, { session, projection: { _id: 1 } }))) {
+          throw new DomainError("INVALID_REQUEST", "Choose a project assigned to this team.");
+        }
+        if (ownerId && !members.includes(ownerId)) throw new DomainError("INVALID_REQUEST", "Choose a member of this team as the owner.");
+        const dueOn = text(input.dueOn), status = input.status as Milestone["status"];
+        if (!validCivilDate(dueOn)) throw new DomainError("INVALID_REQUEST", "Choose a valid due date for the milestone.");
+        if (!MILESTONE_STATUSES.includes(status)) throw new DomainError("INVALID_REQUEST", "Choose a valid milestone status.");
+        const milestone: Milestone = { id: existing?.id || id("MS"), title: contentText(input.title, "a milestone title", 120), projectId, ownerId, dueOn, status };
+        await publishContent("milestones", [...rows.filter(item => item.id !== milestone.id), milestone], { milestoneId: milestone.id });
+        return { id: team._id, milestone };
+      }
+      if (method === "team.milestone.delete") {
+        const milestoneId = contentId(p.milestoneId);
+        const rows = milestoneRows(team);
+        if (!milestoneId || !rows.some(item => item.id === milestoneId)) throw new DomainError("NOT_FOUND", "This milestone no longer exists.");
+        await publishContent("milestones", rows.filter(item => item.id !== milestoneId), { milestoneId });
+        return { id: team._id, milestoneId };
+      }
       if (method === "team.update") {
         const patch = p.patch || {}, set: Record<string, unknown> = { updatedOn: now };
         if (patch.name !== undefined) { const name = teamName(patch.name); await uniqueName(name, team.batch || "", team._id, session); set.name = name; set.nameKey = nameKey(name); }
@@ -429,7 +553,11 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
         if (target && (target.members || []).length >= TEAM_SIZE_MAX) throw new DomainError("CONFLICT", `${target.name} already has ${TEAM_SIZE_MAX} members.`);
         await removeFromProjects(team._id, projectIds, [member], session);
         await release([member], team._id, session);
-        await teams.updateOne({ _id: team._id }, { $pull: { members: member }, $set: { updatedOn: now, ...(team.leadId === member ? { leadId: null } : {}) }, $inc: { revision: 1 } } as any, opts);
+        const milestones = milestoneRows(team);
+        const set: Record<string, unknown> = { updatedOn: now };
+        if (team.leadId === member) set.leadId = null;
+        if (milestones.some(item => item.ownerId === member)) set.milestones = milestones.map(item => item.ownerId === member ? { ...item, ownerId: null } : item);
+        await teams.updateOne({ _id: team._id }, { $pull: { members: member }, $set: set, $inc: { revision: 1 } } as any, opts);
         if (target) {
           await claim([member], target._id, session);
           await teams.updateOne({ _id: target._id }, { $addToSet: { members: member }, $set: { updatedOn: now }, $inc: { revision: 1 } } as any, opts);
@@ -512,20 +640,23 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
     return writing ? write(method, p, actor!, key || id("TEAMCMD")) : read(method, p, actor!);
   }
 
-  /** The intern's own active team: names and GitHub usernames only, never contact details. */
+  /** The intern's own active team, using the same project membership rule as My Projects. */
   async function myTeam(applicationId: string) {
     const membership = await memberships.findOne({ _id: applicationId });
     if (!membership) return null;
-    const team = await teams.findOne({ _id: membership.teamId, status: "Active" });
+    const team = await teams.findOne({ _id: membership.teamId, status: "Active", members: applicationId });
     if (!team) return null;
-    const [names, projectRows] = await Promise.all([
-      people(team.members || [], undefined, false),
-      (team.projectIds || []).length ? projects.find({ _id: { $in: team.projectIds }, team: applicationId }, { projection: { name: 1 } }).toArray() : Promise.resolve([]),
-    ]);
+    const projectRowsPromise = (team.projectIds || []).length
+      ? projects.find({ _id: { $in: team.projectIds }, team: applicationId }, { projection: { name: 1, team: 1, status: 1, dueOn: 1 } }).toArray()
+      : Promise.resolve([]);
+    const [names, projectRows, work] = await Promise.all([people(team.members, undefined, false), projectRowsPromise, projectRowsPromise.then(rows => internWork(team, rows, applicationId))]);
     return {
       id: team._id, name: team.name, batch: team.batch || "", leadId: team.leadId || null, mentorName: team.mentorName || null,
-      members: (team.members || []).map((member: string) => ({ ...(names.get(member) || { id: member, name: "Intern" }), isYou: member === applicationId, isLead: member === team.leadId })),
-      projects: projectRows.map(row => ({ id: row._id, name: row.name })),
+      members: team.members.map((member: string) => ({ ...(names.get(member) || { id: member, name: "Intern" }), isYou: member === applicationId, isLead: member === team.leadId })),
+      projects: projectRows.map(row => ({ id: row._id, name: row.name, status: row.status ?? null, dueOn: row.dueOn ?? null })),
+      ...work,
+      announcements: visibleAnnouncements(team),
+      milestones: visibleMilestones(team, names, new Set(projectRows.map(row => row._id))),
     };
   }
 

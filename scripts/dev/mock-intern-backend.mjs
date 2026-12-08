@@ -1400,6 +1400,7 @@ async function reply(socket, method, params) {
       }
       const data = await staffRequests[method](params, adminOf(socket));
       // Writes tell open pages to reload, as the real service does.
+      if (/^team\.(announcement|milestone)\.(save|delete)$/.test(method)) changedTracks();
       if (/\.(bulkUpdate|update|assign|bookmark|aiReviewRerun|aiReviewBackfill|erase|save|delete)$/.test(method) && method.startsWith("application") || ["applicant.erase", "view.save", "view.delete", "project.create", "project.update", "project.delete", "project.assign", "project.plan.save", "team.create", "team.createMany", "team.update", "team.addMembers", "team.removeMember", "team.moveMember", "team.archive", "team.restore", "team.setMentor", "team.assignProject", "team.unassignProject", "team.settings.save", "task.createMany", "certificate.generate", "offer.extendMany", "offer.notifyExpired", "onboarding.approveMany", "onboarding.remindAll"].includes(method)) changedTracks();
       return { ok: true, data };
     }

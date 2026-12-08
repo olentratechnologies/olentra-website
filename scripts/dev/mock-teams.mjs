@@ -17,7 +17,7 @@ export function createTeamsMock({ sample, projects }) {
   let seq = 0;
   const teams = [];
   const make = (name, members, extra = {}) => {
-    const team = { id: `TEAM-MOCK-${++seq}`, name, batch: batchOf(members[0]) || "Batch 2", program: people.get(members[0])?.program || "", status: "Active", members, leadId: members[0] || null, mentorName: "", projectIds: [], createdOn: new Date().toISOString(), ...extra };
+    const team = { id: `TEAM-MOCK-${++seq}`, name, batch: batchOf(members[0]) || "Batch 2", program: people.get(members[0])?.program || "", status: "Active", members, leadId: members[0] || null, mentorName: "", projectIds: [], announcements: [], milestones: [], createdOn: new Date().toISOString(), ...extra };
     teams.push(team);
     return team;
   };
@@ -39,6 +39,19 @@ export function createTeamsMock({ sample, projects }) {
   };
   const fail = (code, message) => Object.assign(new Error(message), { code });
   const find = (id) => teams.find((team) => team.id === id) || (() => { throw fail("NOT_FOUND", "Team not found."); })();
+  function editContent(id, field, value, entryId) {
+    const team = find(id);
+    if (team.status !== "Active") throw fail("CONFLICT", "Restore this team before changing it.");
+    const entries = team[field];
+    const existing = entries.find((entry) => entry.id === entryId);
+    if (entryId && !existing) throw fail("NOT_FOUND", "This item no longer exists.");
+    if (!value) team[field] = entries.filter((entry) => entry.id !== entryId);
+    else {
+      const saved = { ...value, id: entryId || crypto.randomUUID(), createdOn: existing?.createdOn || new Date().toISOString() };
+      team[field] = [saved, ...entries.filter((entry) => entry.id !== saved.id)];
+    }
+    return { id };
+  }
   const text = (value) => String(value ?? "").trim().toLowerCase();
   const paged = (list, params, size) => {
     const pageSize = Math.max(1, Math.min(100, Math.trunc(Number(params.pageSize) || size)));
@@ -75,7 +88,17 @@ export function createTeamsMock({ sample, projects }) {
       "team.settings": () => ({ ...settings }),
       "team.settings.save": (params = {}) => { settings = { size: Number(params.size) || settings.size, leftover: params.leftover || settings.leftover }; return { ...settings }; },
       "team.unassigned": (params = {}) => paged(unassigned(params), params, 10),
-      "team.get": (params = {}) => view(find(params.id)),
+      "team.get": (params = {}) => {
+        const team = find(params.id);
+        return { ...view(team),
+          announcements: [...team.announcements].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.createdOn.localeCompare(a.createdOn)),
+          milestones: team.milestones.map((item) => ({ ...item, ownerName: team.members.includes(item.ownerId) ? member(item.ownerId).name : null })),
+        };
+      },
+      "team.announcement.save": ({ id, announcement }) => editContent(id, "announcements", announcement, announcement.id),
+      "team.announcement.delete": ({ id, announcementId }) => editContent(id, "announcements", null, announcementId),
+      "team.milestone.save": ({ id, milestone }) => editContent(id, "milestones", milestone, milestone.id),
+      "team.milestone.delete": ({ id, milestoneId }) => editContent(id, "milestones", null, milestoneId),
       "team.tasks": () => ({ items: [] }),
       "team.export": (params = {}) => ({
         rows: teams.filter((team) => !params.status || params.status === "all" || team.status === params.status).flatMap((team) => team.members.map((id) => { const row = member(id); return { team: team.name, batch: team.batch, program: team.program, status: team.status, member: row.name, email: row.email, college: row.college, github: "", lead: team.leadId === id ? "Yes" : "", mentor: team.mentorName, projects: team.projectIds.map((pid) => projectOf(pid)?.name).filter(Boolean).join("; ") }; })),

@@ -173,6 +173,27 @@ test("a task for the whole team creates one task per member, grouped, each revie
   expect(() => authorizeStaff("task.createMany", {}, viewer as any)).toThrow();
 });
 
+test("team task changes refresh teammates while private copy edits stay with the assignee", async () => {
+  const { run, db, teams, lifecycle } = withLifecycle();
+  const { ids: [teamId] }: any = await run("team.create", { name: "Orion", members: ["A001", "A002"] });
+  await run("team.assignProject", { id: teamId, projectId: "P1" });
+  const created: any = await lifecycle.execute("task.createMany", { projectId: "P1", teamId, applicationIds: ["A001"], title: "Team test report", description: "Write the report", dueOn: "2030-01-15" }, admin, "subset-task");
+  const task = created[0];
+  await db.collection("tasks").updateOne({ _id: task.id }, { $set: { title: "Private rewrite", dueOn: "2030-01-20" } });
+  await db.collection("tasks").insertOne({ _id: "TASK-LEGACY", projectId: "P1", applicationId: "A001", teamId, teamTaskId: "GROUP-LEGACY", title: "Private legacy title", dueOn: "2030-01-21", status: "Todo" });
+
+  const mine = await teams.myTeam("A001");
+  const teammate = await teams.myTeam("A002");
+  expect(mine?.taskGroups[0]).toMatchObject({ title: "Private rewrite", dueOn: "2030-01-20", myTaskId: task.id });
+  expect(teammate?.taskGroups).toMatchObject([
+    { title: "Team test report", dueOn: "2030-01-15", myTaskId: null, myStatus: null },
+    { title: "Team assignment", dueOn: null, myTaskId: null, myStatus: null },
+  ]);
+  expect([...db.rows("events").values()].find(row => row.type === "task.createMany")?.applicationIds).toEqual(["A001", "A002"]);
+  const recipients = [...db.rows("notifications").values()].filter(row => row.title === "A new task is ready").map(row => row.applicationId);
+  expect(recipients).toEqual(["A001"]);
+});
+
 test("a team mentor becomes every member's mentor, including people who join later; only admins set it", async () => {
   const { run, db } = setup(6);
   await db.collection("accounts").insertOne({ _id: "M1", role: "company", staffRole: "mentor", name: "Meera Mentor" });
@@ -215,4 +236,80 @@ test("the export lists one row per member, including empty teams", async () => {
   expect(rows.find((row: any) => row.member === "Intern 001")).toMatchObject({ team: "Orion", lead: "Yes", projects: "Orchestrator", email: "A001@example.test", github: "first-dev" });
   expect(rows.find((row: any) => row.team === "Empty")).toMatchObject({ member: "" });
   expect((await run("team.list", { projectId: "P1" }) as any).items.map((team: any) => team.name)).toEqual(["Orion"]);
+});
+
+test("the intern team view shows accessible projects, aggregate progress and only the viewer's task details", async () => {
+  const { run, db, teams } = setup(6);
+  const { ids: [teamId] }: any = await run("team.create", { name: "Orion", batch: "Batch 1", members: ["A001", "A002", "A003"] });
+  await db.collection("projects").updateOne({ _id: "P1" }, { $set: { status: "In progress", dueOn: "2030-01-31" } });
+  await db.collection("projects").insertOne({ _id: "P2", name: "Restricted project", team: [] });
+  await run("team.assignProject", { id: teamId, projectId: "P1" });
+  await run("team.assignProject", { id: teamId, projectId: "P2" });
+  await db.collection("projects").updateOne({ _id: "P1" }, { $pull: { team: "A003" } });
+  await db.collection("projects").updateOne({ _id: "P2" }, { $pull: { team: "A001" } });
+
+  const shared = { projectId: "P1", teamId, teamTaskId: "GROUP-1", title: "Test the onboarding flow", dueOn: "2030-01-15" };
+  await db.collection("tasks").insertMany([
+    { ...shared, _id: "TASK-MINE", applicationId: "A001", status: "Under review" },
+    { ...shared, _id: "TASK-TEAMMATE", applicationId: "A002", status: "Approved", description: "Private task instructions" },
+    { ...shared, _id: "TASK-REMOVED", applicationId: "A003", status: "Approved" },
+    { _id: "TASK-INDIVIDUAL", projectId: "P1", applicationId: "A001", status: "Todo" },
+    { ...shared, _id: "TASK-RESTRICTED", projectId: "P2", teamTaskId: "GROUP-2", applicationId: "A002", status: "Approved" },
+  ]);
+
+  const mine = await teams.myTeam("A001");
+  expect(mine?.projects).toEqual([{ id: "P1", name: "Orchestrator", status: "In progress", dueOn: "2030-01-31" }]);
+  expect(mine?.progress).toEqual({ total: 3, approved: 1, underReview: 1 });
+  expect(mine?.taskGroups).toEqual([{
+    id: "GROUP-1", projectId: "P1", title: "Test the onboarding flow", dueOn: "2030-01-15",
+    total: 2, approved: 1, underReview: 1, myTaskId: "TASK-MINE", myStatus: "Under review",
+  }]);
+  const json = JSON.stringify(mine);
+  for (const value of ["TASK-TEAMMATE", "Private task instructions", "TASK-REMOVED", "Restricted project"]) expect(json).not.toContain(value);
+});
+
+test("staff publish announcements and milestones to their team, with normal edit and archive rules", async () => {
+  const { run, db, teams } = setup(6);
+  const { ids: [teamId] }: any = await run("team.create", { name: "Orion", batch: "Batch 1", members: ["A001", "A002"] });
+  await run("team.assignProject", { id: teamId, projectId: "P1" });
+  const announcement = { title: "Friday demo", body: "Bring the onboarding dashboard.", pinned: true };
+  const milestone = { title: "Prototype", projectId: "P1", ownerId: "A002", dueOn: "2030-01-15", status: "Planned" };
+  await expect(run("team.announcement.save", { id: teamId, announcement }, viewer)).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(run("team.milestone.save", { id: teamId, milestone }, intern)).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(run("team.milestone.save", { id: teamId, milestone: { ...milestone, dueOn: "2030-02-30" } })).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  await expect(run("team.milestone.save", { id: teamId, milestone: { ...milestone, ownerId: "A003" } })).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  expect(() => authorizeStaff("team.announcement.save", {}, manager as any)).not.toThrow();
+  await run("team.announcement.save", { id: teamId, announcement }, manager);
+  await run("team.milestone.save", { id: teamId, milestone }, manager);
+
+  const mine = await teams.myTeam("A001");
+  expect(mine?.announcements).toHaveLength(1);
+  expect(mine?.milestones).toHaveLength(1);
+  const savedAnnouncement = mine!.announcements[0]!;
+  const savedMilestone = mine!.milestones[0]!;
+  expect(savedAnnouncement).toMatchObject(announcement);
+  expect(savedMilestone).toMatchObject({ ...milestone, ownerName: "Intern 002" });
+  expect(await teams.myTeam("A003")).toBeNull();
+
+  await db.collection("projects").updateOne({ _id: "P1" }, { $pull: { team: "A001" } });
+  expect(await teams.myTeam("A001")).toMatchObject({ milestones: [] });
+  expect(await teams.myTeam("A002")).toMatchObject({ milestones: [savedMilestone] });
+  await run("team.removeMember", { id: teamId, applicationId: "A002" });
+  expect(await teams.myTeam("A002")).toBeNull();
+  await db.collection("projects").updateOne({ _id: "P1" }, { $addToSet: { team: "A001" } } as any);
+  expect(await teams.myTeam("A001")).toMatchObject({ milestones: [{ id: savedMilestone.id, ownerId: null, ownerName: null }] });
+
+  await run("team.announcement.save", { id: teamId, announcement: { ...savedAnnouncement, body: "The demo starts at 3 p.m.", pinned: false } });
+  await run("team.milestone.save", { id: teamId, milestone: { ...savedMilestone, ownerId: null, status: "Completed" } });
+  const details: any = await run("team.get", { id: teamId });
+  expect(details.announcements).toMatchObject([{ id: savedAnnouncement.id, body: "The demo starts at 3 p.m.", pinned: false }]);
+  expect(details.milestones).toMatchObject([{ id: savedMilestone.id, status: "Completed" }]);
+
+  await run("team.archive", { id: teamId });
+  expect(await teams.myTeam("A001")).toBeNull();
+  await expect(run("team.announcement.delete", { id: teamId, announcementId: savedAnnouncement.id })).rejects.toMatchObject({ code: "CONFLICT" });
+  await run("team.restore", { id: teamId });
+  await run("team.announcement.delete", { id: teamId, announcementId: savedAnnouncement.id });
+  await run("team.milestone.delete", { id: teamId, milestoneId: savedMilestone.id });
+  expect(await teams.myTeam("A001")).toMatchObject({ announcements: [], milestones: [] });
 });

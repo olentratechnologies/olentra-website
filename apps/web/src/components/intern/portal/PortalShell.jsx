@@ -27,6 +27,7 @@ import {
   Send,
   UserRound,
   Users,
+  UsersRound,
   X,
 } from "lucide-react";
 import { useInternship } from "@/components/intern/InternshipProvider";
@@ -87,6 +88,7 @@ const navigation = [
     label: "My Projects",
     icon: BriefcaseBusiness,
   },
+  { href: "/intern/portal/team", label: "My Team", icon: UsersRound },
   { href: "/intern/portal/attendance", label: "Attendance", icon: CalendarCheck, attendance: true },
   { href: "/intern/portal/submissions", label: "Submissions", icon: FileClock },
   { href: "/intern/portal/certificates", label: "Certificates & Documents", icon: Award },

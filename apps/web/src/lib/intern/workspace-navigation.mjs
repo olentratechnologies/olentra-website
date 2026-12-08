@@ -5,6 +5,7 @@ const dashboardTitles = Object.freeze({
 });
 const portalTitles = Object.freeze({
   application: "My Application", onboarding: "Onboarding", projects: "My Projects",
+  team: "My Team",
   submissions: "Submissions", certificates: "Certificates", profile: "My Profile",
 });
 

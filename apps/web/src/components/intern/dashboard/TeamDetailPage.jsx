@@ -10,11 +10,12 @@ import { canManageTeams, hasStaffPermission } from "./staffAccess";
 import { TaskEditor } from "./CompanyWorkflow";
 import QueryStatus from "./QueryStatus";
 import { Avatar, Button, EmptyState, Modal, Panel, RowMenu, StatusBadge, Tabs, formatDate } from "./DashboardUI";
+import TeamUpdates from "./TeamUpdates";
 import { UnassignedPicker } from "./TeamsPage";
 import common from "./pages.module.css";
 import styles from "./teams.module.css";
 
-const TABS = ["overview", "members", "projects", "tasks"];
+const TABS = ["overview", "members", "projects", "tasks", "updates"];
 
 export default function TeamDetailPage({ teamId, initialTab = "overview" }) {
   const router = useRouter();
@@ -74,12 +75,19 @@ export default function TeamDetailPage({ teamId, initialTab = "overview" }) {
         <Button variant="danger" disabled={busy === "team.archive"} onClick={async () => { if (await run("team.archive", {}, `${team.name} archived.`)) setConfirmArchive(false); }}>Archive team</Button>
       </div>
     </div>}
-    <Tabs items={[{ id: "overview", label: "Overview" }, { id: "members", label: "Members", count: team.memberCount }, { id: "projects", label: "Projects", count: team.projects.length }, ...(hasStaffPermission(account, "tasks.read") ? [{ id: "tasks", label: "Tasks" }] : [])]} value={tab} onChange={selectTab} label="Team sections" />
+    <Tabs items={[
+      { id: "overview", label: "Overview" },
+      { id: "members", label: "Members", count: team.memberCount },
+      { id: "projects", label: "Projects", count: team.projects.length },
+      ...(hasStaffPermission(account, "tasks.read") ? [{ id: "tasks", label: "Tasks" }] : []),
+      { id: "updates", label: "Team updates" },
+    ]} value={tab} onChange={selectTab} label="Team sections" />
     <div role="tabpanel" aria-label={tab}>
       {tab === "overview" && <Overview team={team} editable={editable} run={run} busy={busy} onTab={selectTab} isAdmin={account?.staffRole === "admin" && active} />}
       {tab === "members" && <Members team={team} editable={editable} run={run} busy={busy} />}
       {tab === "projects" && <Projects team={team} editable={editable} run={run} busy={busy} />}
       {tab === "tasks" && hasStaffPermission(account, "tasks.read") && <TeamTasks team={team} canAssign={active && hasStaffPermission(account, "tasks.manage")} />}
+      {tab === "updates" && <TeamUpdates team={team} editable={editable} run={run} busy={Boolean(busy)} />}
     </div>
     {renaming && <RenameDialog team={team} onClose={() => setRenaming(false)} run={run} />}
   </div>;

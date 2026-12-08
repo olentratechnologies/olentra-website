@@ -215,6 +215,17 @@ export function createCandidateMock({ roles = () => [] } = {}) {
         projects: st.projects, tasks: st.tasks, submissions: st.submissions, certificates: st.certificates, messages: st.messages.slice(-20), notifications: st.notifications, resources: st.resources,
         hasPassword: true, documentChecklist: [{ id: "college-id", label: "College ID card", required: true }, { id: "address-proof", label: "Address proof", required: false }] };
       const joined = Boolean(st.intern);
+      const taskGroups = st.tasks.slice(0, 4).map((task, index) => ({
+        id: `GROUP-MOCK-${index + 1}`, title: task.title, projectId: task.projectId, dueOn: task.dueOn,
+        total: 4, approved: stage === "completed" ? 4 : (index < 2 ? 2 : 1) + Number(task.status === "Approved"),
+        underReview: stage === "completed" ? 0 : Number(task.status === "Under review"),
+        myTaskId: task.id, myStatus: task.status,
+      }));
+      const progress = taskGroups.reduce((totals, task) => ({
+        total: totals.total + task.total,
+        approved: totals.approved + task.approved,
+        underReview: totals.underReview + task.underReview,
+      }), { total: 0, approved: 0, underReview: 0 });
       return { account: ACCOUNT, my: structuredClone(my), data: { ...base, user: ACCOUNT, accounts: [ACCOUNT], applications: [app], interns: st.intern ? [st.intern] : [], offers: st.offer ? [st.offer] : [], onboarding: [st.onboarding], projects: st.projects, tasks: st.tasks, submissions: st.submissions, certificates: st.certificates, interviews: [st.interview], messages: st.messages, notifications: st.notifications,
         resources: [], activity: [], metrics: [], analytics: null, truncated: {}, githubIntegration: { enabled: true },
         myTeam: joined ? { id: "TEAM-MOCK-C", name: "Team Nova", batch: "Dec 2026", leadId: APP_ID, mentorName: "Rahul Menon", members: [
@@ -222,7 +233,10 @@ export function createCandidateMock({ roles = () => [] } = {}) {
           { id: "OL-MOCK-CAND-02", name: "Kabir Shah", initials: "KS", avatarColor: "#e4f5ea", githubLogin: "example-kabir", isYou: false, isLead: false },
           { id: "OL-MOCK-CAND-03", name: "Meera Pillai", initials: "MP", avatarColor: "#fdebd3", githubLogin: null, isYou: false, isLead: false },
           { id: "OL-MOCK-CAND-04", name: "Dev Arora", initials: "DA", avatarColor: "#ece4fb", githubLogin: "example-dev", isYou: false, isLead: false }],
-          projects: st.projects.map((p) => ({ id: p.id, name: p.name })) } : null,
+          projects: st.projects.map(({ id, name, status, dueOn }) => ({ id, name, status, dueOn })),
+          progress, taskGroups,
+          announcements: [{ id: "ANN-MOCK-1", title: "Prepare for the project demo", body: "Bring one example of a customer flow to walk through together.", pinned: true, createdOn: iso(-DAY) }],
+          milestones: [{ id: "MS-MOCK-1", title: "Prototype ready for review", projectId: "PRJ-MOCK-C1", ownerId: "OL-MOCK-CAND-02", ownerName: "Kabir Shah", dueOn: civil(stage === "completed" ? -8 : 7), status: stage === "completed" ? "Completed" : "In progress" }] } : null,
         slackIntegration: joined ? { enabled: true, status: "in_slack", workspaceUrl: "https://example.slack.com", name: "Olentra Interns", channels: [{ name: "#interns-dec-2026", url: "https://example.slack.com/archives/C1" }, { name: "#team-nova", url: "https://example.slack.com/archives/C2" }] } : { enabled: true, status: "none" } } };
     },
   };

@@ -14,6 +14,7 @@ const SECTIONS: Record<string, string> = {
   onboarding: "Onboarding",
   profile: "My Profile",
   projects: "My Projects",
+  team: "My Team",
   submissions: "Submissions",
   github: "GitHub connection",
 };

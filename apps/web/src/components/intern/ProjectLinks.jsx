@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import Link from "next/link";
 import { BookOpen, Building2, CalendarClock, Check, Clock, ExternalLink, Github, Link2, Lock, Mail, Palette, Pause, Pencil, Plus, RefreshCw, Server, ShieldAlert, SquareKanban, Trash2, UserRound, Users } from "lucide-react";
 import { useInternship } from "./InternshipProvider";
@@ -121,6 +121,7 @@ export function ConnectGithubButton({ className = styles.primary, children = "Co
  * Only the current step stands out; finished steps collapse to a tick.
  */
 export function RepositoryAccessSteps({ access }) {
+  const titleId = useId();
   if (access.stage === "none") return null;
   const names = access.repositories.map(link => link.label).join(", ");
   if (access.stage === "granted") return <p className={styles.accessDone}><Check size={14} aria-hidden="true" /> You have access to {names} on GitHub{access.login ? ` as @${access.login}` : ""}.</p>;
@@ -148,10 +149,10 @@ export function RepositoryAccessSteps({ access }) {
     },
     { id: "granted", title: "Open the repository", detail: null },
   ];
-  return <section className={styles.steps} aria-labelledby="repo-access-title">
+  return <section className={styles.steps} aria-labelledby={titleId}>
     <div className={styles.stepsHeader}>
       <span className={styles.icon} aria-hidden="true"><Github size={16} /></span>
-      <div><h3 id="repo-access-title">Get repository access</h3><p>{names}</p></div>
+      <div><h3 id={titleId}>Get repository access</h3><p>{names}</p></div>
     </div>
     <ol>
       {steps.map((step, index) => <li key={step.id} data-state={state(step.id)} aria-current={state(step.id) === "current" ? "step" : undefined}>
@@ -175,11 +176,14 @@ function lockedMessage(access, link) {
 }
 
 /** Read-only list for interns. Repository links stay locked until the intern has access. */
-export function InternProjectLinks({ links = [], githubAccount, githubEnabled = false }) {
+export function InternProjectLinks({ links = [], githubAccount, githubEnabled = false, projectName }) {
+  const resourceId = useId();
   if (!links.length) return null;
   const access = repositoryAccess({ links, githubAccount, githubEnabled });
-  return <section className={styles.section} aria-labelledby="project-resources">
-    <div className={styles.header}><h2 id="project-resources">Resources</h2><span>{links.length} {links.length === 1 ? "link" : "links"}</span></div>
+  const titleId = projectName ? resourceId : "project-resources";
+  const Heading = projectName ? "h3" : "h2";
+  return <section className={styles.section} aria-labelledby={titleId}>
+    <div className={styles.header}><Heading id={titleId}>{projectName || "Resources"}</Heading><span>{links.length} {links.length === 1 ? "link" : "links"}</span></div>
     <RepositoryAccessSteps access={access} />
     <ul className={styles.list}>
       {links.map(link => {

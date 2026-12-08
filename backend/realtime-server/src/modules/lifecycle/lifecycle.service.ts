@@ -438,6 +438,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
     }
     if (["offer.preview", "offer.versions"].includes(method)) return schedules.execute(method, p, actor);
     return transact(key, actor, { method, params: p }, async session => {
+      let submissionProjectId = "";
       const result = await (async () => {
       const opts = { session }, now = new Date().toISOString();
       if (schedules.supports(method)) return schedules.execute(method, p, actor, session);
@@ -915,13 +916,14 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
           if (!team || applicationIds.some(id => !(team.members || []).includes(id))) throw new DomainError("CONFLICT", "Every chosen intern must be in this team.");
           teamId = team._id;
         }
-        const title = required(p.title, "task title", 200), description = required(p.description, "task description", 5000);
-        if (!validDate(p.dueOn)) throw new DomainError("INVALID_REQUEST", "Choose a valid task due date.");
+        const title = required(p.title, "task title", 200), description = required(p.description, "task description", 5000), dueOn = text(p.dueOn);
+        if (!validDate(dueOn)) throw new DomainError("INVALID_REQUEST", "Choose a valid task due date.");
         const links = validateTaskLinks(p.links) ?? [], schedule = reminderSchedule(p.reminderAfterDays === undefined ? 1 : p.reminderAfterDays, now);
         for (const applicationId of applicationIds) await touch(await active(applicationId, session), session);
         await projects.updateOne({ _id: projectId }, { $inc: { revision: 1 } }, opts);
         const teamTaskId = newId("TEAMTASK");
-        const created: Row[] = applicationIds.map(applicationId => ({ _id: newId("TASK"), projectId, applicationId, title, description, dueOn: p.dueOn, required: !!p.required, links, status: "Todo", createdOn: now, submissionVersion: 0, teamTaskId, ...(teamId ? { teamId } : {}), ...schedule }));
+        const group = teamId ? { teamId, teamTitle: title, teamDueOn: dueOn } : {};
+        const created: Row[] = applicationIds.map(applicationId => ({ _id: newId("TASK"), projectId, applicationId, title, description, dueOn, required: !!p.required, links, status: "Todo", createdOn: now, submissionVersion: 0, teamTaskId, ...group, ...schedule }));
         await tasks.insertMany(created, opts);
         await outbox.enqueueMany(created.map(task => ({ type: "taskAssigned" as const, payload: { taskId: task._id, applicationId: String(task.applicationId) } })), session);
         return created.map(plain);
@@ -983,6 +985,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         const notes = text(p.notes).slice(0, 10000), url = validUrl(p.url), attachmentId = text(p.attachmentId); if (!notes && !url && !attachmentId) throw new DomainError("INVALID_REQUEST", "Add submission notes, a work link, or an attachment.");
         if (attachmentId && !(await files.findOne({ _id: attachmentId, kind: "work", status: "ready", ownerApplicationId: task.applicationId }, opts))) throw new DomainError("FORBIDDEN", "Attachment does not belong to this account.");
         const version = (task.submissionVersion || 0) + 1; const submission: Row = { _id: newId("SUB"), taskId, applicationId: task.applicationId, version, notes, url, attachmentId: attachmentId || null, submittedOn: now, status: "Submitted", feedback: "", reviewedOn: null };
+        submissionProjectId = task.projectId;
         await tasks.updateOne({ _id: taskId }, { $set: { status: "Under review", submissionVersion: version, lastWorkedOn: now } }, opts); await submissions.insertOne(submission, opts); return plain(submission);
       }
       if (method === "submission.review") {
@@ -992,6 +995,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         const task = await tasks.findOne({ _id: submission.taskId, submissionVersion: submission.version, status: "Under review" }, opts); if (!task) throw new DomainError("CONFLICT", "Review the latest submission version.");
         const intern = await active(submission.applicationId, session); await touch(intern, session); if (!["Approved", "Changes requested"].includes(p.decision)) throw new DomainError("INVALID_REQUEST", "Choose a review decision."); const feedback = text(p.feedback).slice(0, 10000); if (p.decision === "Changes requested" && !feedback) throw new DomainError("INVALID_REQUEST", "Explain the requested changes.");
         const updated = await submissions.findOneAndUpdate({ _id: submission._id, status: "Submitted" }, { $set: { status: p.decision, feedback, reviewedOn: now, reviewerAccountId: actor!.id } }, { ...opts, returnDocument: "after" });
+        submissionProjectId = task.projectId;
         await tasks.updateOne({ _id: task._id }, { $set: { status: p.decision, reviewedOn: now } }, opts); return plain(updated!);
       }
       if (method === "intern.update") {
@@ -1119,7 +1123,22 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
             : `${label} activity recorded.`;
         await activity.insertOne({ _id: newId("ACT"), title: label, detail, applicationId: applicationIds.length === 1 ? applicationIds[0] : null, icon: "briefcase", tone: "blue", occurredOn: new Date().toISOString() }, { session });
       }
-      await events.insertOne({ _id: newId("EVT"), type: method, applicationIds, createdAt: new Date() }, { session });
+      // Refresh teammates who share the project when an individual action changes their team totals.
+      // Keep this separate from the recipients of notifications about the individual task.
+      const first = Array.isArray(result) ? result[0] : scheduledResult;
+      let teamProgressProjectId = submissionProjectId;
+      if (["task.create", "task.createMany", "task.update", "task.delete"].includes(method)) teamProgressProjectId = text(first?.projectId);
+      if (method === "project.assign" || method === "project.removeMember") teamProgressProjectId = text(first?.id);
+      const eventRecipients = new Set<string>(applicationIds);
+      if (teamProgressProjectId && applicationIds.length) {
+        const teams = await collection("teams").find({ status: "Active", projectIds: teamProgressProjectId, members: { $in: applicationIds } }, { session, projection: { members: 1 } }).toArray();
+        if (teams.length) {
+          const project = await projects.findOne({ _id: teamProgressProjectId }, { session, projection: { team: 1 } });
+          const assigned = new Set<string>(project?.team || []);
+          for (const team of teams) for (const member of team.members || []) if (assigned.has(member)) eventRecipients.add(member);
+        }
+      }
+      await events.insertOne({ _id: newId("EVT"), type: method, applicationIds: [...eventRecipients], createdAt: new Date() }, { session });
       if (scheduledResult.emailSnapshot) { const {emailSnapshot: _snapshot, emailStatus: _status, ...response}=scheduledResult; return response; }
       return result;
     });

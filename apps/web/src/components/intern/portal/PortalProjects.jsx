@@ -394,7 +394,7 @@ export function PortalProjectDetail({ projectId }) {
                       .filter((submission) => submission.taskId === task.id)
                       .sort((a, b) => Number(b.version) - Number(a.version))[0];
                     return (
-                      <article className={styles.taskCard} key={task.id}>
+                      <article className={styles.taskCard} id={`task-${task.id}`} key={task.id}>
                         <div className={styles.taskTop}>
                           <span
                             className={styles.taskCheck}
