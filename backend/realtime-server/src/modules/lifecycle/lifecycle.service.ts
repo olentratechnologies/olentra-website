@@ -439,6 +439,8 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
     if (["offer.preview", "offer.versions"].includes(method)) return schedules.execute(method, p, actor);
     return transact(key, actor, { method, params: p }, async session => {
       let submissionProjectId = "";
+      // Tasks a library assignment creates: the intern gets one "new project" email when it finishes, not one per task.
+      let quiet = false;
       const result = await (async () => {
       const opts = { session }, now = new Date().toISOString();
       if (schedules.supports(method)) return schedules.execute(method, p, actor, session);
@@ -925,7 +927,10 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         const group = teamId ? { teamId, teamTitle: title, teamDueOn: dueOn } : {};
         const created: Row[] = applicationIds.map(applicationId => ({ _id: newId("TASK"), projectId, applicationId, title, description, dueOn, required: !!p.required, links, status: "Todo", createdOn: now, submissionVersion: 0, teamTaskId, ...group, ...schedule }));
         await tasks.insertMany(created, opts);
-        await outbox.enqueueMany(created.map(task => ({ type: "taskAssigned" as const, payload: { taskId: task._id, applicationId: String(task.applicationId) } })), session);
+        // Decided here, never by a request flag: only the staff member running a library assignment that is still being created.
+        const assignment = typeof project.assignmentId === "string" ? await collection("project_assignments").findOne({ _id: project.assignmentId, status: "approving", "approval.runAs": actor!.id }, { ...opts, projection: { _id: 1 } }) : null;
+        quiet = Boolean(assignment);
+        if (!quiet) await outbox.enqueueMany(created.map(task => ({ type: "taskAssigned" as const, payload: { taskId: task._id, applicationId: String(task.applicationId) } })), session);
         return created.map(plain);
       }
       if (method === "task.remind") {
@@ -1101,7 +1106,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
       const labels: Record<string, string> = { "offer.revise": "Internship schedule revision awaiting your decision", "offer.revision.accept": "Schedule revision accepted", "offer.revision.decline": "Schedule revision declined", "offer.revision.withdraw": "Schedule revision withdrawn", "offer.enrollDirect": "Welcome! Your internship is confirmed", "offer.send": "Your internship offer is ready", "application.withdraw": "Application withdrawn", "interview.cancel": "Interview cancelled", "offer.extend": "Your offer deadline was extended", "offer.extendMany": "Your offer deadline was extended", "onboarding.document": "Onboarding document uploaded", "intern.assignMentor": "Your mentor was updated", "onboarding.reviewDocument": "Onboarding document reviewed", "offer.accept": "Internship offer accepted", "offer.decline": "Internship offer declined", "onboarding.submit": "Onboarding ready for approval", "onboarding.approve": "Your onboarding was approved", "project.link.access": "Repository access granted", "project.create": "You joined a project", "project.assign": "You joined a project", "project.removeMember": "You were removed from a project", "project.update": "Your project was updated", "project.delete": "Your project was deleted", "task.create": "A new task is ready", "task.createMany": "A new task is ready", "task.update": "Your task was updated", "task.delete": "Your task was deleted", "submission.create": "Work ready to review", "submission.review": "Your work was reviewed", "intern.update": "Internship status updated", "certificate.generate": "Your certificate is ready", "interview.schedule": "Interview scheduled" };
       const interviewScheduledAt = method === "interview.schedule" && !Array.isArray(result) && "scheduledAt" in result ? text(result.scheduledAt) : "";
       const label = (method === "project.link.access" && (result as any)?.status !== "granted") || (method === "offer.extendMany" && !(result as any)?.extended) ? undefined : labels[method];
-      if (label && actor) {
+      if (label && actor && !quiet) {
         if (applicationIds.length) await notifications.insertMany(applicationIds.map((applicationId: string) => ({ _id: newId("NTF"), recipientRole: actor.role === "company" ? "intern" : "company", applicationId, title: label, body: method === "interview.schedule" ? `Your interview is scheduled for ${interviewScheduledAt}. Open your portal for meeting details.` : label, href: actor.role === "company" ? (method === "project.link.access" ? `/intern/portal/projects/${encodeURIComponent(String((result as any).id))}` : "/intern/portal") : `/intern/dashboard/applications/${applicationId}`, createdOn: new Date().toISOString() })), { session });
         const activityApplications = applicationIds.length
           ? await applications.find({ _id: { $in: applicationIds } }, { session }).project({ name: 1, program: 1 }).toArray()

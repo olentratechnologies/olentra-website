@@ -203,3 +203,30 @@ test("preview mode records who is due and sends nothing; mentors can't change th
   await expect(service.execute("warnings.policy.save", { mode: "on" }, mentor, "test-request-id-k2")).rejects.toThrow("Only an admin");
   await expect(service.execute("warnings.pause", { applicationId: "OL-1", reason: "Not responding at all." }, mentor, "test-request-id-p1")).rejects.toThrow("can't issue warnings");
 });
+
+test("a project's tasks are taken in order: a later task waits while an earlier one is open", () => {
+  const first = task({ id: "T1", title: "Research", status: "In progress", dueOn: "2030-01-12" });
+  const second = task({ id: "T2", title: "Build", dueOn: "2030-01-20" });
+  const busy = facts({ tasks: [first, second], lastActivityAt: "2030-01-09T04:00:00.000Z" });
+  expect(evaluateIntern(busy, on, at("2030-01-09")).reasons).toEqual([]);
+  // Another project's untouched task still counts.
+  const other = task({ id: "T3", title: "Other", projectId: "PRJ-2" });
+  const mixed = evaluateIntern(facts({ tasks: [first, second, other], lastActivityAt: "2030-01-09T04:00:00.000Z" }), on, at("2030-01-09"));
+  expect(mixed.reasons[0]!.tasks!.map(item => item.id)).toEqual(["T3"]);
+  // Once the earlier task is handed in, the next one counts from that moment.
+  const handed = facts({ tasks: [{ ...first, status: "Submitted" }, { ...second, availableFrom: "2030-01-15T06:00:00.000Z" }], lastActivityAt: "2030-01-15T06:00:00.000Z" });
+  expect(evaluateIntern(handed, on, at("2030-01-16")).reasons).toEqual([]);
+  expect(evaluateIntern(handed, on, at("2030-01-17")).reasons.map(r => r.code)).toContain("notStarted");
+});
+
+test("the daily check counts a project's next task from when the previous one was handed in", async () => {
+  const { db, service, set } = setup();
+  await service.execute("warnings.policy.save", { mode: "on" }, admin, "test-request-id-k1");
+  db.collection("tasks").insertOne({ _id: "TASK-0", applicationId: "OL-1", projectId: "PRJ-1", title: "Research", status: "Submitted", createdOn: "2030-01-07T06:00:00.000Z", dueOn: "2030-01-12" });
+  db.collection("submissions").insertOne({ _id: "SUB-0", applicationId: "OL-1", taskId: "TASK-0", submittedOn: "2030-01-14T06:00:00.000Z", status: "Submitted" });
+  // TASK-1 was created on 7 Jan, but only became the next task when TASK-0 was handed in on Monday 14 Jan.
+  set(at("2030-01-15"));
+  expect(await service.run(at("2030-01-15"))).toMatchObject({ due: 0, warned: 0 });
+  set(at("2030-01-16"));
+  expect(await service.run(at("2030-01-16"))).toMatchObject({ due: 1 });
+});

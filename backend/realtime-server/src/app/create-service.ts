@@ -204,6 +204,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
         // A public assignment's personal link (a new token for every email; the page sends it back in a POST body).
         if (notice.status.startsWith("public-assignment-")) portalUrl = notice.assignmentToken ? `${siteOrigin}/careers/intern/assignment?token=${encodeURIComponent(notice.assignmentToken)}` : `${siteOrigin}/careers/intern`;
         if (notice.status.startsWith("handbook-")) portalUrl = `${siteOrigin}/intern/portal/handbook`;
+        if (notice.status === "project-assigned") portalUrl = notice.project ? `${siteOrigin}/intern/portal/projects/${encodeURIComponent(notice.project.id)}` : `${siteOrigin}/intern/portal/projects`;
         if (["selected", "direct-enrolled", "instant-offer"].includes(notice.status)) {
           // The application this notice is about, not just any application with this email.
           const app = notice.applicationId ? await domain.collection("applications").findOne({ _id: notice.applicationId }, { projection: { _id: 1, status: 1 } }) : await domain.findApplicationByEmail(notice.to);
@@ -450,6 +451,9 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
     const agentRoutes = createAgentRoutes({ resolveKey: bearer => domain.resolveAgentKey(bearer), api: domain.agentApi, limiter, logger });
     // Project library: expire unreviewed projects and resume assignments a restart interrupted.
     const stopProjectLibrary = runLeasedJob(jobLeases, "project-library", 15_000, () => domain.runProjectLibrary(), error => logger.error("Project library upkeep failed", { error }));
+    // Project automation: assign strong library matches to interns who need work (when an admin has
+    // switched it on), and the daily staff summary after 10:00 IST.
+    const stopProjectAutomation = runLeasedJob(jobLeases, "project-automation", 15 * 60_000, () => domain.runProjectAutomation(), error => logger.error("Project automation run failed", { error }));
     const publicAssignmentRoutes = createPublicAssignmentRoutes({ execute: (method, params, actor, key) => domain.execute(method, params, actor, key ?? ""), limiter, sendJson });
     const siteFeatures = createSiteFeatureStore(domain.collection("site_features") as any);
     const nextRuntime: InternshipRuntime = {
@@ -476,7 +480,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
       async close() {
         localStopped = true;
         // Each job finishes its run in progress (briefly) and hands its lease back, so the next process picks it up at once.
-        await Promise.all([stopProjectLibrary(), stopDirectWorker(), stopDirectCleanup(), stopOutbox(), stopGithubAccess(), stopQuidloSync(), stopSlackSync(), stopAttendance(), stopAiReview(), stopUploadCleanup(), stopRetention(), stopReminders(), stopWarnings(), stopTrackWindows(), stopActivityRetention(), stopActivitySessions()]);
+        await Promise.all([stopProjectLibrary(), stopProjectAutomation(), stopDirectWorker(), stopDirectCleanup(), stopOutbox(), stopGithubAccess(), stopQuidloSync(), stopSlackSync(), stopAttendance(), stopAiReview(), stopUploadCleanup(), stopRetention(), stopReminders(), stopWarnings(), stopTrackWindows(), stopActivityRetention(), stopActivitySessions()]);
         await domain.activity.stop().catch(error => logger.warn("Intern activity could not be saved on shutdown", { error }));
         broadcastInsights.cancel(); broadcastViewers.cancel();
         await changes.close().catch(() => {});

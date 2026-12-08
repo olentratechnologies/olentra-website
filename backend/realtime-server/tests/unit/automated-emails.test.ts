@@ -26,11 +26,11 @@ const options = { schedule: {durationLabel:"1 calendar month",startOn:"2030-01-2
 
 test("all default templates render required links and details, with no portal links before selection", () => {
   const mailer = createInternshipMailer("");
-  expect(AUTOMATED_EMAILS).toHaveLength(40);
+  expect(AUTOMATED_EMAILS).toHaveLength(41);
   for (const definition of AUTOMATED_EMAILS) {
     const template = validateEmailTemplate(definition.id, definition);
     const rendered = mailer.renderAutomated(definition.id, options, template);
-    expect(rendered.html).toContain(["offer-manual-reminder", "offer-extended", "offer-expired", "onboarding-reminder", "public-assignment-sent", "public-assignment-reminder", "public-assignment-not-opened", "public-assignment-halfway", "public-assignment-last-hour", "public-assignment-start-nudge", "public-assignment-second-chance", "public-assignment-extended", "public-assignment-received", "handbook-published", "handbook-reminder", "slack-invite", "warning-first", "warning-second", "warning-final", "internship-paused", "internship-resumed"].includes(definition.id) ? "Hi Alex," : "Alex &lt;Kumar&gt;");
+    expect(rendered.html).toContain(["offer-manual-reminder", "offer-extended", "offer-expired", "onboarding-reminder", "public-assignment-sent", "public-assignment-reminder", "public-assignment-not-opened", "public-assignment-halfway", "public-assignment-last-hour", "public-assignment-start-nudge", "public-assignment-second-chance", "public-assignment-extended", "public-assignment-received", "handbook-published", "handbook-reminder", "slack-invite", "warning-first", "warning-second", "warning-final", "internship-paused", "internship-resumed", "project-assigned"].includes(definition.id) ? "Hi Alex," : "Alex &lt;Kumar&gt;");
     expect(rendered.html).toContain('bgcolor="#101827"');
     expect(rendered.html).toContain('bgcolor="#eaf0f6"');
     expect(rendered.html).not.toMatch(/<h1\b/i);
@@ -170,4 +170,20 @@ test("public assignment reminders say how much time is left and carry the assign
     expect(rendered.html).toContain("Open the assignment");
     if (id !== "public-assignment-last-hour") expect(`${rendered.subject} ${rendered.text}`).toContain("about 12 hours");
   }
+});
+
+test("a new library project is one email listing every task, with a button to the project", () => {
+  const mailer = createInternshipMailer("");
+  const project = { id: "PRJ-9", name: "AI resume screener", startOn: "2030-01-24", dueOn: "2030-02-14", tasks: [{ title: "Research parsers", dueOn: "2030-01-29" }, { title: "Build the API", dueOn: "2030-02-07" }] };
+  const rendered = mailer.renderAutomated("project-assigned", { ...options, portalUrl: "https://example.test/intern/portal/projects/PRJ-9", project });
+  expect(rendered.subject).toBe("Your new Olentra project: AI resume screener");
+  expect(rendered.text).toContain("It has 2 tasks, from Thursday, 24 January 2030 to Thursday, 14 February 2030.");
+  expect(rendered.text).toContain("1. Research parsers (due Tue 29 Jan)");
+  expect(rendered.text).toContain("2. Build the API (due Thu 7 Feb)");
+  expect(rendered.text).toContain("Open the project: https://example.test/intern/portal/projects/PRJ-9");
+  // No internship-schedule block: this email is about the project.
+  expect(rendered.text).not.toContain("Work arrangement");
+  // Staff can edit it with its own placeholders.
+  expect(validateEmailTemplate("project-assigned", { subject: "New: {projectName}", body: "Hi {firstName}, {taskCount} from {projectStart} to {projectDue}." })).toBeTruthy();
+  expect(() => validateEmailTemplate("project-assigned", { subject: "New", body: "Due {dueOn}" })).toThrow("Unsupported placeholder");
 });

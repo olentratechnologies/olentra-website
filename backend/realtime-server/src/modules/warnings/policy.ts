@@ -156,7 +156,11 @@ export function nextRunAt(now: Date, weekends: boolean, lastRunDay?: string | nu
 }
 
 // ---- Evaluation -------------------------------------------------------------------------
-export type TaskFact = { id: string; title: string; projectId: string; status: string; createdOn: string; dueOn?: string | null; changesRequestedOn?: string | null };
+export type TaskFact = {
+  id: string; title: string; projectId: string; status: string; createdOn: string; dueOn?: string | null; changesRequestedOn?: string | null;
+  /** When the intern could start it: its creation, or the latest hand-in of an earlier-due task in the same project. */
+  availableFrom?: string | null;
+};
 export type InternFacts = {
   applicationId: string;
   /** The internship's first day (civil date), from the accepted offer. */
@@ -215,7 +219,11 @@ export function evaluateIntern(facts: InternFacts, policy: WarningPolicy, now: D
   const pick = (task: TaskFact) => ({ id: task.id, title: task.title, projectId: task.projectId, dueOn: task.dueOn ?? null });
 
   if (policy.rules.notStarted) {
-    const stale = open.filter(task => task.status === "Todo" && wd(later(task.createdOn)) >= N);
+    // Interns work through a project in order: a task waits while an earlier-due one in the same project
+    // is still open, and its clock starts when the one before it was handed in.
+    const validDue = (task: TaskFact) => typeof task.dueOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(task.dueOn);
+    const waiting = (task: TaskFact) => validDue(task) && open.some(other => other.id !== task.id && other.projectId === task.projectId && validDue(other) && other.dueOn! < task.dueOn!);
+    const stale = open.filter(task => task.status === "Todo" && !waiting(task) && wd(later(task.availableFrom && ms(task.availableFrom) > ms(task.createdOn) ? task.availableFrom : task.createdOn)) >= N);
     if (stale.length) reasons.push({ code: "notStarted", label: RULE_LABELS.notStarted, detail: `${quoted(stale)} ${stale.length === 1 ? "was" : "were"} assigned more than ${plural(N, "working day")} ago and ${stale.length === 1 ? "hasn't" : "haven't"} been started.`, tasks: stale.map(pick) });
   }
   // The no-work clock starts when they last worked, or when work first waited for them, whichever is later.

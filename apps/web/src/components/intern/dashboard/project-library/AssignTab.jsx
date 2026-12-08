@@ -6,7 +6,7 @@ import { useDashboard } from "../DashboardProvider";
 import { useInternQuery } from "../../useInternQuery";
 import { useBatchScope } from "../BatchScope";
 import { Button, ConfirmDialog, EmptyState, IconButton, Pager, Pill, Segmented, Widget } from "../kit";
-import { FILTERS, PAGE_SIZE, approveItems, assignSummary, chosenFor, suggestParams } from "@/lib/intern/project-library-model.mjs";
+import { FILTERS, PAGE_SIZE, approveItems, assignSummary, chosenFor, modeLabel, suggestParams, willAutoAssign } from "@/lib/intern/project-library-model.mjs";
 import { Reasons, ScorePill, SkillChips } from "./parts";
 import base from "../workspace-page.module.css";
 import styles from "./project-library.module.css";
@@ -15,11 +15,19 @@ import styles from "./project-library.module.css";
  * Suggestions for interns (or teams) without work: the best library project for each, with the
  * reasons, alternatives and dates. Staff tick the rows they agree with and assign them together.
  */
+/** "every role: Auto at 75+", or each role's rule when they differ. */
+function autoRules(automation) {
+  const roles = automation.roles.filter((role) => role.status !== "archived");
+  const labels = [...new Set(roles.map((role) => modeLabel(role.effective)))];
+  return labels.length === 1 ? `every role: ${labels[0]}` : roles.map((role) => `${role.name}: ${modeLabel(role.effective)}`).join(" · ");
+}
+
 export default function AssignTab({ state, update, canAssign, onOpenLibrary }) {
   const { commands, notify, data: snapshot } = useDashboard();
   const { batch = "all" } = useBatchScope() || {};
   const params = useMemo(() => suggestParams(state, batch), [state, batch]);
   const query = useInternQuery("assignment.suggest", params);
+  const automation = useInternQuery("automation.get", {}).data;
   const data = query.data;
   const rows = data?.items || [];
   const [selected, setSelected] = useState(() => new Set());
@@ -70,6 +78,10 @@ export default function AssignTab({ state, update, canAssign, onOpenLibrary }) {
         </div>
       </div>
 
+      {automation?.enabled && state.view === "solo" && (
+        <p className={styles.autoHint}>Automatic assignment is on: {autoRules(automation)}. Rows marked “Assigned automatically soon” are picked up within 15 minutes.</p>
+      )}
+
       {data?.gaps?.count > 0 && (
         <div className={styles.gaps} role="status">
           <p><strong>{data.gaps.count} {data.gaps.count === 1 ? (state.view === "team" ? "team has" : "intern has") : (state.view === "team" ? "teams have" : "interns have")} no suitable project.</strong> {data.gaps.reasons.map((item) => `${item.reason} (${item.count})`).join(" · ")}</p>
@@ -116,6 +128,8 @@ export default function AssignTab({ state, update, canAssign, onOpenLibrary }) {
                         <div className={styles.suggestion}>
                           <span className={styles.suggestionHead}><ScorePill score={choice.score} /> {choice.title}</span>
                           <Reasons reasons={choice.reasons} />
+                          {willAutoAssign(row, choice, automation) && <span className={styles.autoNote}>Assigned automatically soon</span>}
+                          {automation?.enabled && row.kind !== "team" && row.startOn && row.startOn > new Date().toISOString().slice(0, 10) && <span className={base.secondary}>Starts {row.startOn}: automation waits until then</span>}
                           {options.length > 1 && (
                             <select className={styles.altSelect} aria-label={`Project for ${row.name}`} value={choice.libraryId} onChange={(event) => setPicks((current) => ({ ...current, [row.key]: event.target.value }))}>
                               {options.map((option) => <option key={option.libraryId} value={option.libraryId}>{option.score} · {option.title}</option>)}
@@ -139,7 +153,7 @@ export default function AssignTab({ state, update, canAssign, onOpenLibrary }) {
 
       <ConfirmDialog open={confirming} onOpenChange={setConfirming} title={`Assign ${chosenRows.length} ${chosenRows.length === 1 ? "project" : "projects"}?`} confirmLabel="Assign"
         onConfirm={() => { setConfirming(false); void assign(); }}>
-        {summary.text} Each runs as you, with the usual task emails and reminders.
+        {summary.text} Each runs as you. Each task gets a reminder about two days before it's due, if it hasn't been started.
       </ConfirmDialog>
     </div>
   );

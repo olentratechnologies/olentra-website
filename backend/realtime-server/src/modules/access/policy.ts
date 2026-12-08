@@ -54,6 +54,7 @@ export function authorizeStaff(method: string, params: Record<string, any>, acto
     "library.list": ["projects.read"], "library.get": ["projects.read"],
     "library.approve": ["projects.read", "projects.manage"], "library.reject": ["projects.read", "projects.manage"], "library.save": ["projects.read", "projects.manage"],
     "library.retire": ["projects.read", "projects.manage"], "library.restore": ["projects.read", "projects.manage"],
+    "automation.get": ["projects.read"],
     "assignment.suggest": ["projects.read", "interns.read"], "assignment.list": ["projects.read"], "assignment.dismiss": ["projects.read", "projects.manage"],
     "assignment.approve": ["projects.read", "projects.manage", "tasks.read", "tasks.manage"], "assignment.retry": ["projects.read", "projects.manage", "tasks.read", "tasks.manage"],
     "activity.live": ["activity.read"], "activity.feed": ["activity.read"], "activity.history": ["activity.read"], "activity.timeline": ["activity.read"], "activity.export": ["activity.read"], "activity.settings.get": ["activity.read"],

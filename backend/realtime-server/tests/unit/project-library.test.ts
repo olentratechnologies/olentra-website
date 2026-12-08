@@ -255,14 +255,17 @@ test("approving creates the project and tasks with each intern's dates, and the 
     ["project.create", stepKey(assignmentId, "project")], ["task.createMany", stepKey(assignmentId, "task-0")], ["task.createMany", stepKey(assignmentId, "task-1")],
   ]);
   expect(calls[0].params.project).toMatchObject({ name: "AI resume screener", team: ["A1"], programId: "software-engineer", dueOn: addDays(today, 21) });
-  expect(calls[1].params).toMatchObject({ applicationIds: ["A1"], dueOn: addDays(today, 5), reminderAfterDays: 1 });
+  // The reminder comes about two days before the task is due, not the next morning.
+  expect(calls[1].params).toMatchObject({ applicationIds: ["A1"], dueOn: addDays(today, 5), reminderAfterDays: 3 });
+  expect(calls[2].params).toMatchObject({ dueOn: addDays(today, 18), reminderAfterDays: 16 });
   const row: any = await c("project_assignments").findOne({ _id: assignmentId });
   expect(row.status).toBe("assigned");
   expect((await c("projects").findOne({ _id: row.approval.projectId }))).toMatchObject({ libraryId, assignmentId });
   // Two staff approving A2 at the same moment: the database claim lets exactly one through.
   const both: any[] = await Promise.all([run("assignment.approve", { items: [{ libraryId, applicationIds: ["A2"] }] }, manager), run("assignment.approve", { items: [{ libraryId, applicationIds: ["A2"] }] }, admin)]);
   expect(both.map(out => out.started).sort()).toEqual([0, 1]);
-  expect(both.flatMap(out => out.results.map((row: any) => row.reason)).filter(Boolean)).toEqual(["Already has this project."]);
+  // The intern's "one project being created at a time" claim stops the second one first.
+  expect(both.flatMap(out => out.results.map((row: any) => row.reason)).filter(Boolean)).toEqual(["Already being given a project."]);
   await settle();
   // A third intern would exceed this batch's allowance of two.
   await c("projects").updateOne({ _id: "P-busy" }, { $set: { status: "Completed" } });
@@ -304,7 +307,8 @@ test("a stopped run resumes without repeating steps; an admin can take over, fin
   const { held, run: run2, approvedItem: approved2, c: c2 } = await setup({ hold: true });
   const lib2 = await approved2();
   const { results: [second] }: any = await run2("assignment.approve", { items: [{ libraryId: lib2, applicationIds: ["A2"] }] }, manager);
-  expect(await c2("assignment_claims").countDocuments({})).toBe(2);
+  // The intern (one project being created at a time), the project for this intern, and a batch slot.
+  expect(await c2("assignment_claims").countDocuments({})).toBe(3);
   await fails(run2("assignment.cancel", { id: second.assignmentId }, manager), "FORBIDDEN");
   expect(await run2("assignment.cancel", { id: second.assignmentId, reason: "Wrong intern." }, admin)).toEqual({ id: second.assignmentId, status: "cancelled" });
   expect(await c2("assignment_claims").countDocuments({})).toBe(0);

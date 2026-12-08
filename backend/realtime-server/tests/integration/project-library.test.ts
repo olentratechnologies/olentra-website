@@ -128,7 +128,17 @@ test("agents fill the library, staff approve it, and approved assignments create
   expect([...team.project!.team].sort()).toEqual(["LIB-A4", "LIB-A5"]);
   expect(team.project!.teamIds).toEqual(["TEAM-lib"]);
   expect(await domain.collection("tasks").countDocuments({ projectId: team.project!._id })).toBe(4);
-  expect(await domain.collection("outbox").countDocuments({ type: "taskAssigned", "payload.applicationId": { $in: ["LIB-A1", "LIB-A2", "LIB-A3", "LIB-A4", "LIB-A5"] } })).toBe(10);
+  // One "new project" email per intern instead of one per task, and one portal notification.
+  const everyone = ["LIB-A1", "LIB-A2", "LIB-A3", "LIB-A4", "LIB-A5"];
+  expect(await domain.collection("outbox").countDocuments({ type: "taskAssigned", "payload.applicationId": { $in: everyone } })).toBe(0);
+  const projectEmails = await domain.collection("outbox").find({ type: "applicantStatus", "payload.status": "project-assigned" }).toArray();
+  expect(projectEmails.map(row => row.payload.applicationId).sort()).toEqual(everyone);
+  expect(projectEmails.every(row => row.payload.quiet === undefined && ids.includes(row.payload.assignmentId))).toBe(true);
+  expect(await domain.collection("notifications").countDocuments({ applicationId: { $in: everyone }, title: "A new task is ready" })).toBe(0);
+  expect(await domain.collection("notifications").countDocuments({ applicationId: { $in: everyone }, title: "You have a new project" })).toBe(5);
+  // Each reminder is set for about two days before the task is due.
+  expect(riya.taskRows.map(task => task.reminderAfterDays)).toEqual([3, 16]);
+  expect(arjun.taskRows.map(task => task.reminderAfterDays)).toEqual([6, 19]);
   const audit = await domain.collection("staff_audit").find({ action: { $regex: "^(library|assignment)\\." } }).toArray();
   expect(audit.filter(row => row.action === "assignment.created")).toHaveLength(4);
 
@@ -152,4 +162,26 @@ test("a test key only ever reaches test accounts", async () => {
   const approved = await domain.execute("assignment.approve", { items: [{ libraryId: id, applicationIds: ["LIB-T1"] }] }, admin, requestKey());
   const row = await waitFor(() => domain.collection("project_assignments").findOne({ _id: approved.results[0].assignmentId }), value => value?.status === "assigned");
   expect(await domain.collection("projects").findOne({ _id: row!.approval.projectId })).toMatchObject({ test: true, team: ["LIB-T1"] });
+});
+
+test("automation assigns strong matches on its own, under the run-as account, and leaves weaker ones for staff", async () => {
+  const joiners = [["LIB-A6", "Sana Khan", ["React", "Node.js"]], ["LIB-A7", "Vikram Shah", ["Python"]]] as const;
+  for (const [applicationId, name, skills] of joiners) {
+    await domain.collection("applications").insertOne({ _id: applicationId, name, email: `${applicationId.toLowerCase()}@example.test`, programId: "software-engineer", program: "Software Engineer Intern", status: "Joined", batch: "Batch 1", schedule: "full_time", skills: [...skills] });
+    await domain.collection("interns").insertOne({ _id: `INT-${applicationId}`, applicationId, batch: "Batch 1", status: "Active", startOn: addDays(today, -1), endOn: addDays(today, 60), projectIds: [], revision: 1 });
+  }
+  expect(await domain.execute("automation.runNow", {}, admin, requestKey())).toEqual({ status: "off" });
+  await expect(domain.execute("automation.save", { settings: { enabled: true, runAs: "lib-manager" } }, manager, requestKey())).rejects.toThrow();
+  await domain.execute("automation.save", { settings: { enabled: true, runAs: "lib-manager" } }, admin, requestKey());
+  // Everyone else already has unfinished work. Sana matches both skills; Vikram none, so he waits for staff.
+  expect(await domain.execute("automation.runNow", {}, admin, requestKey())).toMatchObject({ status: "done", needWork: 2, assigned: 1, belowThreshold: 1 });
+  const row = await waitFor(() => domain.collection("project_assignments").findOne({ "target.applicationIds": "LIB-A6" }), value => value?.status === "assigned");
+  expect(row).toMatchObject({ source: "automatic", status: "assigned", approval: { runAs: "lib-manager" } });
+  expect(await domain.collection("project_assignments").countDocuments({ "target.applicationIds": "LIB-A7" })).toBe(0);
+  expect(await domain.collection("outbox").findOne({ type: "applicantStatus", "payload.status": "project-assigned", "payload.applicationId": "LIB-A6" })).toMatchObject({ payload: { assignmentId: row!._id, quiet: "1" } });
+  expect(await domain.collection("outbox").countDocuments({ type: "taskAssigned", "payload.applicationId": "LIB-A6" })).toBe(0);
+  const settings = await domain.execute("automation.get", {}, manager, "");
+  expect(settings).toMatchObject({ enabled: true, runAs: { id: "lib-manager", name: "Manu Manager" }, lastSweep: { trigger: "manual", assigned: 1, belowThreshold: 1 } });
+  // Sana is busy now: the next sweep starts nothing.
+  expect(await domain.execute("automation.runNow", {}, admin, requestKey())).toMatchObject({ status: "done", needWork: 1, assigned: 0 });
 });

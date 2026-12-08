@@ -101,6 +101,13 @@ export function createWarnings({ collection, transact, enqueue, notice, tests = 
       bump(f.applicationId, task.startedOn); bump(f.applicationId, task.lastWorkedOn);
       f.tasks.push({ id: String(task._id), title: String(task.title || "Task"), projectId: String(task.projectId || ""), status: String(task.status), createdOn: String(task.createdOn || ""), dueOn: typeof task.dueOn === "string" ? task.dueOn : null, changesRequestedOn: latest(task.reviewedOn, changesOn.get(String(task._id))) });
     }
+    // A task in a project becomes available when the earlier-due task before it was handed in.
+    const handedIn = new Map<string, string>();
+    for (const sub of submissionRows) { const key = String(sub.taskId); handedIn.set(key, latest(handedIn.get(key), sub.submittedOn) || ""); }
+    for (const f of facts.values()) for (const task of f.tasks) {
+      if (!task.dueOn) continue;
+      for (const other of f.tasks) if (other.projectId === task.projectId && other.dueOn && other.dueOn < task.dueOn) task.availableFrom = latest(task.availableFrom ?? task.createdOn, handedIn.get(other.id)) || task.createdOn;
+    }
     for (const log of logRows) bump(String(log.applicationId), latest(log.createdAt, log.updatedAt));
     for (const row of checkinRows) { const f = facts.get(String(row.applicationId)); if (!f) continue; f.checkinWeeks.push(String(row.week)); bump(f.applicationId, row.submittedOn); }
     for (const row of absenceRows) if (row.required !== false) facts.get(String(row.applicationId))?.absences.push(String(row.date));

@@ -20,7 +20,7 @@ export type ApplicantStatusNotice = {
   to: string;
   name: string;
   programName: string;
-  status: "instant-offer" | "direct-enrolled" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "public-assignment-sent" | "public-assignment-reminder" | "public-assignment-not-opened" | "public-assignment-halfway" | "public-assignment-last-hour" | "public-assignment-start-nudge" | "public-assignment-extended" | "public-assignment-second-chance" | "public-assignment-received" | "handbook-published" | "handbook-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate" | "slack-invite" | "warning-first" | "warning-second" | "warning-final" | "internship-paused" | "internship-resumed";
+  status: "instant-offer" | "direct-enrolled" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "public-assignment-sent" | "public-assignment-reminder" | "public-assignment-not-opened" | "public-assignment-halfway" | "public-assignment-last-hour" | "public-assignment-start-nudge" | "public-assignment-extended" | "public-assignment-second-chance" | "public-assignment-received" | "handbook-published" | "handbook-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate" | "slack-invite" | "warning-first" | "warning-second" | "warning-final" | "internship-paused" | "internship-resumed" | "project-assigned";
   certificateNumber?: string;
   schedule?: Record<string, any>;
   /** The assignment, for public-assignment-* emails (the name dates from the removed Day-1 assignment). */
@@ -34,7 +34,11 @@ export type ApplicantStatusNotice = {
   slack?: { inviteUrl: string; expiresOn: string };
   /** What a warning, pause or resume email is about (warning-*, internship-* emails). */
   warning?: WarningEmailDetails;
+  /** The library project, for project-assigned emails. */
+  project?: ProjectEmailDetails;
 };
+
+export type ProjectEmailDetails = { id: string; name: string; startOn: string; dueOn: string; tasks: { title: string; dueOn: string }[] };
 
 export type WarningEmailDetails = { level: number; label: string; reasons: string[]; nextStep: string; note: string; cleared: boolean; supportEmail: string; inactiveDays: number };
 

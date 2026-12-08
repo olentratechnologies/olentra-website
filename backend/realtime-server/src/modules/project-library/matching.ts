@@ -15,6 +15,8 @@ export type Person = {
   /** Library projects already given to this person (any time) or marked "not a fit". */
   done: Set<string>; dismissed: Set<string>;
   test: boolean;
+  /** Work standing (warnings, leave); absent means nothing on record. */
+  standing?: { level: number; excusedUntil: string | null; pauseRecommended: boolean };
 };
 export type TeamTarget = { teamId: string; name: string; batch: string; members: Person[]; hasActiveProject: boolean; dismissed: Set<string> };
 export type Item = {
@@ -101,6 +103,18 @@ function score(people: Person[], item: Item, usage: number, today: string, names
   reasons.push(dates.endUnknown ? "End date unknown" : dates.shortened ? `Shortened to fit ${dates.daysLeft} days left` : `Fits ${dates.daysLeft} days left`);
   reasons.push(`Used ${usage} of ${item.maxPerBatch} this batch`);
   return { libraryId: item.id, title: item.title, score: Math.round(skillPoints + nicePoints + workloadPoints + timePoints + varietyPoints), reasons, dates, usage };
+}
+
+/**
+ * Whether automation should find this intern a project now: a real account, started, not on leave,
+ * not at a final warning or waiting for a pause decision, and with no unfinished project.
+ */
+export function needsWork(person: Person, today: string) {
+  if (person.test || person.hasActiveProject) return false;
+  if (person.startOn && person.startOn > today) return false;
+  const standing = person.standing;
+  if (standing?.excusedUntil && standing.excusedUntil >= today) return false;
+  return !(standing && (standing.level >= 3 || standing.pauseRecommended));
 }
 
 const isMatch = (value: Match | Ineligible): value is Match => "score" in value;

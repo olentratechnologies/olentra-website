@@ -100,3 +100,11 @@ test("staff opening, exporting or configuring intern activity reads as sentences
   assert.equal(describeAudit({ action: "activity.exported", detail: { kind: "summary", from: "2026-12-01", to: "2026-12-02", rows: 1, truncated: true } }), "Exported intern activity (per-intern summary, 2026-12-01 to 2026-12-02, 1 row, cut at 10,000)");
   assert.equal(describeAudit({ action: "activity.settingsChanged", detail: { from: 90, to: 30 } }), "Changed how long intern activity is kept from 90 to 30 days");
 });
+
+test("project library automation reads as sentences", () => {
+  assert.equal(describeAudit({ action: "assignment.approved", detail: { started: 3, skipped: 1, automatic: true } }), "Automatically started 3 library assignments (1 skipped)");
+  assert.equal(describeAudit({ action: "assignment.approved", detail: { started: 1 } }), "Started 1 library assignment");
+  assert.equal(describeAudit({ action: "automation.saved", detail: { switched: "on" } }), "Turned on automatic project assignment");
+  assert.equal(describeAudit({ action: "automation.saved", detail: {} }), "Changed the project automation rules");
+  assert.equal(describeAudit({ action: "automation.ranNow", detail: { status: "done", assigned: 2 } }), "Ran the project automation sweep (2 assigned)");
+});

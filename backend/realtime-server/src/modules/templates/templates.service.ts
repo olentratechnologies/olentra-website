@@ -45,6 +45,11 @@ export function createTemplates({ collection, transact }: { collection: (name: s
           scheduledAt: "2030-01-15T10:00:00.000Z", meetingUrl: "https://example.test/interview", portalUrl: ["selected", "direct-enrolled", "instant-offer"].includes(definition.id) ? "https://example.test/intern/verify?token=sample-only" : "https://example.test/intern/portal",
           magicLinkUrl: "https://example.test/intern/verify?token=sample-only", certificateVerifyUrl: "https://example.test/certificates/verify/SAMPLE",
           linkedinShareUrl: definition.id === "offer-accepted" ? "https://www.linkedin.com/feed/?shareActive=true" : "https://www.linkedin.com/sharing/share-offsite/?url=sample", schedule: {durationLabel:"1 calendar month",startOn:"2030-01-24",endOn:"2030-02-23",expiresOn:"2030-01-20T18:29:59.000Z",workMode:"Remote",schedule:"Part-time"}, interviewId: "INTV-SAMPLE", sequence: 1, cancelReason: definition.id === "interview-cancelled" ? "The interviewer is unavailable." : "",
+          // A new project email shows a sample project with its tasks.
+          ...(definition.id === "project-assigned" ? {
+            portalUrl: "https://example.test/intern/portal/projects/PRJ-SAMPLE",
+            project: { id: "PRJ-SAMPLE", name: "AI resume screener", startOn: "2030-01-24", dueOn: "2030-02-14", tasks: [{ title: "Research resume parsers", dueOn: "2030-01-29" }, { title: "Build the scoring API", dueOn: "2030-02-07" }, { title: "Demo and write-up", dueOn: "2030-02-14" }] },
+          } : {}),
           // A public assignment's emails show a sample assignment and link.
           ...(definition.id.startsWith("public-assignment-") ? {
             portalUrl: "https://example.test/careers/intern/assignment?token=sample-only",

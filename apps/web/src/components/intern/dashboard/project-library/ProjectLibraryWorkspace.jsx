@@ -10,6 +10,7 @@ import { readState, writeState } from "@/lib/intern/project-library-model.mjs";
 import AssignTab from "./AssignTab";
 import LibraryTab from "./LibraryTab";
 import HistoryTab from "./HistoryTab";
+import AutomationTab from "./AutomationTab";
 import AgentKeysPanel from "./AgentKeysPanel";
 import SkillsPanel from "./SkillsPanel";
 import base from "../workspace-page.module.css";
@@ -39,6 +40,7 @@ export default function ProjectLibraryWorkspace() {
     { value: "review", label: "Review", count: pending.data?.counts?.pending || null, content: state.tab === "review" ? <LibraryTab mode="review" state={state} update={update} canManage={canManage} /> : null },
     { value: "library", label: "Library", content: state.tab === "library" ? <LibraryTab mode="library" state={state} update={update} canManage={canManage} /> : null },
     { value: "history", label: "History", content: state.tab === "history" ? <HistoryTab admin={admin} /> : null },
+    { value: "automation", label: "Automation", content: state.tab === "automation" ? <AutomationTab admin={admin} /> : null },
     ...(admin ? [
       { value: "skills", label: "Skills", content: state.tab === "skills" ? <SkillsPanel /> : null },
       { value: "keys", label: "Agent keys", content: state.tab === "keys" ? <AgentKeysPanel /> : null },
@@ -52,7 +54,7 @@ export default function ProjectLibraryWorkspace() {
         <header className={base.header}>
           <div>
             <h1 className={base.title}>Project library</h1>
-            <p className={base.subtitle}>Reusable projects from your AI agents and your team. Approve a project once, then assign it to the interns it suits best; nothing reaches an intern until you do.</p>
+            <p className={base.subtitle}>Reusable projects from your AI agents and your team. Approve a project once, then assign it to the interns it suits best, yourself or automatically when the match is strong (Automation).</p>
           </div>
         </header>
         <TabSet label="Project library sections" value={active} onChange={(tab) => setState((current) => ({ ...current, tab, page: 1, open: "" }))} items={tabs} />

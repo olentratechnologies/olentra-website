@@ -1,4 +1,4 @@
-import type { Collection, Document } from "mongodb";
+import type { ClientSession, Collection, Document } from "mongodb";
 import { DomainError } from "../../shared/errors";
 import { id } from "../../shared/ids";
 import type { Principal } from "../../shared/principal";
@@ -10,7 +10,7 @@ import { civilToday } from "../programs/schedule.mjs";
 import type { AgentKey } from "../agent-access/agent-keys";
 import type { ProjectLibrary } from "./library.service";
 import { mapSkills, type SkillCatalog, type SkillIndex } from "./skill-catalog";
-import { addDays, checkPair, daysBetween, isMatch, planDates, suggestSolo, suggestTeams, usageKey, type Item, type Person, type Schedule, type TeamTarget } from "./matching";
+import { addDays, checkPair, daysBetween, isMatch, needsWork, planDates, suggestSolo, suggestTeams, usageKey, type Item, type Person, type Schedule, type TeamTarget } from "./matching";
 
 /**
  * Giving library projects to interns (docs/agent-portal-connection.md): live, explainable
@@ -19,6 +19,13 @@ import { addDays, checkPair, daysBetween, isMatch, planDates, suggestSolo, sugge
  */
 type Row = Document & { _id: string };
 type Execute = (method: string, params: Record<string, any>, actor: Principal | null, key: string) => Promise<any>;
+type Transact = <T>(key: string, actor: Principal | null, input: unknown, fn: (session: ClientSession | undefined) => Promise<T>) => Promise<T>;
+type Enqueue = (payload: Record<string, string>, session?: ClientSession) => Promise<unknown>;
+/** How automation treats one role: nothing, suggestions only, assign at or above a score, or assign every eligible match. */
+export type AutomationMode = "off" | "suggest" | "auto" | "all";
+export type AutomationSetting = { mode: AutomationMode; threshold: number };
+/** One pairing to approve; `minScore` is set only by automation, never from a request. */
+type Entry = { libraryId: string; teamId: string | null; applicationIds: string[]; minScore?: number };
 
 export const ASSIGNMENT_METHODS = new Set([
   "assignment.suggest", "assignment.approve", "assignment.list", "assignment.dismiss",
@@ -30,21 +37,29 @@ export const stepKey = (assignmentId: string, step: string) => `asg-${assignment
 const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
 const message = (error: unknown) => error instanceof DomainError ? error.message : "The portal could not finish this step. Retry, or ask an admin.";
 
+/** What a "project-assigned" email shows (checked again just before it is sent). */
+export type ProjectEmail = { id: string; name: string; startOn: string; dueOn: string; tasks: { title: string; dueOn: string }[] };
 type FinalTask = { index: number; title: string; description: string; dueOn: string; required: boolean; reminderAfterDays: number | null; dayOffset: number };
 type Final = {
   name: string; description: string; plan: string; links: unknown[]; programId: string; scope: DataScope; teamId: string | null; applicationIds: string[];
   start: string; dueOn: string; durationDays: number; shortened: boolean; endUnknown: boolean; tasks: FinalTask[];
 };
 
-export function createAssignments({ collection, execute, account, library, catalog, now = () => new Date(), background, logError = () => {} }: {
+export function createAssignments({ collection, execute, account, library, catalog, transact, enqueue, now = () => new Date(), background, logError = () => {} }: {
   collection: (name: string) => Collection<Row>; execute: Execute; account: (userId: string) => Promise<Principal | null>;
-  library: ProjectLibrary; catalog: SkillCatalog; now?: () => Date;
+  library: ProjectLibrary; catalog: SkillCatalog;
+  /** The portal's transaction with request IDs; finishing an assignment and queueing its emails commit together. */
+  transact?: Transact;
+  /** Queues an intern email (applicantStatus) inside the caller's transaction. */
+  enqueue?: Enqueue;
+  now?: () => Date;
   background?: (task: () => Promise<void>) => void; logError?: (error: unknown, detail: Record<string, unknown>) => void;
 }) {
   const assignments = collection("project_assignments"), dismissals = collection("assignment_dismissals"), claims = collection("assignment_claims");
   const libraryRows = collection("project_library"), applications = collection("applications"), interns = collection("interns"), teams = collection("teams");
   const projects = collection("projects"), tasks = collection("tasks"), reviews = collection("ai_reviews"), offers = collection("offers");
-  const commands = collection("commands"), events = collection("events"), audit = collection("staff_audit");
+  const commands = collection("commands"), events = collection("events"), audit = collection("staff_audit"), notifications = collection("notifications");
+  const tx: Transact = transact ?? (async (_key, _actor, _input, fn) => fn(undefined));
   const later = background ?? ((task: () => Promise<void>) => { void task().catch(error => logError(error, { where: "assignment run" })); });
   const today = () => civilToday(now());
 
@@ -74,7 +89,7 @@ export function createAssignments({ collection, execute, account, library, catal
 
   /** Interns as matching needs them, in a fixed number of queries. */
   async function people({ scope, ids, programId, batch, useResume, index }: { scope: DataScope; ids?: string[]; programId?: string; batch?: string; useResume: boolean; index: SkillIndex }) {
-    const internRows = await interns.find({ status: "Active", ...(batch ? { batch } : {}), ...(ids ? { applicationId: { $in: ids } } : {}) }, { projection: { applicationId: 1, batch: 1, startOn: 1, endOn: 1 } }).toArray();
+    const internRows = await interns.find({ status: "Active", ...(batch ? { batch } : {}), ...(ids ? { applicationId: { $in: ids } } : {}) }, { projection: { applicationId: 1, batch: 1, startOn: 1, endOn: 1, standing: 1 } }).toArray();
     const internIds = internRows.map(row => String(row.applicationId));
     if (!internIds.length) return new Map<string, Person>();
     const apps = await applications.find({ _id: { $in: internIds }, status: "Joined", ...applicationScope(scope), ...(programId ? { programId } : {}) }, { projection: { name: 1, programId: 1, schedule: 1, skills: 1, batch: 1, test: 1 } }).toArray();
@@ -90,7 +105,16 @@ export function createAssignments({ collection, execute, account, library, catal
     ]);
     const openBy = new Map(open.map(row => [String(row._id), Number(row.count) || 0]));
     const busy = new Set<string>(), idSet = new Set(appIds);
-    for (const project of active) for (const member of project.team || []) if (idSet.has(member)) busy.add(member);
+    // On an unfinished project, someone is busy while staff are still planning it (no tasks of theirs
+    // yet) or any of their tasks there isn't approved. Once all their tasks are approved, they're free.
+    const work = active.length ? await tasks.find({ applicationId: { $in: appIds }, projectId: { $in: active.map(project => project._id) } }, { projection: { applicationId: 1, projectId: 1, status: 1 } }).limit(50_000).toArray() : [];
+    const onProject = new Map<string, number>();
+    for (const task of work) { const pair = `${task.projectId}|${task.applicationId}`; onProject.set(pair, (onProject.get(pair) ?? 0) + (task.status === "Approved" ? 0 : 1)); }
+    for (const project of active) for (const member of project.team || []) {
+      if (!idSet.has(member)) continue;
+      const unfinished = onProject.get(`${project._id}|${member}`);
+      if (unfinished === undefined || unfinished > 0) busy.add(member);
+    }
     // A project still being created counts as work, so the intern isn't offered another meanwhile.
     for (const row of given) if (row.status === "approving") for (const member of row.target?.applicationIds || []) if (idSet.has(member)) busy.add(member);
     const internBy = new Map(internRows.map(row => [String(row.applicationId), row]));
@@ -108,6 +132,7 @@ export function createAssignments({ collection, execute, account, library, catal
         done: new Set(given.filter(row => (row.target?.applicationIds || []).includes(app._id)).map(row => String(row.libraryId))),
         dismissed: new Set(dismissed.filter(row => row.targetKey === app._id).map(row => String(row.libraryId))),
         test: app.test === true,
+        standing: { level: Number(intern.standing?.level) || 0, excusedUntil: typeof intern.standing?.excusedUntil === "string" ? intern.standing.excusedUntil : null, pauseRecommended: Boolean(intern.standing?.pauseRecommendedAt) },
       });
     }
     return result;
@@ -139,7 +164,7 @@ export function createAssignments({ collection, execute, account, library, catal
   const personView = (person: Person, names: (slug: string) => string, showResume: boolean) => ({
     applicationId: person.applicationId, name: person.name, batch: person.batch, schedule: person.schedule, programId: person.programId,
     skills: [...person.skills].map(slug => ({ slug, name: names(slug) })), ...(showResume ? { resumeSkills: [...person.resumeSkills].filter(slug => !person.skills.has(slug)).map(slug => ({ slug, name: names(slug) })) } : {}),
-    openTasks: person.openTasks, hasActiveProject: person.hasActiveProject, startOn: person.startOn, endOn: person.endOn,
+    openTasks: person.openTasks, hasActiveProject: person.hasActiveProject, startOn: person.startOn, endOn: person.endOn, needsWork: needsWork(person, today()),
   });
 
   async function suggest(p: Record<string, any>, actor: Principal) {
@@ -197,9 +222,22 @@ export function createAssignments({ collection, execute, account, library, catal
 
   async function releaseClaims(ids: string[]) { if (ids.length) await claims.deleteMany({ _id: { $in: ids } }); }
 
-  /** Takes the claims for one pairing; null when someone already has this project, or the batch allowance is used up. */
+  /**
+   * Takes the claims for one pairing: one project being created per intern at a time (released when it
+   * finishes or is cancelled), the project once per intern, and a slot in the batch allowance.
+   */
   async function takeClaims(libraryId: string, applicationIds: string[], batch: string, maxPerBatch: number, assignmentId: string): Promise<{ ids: string[] } | { why: string }> {
     const taken: string[] = [];
+    try {
+      for (const applicationId of applicationIds) {
+        await claims.insertOne({ _id: `intern:${applicationId}`, kind: "intern", applicationId, assignmentId, createdAt: now() });
+        taken.push(`intern:${applicationId}`);
+      }
+    } catch (error: any) {
+      await releaseClaims(taken);
+      if (error?.code === 11000) return { why: applicationIds.length > 1 ? "A member is already being given a project." : "Already being given a project." };
+      throw error;
+    }
     try {
       for (const applicationId of applicationIds) {
         const claimId = `${libraryId}:${applicationId}`;
@@ -223,11 +261,19 @@ export function createAssignments({ collection, execute, account, library, catal
   async function approve(p: Record<string, any>, actor: Principal) {
     const entries = Array.isArray(p.items) ? p.items : [];
     if (!entries.length || entries.length > MAX_PER_APPROVAL) throw new DomainError("INVALID_REQUEST", `Choose 1 to ${MAX_PER_APPROVAL} assignments.`);
+    // Only the pairing comes from the request; automation's minimum score and source never do.
+    return approveEntries(entries.map((entry: any) => ({
+      libraryId: text(entry?.libraryId), teamId: text(entry?.teamId) || null,
+      applicationIds: Array.isArray(entry?.applicationIds) ? entry.applicationIds.map(text).filter(Boolean) : [],
+    })), actor, false);
+  }
+
+  async function approveEntries(entries: Entry[], actor: Principal, automatic: boolean) {
     const { index } = await catalog.load(), names = namer(index), at = now();
     const results: Record<string, unknown>[] = [], started: string[] = [];
     for (const entry of entries) {
-      const libraryId = text(entry?.libraryId), teamId = text(entry?.teamId) || null;
-      const applicationIds = teamId ? [] : (Array.isArray(entry?.applicationIds) ? entry.applicationIds.map(text).filter(Boolean) : []);
+      const { libraryId, teamId } = entry;
+      const applicationIds = teamId ? [] : entry.applicationIds;
       const skip = (why: string) => { results.push({ libraryId, teamId, applicationIds, status: "skipped", reason: why }); };
       const row = libraryId ? await libraryRows.findOne({ _id: libraryId, status: "approved" }) : null;
       if (!row) { skip("This library project isn't approved any more."); continue; }
@@ -247,6 +293,7 @@ export function createAssignments({ collection, execute, account, library, catal
       const usage = (await usageFor([item.id])).get(usageKey(item.id, batch)) ?? 0;
       const check = checkPair(target, item, usage, today(), names);
       if (!isMatch(check)) { skip(check.why); continue; }
+      if (entry.minScore !== undefined && check.score < entry.minScore) { skip(`Scores ${check.score}, below the automatic threshold of ${entry.minScore}.`); continue; }
       const assignmentId = id("ASG");
       const claimed = await takeClaims(item.id, target.map(person => person.applicationId), batch, item.maxPerBatch, assignmentId);
       if ("why" in claimed) { skip(claimed.why); continue; }
@@ -261,13 +308,13 @@ export function createAssignments({ collection, execute, account, library, catal
         _id: assignmentId, libraryId: item.id, libraryRevision: row.revision ?? 1, programId, scope: row.scope, batch,
         target: { kind: teamId ? "team" : "solo", applicationIds: final.applicationIds, teamId, teamName }, score: check.score, reasons: check.reasons, final, claims: claimed.ids,
         status: "approving", approval: { claimedBy: actor.id, claimedByName: actor.name, claimedAt: at, runAs: actor.id, runners: [actor.id], taskResults: {}, skippedTasks: [] },
-        createdAt: at, updatedAt: at,
+        source: automatic ? "automatic" : "staff", createdAt: at, updatedAt: at,
       });
       started.push(assignmentId);
       results.push({ libraryId, teamId, applicationIds: final.applicationIds, status: "started", assignmentId });
     }
     if (started.length) {
-      await auditEvent(audit, actor, "assignment.approved", started[0]!, { started: started.length, skipped: results.length - started.length }, at);
+      await auditEvent(audit, actor, "assignment.approved", started[0]!, { started: started.length, skipped: results.length - started.length, ...(automatic ? { automatic: true } : {}) }, at);
       await changed();
       // One at a time: every step updates the approver's account row, so parallel runs would collide.
       later(async () => { for (const assignmentId of started) await run(assignmentId); });
@@ -363,12 +410,15 @@ export function createAssignments({ collection, execute, account, library, catal
       for (const task of final.tasks) {
         if (approval.taskResults?.[task.index] || (approval.skippedTasks || []).includes(task.index)) continue;
         step = `task-${task.index}`;
+        // One reminder about two days before the task is due (if it hasn't been started), not the next morning.
+        const reminderAfterDays = task.reminderAfterDays === null ? null : Math.min(30, Math.max(1, daysBetween(today(), task.dueOn) - 2));
         const created = (await recovered(assignmentId, step, runners)) ?? await execute("task.createMany", {
           projectId, applicationIds: members, ...(final.teamId ? { teamId: final.teamId } : {}),
-          title: task.title, description: task.description, dueOn: task.dueOn, required: task.required, reminderAfterDays: task.reminderAfterDays,
+          title: task.title, description: task.description, dueOn: task.dueOn, required: task.required, reminderAfterDays,
         }, actor, stepKey(assignmentId, step));
         await save({ [`approval.taskResults.${task.index}`]: { teamTaskId: created?.[0]?.teamTaskId ?? null, count: Array.isArray(created) ? created.length : 0 } });
       }
+      step = "finish";
       await finish(assignmentId, actor);
     } catch (error) {
       await assignments.updateOne({ _id: assignmentId, status: "approving" }, { $set: { "approval.error": { step, message: message(error), at: now() }, updatedAt: now() }, $unset: { "approval.leaseUntil": "" } });
@@ -377,10 +427,32 @@ export function createAssignments({ collection, execute, account, library, catal
     }
   }
 
+  /**
+   * Marks an assignment done and, in the same transaction, frees the intern for their next project and
+   * queues one "new project" email per intern (instead of an email per task), plus a portal notification.
+   */
   async function finish(assignmentId: string, actor: Principal) {
-    const row = (await assignments.findOne({ _id: assignmentId }))!;
-    const done = await assignments.updateOne({ _id: assignmentId, status: "approving" }, { $set: { status: "assigned", assignedAt: now(), updatedAt: now() }, $unset: { "approval.leaseUntil": "", "approval.error": "" } });
-    if (!done.matchedCount) return;
+    const row = await assignments.findOne({ _id: assignmentId });
+    if (!row || row.status !== "approving") return;
+    const members: string[] = row.approval?.members || [], projectId: string | null = row.approval?.projectId ?? null;
+    const internClaims = (row.claims || []).filter((claim: string) => claim.startsWith("intern:"));
+    const finished = await tx(stepKey(assignmentId, "finish"), actor, { method: "assignment.finish", assignmentId }, async session => {
+      const opts = session ? { session } : undefined;
+      const done = await assignments.updateOne({ _id: assignmentId, status: "approving" }, { $set: { status: "assigned", assignedAt: now(), updatedAt: now() }, $unset: { "approval.leaseUntil": "", "approval.error": "" } }, opts);
+      if (!done.matchedCount) return false;
+      if (internClaims.length) await claims.deleteMany({ _id: { $in: internClaims } }, opts);
+      if (projectId && members.length) {
+        for (const applicationId of members) await enqueue?.({ applicationId, status: "project-assigned", assignmentId, ...(row.source === "automatic" ? { quiet: "1" } : {}) }, session);
+        const at = now();
+        await notifications.insertMany(members.map(applicationId => ({
+          _id: id("NTF"), recipientRole: "intern", applicationId, title: "You have a new project", body: `${row.final?.name ?? "Your project"} is ready. Open it to read the plan and start your first task.`,
+          href: `/intern/portal/projects/${encodeURIComponent(projectId)}`, createdOn: at.toISOString(),
+        })), opts);
+        await events.insertOne({ _id: id("EVT"), type: "project.libraryAssigned", applicationIds: members, createdAt: at }, opts);
+      }
+      return true;
+    });
+    if (!finished) return;
     await auditEvent(audit, actor, "assignment.created", assignmentId, {
       libraryId: row.libraryId, projectId: row.approval?.projectId, interns: (row.approval?.members || []).length, tasks: Object.keys(row.approval?.taskResults || {}).length,
       skippedTasks: (row.approval?.skippedTasks || []).length, scope: row.scope,
@@ -450,7 +522,7 @@ export function createAssignments({ collection, execute, account, library, catal
     return {
       total, page, pageSize, scope, counts: Object.fromEntries(["approving", "assigned", "cancelled"].map(name => [name, counts.find(row => row._id === name)?.count ?? 0])),
       items: rows.map(row => ({
-        id: row._id, libraryId: row.libraryId, title: row.final?.name, status: row.status, batch: row.batch, score: row.score, reasons: row.reasons,
+        id: row._id, libraryId: row.libraryId, title: row.final?.name, status: row.status, batch: row.batch, score: row.score, reasons: row.reasons, automatic: row.source === "automatic",
         target: { kind: row.target?.kind, teamId: row.target?.teamId ?? null, teamName: row.target?.teamName ?? null, people: (row.target?.applicationIds || []).map((applicationId: string) => ({ id: applicationId, name: nameOf.get(applicationId) ?? "Removed intern" })) },
         start: row.final?.start, dueOn: row.final?.dueOn, shortened: Boolean(row.final?.shortened), createdAt: row.createdAt, assignedAt: row.assignedAt ?? null, cancelledReason: row.cancelledReason ?? null,
         approval: row.approval ? {
@@ -480,6 +552,77 @@ export function createAssignments({ collection, execute, account, library, catal
     const stalled = await assignments.find({ status: "approving", "approval.error": { $exists: false }, $or: [{ "approval.leaseUntil": { $exists: false } }, { "approval.leaseUntil": { $lt: at } }] }, { projection: { _id: 1 } }).limit(10).toArray();
     for (const row of stalled) await run(row._id);
     return { expired, resumed: stalled.length };
+  }
+
+  // ---- Automation (automation.service.ts) ---------------------------------------------------------
+
+  /**
+   * Who needs work now and what automation would do for each: assign (strong enough, within the
+   * sweep's limit), leave for staff (below the threshold, or the role is on "suggest"), or nothing
+   * suitable. Real accounts only, solo projects only. Scores leave out resume skills and count the
+   * pairings picked earlier in the same sweep, exactly as approval re-scores them.
+   */
+  async function automaticPlan({ settingFor, max }: { settingFor: (programId: string) => AutomationSetting; max: number }) {
+    const { index } = await catalog.load(), names = namer(index), day = today();
+    const items = (await library.approved("real")).map(toItem);
+    const usage = await usageFor(items.map(item => item.id));
+    const found = [...(await people({ scope: "real", useResume: false, index })).values()].filter(person => needsWork(person, day));
+    const results = suggestSolo(found, items, usage, day, names)
+      .sort((a, b) => (b.suggestion?.score ?? -1) - (a.suggestion?.score ?? -1) || a.person.applicationId.localeCompare(b.person.applicationId));
+    const picked = new Map<string, number>();
+    const assign: (Entry & { name: string; title: string; score: number })[] = [];
+    const decide: { applicationId: string; name: string; programId: string; title: string; score: number; why: "below" | "suggest" }[] = [];
+    const unmatched: Person[] = [], reasons: string[] = [];
+    let off = 0, deferred = 0;
+    for (const entry of results) {
+      const person = entry.person, setting = settingFor(person.programId);
+      if (setting.mode === "off") { off++; continue; }
+      const item = entry.suggestion ? items.find(candidate => candidate.id === entry.suggestion!.libraryId) : undefined;
+      const pairKey = item ? usageKey(item.id, person.batch) : "";
+      const check = item ? checkPair([person], item, (usage.get(pairKey) ?? 0) + (picked.get(pairKey) ?? 0), day, names) : null;
+      if (!item || !check || !isMatch(check)) { unmatched.push(person); reasons.push(check && !isMatch(check) ? check.why : entry.noMatch ?? "No suitable project."); continue; }
+      const base = { applicationId: person.applicationId, name: person.name, programId: person.programId, title: item.title, score: check.score };
+      if (setting.mode === "suggest") { decide.push({ ...base, why: "suggest" }); continue; }
+      const minScore = setting.mode === "all" ? 0 : setting.threshold;
+      if (check.score < minScore) { decide.push({ ...base, why: "below" }); continue; }
+      if (assign.length >= max) { deferred++; continue; }
+      picked.set(pairKey, (picked.get(pairKey) ?? 0) + 1);
+      assign.push({ libraryId: item.id, teamId: null, applicationIds: [person.applicationId], minScore, name: person.name, title: item.title, score: check.score });
+    }
+    return { needWork: found.length, assign, decide, unmatched: unmatched.length, gaps: gaps(unmatched, reasons, names), off, deferred };
+  }
+
+  /** Starts automation's pairings as the run-as account; the background runner creates them one at a time. */
+  async function approveAutomatic(entries: Entry[], actor: Principal) {
+    if (!entries.length) return { started: 0, skipped: 0, results: [] as Record<string, unknown>[] };
+    return approveEntries(entries.slice(0, MAX_PER_APPROVAL), actor, true);
+  }
+
+  /** Automatic assignments since a moment (for the daily summary), and how many stopped with an error. */
+  async function automaticSince(since: Date | null) {
+    const [rows, stuck] = await Promise.all([
+      assignments.find({ source: "automatic", status: { $ne: "cancelled" }, ...(since ? { createdAt: { $gte: since } } : {}) }, { projection: { "target.applicationIds": 1, "final.name": 1, createdAt: 1 } }).sort({ createdAt: -1 }).limit(500).toArray(),
+      assignments.countDocuments({ source: "automatic", status: "approving", "approval.error": { $exists: true } }),
+    ]);
+    const ids = [...new Set(rows.flatMap(row => row.target?.applicationIds || []))];
+    const nameRows = ids.length ? await applications.find({ _id: { $in: ids } }, { projection: { name: 1 } }).toArray() : [];
+    const nameOf = new Map(nameRows.map(row => [row._id, String(row.name || "Intern")]));
+    return { count: rows.length, stuck, lines: rows.slice(0, 10).map(row => `${(row.target?.applicationIds || []).map((applicationId: string) => nameOf.get(applicationId) ?? "Removed intern").join(", ")} → ${row.final?.name ?? "Project"}`) };
+  }
+
+  /** The project a "project-assigned" email is about, or null when it no longer applies (so it isn't sent). */
+  async function deliveryCheck(applicationId: string, assignmentId: string): Promise<ProjectEmail | null> {
+    const row = assignmentId ? await assignments.findOne({ _id: assignmentId, status: "assigned" }) : null;
+    const projectId = row?.approval?.projectId;
+    if (!row || !projectId) return null;
+    const [project, intern] = await Promise.all([projects.findOne({ _id: projectId }), interns.findOne({ applicationId, status: "Active" }, { projection: { _id: 1 } })]);
+    if (!project || !intern || project.status === "Completed" || !(project.team || []).includes(applicationId)) return null;
+    const own = await tasks.find({ projectId, applicationId }, { projection: { title: 1, dueOn: 1 } }).limit(100).toArray();
+    own.sort((a, b) => String(a.dueOn ?? "").localeCompare(String(b.dueOn ?? "")));
+    return {
+      id: String(projectId), name: String(project.name || row.final?.name || "Your project"), startOn: String(row.final?.start || ""), dueOn: String(project.dueOn || row.final?.dueOn || ""),
+      tasks: own.map(task => ({ title: String(task.title || "Task"), dueOn: String(task.dueOn || "") })),
+    };
   }
 
   /**
@@ -516,6 +659,6 @@ export function createAssignments({ collection, execute, account, library, catal
     };
   }
 
-  return { initialize, supports: (method: string) => ASSIGNMENT_METHODS.has(method), execute: executeStaff, run, maintain, demand };
+  return { initialize, supports: (method: string) => ASSIGNMENT_METHODS.has(method), execute: executeStaff, run, maintain, demand, automaticPlan, approveAutomatic, automaticSince, deliveryCheck };
 }
 export type Assignments = ReturnType<typeof createAssignments>;

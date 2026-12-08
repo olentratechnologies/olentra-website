@@ -3,13 +3,15 @@
 // (example.com), a team, and an AI agent ("Software Engineer program · Paperclip") that has sent a few
 // projects. Assigning runs the real steps against a stand-in for the project and task commands, a
 // second per step so progress shows; "Campus placement tracker" fails once at its second task, to show
-// the recovery actions. Nothing is emailed or stored. See docs/agent-portal-connection.md.
+// the recovery actions. Automation (off at first) can be switched on under "Priya Manager" and run
+// with "Run now". Nothing is emailed or stored. See docs/agent-portal-connection.md.
 import crypto from "node:crypto";
 import { memoryDb } from "../../backend/realtime-server/tests/unit/memory-db.ts";
 import { createAgentKeys, DEFAULT_AGENT_CAPS } from "../../backend/realtime-server/src/modules/agent-access/agent-keys.ts";
 import { createSkillCatalog } from "../../backend/realtime-server/src/modules/project-library/skill-catalog.ts";
 import { createProjectLibrary } from "../../backend/realtime-server/src/modules/project-library/library.service.ts";
 import { createAssignments } from "../../backend/realtime-server/src/modules/project-library/assignments.service.ts";
+import { createAutomation } from "../../backend/realtime-server/src/modules/project-library/automation.service.ts";
 import { DomainError } from "../../backend/realtime-server/src/shared/errors.ts";
 
 const DAY = 86_400_000;
@@ -24,7 +26,9 @@ const PEOPLE = [
   ["isha", "Isha Verma", "software-engineer", ["Node js", "MongoDB"], "full_time", -15, 45],
   ["chaya", "Chaya Menon", "business-development", ["Market research", "Cold calling"], "part_time", -8, 22],
   ["esha", "Esha Kapoor", "social-media-creative-content", ["Reels", "Canva", "Copywriting"], "part_time", -6, 24],
+  ["jaya", "Jaya Pillai", "software-engineer", ["React", "Node.js", "MongoDB"], "full_time", -2, 58],
 ];
+const MANAGER = { id: "mock-manager", role: "company", staffRole: "manager", name: "Priya Manager", email: "priya@example.com", applicationId: null, sessionVersion: 1, permissions: ["overview.read", "interns.read", "projects.read", "projects.manage", "teams.read", "tasks.read", "tasks.manage"] };
 const appId = (key) => `OL-MOCK-PL-${key.toUpperCase()}`;
 
 export function createProjectLibraryMock() {
@@ -46,12 +50,16 @@ export function createProjectLibraryMock() {
   const transact = async (_key, _actor, _input, run) => run(undefined);
   const catalog = createSkillCatalog({ collection: c });
   const library = createProjectLibrary({ collection: c, catalog });
-  const assignments = createAssignments({ collection: c, execute, account: async (id) => actors.get(id) ?? null, library, catalog });
+  const assignments = createAssignments({ collection: c, execute, account: async (id) => actors.get(id) ?? null, library, catalog, transact });
+  const automation = createAutomation({ collection: c, transact, assignments, account: async (id) => actors.get(id) ?? null, notice: async () => {} });
   const keys = createAgentKeys({ collection: c, transact });
   const agent = { id: "AGK-MOCK-1", label: "Software Engineer program · Paperclip", programIds: ["software-engineer"], scope: "real", caps: DEFAULT_AGENT_CAPS };
 
   const ready = (async () => {
     await catalog.initialize();
+    await automation.initialize();
+    actors.set(MANAGER.id, MANAGER);
+    for (const account of [{ ...MANAGER }, { id: "mock-admin", staffRole: "admin", name: "Preview Admin", email: "admin@example.com" }]) await c("accounts").insertOne({ _id: account.id, role: "company", staffRole: account.staffRole, name: account.name, email: account.email });
     for (const [id, name, status] of [["software-engineer", "Software Engineer Intern", "published"], ["business-development", "Business Development Intern", "published"], ["social-media-creative-content", "Social Media & Creative Content Intern", "published"], ["seo-organic-growth", "SEO & Organic Growth Intern", "published"]]) await c("programs").insertOne({ _id: id, name, status });
     for (const [key, name, programId, skills, schedule, start, end] of PEOPLE) {
       await c("applications").insertOne({ _id: appId(key), name, email: `${key}@example.com`, programId, status: "Joined", batch: "Batch 2", schedule, skills });
@@ -83,6 +91,7 @@ export function createProjectLibraryMock() {
       if (method.startsWith("agentKey.")) return keys.execute(method, params, actor, `mock-${crypto.randomUUID().replaceAll("-", "")}`);
       if (method.startsWith("skill.")) return catalog.execute(method, params, actor);
       if (method.startsWith("library.")) return library.execute(method, params, actor);
+      if (method.startsWith("automation.")) return automation.execute(method, params, actor, `mock-${crypto.randomUUID().replaceAll("-", "")}`);
       return assignments.execute(method, params, actor);
     },
   };

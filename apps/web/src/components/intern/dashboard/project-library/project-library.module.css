@@ -92,3 +92,19 @@
 .taskEditor input, .taskEditor textarea { min-height: 32px; padding: 4px 8px; color: var(--ad-text); border: 1px solid var(--ad-border); border-radius: var(--ws-radius-md); background: var(--ad-panel); font: inherit; }
 .checks { display: flex; flex-wrap: wrap; gap: var(--ws-space-2) var(--ws-space-4); font-size: var(--ws-text-sm); font-weight: normal; }
 .checks label { display: inline-flex; align-items: center; gap: 6px; }
+/* Automation tab */
+.autoStatus { display: grid; gap: var(--ws-space-3); }
+.autoState { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ws-space-2); margin: 0; color: var(--ad-text); font-size: var(--ws-text-sm); }
+.autoFacts { display: grid; gap: var(--ws-space-2); margin: 0; font-size: var(--ws-text-sm); }
+.autoFacts > div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: var(--ws-space-3); }
+.autoFacts dt { color: var(--ad-subtle); font-weight: var(--ws-weight-semibold); }
+.autoFacts dd { margin: 0; color: var(--ad-text); }
+.autoForm { display: grid; gap: var(--ws-space-4); }
+.autoForm .field select, .autoForm .field input[type="number"] { max-width: 360px; }
+.ruleFields { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ws-space-2) var(--ws-space-3); font-weight: normal; }
+.threshold { display: inline-flex; align-items: center; gap: var(--ws-space-2); }
+.threshold input[type="range"] { width: 160px; accent-color: var(--ad-blue); }
+.threshold output { min-width: 3ch; font-variant-numeric: tabular-nums; font-weight: var(--ws-weight-semibold); }
+.autoHint { margin: 0; color: var(--ad-muted); font-size: var(--ws-text-sm); }
+.autoNote { color: var(--ad-success, var(--ad-green)); font-size: var(--ws-text-xs); font-weight: var(--ws-weight-semibold); }
+@media (max-width: 640px) { .autoFacts > div { grid-template-columns: minmax(0, 1fr); gap: 2px; } }

@@ -330,7 +330,8 @@ this cleanup does not rename methods, event topics, or the WebSocket path.
 The project library adds `library.list|get|approve|reject|save|retire|restore`,
 `assignment.suggest|approve|list|dismiss|retry` and `skill.list` (staff with
 project rights), and `assignment.takeOver|finishWithout|cancel`,
-`skill.save|archive` and `agentKey.list|create|revoke` (admins).
+`skill.save|archive` and `agentKey.list|create|revoke` (admins). Automation adds
+`automation.get` (`projects.read`) and `automation.save|runNow|staffOptions` (admins).
 
 ---
 

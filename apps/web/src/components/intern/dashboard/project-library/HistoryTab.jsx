@@ -44,7 +44,7 @@ export default function HistoryTab({ admin }) {
               <li key={item.id} style={{ alignItems: "flex-start" }}>
                 <div className={styles.keyMain}>
                   <strong>{item.title}</strong>
-                  <span className={base.secondary}>{item.target.kind === "team" ? `Team ${item.target.teamName}: ` : ""}{item.target.people.map((person) => person.name).join(", ")} · {item.batch} · {item.start} → {item.dueOn}{item.shortened ? " (shortened)" : ""} · {ageLabel(item.createdAt)}{item.approval?.by ? ` by ${item.approval.by}` : ""}</span>
+                  <span className={base.secondary}>{item.target.kind === "team" ? `Team ${item.target.teamName}: ` : ""}{item.target.people.map((person) => person.name).join(", ")} · {item.batch} · {item.start} → {item.dueOn}{item.shortened ? " (shortened)" : ""} · {ageLabel(item.createdAt)}{item.approval?.by ? (item.automatic ? ` automatically, as ${item.approval.by}` : ` by ${item.approval.by}`) : ""}</span>
                   {item.status === "approving" && (
                     <ul className={styles.steps} aria-live="polite" style={{ marginTop: 6 }}>
                       {assignmentSteps(item).map((step) => {
@@ -58,6 +58,7 @@ export default function HistoryTab({ admin }) {
                   {item.cancelledReason && <span className={base.secondary}>{item.cancelledReason}</span>}
                 </div>
                 <div className={styles.keyMeta}>
+                  {item.automatic && <Pill tone="purple" title="Assigned by the automation sweep">Automatic</Pill>}
                   <Pill tone={failed ? "warning" : statusTone(item.status)}>{failed ? "Needs attention" : statusLabel(item.status)}</Pill>
                   {item.status === "assigned" && item.approval?.projectId && <a className={base.footerLink} href={`/intern/dashboard/projects/${encodeURIComponent(item.approval.projectId)}`}>Open project</a>}
                   {failed && item.approval.mine && <Button onClick={() => act("assignment.retry", item.id, "Retrying.")}>Retry</Button>}

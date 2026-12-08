@@ -2,7 +2,7 @@
 // them to interns by skills, and bulk assignment. Pure helpers (no React), tested in
 // scripts/intern-project-library-model.test.mjs.
 
-export const TABS = ["assign", "review", "library", "history", "keys", "skills"];
+export const TABS = ["assign", "review", "library", "history", "automation", "keys", "skills"];
 export const FILTERS = [
   { value: "without", label: "Without a project" },
   { value: "low", label: "Light workload" },
@@ -54,7 +54,7 @@ export function chosenFor(row, picks) {
   return [row.suggestion, ...(row.alternatives || [])].find((option) => option?.libraryId === libraryId) || row.suggestion || null;
 }
 
-/** What assigning the selected rows will do, said plainly, including the emails (one per task per intern). */
+/** What assigning the selected rows will do, said plainly, including the emails (one per intern, about their new project). */
 export function assignSummary(rows, picks) {
   let projects = 0, tasks = 0, emails = 0;
   const people = new Set();
@@ -62,11 +62,12 @@ export function assignSummary(rows, picks) {
     const choice = chosenFor(row, picks);
     if (!choice) continue;
     const count = choice.dates?.taskDue?.length || 0;
-    projects += 1; tasks += count; emails += count * row.applicationIds.length;
+    projects += 1; tasks += count;
     for (const id of row.applicationIds) people.add(id);
   }
+  emails = people.size;
   const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-  return { projects, tasks, emails, interns: people.size, text: `Creates ${plural(projects, "project")} with ${plural(tasks, "task")} for ${plural(people.size, "intern")}, and sends ${plural(emails, "task email")}.` };
+  return { projects, tasks, emails, interns: people.size, text: `Creates ${plural(projects, "project")} with ${plural(tasks, "task")} for ${plural(people.size, "intern")}, and emails ${emails === 1 ? "them" : "each intern"} once about their new project.` };
 }
 
 /** The request for `assignment.approve`. */
@@ -145,4 +146,60 @@ export function assignmentSteps(item) {
     ...(item.target?.kind === "team" ? [{ id: "team", label: `Add team ${item.target.teamName || ""}`.trim(), state: state(Boolean(approval.teamAssigned), "team") }] : []),
     ...(item.tasks || []).map((task) => ({ id: `task-${task.index}`, label: `Assign "${task.title}"`, state: skipped.has(task.index) ? "skipped" : state(done.has(task.index), `task-${task.index}`) })),
   ];
+}
+
+// ---- Automation --------------------------------------------------------------------------------
+
+export const AUTOMATION_MODES = [
+  { value: "off", label: "Off", help: "Never assigned automatically." },
+  { value: "suggest", label: "Suggest only", help: "Shown in Assign and the daily summary; staff decide." },
+  { value: "auto", label: "Auto above a score", help: "Assigned automatically when the best match scores at least the threshold." },
+  { value: "all", label: "Auto for every match", help: "Any suitable project is assigned automatically." },
+];
+/** "Auto at 75+", for a role's rule. */
+export function modeLabel(setting) {
+  if (!setting) return "";
+  if (setting.mode === "auto") return `Auto at ${setting.threshold}+`;
+  if (setting.mode === "all") return "Auto for every match";
+  if (setting.mode === "suggest") return "Suggest only";
+  return "Off";
+}
+/** The editable copy of the settings (role overrides only; the rest follow the default). */
+export function automationDraft(view) {
+  return {
+    enabled: Boolean(view?.enabled), runAs: view?.runAs?.id || "", defaults: { ...(view?.defaults || { mode: "auto", threshold: 75 }) },
+    roles: Object.fromEntries((view?.roles || []).filter((role) => role.override).map((role) => [role.id, { ...role.override }])),
+    summary: view?.summary !== false, maxPerSweep: view?.maxPerSweep ?? 50,
+  };
+}
+export const automationChanged = (draft, view) => Boolean(draft && view) && JSON.stringify(draft) !== JSON.stringify(automationDraft(view));
+/** The request for `automation.save`. */
+export function automationInput(draft) {
+  return { enabled: draft.enabled, runAs: draft.runAs || null, defaults: { mode: draft.defaults.mode, threshold: Number(draft.defaults.threshold) }, roles: draft.roles, summary: draft.summary, maxPerSweep: Number(draft.maxPerSweep) };
+}
+/** Problems to fix before saving (the server checks everything again). */
+export function automationProblems(draft) {
+  const problems = [];
+  if (draft.enabled && !draft.runAs) problems.push("Choose whose name projects are assigned under.");
+  const max = Number(draft.maxPerSweep);
+  if (!Number.isInteger(max) || max < 1 || max > 100) problems.push("Assign 1 to 100 projects per sweep.");
+  return problems;
+}
+/** One line about the last sweep. */
+export function sweepText(sweep) {
+  if (!sweep) return "No sweep yet.";
+  if (sweep.paused) return `Paused: ${sweep.paused}`;
+  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const parts = [`${sweep.assigned || 0} assigned`];
+  if (sweep.belowThreshold) parts.push(`${sweep.belowThreshold} below the threshold`);
+  if (sweep.suggestOnly) parts.push(`${sweep.suggestOnly} left for staff`);
+  if (sweep.noMatch) parts.push(`${sweep.noMatch} with no suitable project`);
+  if (sweep.deferred) parts.push(`${sweep.deferred} waiting for the next sweep`);
+  return `${plural(sweep.needWork || 0, "intern")} needed work: ${parts.join(", ")}.`;
+}
+/** Whether the sweep will give this suggestion automatically (for the Assign tab's hint). */
+export function willAutoAssign(row, choice, automation) {
+  if (!automation?.enabled || !choice || row.kind === "team" || !row.needsWork) return false;
+  const setting = (automation.roles || []).find((role) => role.id === row.programId)?.effective || automation.defaults;
+  return setting?.mode === "all" || (setting?.mode === "auto" && choice.score >= setting.threshold);
 }

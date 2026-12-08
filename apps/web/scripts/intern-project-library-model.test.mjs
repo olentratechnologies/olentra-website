@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ageLabel, approveItems, assignSummary, assignmentSteps, chosenFor, formProblems, formToItem, libraryForm, linkHost, readState, scoreTone, statusLabel, suggestParams, writeState } from "../src/lib/intern/project-library-model.mjs";
+import { ageLabel, approveItems, assignSummary, assignmentSteps, automationChanged, automationDraft, automationInput, automationProblems, chosenFor, formProblems, formToItem, libraryForm, linkHost, modeLabel, readState, scoreTone, statusLabel, suggestParams, sweepText, willAutoAssign, writeState } from "../src/lib/intern/project-library-model.mjs";
 
 test("page state round-trips through the address bar and drops bad values", () => {
   const state = { tab: "library", view: "team", filter: "low", program: "software-engineer", status: "retired", q: "resume", page: 2, open: "LIB-123e4567-e89b-12d3-a456-426614174000" };
@@ -21,8 +21,8 @@ test("staff can swap a suggestion for an alternative, and the confirmation count
   assert.equal(chosenFor(rows[0], { A1: "LIB-2" }).libraryId, "LIB-2");
   assert.equal(chosenFor(rows[0], { A1: "LIB-gone" }).libraryId, "LIB-1");
   assert.deepEqual(approveItems(rows, { A1: "LIB-2" }), [{ libraryId: "LIB-2", applicationIds: ["A1"] }, { libraryId: "LIB-3", teamId: "T1" }]);
-  assert.equal(assignSummary(rows, {}).text, "Creates 2 projects with 3 tasks for 3 interns, and sends 4 task emails.");
-  assert.equal(assignSummary([rows[0]], { A1: "LIB-2" }).text, "Creates 1 project with 3 tasks for 1 intern, and sends 3 task emails.");
+  assert.equal(assignSummary(rows, {}).text, "Creates 2 projects with 3 tasks for 3 interns, and emails each intern once about their new project.");
+  assert.equal(assignSummary([rows[0]], { A1: "LIB-2" }).text, "Creates 1 project with 3 tasks for 1 intern, and emails them once about their new project.");
 });
 
 test("the library editor checks what it can before saving", () => {
@@ -46,4 +46,29 @@ test("labels, tones and progress read naturally", () => {
   assert.equal(linkHost("https://docs.example.com/x"), "docs.example.com");
   const steps = assignmentSteps({ target: { kind: "team", teamName: "Orbit" }, approval: { projectId: "P1", teamAssigned: true, tasksDone: [0], error: { step: "task-1" } }, tasks: [{ index: 0, title: "A" }, { index: 1, title: "B" }] });
   assert.deepEqual(steps.map((step) => [step.id, step.state]), [["project", "done"], ["team", "done"], ["task-0", "done"], ["task-1", "failed"]]);
+});
+
+test("automation settings edit as a draft, and say plainly what the last sweep did", () => {
+  const view = { enabled: false, runAs: null, defaults: { mode: "auto", threshold: 75 }, summary: true, maxPerSweep: 50, roles: [
+    { id: "software-engineer", override: null, effective: { mode: "auto", threshold: 75 } }, { id: "business-development", override: { mode: "suggest", threshold: 75 }, effective: { mode: "suggest", threshold: 75 } },
+  ] };
+  const draft = automationDraft(view);
+  assert.deepEqual(draft, { enabled: false, runAs: "", defaults: { mode: "auto", threshold: 75 }, roles: { "business-development": { mode: "suggest", threshold: 75 } }, summary: true, maxPerSweep: 50 });
+  assert.equal(automationChanged(draft, view), false);
+  const on = { ...draft, enabled: true };
+  assert.equal(automationChanged(on, view), true);
+  assert.deepEqual(automationProblems(on), ["Choose whose name projects are assigned under."]);
+  assert.deepEqual(automationInput({ ...on, runAs: "mgr", maxPerSweep: "20" }), { enabled: true, runAs: "mgr", defaults: { mode: "auto", threshold: 75 }, roles: { "business-development": { mode: "suggest", threshold: 75 } }, summary: true, maxPerSweep: 20 });
+  assert.equal(modeLabel({ mode: "auto", threshold: 80 }), "Auto at 80+");
+  assert.equal(modeLabel({ mode: "all", threshold: 0 }), "Auto for every match");
+  assert.equal(sweepText(null), "No sweep yet.");
+  assert.equal(sweepText({ needWork: 5, assigned: 2, belowThreshold: 1, suggestOnly: 0, noMatch: 1, deferred: 1 }), "5 interns needed work: 2 assigned, 1 below the threshold, 1 with no suitable project, 1 waiting for the next sweep.");
+  assert.equal(sweepText({ paused: "Manu can no longer assign projects." }), "Paused: Manu can no longer assign projects.");
+  const live = { ...view, enabled: true };
+  const row = { kind: "solo", programId: "software-engineer", needsWork: true };
+  assert.equal(willAutoAssign(row, { score: 80 }, live), true);
+  assert.equal(willAutoAssign(row, { score: 70 }, live), false);
+  assert.equal(willAutoAssign({ ...row, needsWork: false }, { score: 90 }, live), false);
+  assert.equal(willAutoAssign({ ...row, programId: "business-development" }, { score: 90 }, live), false);
+  assert.equal(willAutoAssign(row, { score: 90 }, view), false);
 });

@@ -7,7 +7,7 @@ import type { SigninEmailTemplateVariant } from "../../modules/email-templates/s
 import { emailAction, emailMessage, emailOfferHelp, emailPanel, emailParagraph, emailSignOff, escapeEmailHtml as escapeHtml, offerHelpText, renderInternshipEmail, renderInternshipTextEmail } from "../../modules/email-templates/internship-email-layout.mjs";
 
 type SendResult = { ok: boolean; delivered: boolean; id?: string; error?: string };
-type ApplicantStatus = "instant-offer" | "direct-enrolled" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "public-assignment-sent" | "public-assignment-reminder" | "public-assignment-not-opened" | "public-assignment-halfway" | "public-assignment-last-hour" | "public-assignment-start-nudge" | "public-assignment-extended" | "public-assignment-second-chance" | "public-assignment-received" | "handbook-published" | "handbook-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate" | "slack-invite" | "warning-first" | "warning-second" | "warning-final" | "internship-paused" | "internship-resumed";
+type ApplicantStatus = "instant-offer" | "direct-enrolled" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "public-assignment-sent" | "public-assignment-reminder" | "public-assignment-not-opened" | "public-assignment-halfway" | "public-assignment-last-hour" | "public-assignment-start-nudge" | "public-assignment-extended" | "public-assignment-second-chance" | "public-assignment-received" | "handbook-published" | "handbook-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate" | "slack-invite" | "warning-first" | "warning-second" | "warning-final" | "internship-paused" | "internship-resumed" | "project-assigned";
 
 interface ApplicantStatusEmailOptions {
   to: string;
@@ -23,6 +23,7 @@ interface ApplicantStatusEmailOptions {
   pdfAttachment?: { filename: string; content: string | Buffer; contentType: string };
   slack?: { inviteUrl: string; expiresOn: string };
   warning?: { level: number; label: string; reasons: string[]; nextStep: string; note: string; cleared: boolean; supportEmail: string; inactiveDays: number };
+  project?: { id: string; name: string; startOn: string; dueOn: string; tasks: { title: string; dueOn: string }[] };
 }
 
 interface InterviewScheduledEmailOptions {
@@ -151,6 +152,19 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
     if (ms < 3_600_000) return "less than an hour";
     return `about ${hoursLabel(Math.round(ms / 3_600_000))}`;
   }
+  /** "3 tasks", for the project-assigned email. */
+  function projectTaskCount(project: { tasks?: unknown[] } | undefined) {
+    const count = Array.isArray(project?.tasks) ? project!.tasks!.length : 0;
+    return count ? `${count} ${count === 1 ? "task" : "tasks"}` : "its tasks";
+  }
+  function projectDay(value: unknown, otherwise: string) {
+    const shown = displayDate(typeof value === "string" ? value : "");
+    return !value || shown === "To be confirmed in your offer" ? otherwise : shown;
+  }
+  /** "Mon, 29 Jan", for task due dates. */
+  function shortDay(value: unknown) {
+    return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }) : "soon";
+  }
   const OFFER_HELP_EMAILS = new Set<string>(["offer", "instant-offer", "offer-manual-reminder", "offer-extended", "offer-reminder"]);
   const LEGACY_LATER_START = "Would you like to start on a later date? Email us at intern.support@olentratechnologies.com with the date you’d like to join, and we’ll let you know whether we can adjust your schedule. You can also write to us at the same address with any other questions about your offer.";
   function renderAutomated(id: AutomatedEmailId, options: Record<string, any>, template: EmailTemplate = emailDefinition(id)) {
@@ -176,6 +190,10 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
       handbookVersion: String(options.handbook?.version || "1"),
       slackLinkExpiry: displayDate(options.slack?.expiresOn) === "To be confirmed in your offer" ? "the date shown in your candidate portal" : displayDate(options.slack?.expiresOn),
       supportEmail: String(options.warning?.supportEmail || "intern.support@olentratechnologies.com"),
+      projectName: String(options.project?.name || "your new project"),
+      taskCount: projectTaskCount(options.project),
+      projectStart: projectDay(options.project?.startOn, "today"),
+      projectDue: projectDay(options.project?.dueOn, "the due date in your portal"),
       ...scheduleDisplay(options.schedule),
     });
     if (resolved.greeting === "Hello,") {
@@ -209,7 +227,13 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
       if(id==="internship-paused")details.push("While your internship is paused you can't start tasks, submit work or post updates, and your repository access is suspended.",`To discuss resuming, write to ${warning.supportEmail}.`);
       if(id==="internship-resumed")details.push(warning.cleared?"Your earlier warnings were cleared.":"Your earlier warnings still stand: one more lapse pauses your internship again.");
     }
-    if(id !== "application-received" && id !== "rejected" && !id.startsWith("interview-") && !id.startsWith("public-assignment-") && !id.startsWith("handbook-") && !id.startsWith("warning-") && !id.startsWith("internship-") && id!=="signin") {
+    // A new library project: its dates and every task with its due date.
+    if(id==="project-assigned" && options.project) {
+      const project=options.project;
+      details.push(`Project: ${project.name}`,`Dates: ${projectDay(project.startOn,"today")} to ${projectDay(project.dueOn,"the due date in your portal")}`);
+      if(project.tasks?.length)details.push("Tasks:",...project.tasks.map((task: { title: string; dueOn: string },position: number)=>`${position+1}. ${task.title} (due ${shortDay(task.dueOn)})`));
+    }
+    if(id !== "application-received" && id !== "rejected" && id !== "project-assigned" && !id.startsWith("interview-") && !id.startsWith("public-assignment-") && !id.startsWith("handbook-") && !id.startsWith("warning-") && !id.startsWith("internship-") && id!=="signin") {
       const schedule=options.schedule;
       if(schedule?.startOn && schedule?.endOn) {
         if(schedule.historical)details.push("This message records an earlier offer version. Your current accepted terms are available in Certificates & Documents.");
@@ -300,6 +324,7 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
     if (id.startsWith("public-assignment-") && id !== "public-assignment-received") buttons.push({ label: "Open the assignment", url: options.portalUrl });
     if (id === "onboarding-reminder") buttons.push({ label: "Complete my onboarding", url: options.portalUrl });
     if (id.startsWith("warning-") || id.startsWith("internship-")) buttons.push({ label: "Open my portal", url: options.portalUrl });
+    if (id === "project-assigned") buttons.push({ label: "Open the project", url: options.portalUrl });
     if (id === "handbook-published" || id === "handbook-reminder") buttons.push({ label: "Read the handbook", url: options.portalUrl });
     // An outside link: the workspace’s Slack invitation (checked again just before sending).
     if (id === "slack-invite" && options.slack?.inviteUrl) buttons.push({ label: "Join Olentra on Slack", url: options.slack.inviteUrl });

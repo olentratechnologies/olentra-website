@@ -38,7 +38,7 @@ Settings; "N" is *working days without work* (2 by default, 1–10).
 
 | Rule | A lapse when |
 | --- | --- |
-| Task not started | A task is still *To do* N working days after it was assigned |
+| Task not started | A task is still *To do* N working days after it became the intern's next task: when it was assigned, or when the earlier-due task before it in the same project was handed in. It doesn't count while an earlier-due task in that project is still open |
 | No work reported | The intern has open tasks, but no task started, work submitted, daily update or weekly check-in for N working days |
 | Task overdue | An open task is past its due date plus the grace days (1 by default) |
 | Requested changes not made | Changes were requested and nothing was resubmitted for N working days |

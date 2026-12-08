@@ -1243,7 +1243,7 @@ const attendanceMock = createAttendanceMock();
 const toolMocks = { "activity.": createActivityMock(), "template.": createTemplatesMock(), "testAccount.": createTestAccountsMock(), "quidlo.": createQuidloMock(), "invite.": createInvitesMock() };
 /** The project library, its assignments, skills and agent keys (scripts/dev/mock-project-library.mjs): the real modules, in memory. */
 const libraryMock = createProjectLibraryMock();
-for (const prefix of ["library.", "assignment.", "skill.", "agentKey."]) toolMocks[prefix] = libraryMock;
+for (const prefix of ["library.", "assignment.", "skill.", "agentKey.", "automation."]) toolMocks[prefix] = libraryMock;
 const staffMock = createStaffMock();
 for (const method of ["staff.list", "staff.update", "role.list", "role.create", "role.update", "audit.list"]) toolMocks[method] = staffMock;
 const toolMockFor = (method) => Object.entries(toolMocks).find(([prefix]) => method.startsWith(prefix))?.[1] || null;

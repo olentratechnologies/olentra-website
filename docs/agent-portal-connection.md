@@ -3,8 +3,9 @@
 AI agents in any MCP tool write reusable, real-world projects for interns. Staff approve each
 project once, and it goes into the **project library**. Every month interns join and leave, and the
 portal ranks the best library project for each intern (or team) without work, with the reasons.
-Staff assign a whole batch in a few clicks. Projects and tasks are then created by the same code
-staff use by hand, with emails and reminders, and dates that fit each intern's own internship.
+Staff assign a whole batch in a few clicks, or let **automation** assign strong matches on its own.
+Projects and tasks are then created by the same code staff use by hand, with one email per intern,
+reminders, and dates that fit each intern's own internship.
 
 ```
 AI tool (Paperclip, Claude Code, Cursor, …)
@@ -16,7 +17,7 @@ mcp.olentratechnologies.com ── Cloudflare tunnel ──► olentra-mcp  (bac
 olentra-realtime  /agent/v1/*  on its own loopback port (AGENT_API_PORT, 127.0.0.1:3013)
    │  key check · limits · validation · audit · no intern names
    ▼
-project_library (pending) ──Review──► approved library ──matching──► Assign tab ──► project.create → team.assignProject → task.createMany
+project_library (pending) ──Review──► approved library ──matching──► Assign tab / automation sweep ──► project.create → team.assignProject → task.createMany
 ```
 
 ## What an agent can and can't do
@@ -90,8 +91,8 @@ days left. The internship end date is its last day.
 
 - **Who:** staff with `projects.manage` + `tasks.manage` (managers and admins) tick suggestions,
   swap any for an alternative, and assign.
-- **Before assigning:** the confirmation says how many projects, tasks and task emails it creates
-  (one email per task per intern).
+- **Before assigning:** the confirmation says how many projects and tasks it creates, for how many
+  interns.
 - **Where else:** the intern's own page has **Assign from library** for one intern.
 - **"Never twice" and the batch allowance:** the database enforces both with claim records, so two
   people approving at once can't break them.
@@ -102,12 +103,75 @@ days left. The internship end date is its last day.
   3. `task.createMany` for each task.
 - **Late runs:** if a run starts late (a restart, a retry days later), dates are recomputed before
   anything is created, and no task is ever due in the past.
+- **One project at a time:** while an assignment is being created, the intern holds an
+  `intern:<applicationId>` claim. A second assignment for them (a stale click, or the sweep) is
+  skipped until it finishes or is cancelled.
+- **Emails:** each intern gets **one "New project" email** when the assignment finishes, listing the
+  project's dates and every task with its due date, plus one portal notification. The tasks a
+  library run creates send no per-task emails. The portal decides this itself: only the staff member
+  running an assignment that is still being created gets it, never a request flag. The email is
+  queued in the same transaction that marks the assignment done, and is dropped if the intern has
+  left the project or stopped interning. Admins can edit it in Settings → Templates ("New project").
+  Tasks added to the project later by hand send the usual task emails.
+- **Reminders:** each library task reminds the intern once, about two days before it's due (if it
+  hasn't been started): `reminderAfterDays = clamp(days until due − 2, 1, 30)`. A library task saved
+  with `reminderAfterDays: null` has no reminder; any other stored number is replaced by this rule.
 
 The **History** tab shows progress. If an assignment stops:
 - **Retry:** the approver tries again.
 - **Take over** (admin): finishes the remaining steps under the admin's name.
 - **Finish without remaining tasks** (admin).
 - **Cancel** (admin): only before a project exists. It frees the claims.
+
+## Automation (Automation tab)
+
+Interns join and leave every month, so the portal can assign library projects without anyone
+clicking. **It ships switched off.**
+
+- **The sweep:** a background job (`project-automation`, every 15 minutes) finds interns who **need
+  work** and assigns the best approved solo project when the match is strong enough. "Run now" (admin)
+  starts one immediately; a lock on the settings document keeps the job and "Run now" from
+  overlapping.
+- **Who needs work:** active, real interns (never test accounts) who have reached their start date,
+  aren't on leave, don't have a final warning or a pending pause decision, and aren't busy. Busy
+  means an unfinished project where they have no tasks yet (staff are still planning it) or any task
+  not yet approved, or an assignment still being created. **When all their tasks on a project are
+  approved, they're free**, so the next project follows without anyone marking the project done.
+- **Rules per role:** a default (shipped as *Auto at 75+*) and optional overrides per role:
+
+  | Rule | What happens |
+  |---|---|
+  | Off | Never assigned automatically |
+  | Suggest only | Counted in the daily summary; staff decide in Assign |
+  | Auto above a score | Assigned when the best match scores at least the threshold |
+  | Auto for every match | Any suitable project is assigned |
+
+  The score is the same one approval uses (without resume skills), counting the pairings already
+  picked in the same sweep. At most *Most projects per sweep* (default 50) start per sweep; the rest
+  wait for the next one. Team projects stay manual.
+- **Run as:** automation approves under one staff member's name (an admin, or staff with
+  `projects.read`, `projects.manage`, `tasks.read`, `tasks.manage`, `interns.read`; never a mentor or a
+  test account). It's checked on every sweep: if that person can no longer assign (disabled, demoted,
+  role deleted), the sweep assigns nothing and records why. The Automation tab, the daily summary and
+  History show it; an admin picks someone else.
+- **What staff see:** History marks automatic assignments **Automatic** ("automatically, as …"). The
+  Assign tab says when automation is on and marks rows it will pick up. If an automatic assignment
+  stops with an error, the run-as person can retry it and an admin can take over, as usual.
+- **Daily summary:** on working days after 10:00 IST, once a day, an email to admins and staff who can
+  manage projects and tasks (not test staff): projects assigned automatically since the last summary,
+  who needs a decision, who has no suitable project and their most common skills, library projects
+  waiting for review, automatic assignments that stopped, and a paused warning. It's skipped when
+  there's nothing to say, sent even while automatic assignment is off, and can be turned off.
+- **Settings:** `settings` document `projectLibrary` (`enabled`, `runAs`, `defaults`, `roles`,
+  `summary`, `maxPerSweep`, `lastSweep`, `lastSummaryDay`). Commands: `automation.get`
+  (`projects.read`), `automation.save`, `automation.runNow` and `automation.staffOptions` (admins).
+  Every change is audited (Staff & Roles → Activity → *AI agents*).
+
+## Fair warnings for multi-task projects
+
+The daily work check's "not started" rule takes a project's tasks in order: a task doesn't count
+while an earlier-due task in the same project is still open, and its working days count from when the
+task before it was handed in (or from its creation, if later). This applies to all projects.
 
 **Permissions:**
 - Seeing suggestions needs `projects.read` + `interns.read`. Mentors see only their own interns.
@@ -143,6 +207,8 @@ Tools: `get_program_context`, `list_library`, `list_recent_projects`, `submit_li
   to turn it off.
 - **Upkeep:** a background job (`project-library`, every 15 seconds) expires unreviewed projects and
   resumes interrupted assignments.
+- **Automation:** a background job (`project-automation`, every 15 minutes) runs the sweep when it's
+  on, and the daily summary. To stop it at once, switch it off in the Automation tab.
 - **Audit:** Staff & Roles → Activity → *AI agents* lists keys, library decisions, assignments and
   skill edits.
 - **MCP server:** `olentra-mcp.service` (see [scripts/deploy/README.md](../scripts/deploy/README.md)),
@@ -156,6 +222,7 @@ Tools: `get_program_context`, `list_library`, `list_recent_projects`, `submit_li
 | Library | `.../project-library/library.service.ts`, `library-input.ts` |
 | Matching (pure) | `.../project-library/matching.ts` |
 | Suggestions, assigning, runner, demand | `.../project-library/assignments.service.ts` |
+| Automation settings, sweep, daily summary | `.../project-library/automation.service.ts` |
 | Keys, agent API, routes | `backend/realtime-server/src/modules/agent-access/`, `src/interfaces/http/agent.routes.ts` |
 | MCP server | `backend/mcp-server/` |
 | Dashboard page | `apps/web/src/components/intern/dashboard/project-library/` |
