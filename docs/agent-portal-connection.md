@@ -191,14 +191,49 @@ accounts or real interns. The key (`olk_…`) is shown once; only its SHA-256 ha
 
 The endpoint is `https://mcp.olentratechnologies.com/mcp` (Streamable HTTP), with the header
 `Authorization: Bearer <key>`.
-- **Paperclip:** company → Tools → add a remote MCP server named "Olentra portal" with that URL and
-  header. Store the key as the header's secret value, and grant it to the program's Planner and
-  Director.
+- **Paperclip:** in the program's company, open **Apps → Connect your own MCP server**:
+  - URL as above, name "Olentra portal", authentication **Bearer**;
+  - paste the key only, without the word "Bearer" (Paperclip adds it, and stores the key as an
+    encrypted company secret);
+  - set all five tools to **allowed**, not "Ask first", or every call waits for a click in Paperclip;
+  - give access to the **Program Director** and the **Project Planner** (Project Architect in Software
+    Engineer) only.
+
+  Paperclip refuses private or loopback MCP addresses in public mode, which is why the server has a
+  public hostname. Agents reach it through Paperclip's own MCP gateway.
 - **Claude Code:** `claude mcp add --transport http olentra-portal https://mcp.olentratechnologies.com/mcp --header "Authorization: Bearer <key>"`
 - **Any other MCP client:** the same URL and header.
 
 Tools: `get_program_context`, `list_library`, `list_recent_projects`, `submit_library_projects`,
 `withdraw_library_project`.
+
+## The Paperclip programs
+
+Five Paperclip companies, one per internship program, write library projects. Each needs its own
+key:
+
+| Paperclip company | Portal role on its key |
+|---|---|
+| Software Engineer Interns (OLE) | Software Engineer |
+| Business Development Executive Interns (BUS) | Business Development |
+| Marketing Interns (MAR) | SEO & Organic Growth (the portal has no Marketing role) |
+| Social Media Interns (SOC) | Social Media & Creative Content |
+| Design & Creative Interns (DES) | Social Media & Creative Content (shared with Social Media) |
+
+How the agents work (their instructions are in Paperclip, under each agent's `AGENTS.md`):
+- **Weekly run:** a routine runs the Trend Scout at 09:00 IST: Software Engineer on Monday, Business
+  Development Tuesday, Marketing Wednesday, Social Media Thursday, Design Friday. The Scout sends
+  findings to the category leads, and the leads send ideas to the Program Director.
+- **Program Director:** starts every run with `get_program_context` and `list_library`, and notes the
+  demand on its register task so the Scout and the leads aim at it. It picks at most 5 ideas a week
+  (none when 10 approved projects for the role are still unused), and sends each to the Planner as a
+  "Library: …" task. It follows up on staff decisions: a rejection goes back as "Revise: …" with the
+  reviewer's reason.
+- **Project Planner / Architect:** writes each project in the library format and submits it with
+  `submit_library_projects`. It records the library ID on the task and in the register.
+- **Nothing else:** no one in Paperclip approves projects or picks interns. The Intern Assigners are
+  retired and paused. If the portal tools aren't connected, the Planner leaves the finished project
+  as a comment and marks the task blocked.
 
 ## Operations
 
