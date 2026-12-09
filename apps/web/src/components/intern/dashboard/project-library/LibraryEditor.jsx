@@ -31,7 +31,7 @@ function SkillPicker({ label, value, onChange, skills }) {
  * Write or edit a library project. Used to add staff-written projects, to edit approved ones (a new
  * revision; assignments already made keep their copy) and to edit an agent's project before approving.
  */
-export default function LibraryEditor({ item, approveAfter = false, onClose, onSaved }) {
+export default function LibraryEditor({ item, approveAfter = false, assignTo = null, onClose, onSaved }) {
   const { commands, notify, data: snapshot } = useDashboard();
   const skillsQuery = useInternQuery("skill.list", {});
   const [form, setForm] = useState(() => libraryForm(item));
@@ -49,6 +49,16 @@ export default function LibraryEditor({ item, approveAfter = false, onClose, onS
     setBusy(true); setError("");
     const saved = await commands.programCommand("library.save", { ...(item?.id ? { id: item.id } : {}), item: formToItem(form) });
     if (!saved.ok) { setBusy(false); setError(saved.error || "The project couldn't be saved."); return; }
+    // A project written for one intern's request: approve it and assign it to them in one step.
+    if (approveAfter && assignTo) {
+      const done = await commands.programCommand("projectRequest.approveAndAssign", { id: assignTo.id });
+      if (!done.ok) { setBusy(false); setError(done.error || "Saved, but it couldn't be approved."); return; }
+      setBusy(false);
+      notify(done.data.assigned ? `Saved, approved and assigning it to ${assignTo.internName}.` : `Saved and approved, but not assigned: ${done.data.reason}`);
+      onSaved?.(saved.data);
+      onClose();
+      return;
+    }
     if (approveAfter) {
       const approved = await commands.programCommand("library.approve", { id: saved.data.id });
       if (!approved.ok) { setBusy(false); setError(approved.error || "Saved, but it couldn't be approved."); return; }
@@ -60,7 +70,7 @@ export default function LibraryEditor({ item, approveAfter = false, onClose, onS
   }
 
   return (
-    <Modal open onOpenChange={(open) => { if (!open) onClose(); }} title={item?.id ? (approveAfter ? "Edit, then approve" : "Edit library project") : "Add a library project"}
+    <Modal open onOpenChange={(open) => { if (!open) onClose(); }} title={item?.id ? (approveAfter ? (assignTo ? `Edit, then approve and assign to ${assignTo.internName}` : "Edit, then approve") : "Edit library project") : "Add a library project"}
       description="Tasks are due a number of days after the project starts, so the project fits any intern who gets it later.">
       <form className={styles.editor} onSubmit={save}>
         <label className={styles.field}>Title<input value={form.title} maxLength={200} onChange={(event) => set({ title: event.target.value })} /></label>

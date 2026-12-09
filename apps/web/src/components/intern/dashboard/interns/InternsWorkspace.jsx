@@ -50,6 +50,9 @@ export default function InternsWorkspace({ view, chooseView }) {
     canApplications: hasStaffPermission(account, "applications.read"),
     canMessage: hasStaffPermission(account, "messages.interns"),
     canStanding: isAdmin || hasStaffPermission(account, "interns.read"),
+    // On-demand project requests (project-library/RequestProject.jsx).
+    canRequestProject: hasStaffPermission(account, "projects.manage") && hasStaffPermission(account, "interns.read"),
+    canAssignLibrary: hasStaffPermission(account, "projects.manage") && hasStaffPermission(account, "tasks.manage"),
   }), [account, isAdmin]);
 
   // ---- List state, mirrored in the address bar ----

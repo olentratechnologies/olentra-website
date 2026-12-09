@@ -12,7 +12,10 @@ export type LibraryTask = { title: string; description: string; dayOffset: numbe
 export type LibraryLevel = "beginner" | "intermediate" | "advanced";
 export type LibraryMode = "solo" | "team";
 export type LibraryInput = {
-  externalRef: string | null; programIds: string[]; title: string; summary: string; plan: string; category: string; links: LibraryLink[];
+  externalRef: string | null;
+  /** The on-demand project request this project answers (agents only), or null. */
+  requestId: string | null;
+  programIds: string[]; title: string; summary: string; plan: string; category: string; links: LibraryLink[];
   skills: { required: string[]; nice: string[] }; level: LibraryLevel; mode: LibraryMode; teamSize: { min: number; max: number };
   schedules: ("full_time" | "part_time")[]; hoursPerWeek: number | null; durationDays: number; tasks: LibraryTask[]; maxPerBatch: number;
 };
@@ -22,6 +25,7 @@ export const LINK_KINDS = ["docs", "design", "board", "other"];
 export const LEVELS: LibraryLevel[] = ["beginner", "intermediate", "advanced"];
 export const SCHEDULES = ["full_time", "part_time"] as const;
 const REF = /^[A-Za-z0-9][\w.:#/-]{0,79}$/;
+const REQUEST = /^PRQ-[0-9a-f-]{36}$/;
 const ID = /^[\w-]{1,80}$/;
 const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
 /** Lower-case words only, so "AI Resume  Screener!" and "ai resume screener" count as the same title. */
@@ -45,6 +49,9 @@ export function readLibraryItem(raw: unknown, { skills, programIds: allowed, lim
   const ref = text(p.externalRef);
   if (requireRef && !REF.test(ref)) errors.push("externalRef: give your own ID for this project (for example the task ID \"OLE-24\"), up to 80 letters, digits or . : # / _ -.");
   if (!requireRef && ref && !REF.test(ref)) errors.push("externalRef: use up to 80 letters, digits or . : # / _ -.");
+
+  const requestId = text(p.requestId);
+  if (requestId && !REQUEST.test(requestId)) errors.push("requestId: use the request's ID exactly as list_project_requests gave it (PRQ-…).");
 
   const programIds = Array.isArray(p.programIds) ? [...new Set(p.programIds.map(text).filter(Boolean))] as string[] : text(p.programId) ? [text(p.programId)] : [];
   if (!programIds.length || programIds.length > 10 || programIds.some(id => !ID.test(id))) errors.push("programIds: choose 1 to 10 internship role IDs.");
@@ -122,7 +129,7 @@ export function readLibraryItem(raw: unknown, { skills, programIds: allowed, lim
   if (new Set(tasks.map(task => titleKey(task.title))).size !== tasks.length) errors.push("tasks: give every task a different title.");
 
   return errors.length ? { value: null, errors } : {
-    value: { externalRef: ref || null, programIds, title, summary, plan, category, links, skills: { required, nice }, level: level as LibraryLevel, mode, teamSize, schedules, hoursPerWeek, durationDays, tasks, maxPerBatch },
+    value: { externalRef: ref || null, requestId: requestId || null, programIds, title, summary, plan, category, links, skills: { required, nice }, level: level as LibraryLevel, mode, teamSize, schedules, hoursPerWeek, durationDays, tasks, maxPerBatch },
     errors,
   };
 }

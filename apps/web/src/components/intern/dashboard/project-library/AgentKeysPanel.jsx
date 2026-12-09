@@ -16,8 +16,11 @@ import styles from "./project-library.module.css";
 export default function AgentKeysPanel() {
   const { commands, notify, data: snapshot } = useDashboard();
   const keys = useInternQuery("agentKey.list", {});
+  // Paperclip programs (Categories tab): a key linked to one receives that program's project requests.
+  const setup = useInternQuery("requestSetup.get", {});
+  const programsList = setup.data?.connections || [];
   const [creating, setCreating] = useState(false);
-  const [form, setForm] = useState({ label: "", programIds: [], scope: "test" });
+  const [form, setForm] = useState({ label: "", programIds: [], scope: "test", connectionId: "" });
   const [secret, setSecret] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -27,13 +30,19 @@ export default function AgentKeysPanel() {
   async function create(event) {
     event.preventDefault();
     setBusy(true); setError("");
-    const result = await commands.programCommand("agentKey.create", { label: form.label.trim(), programIds: form.programIds, scope: form.scope });
+    const result = await commands.programCommand("agentKey.create", { label: form.label.trim(), programIds: form.programIds, scope: form.scope, ...(form.connectionId ? { connectionId: form.connectionId } : {}) });
     setBusy(false);
     if (!result.ok) { setError(result.error || "The key couldn't be made."); return; }
     setSecret(result.data.secret ? { value: result.data.secret, label: result.data.key.label } : null);
     if (!result.data.secret) setError("This key was already made, so it can't be shown again. Revoke it and make a new one if you didn't save it.");
-    setCreating(false); setForm({ label: "", programIds: [], scope: "test" });
+    setCreating(false); setForm({ label: "", programIds: [], scope: "test", connectionId: "" });
     await keys.refresh();
+  }
+  async function link(key, connectionId) {
+    const result = await commands.programCommand("agentKey.setConnection", { id: key.id, connectionId: connectionId || null });
+    if (!result.ok) { notify(result.error || "The key couldn't be linked."); return; }
+    notify(connectionId ? `"${key.label}" now receives that program's project requests.` : `"${key.label}" no longer receives project requests.`);
+    await Promise.all([keys.refresh(), setup.refresh()]);
   }
   async function revoke(key) {
     const result = await commands.programCommand("agentKey.revoke", { id: key.id });
@@ -78,6 +87,12 @@ export default function AgentKeysPanel() {
               <label><input type="radio" name="scope" className={styles.check} checked={form.scope === "test"} onChange={() => setForm({ ...form, scope: "test" })} />Test accounts only (try it out first)</label>
               <label><input type="radio" name="scope" className={styles.check} checked={form.scope === "real"} onChange={() => setForm({ ...form, scope: "real" })} />Real interns</label>
             </fieldset>
+            <label className={styles.field}>Paperclip program (for project requests)
+              <select className={styles.select} value={form.connectionId} onChange={(event) => setForm({ ...form, connectionId: event.target.value })}>
+                <option value="">None</option>
+                {programsList.map((program) => <option key={program.id} value={program.id}>{program.label}</option>)}
+              </select>
+            </label>
             <div className={styles.footer} style={{ justifyContent: "flex-start" }}>
               <Button variant="primary" type="submit" disabled={busy || form.label.trim().length < 3 || !form.programIds.length}>Make key</Button>
               <Button variant="ghost" onClick={() => setCreating(false)}>Cancel</Button>
@@ -95,6 +110,12 @@ export default function AgentKeysPanel() {
                 <div className={styles.keyMeta}>
                   {key.scope === "test" ? <Pill tone="warning">Test accounts</Pill> : <Pill tone="blue">Real interns</Pill>}
                   <Pill tone={key.status === "active" ? "green" : "neutral"}>{key.status === "active" ? "Active" : "Revoked"}</Pill>
+                  {key.status === "active" && programsList.length > 0 && (
+                    <select className={styles.select} aria-label={`Paperclip program for ${key.label}`} value={key.connectionId || ""} onChange={(event) => void link(key, event.target.value)}>
+                      <option value="">No project requests</option>
+                      {programsList.map((program) => <option key={program.id} value={program.id}>Requests: {program.label}</option>)}
+                    </select>
+                  )}
                   {key.status === "active" && <Button variant="ghost" onClick={() => setRevoking(key)} aria-label={`Revoke ${key.label}`}>Revoke</Button>}
                 </div>
               </li>

@@ -47,6 +47,7 @@ export function createAgentRoutes({ resolveKey, api, limiter, logger }: {
       let data: unknown;
       if (method === "GET" && path === "/context") data = await api.context(key);
       else if (method === "GET" && path === "/projects") data = await api.recentProjects(key, query);
+      else if (method === "GET" && path === "/requests") data = await api.requests(key);
       else if (method === "GET" && path === "/library") data = await api.listLibrary(key, { refs: list(q.get("refs")), status: q.get("status") || undefined, cursor: q.get("cursor") || undefined, limit: Number(q.get("limit")) || undefined });
       else if (method === "POST" && path === "/library") {
         const payload = await body(request);
@@ -54,8 +55,10 @@ export function createAgentRoutes({ resolveKey, api, limiter, logger }: {
         data = await api.submit(key, items);
       } else {
         const withdraw = method === "POST" ? /^\/library\/(LIB-[0-9a-f-]{36})\/withdraw$/.exec(path) : null;
-        if (!withdraw) throw new DomainError("NOT_FOUND", "Endpoint not found.");
-        data = await api.withdraw(key, withdraw[1]!);
+        const status = method === "POST" ? /^\/requests\/(PRQ-[0-9a-f-]{36})\/status$/.exec(path) : null;
+        if (withdraw) data = await api.withdraw(key, withdraw[1]!);
+        else if (status) data = await api.reportRequest(key, status[1]!, await body(request));
+        else throw new DomainError("NOT_FOUND", "Endpoint not found.");
       }
       logger?.info("Agent API request", { keyId, method, path, status: 200, ms: Date.now() - started });
       return json({ ok: true, data });

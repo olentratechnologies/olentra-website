@@ -19,6 +19,7 @@ import { downloadAttachment } from "@/lib/intern-attachments.mjs";
 import { useInternQuery } from "../../useInternQuery";
 import AssignmentEditor, { AssignExistingProject } from "../AssignmentEditor";
 import AssignFromLibrary from "../project-library/AssignFromLibrary";
+import { ProjectRequestCard } from "../project-library/RequestProject";
 import RemoveFromProjectDialog from "../RemoveFromProjectDialog";
 import { linkIsForIntern } from "@/lib/intern/project-membership.mjs";
 import QueryStatus from "../QueryStatus";
@@ -520,6 +521,9 @@ export default function ApplicantWorkspace({ applicationId }) {
                           <Button variant="primary" onClick={() => setEditor({ kind: "project", action: "create" })}>Create project</Button>
                         </div>}
                       </div>
+                      {canManageProjects && activeIntern && !linkedProjects.length && hasStaffPermission(account, "interns.read") && (
+                        <ProjectRequestCard applicationId={applicationId} internName={application.name} canRequest canAssign={canManageTasks} />
+                      )}
                       {linkedProjects.length ? (
                         <div className={styles.projects}>
                           {linkedProjects.map((project) => {

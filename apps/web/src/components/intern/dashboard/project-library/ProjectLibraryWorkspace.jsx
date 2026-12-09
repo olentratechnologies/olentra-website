@@ -13,6 +13,7 @@ import HistoryTab from "./HistoryTab";
 import AutomationTab from "./AutomationTab";
 import AgentKeysPanel from "./AgentKeysPanel";
 import SkillsPanel from "./SkillsPanel";
+import RequestSetupPanel from "./RequestSetupPanel";
 import base from "../workspace-page.module.css";
 
 /**
@@ -43,6 +44,7 @@ export default function ProjectLibraryWorkspace() {
     { value: "automation", label: "Automation", content: state.tab === "automation" ? <AutomationTab admin={admin} /> : null },
     ...(admin ? [
       { value: "skills", label: "Skills", content: state.tab === "skills" ? <SkillsPanel /> : null },
+      { value: "categories", label: "Categories", content: state.tab === "categories" ? <RequestSetupPanel /> : null },
       { value: "keys", label: "Agent keys", content: state.tab === "keys" ? <AgentKeysPanel /> : null },
     ] : []),
   ];

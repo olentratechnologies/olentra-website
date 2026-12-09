@@ -11,6 +11,12 @@ import type { AgentKey, AgentScope } from "../agent-access/agent-keys";
 import type { SkillCatalog } from "./skill-catalog";
 import { readLibraryItem, titleKey, type LibraryInput } from "./library-input";
 
+/** Checks projects that answer an on-demand request (project-requests/requests.service.ts). */
+export type LibraryRequestGate = {
+  check: (key: AgentKey, requestId: string, value: LibraryInput) => Promise<{ errors: string[]; category?: string }>;
+  accepted: (key: AgentKey, requestId: string, libraryId: string) => Promise<void>;
+};
+
 /**
  * The project library (docs/agent-portal-connection.md): reusable projects that AI agents (or
  * staff) write once and staff approve once. Approved projects are later matched to interns and
@@ -25,7 +31,8 @@ const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
 
 export function createProjectLibrary({ collection, catalog, now = () => new Date() }: { collection: (name: string) => Collection<Row>; catalog: SkillCatalog; now?: () => Date }) {
   const library = collection("project_library"), projects = collection("projects"), programs = collection("programs"), assignments = collection("project_assignments");
-  const events = collection("events"), audit = collection("staff_audit");
+  const events = collection("events"), audit = collection("staff_audit"), requestRows = collection("project_requests"), applications = collection("applications");
+  let requestGate: LibraryRequestGate | null = null;
 
   async function initialize() {
     await Promise.all([
@@ -94,7 +101,17 @@ export function createProjectLibrary({ collection, catalog, now = () => new Date
       refs.add(activeRef);
       // The same project sent again (a retry, a second run) returns the one made the first time.
       const existing = await library.findOne({ activeRef }, { projection: { status: 1, revision: 1 } });
-      if (existing) { results.push({ ref, status: "accepted", libraryId: existing._id, existing: true, libraryStatus: existing.status }); continue; }
+      if (existing) {
+        if (value.requestId && requestGate) await requestGate.accepted(key, value.requestId, existing._id);
+        results.push({ ref, status: "accepted", libraryId: existing._id, existing: true, libraryStatus: existing.status }); continue;
+      }
+      if (value.requestId) {
+        if (!requestGate) { reject(["requestId: project requests aren't available on this portal."]); continue; }
+        const checked = await requestGate.check(key, value.requestId, value);
+        if (checked.errors.length) { reject(checked.errors); continue; }
+        // A requested project is filed under the category staff chose for it.
+        if (checked.category) value.category = checked.category.slice(0, 60);
+      }
       const key2 = titleKey(value.title);
       if (titles.has(key2)) { reject(["title: two projects in this batch have the same title."]); continue; }
       const duplicate = await duplicateOf(value.programIds, key.scope, key2);
@@ -103,7 +120,7 @@ export function createProjectLibrary({ collection, catalog, now = () => new Date
       const sourceRevision = 1 + await library.countDocuments({ "source.keyId": key.id, "source.externalRef": value.externalRef });
       const row: Row = {
         _id: id("LIB"), status: "pending", scope: key.scope, ...content(value), revision: 1, activeRef,
-        source: { kind: "agent", keyId: key.id, keyLabel: key.label, externalRef: value.externalRef, sourceRevision },
+        source: { kind: "agent", keyId: key.id, keyLabel: key.label, externalRef: value.externalRef, sourceRevision, ...(value.requestId ? { requestId: value.requestId } : {}) },
         createdAt: at, updatedAt: at, expiresAt: new Date(at.getTime() + PENDING_DAYS * DAY),
       };
       try { await library.insertOne(row); }
@@ -114,6 +131,7 @@ export function createProjectLibrary({ collection, catalog, now = () => new Date
         results.push({ ref, status: "accepted", libraryId: raced._id, existing: true, libraryStatus: raced.status }); continue;
       }
       room--; titles.add(key2); accepted.push(row._id);
+      if (value.requestId && requestGate) await requestGate.accepted(key, value.requestId, row._id);
       results.push({ ref, status: "accepted", libraryId: row._id, existing: false, libraryStatus: "pending" });
     }
     await audit.insertOne({ _id: id("AUD"), action: "library.submitted", actorId: key.id, actorName: `Agent: ${key.label}`, targetId: key.id, detail: { scope: key.scope, accepted, rejected: results.filter(item => item.status === "rejected").length }, createdAt: at });
@@ -122,7 +140,7 @@ export function createProjectLibrary({ collection, catalog, now = () => new Date
   }
 
   const forAgent = (row: Row, usage = 0) => ({
-    id: row._id, externalRef: row.source?.externalRef ?? null, sourceRevision: row.source?.sourceRevision ?? 1, programIds: row.programIds, title: row.title, status: row.status,
+    id: row._id, externalRef: row.source?.externalRef ?? null, requestId: row.source?.requestId ?? null, sourceRevision: row.source?.sourceRevision ?? 1, programIds: row.programIds, title: row.title, status: row.status,
     skills: row.skills, mode: row.mode, durationDays: row.durationDays, timesAssigned: usage, createdAt: row.createdAt, decidedAt: row.review?.at ?? null, reason: row.review?.reason ?? null, edited: Boolean(row.review?.edited),
   });
 
@@ -178,9 +196,21 @@ export function createProjectLibrary({ collection, catalog, now = () => new Date
     id: row._id, title: row.title, summary: String(row.summary || "").slice(0, 300), status: row.status, scope: row.scope, programIds: row.programIds, category: row.category || "",
     skills: row.skills, level: row.level, mode: row.mode, teamSize: row.teamSize, schedules: row.schedules, hoursPerWeek: row.hoursPerWeek ?? null, durationDays: row.durationDays,
     tasks: (row.tasks || []).length, maxPerBatch: row.maxPerBatch, revision: row.revision, timesAssigned: usage,
-    source: { kind: row.source?.kind, keyLabel: row.source?.keyLabel ?? null, externalRef: row.source?.externalRef ?? null, byName: row.source?.byName ?? null },
+    source: { kind: row.source?.kind, keyLabel: row.source?.keyLabel ?? null, externalRef: row.source?.externalRef ?? null, byName: row.source?.byName ?? null, requestId: row.source?.requestId ?? null },
     reviewerName: row.review?.byName ?? null, decidedAt: row.review?.at ?? null, reason: row.review?.reason ?? null, createdAt: row.createdAt, updatedAt: row.updatedAt, expiresAt: row.expiresAt ?? null,
   });
+
+  /** Staff-only: who a requested project was written for, and in which category. */
+  async function requestsFor(rows: Row[]) {
+    const ids = [...new Set(rows.map(row => row.source?.requestId).filter(Boolean))] as string[];
+    if (!ids.length) return new Map<string, Record<string, unknown>>();
+    const found = await requestRows.find({ _id: { $in: ids } }, { projection: { applicationId: 1, categoryLabel: 1, status: 1, lengthDays: 1 } }).toArray();
+    const names = await applications.find({ _id: { $in: found.map(row => row.applicationId) } }, { projection: { name: 1 } }).toArray();
+    const nameOf = new Map(names.map(row => [row._id, String(row.name || "Intern")]));
+    return new Map(found.map(row => [row._id, { id: row._id, applicationId: row.applicationId, internName: nameOf.get(row.applicationId) ?? "Intern", category: row.categoryLabel ?? "Director's choice", status: row.status, lengthDays: row.lengthDays }]));
+  }
+  const withRequest = (shaped: ReturnType<typeof summary>, requests: Map<string, Record<string, unknown>>) =>
+    shaped.source.requestId ? { ...shaped, request: requests.get(shaped.source.requestId) ?? null } : shaped;
 
   async function list(p: Record<string, any>, actor: Principal) {
     const scope = dataScope(p, actor);
@@ -205,14 +235,14 @@ export function createProjectLibrary({ collection, catalog, now = () => new Date
       library.aggregate([{ $match: base }, { $group: { _id: "$status", count: { $sum: 1 } } }]).toArray(),
     ]);
     const counts = Object.fromEntries(LIBRARY_STATUSES.map(name => [name, statusCounts.find(row => row._id === name)?.count ?? 0]));
-    const usage = await usageOf(rows.map(row => row._id));
-    return { items: rows.map(row => summary(row, usage.get(row._id) ?? 0)), total, page, pageSize, counts, scope };
+    const [usage, requests] = await Promise.all([usageOf(rows.map(row => row._id)), requestsFor(rows)]);
+    return { items: rows.map(row => withRequest(summary(row, usage.get(row._id) ?? 0), requests)), total, page, pageSize, counts, scope };
   }
 
   async function get(p: Record<string, any>, actor: Principal) {
     const row = await load(p.id, actor);
-    const usage = await usageOf([row._id]);
-    return { ...summary(row, usage.get(row._id) ?? 0), summary: row.summary, plan: row.plan || "", links: row.links || [], tasks: row.tasks || [] };
+    const [usage, requests] = await Promise.all([usageOf([row._id]), requestsFor([row])]);
+    return { ...withRequest(summary(row, usage.get(row._id) ?? 0), requests), summary: row.summary, plan: row.plan || "", links: row.links || [], tasks: row.tasks || [] };
   }
 
   /** Applies light edits to an item; returns the checked new content. */
@@ -317,6 +347,9 @@ export function createProjectLibrary({ collection, catalog, now = () => new Date
     return expired.modifiedCount;
   }
 
-  return { initialize, supports: (method: string) => LIBRARY_METHODS.has(method), execute, submit, agentList, withdraw, stock, approved, expire, usageOf };
+  /** Connects the project-request module, which checks projects that answer a request. */
+  const useRequestGate = (gate: LibraryRequestGate) => { requestGate = gate; };
+
+  return { initialize, supports: (method: string) => LIBRARY_METHODS.has(method), execute, useRequestGate, submit, agentList, withdraw, stock, approved, expire, usageOf };
 }
 export type ProjectLibrary = ReturnType<typeof createProjectLibrary>;

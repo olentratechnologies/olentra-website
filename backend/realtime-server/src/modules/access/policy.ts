@@ -57,6 +57,11 @@ export function authorizeStaff(method: string, params: Record<string, any>, acto
     "automation.get": ["projects.read"],
     "assignment.suggest": ["projects.read", "interns.read"], "assignment.list": ["projects.read"], "assignment.dismiss": ["projects.read", "projects.manage"],
     "assignment.approve": ["projects.read", "projects.manage", "tasks.read", "tasks.manage"], "assignment.retry": ["projects.read", "projects.manage", "tasks.read", "tasks.manage"],
+    // On-demand project requests for one intern. Setting up programs, categories, triggers and
+    // automatic requests (requestSetup.*) stays admin-only (not listed).
+    "projectRequest.options": ["projects.read", "interns.read"], "projectRequest.get": ["projects.read", "interns.read"], "projectRequest.list": ["projects.read", "interns.read"],
+    "projectRequest.create": ["projects.read", "projects.manage", "interns.read"], "projectRequest.cancel": ["projects.read", "projects.manage", "interns.read"], "projectRequest.retry": ["projects.read", "projects.manage", "interns.read"],
+    "projectRequest.approveAndAssign": ["projects.read", "projects.manage", "tasks.read", "tasks.manage"],
     "activity.live": ["activity.read"], "activity.feed": ["activity.read"], "activity.history": ["activity.read"], "activity.timeline": ["activity.read"], "activity.export": ["activity.read"], "activity.settings.get": ["activity.read"],
   };
   if (method === "project.list") {

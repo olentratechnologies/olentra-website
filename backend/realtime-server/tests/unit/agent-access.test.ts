@@ -54,7 +54,7 @@ test("keys resolve by hash, ignore malformed values, and stop working when revok
   const { db, keys } = keysSetup();
   const created: any = await keys.execute("agentKey.create", { label: "Test key", programIds: ["software-engineer"], scope: "test" }, admin, "create-key-0000005");
   const resolved = await keys.resolve(created.secret);
-  expect(resolved).toEqual({ id: created.key.id, label: "Test key", programIds: ["software-engineer"], scope: "test", caps: DEFAULT_AGENT_CAPS });
+  expect(resolved).toEqual({ id: created.key.id, label: "Test key", programIds: ["software-engineer"], scope: "test", caps: DEFAULT_AGENT_CAPS, connectionId: null });
   expect(await keys.resolve("olk_short")).toBeNull();
   expect(await keys.resolve(`olk_${"A".repeat(43)}`)).toBeNull();
   await keys.execute("agentKey.revoke", { id: created.key.id }, admin, "revoke-key-000001");
@@ -62,6 +62,19 @@ test("keys resolve by hash, ignore malformed values, and stop working when revok
   expect([...db.rows("staff_audit").values()].map(row => row.action)).toEqual(["agentKey.created", "agentKey.revoked"]);
   const listed: any = await keys.execute("agentKey.list", {}, admin, "");
   expect(listed.items[0].status).toBe("revoked");
+});
+
+test("a key can be linked to the Paperclip program whose project requests it receives", async () => {
+  const { db, keys } = keysSetup();
+  await db.collection("project_request_connections").insertOne({ _id: "software-engineer", label: "Software Engineer Interns", programIds: ["software-engineer"] });
+  await db.collection("project_request_connections").insertOne({ _id: "marketing", label: "Marketing Interns", programIds: ["seo"] });
+  const created: any = await keys.execute("agentKey.create", { label: "SWE test", programIds: ["software-engineer"], scope: "test", connectionId: "software-engineer" }, admin, "create-key-0000009");
+  expect((await keys.resolve(created.secret))!.connectionId).toBe("software-engineer");
+  await expect(keys.execute("agentKey.setConnection", { id: created.key.id, connectionId: "marketing" }, admin, "")).rejects.toThrow("doesn't write projects for every role");
+  await expect(keys.execute("agentKey.setConnection", { id: created.key.id, connectionId: "nope" }, admin, "")).rejects.toThrow("Choose a Paperclip program");
+  const unlinked: any = await keys.execute("agentKey.setConnection", { id: created.key.id, connectionId: null }, admin, "");
+  expect(unlinked.key.connectionId).toBeNull();
+  expect((await keys.resolve(created.secret))!.connectionId).toBeNull();
 });
 
 const key: AgentKey = { id: "AGK-1", label: "SWE", programIds: ["software-engineer"], scope: "real", caps: DEFAULT_AGENT_CAPS };
@@ -75,6 +88,8 @@ function routes(limitHits = Infinity) {
     listLibrary: async (_key: AgentKey, query: any) => { seen.push(["library", query]); return { items: [] }; },
     submit: async (_key: AgentKey, items: unknown) => { seen.push(["submit", items]); return { accepted: 1 }; },
     withdraw: async (_key: AgentKey, id: string) => { seen.push(["withdraw", id]); return { id, status: "withdrawn" }; },
+    requests: async () => { seen.push(["requests"]); return { requests: [] }; },
+    reportRequest: async (_key: AgentKey, id: string, input: unknown) => { seen.push(["report", id, input]); return { id, status: "routed" }; },
   };
   const limiter = { consume: async () => { if (++hits > limitHits) throw new DomainError("RATE_LIMITED", "Slow down."); } };
   const handler = createAgentRoutes({ resolveKey: async bearer => bearer === secret ? key : null, api, limiter });
@@ -111,6 +126,11 @@ test("library submissions must be JSON within the size limit; withdraw takes a l
   expect((await call(`/agent/v1/library/${libraryId}/withdraw`, { method: "POST" })).status).toBe(200);
   expect((await call("/agent/v1/library/LIB-1/withdraw", { method: "POST" })).status).toBe(404);
   expect(seen).toEqual([["submit", [{ a: 1 }]], ["withdraw", libraryId]]);
+  const requestId = "PRQ-123e4567-e89b-12d3-a456-426614174000";
+  expect((await call("/agent/v1/requests")).status).toBe(200);
+  expect((await call(`/agent/v1/requests/${requestId}/status`, { method: "POST", body: JSON.stringify({ status: "routed" }), headers: { "content-type": "application/json" } })).status).toBe(200);
+  expect((await call("/agent/v1/requests/PRQ-1/status", { method: "POST", body: "{}", headers: { "content-type": "application/json" } })).status).toBe(404);
+  expect(seen.slice(2)).toEqual([["requests"], ["report", requestId, { status: "routed" }]]);
   const limited = routes(1);
   expect((await limited.call("/agent/v1/context")).status).toBe(200);
   expect((await limited.call("/agent/v1/context")).status).toBe(429);

@@ -2,7 +2,7 @@
 // them to interns by skills, and bulk assignment. Pure helpers (no React), tested in
 // scripts/intern-project-library-model.test.mjs.
 
-export const TABS = ["assign", "review", "library", "history", "automation", "keys", "skills"];
+export const TABS = ["assign", "review", "library", "history", "automation", "keys", "skills", "categories"];
 export const FILTERS = [
   { value: "without", label: "Without a project" },
   { value: "low", label: "Light workload" },

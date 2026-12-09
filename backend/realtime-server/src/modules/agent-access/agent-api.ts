@@ -1,4 +1,5 @@
 import type { Collection, Document } from "mongodb";
+import { DomainError } from "../../shared/errors";
 import { roleStatus } from "../programs/programs.service";
 import { civilToday, parseDuration } from "../programs/schedule.mjs";
 import { LEVELS, LINK_KINDS, SCHEDULES } from "../project-library/library-input";
@@ -6,6 +7,12 @@ import type { ProjectLibrary } from "../project-library/library.service";
 import type { Assignments } from "../project-library/assignments.service";
 import type { SkillCatalog } from "../project-library/skill-catalog";
 import type { AgentKey } from "./agent-keys";
+
+/** On-demand project requests for the key's Paperclip program (project-requests/requests.service.ts). */
+type RequestAccess = {
+  forKey: (key: AgentKey) => Promise<unknown>;
+  report: (key: AgentKey, requestId: string, input: unknown) => Promise<unknown>;
+};
 
 type Row = Document & { _id: string };
 
@@ -23,17 +30,18 @@ export const AGENT_RULES = [
   "Keep durationDays within the role's internship length. Use a stable externalRef per project; sending it again returns the same project.",
   "Build where demand shows gaps: interns without work, joiners coming soon, and idle interns' skills the library doesn't cover.",
   "Interns must never be given access to Olentra's own website, portals or internal systems.",
+  "Staff may request a project for one intern: list_project_requests shows an anonymised brief. Write exactly one solo project to its length and set requestId on it.",
 ];
 
 /** Approximate days in an internship length such as "1 calendar month" or "8 weeks". */
-const lengthDays = (spec: unknown) => {
+export const lengthDays = (spec: unknown) => {
   const value = parseDuration(spec);
   if (!value) return null;
   return value.unit === "months" ? value.quantity * 30 : value.unit === "weeks" ? value.quantity * 7 : value.quantity;
 };
 
-export function createAgentApi({ collection, library, assignments, catalog, now = () => new Date() }: {
-  collection: (name: string) => Collection<Row>; library: ProjectLibrary; assignments: Assignments; catalog: SkillCatalog; now?: () => Date;
+export function createAgentApi({ collection, library, assignments, catalog, requests, now = () => new Date() }: {
+  collection: (name: string) => Collection<Row>; library: ProjectLibrary; assignments: Assignments; catalog: SkillCatalog; requests?: RequestAccess; now?: () => Date;
 }) {
   const programs = collection("programs"), settings = collection("settings"), projects = collection("projects");
   const projectScope = (key: AgentKey): Document => key.scope === "test" ? { test: true } : { test: { $ne: true } };
@@ -76,6 +84,11 @@ export function createAgentApi({ collection, library, assignments, catalog, now 
     listLibrary: library.agentList,
     submit: (key: AgentKey, items: unknown) => library.submit(key, items),
     withdraw: library.withdraw,
+    requests: (key: AgentKey) => requests ? requests.forKey(key) : Promise.resolve({ requests: [], note: "Project requests aren't available on this portal." }),
+    reportRequest: (key: AgentKey, requestId: string, input: unknown) => {
+      if (!requests) throw new DomainError("NOT_FOUND", "Project requests aren't available on this portal.");
+      return requests.report(key, requestId, input);
+    },
   };
 }
 export type AgentApi = ReturnType<typeof createAgentApi>;

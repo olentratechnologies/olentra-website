@@ -108,3 +108,13 @@
 .autoHint { margin: 0; color: var(--ad-muted); font-size: var(--ws-text-sm); }
 .autoNote { color: var(--ad-success, var(--ad-green)); font-size: var(--ws-text-xs); font-weight: var(--ws-weight-semibold); }
 @media (max-width: 640px) { .autoFacts > div { grid-template-columns: minmax(0, 1fr); gap: 2px; } }
+
+/* On-demand project requests (RequestProject.jsx) */
+.requestCard { display: grid; gap: var(--ws-space-2); margin-top: var(--ws-space-2); padding: var(--ws-space-3); border: 1px dashed color-mix(in srgb, var(--ad-blue) 45%, var(--ad-border)); border-radius: var(--ws-radius-md); background: var(--ad-panel); }
+.requestHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ws-space-2); }
+.requestHead strong { display: inline-flex; align-items: center; gap: 6px; }
+.requestBadge { display: inline-flex; align-items: center; gap: 4px; color: var(--ad-link); font-size: var(--ws-text-xs); font-weight: var(--ws-weight-semibold); }
+.setupGrid { display: grid; gap: var(--ws-space-4); }
+.categoryList { display: grid; gap: var(--ws-space-1); margin: 0; padding: 0; list-style: none; }
+.categoryList > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ws-space-2); padding: var(--ws-space-2) var(--ws-space-3); border: 1px solid var(--ad-border); border-radius: var(--ws-radius-md); }
+.categoryList > li[data-off] { opacity: 0.55; }

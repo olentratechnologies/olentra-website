@@ -3,12 +3,13 @@
 import { useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { ExternalLink } from "lucide-react";
+import { ExternalLink, Sparkles } from "lucide-react";
 import { useDashboard } from "../DashboardProvider";
 import { useInternQuery } from "../../useInternQuery";
 import { Button, ConfirmDialog, Drawer, ErrorState, Pill, SkeletonRows } from "../kit";
 import { Modal } from "../DashboardUI";
 import { linkHost, statusLabel, statusTone } from "@/lib/intern/project-library-model.mjs";
+import { hasStaffPermission } from "../staffAccess";
 import LibraryEditor from "./LibraryEditor";
 import { SkillChips } from "./parts";
 import styles from "./project-library.module.css";
@@ -17,7 +18,9 @@ const planLink = ({ href, children }) => <a href={href} target="_blank" rel="noo
 
 /** One library project: read it, approve (as is or edited) or reject it, edit, retire or restore it. */
 export default function LibraryDrawer({ id, canManage, skillNames, onClose }) {
-  const { commands, notify, data: snapshot } = useDashboard();
+  const { commands, notify, data: snapshot, account } = useDashboard();
+  // A project written for one intern's request can be approved and assigned to them in one step.
+  const canAssign = canManage && hasStaffPermission(account, "tasks.manage");
   const query = useInternQuery("library.get", { id }, { enabled: Boolean(id) });
   const item = query.data;
   const [editing, setEditing] = useState(null);
@@ -28,6 +31,18 @@ export default function LibraryDrawer({ id, canManage, skillNames, onClose }) {
   const [error, setError] = useState("");
   const roleName = (programId) => snapshot?.programs?.find((program) => program.id === programId)?.name || programId;
   const named = (slugs = []) => slugs.map((slug) => ({ slug, name: skillNames.get(slug) || slug }));
+
+  async function approveAndAssign(edits) {
+    setBusy(true); setError("");
+    const result = await commands.programCommand("projectRequest.approveAndAssign", { id: item.request.id, ...(edits ? { edits } : {}) });
+    setBusy(false);
+    if (!result.ok) { setError(result.error || "That didn't work. Try again."); return false; }
+    if (!result.data.assigned) { setError(`Approved and added to the library, but not assigned: ${result.data.reason}`); await query.refresh(); return true; }
+    notify(`Approved and assigning it to ${item.request.internName}. The project and its tasks appear in a moment.`);
+    await query.refresh();
+    return true;
+  }
+  const requested = item?.request && ["ready"].includes(item.request.status) && ["pending", "approved"].includes(item.status);
 
   async function run(method, params, done) {
     setBusy(true); setError("");
@@ -41,8 +56,9 @@ export default function LibraryDrawer({ id, canManage, skillNames, onClose }) {
 
   const footer = item && canManage && (
     <div className={styles.footer}>
+      {requested && canAssign && <Button variant="primary" icon={Sparkles} onClick={() => approveAndAssign()} disabled={busy}>{item.status === "pending" ? "Approve and assign" : "Assign"} to {item.request.internName}</Button>}
       {item.status === "pending" && <>
-        <p>Approving adds it to the library. Nothing reaches interns until you assign it.</p>
+        <p>{item.request ? `Written for ${item.request.internName}'s request. Approving alone adds it to the library without assigning it.` : "Approving adds it to the library. Nothing reaches interns until you assign it."}</p>
         <Button variant="ghost" onClick={() => setRejecting(true)} disabled={busy}>Reject…</Button>
         <Button onClick={() => setEditing("approve")} disabled={busy}>Edit, then approve</Button>
         <Button variant="primary" onClick={() => run("library.approve", { id }, "Approved and added to the library.")} disabled={busy}>Approve</Button>
@@ -64,6 +80,9 @@ export default function LibraryDrawer({ id, canManage, skillNames, onClose }) {
         {!item && !query.error && <SkeletonRows rows={6} />}
         {item && <>
           {error && <p className={styles.error} role="alert">{error}</p>}
+          {item.request && (
+            <p className={styles.warnings}><span className={styles.requestBadge}><Sparkles size={12} aria-hidden="true" />Requested for {item.request.internName}</span> · {item.request.category} · {item.request.lengthDays} days. It stays in the library afterwards, so other interns can get it too.</p>
+          )}
           {item.status === "rejected" && <section className={styles.section}><h3>Rejected by {item.reviewerName}</h3><p className={styles.lead}>{item.reason}</p></section>}
           <section className={styles.section}>
             <h3>About</h3>
@@ -104,7 +123,7 @@ export default function LibraryDrawer({ id, canManage, skillNames, onClose }) {
         </>}
       </Drawer>
 
-      {editing && item && <LibraryEditor item={item} approveAfter={editing === "approve"} onClose={() => setEditing(null)} onSaved={() => query.refresh()} />}
+      {editing && item && <LibraryEditor item={item} approveAfter={editing === "approve"} assignTo={requested && canAssign && editing === "approve" ? item.request : null} onClose={() => setEditing(null)} onSaved={() => query.refresh()} />}
       <ConfirmDialog open={confirmRetire} onOpenChange={setConfirmRetire} title="Retire this project?" confirmLabel="Retire" danger onConfirm={() => { setConfirmRetire(false); void run("library.retire", { id }, "Retired. It won't be suggested again."); }}>
         It stops being suggested. Projects already assigned from it are not affected, and you can restore it later.
       </ConfirmDialog>

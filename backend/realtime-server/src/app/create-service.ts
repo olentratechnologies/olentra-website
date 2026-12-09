@@ -454,6 +454,9 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
     // Project automation: assign strong library matches to interns who need work (when an admin has
     // switched it on), and the daily staff summary after 10:00 IST.
     const stopProjectAutomation = runLeasedJob(jobLeases, "project-automation", 15 * 60_000, () => domain.runProjectAutomation(), error => logger.error("Project automation run failed", { error }));
+    // Project requests: wake Paperclip for new requests, flag stalled ones, and (when switched on per
+    // role) request projects for interns left without work.
+    const stopProjectRequests = runLeasedJob(jobLeases, "project-requests", 15_000, () => domain.runProjectRequests(), error => logger.error("Project request upkeep failed", { error }));
     const publicAssignmentRoutes = createPublicAssignmentRoutes({ execute: (method, params, actor, key) => domain.execute(method, params, actor, key ?? ""), limiter, sendJson });
     const siteFeatures = createSiteFeatureStore(domain.collection("site_features") as any);
     const nextRuntime: InternshipRuntime = {
@@ -480,7 +483,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
       async close() {
         localStopped = true;
         // Each job finishes its run in progress (briefly) and hands its lease back, so the next process picks it up at once.
-        await Promise.all([stopProjectLibrary(), stopProjectAutomation(), stopDirectWorker(), stopDirectCleanup(), stopOutbox(), stopGithubAccess(), stopQuidloSync(), stopSlackSync(), stopAttendance(), stopAiReview(), stopUploadCleanup(), stopRetention(), stopReminders(), stopWarnings(), stopTrackWindows(), stopActivityRetention(), stopActivitySessions()]);
+        await Promise.all([stopProjectLibrary(), stopProjectAutomation(), stopProjectRequests(), stopDirectWorker(), stopDirectCleanup(), stopOutbox(), stopGithubAccess(), stopQuidloSync(), stopSlackSync(), stopAttendance(), stopAiReview(), stopUploadCleanup(), stopRetention(), stopReminders(), stopWarnings(), stopTrackWindows(), stopActivityRetention(), stopActivitySessions()]);
         await domain.activity.stop().catch(error => logger.warn("Intern activity could not be saved on shutdown", { error }));
         broadcastInsights.cancel(); broadcastViewers.cancel();
         await changes.close().catch(() => {});

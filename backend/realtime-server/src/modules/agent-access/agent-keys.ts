@@ -3,7 +3,7 @@ import { DomainError } from "../../shared/errors";
 import { digest, id, stringValue, token } from "../../shared/ids";
 import type { Principal } from "../../shared/principal";
 import { isAdmin } from "../access/policy";
-import { auditDecision } from "../audit/decision-audit";
+import { auditDecision, auditEvent } from "../audit/decision-audit";
 import { roleStatus } from "../programs/programs.service";
 
 type Row = Document & { _id: string };
@@ -15,7 +15,7 @@ type Tx = <T>(key: string, actor: Principal | null, input: unknown, fn: (session
  * is shown once, to the admin who created it. See docs/agent-portal-connection.md.
  */
 export const AGENT_KEY_PATTERN = /^olk_[A-Za-z0-9_-]{43}$/;
-export const AGENT_KEY_METHODS = new Set(["agentKey.list", "agentKey.create", "agentKey.revoke"]);
+export const AGENT_KEY_METHODS = new Set(["agentKey.list", "agentKey.create", "agentKey.revoke", "agentKey.setConnection"]);
 
 export type AgentScope = "real" | "test";
 export type AgentCaps = {
@@ -32,7 +32,11 @@ export type AgentCaps = {
 export const DEFAULT_AGENT_CAPS: AgentCaps = { maxItemsPerCall: 20, maxTasksPerItem: 20, maxPending: 50, maxPerDay: 100, maxDurationDays: 120 };
 
 /** What the agent API knows about the caller: the program it acts for, never a person. */
-export type AgentKey = { id: string; label: string; programIds: string[]; scope: AgentScope; caps: AgentCaps };
+export type AgentKey = {
+  id: string; label: string; programIds: string[]; scope: AgentScope; caps: AgentCaps;
+  /** The Paperclip program (project-request connection) this key belongs to; only it sees that program's requests. */
+  connectionId?: string | null;
+};
 
 const LIST_LIMIT = 200, MAX_PROGRAMS = 10;
 
@@ -40,6 +44,7 @@ export function createAgentKeys({ collection, transact, now = () => new Date(), 
   collection: (name: string) => Collection<Row>; transact: Tx; now?: () => Date; cacheMs?: number;
 }) {
   const keys = collection("agent_keys"), programs = collection("programs"), accounts = collection("accounts"), audit = collection("staff_audit");
+  const connections = collection("project_request_connections");
   /** Recent lookups by hash, found or not, so a flood of made-up keys doesn't reach the database each time. */
   const cache = new Map<string, { key: AgentKey | null; until: number }>();
   const touched = new Map<string, number>();
@@ -53,7 +58,7 @@ export function createAgentKeys({ collection, transact, now = () => new Date(), 
 
   // Only known limits are read, so limits stored by older versions are ignored.
   const caps = (row: Row): AgentCaps => Object.fromEntries(Object.entries(DEFAULT_AGENT_CAPS).map(([name, fallback]) => [name, Number.isInteger(row.caps?.[name]) && row.caps[name] > 0 ? row.caps[name] : fallback])) as AgentCaps;
-  const asKey = (row: Row): AgentKey => ({ id: row._id, label: String(row.label || ""), programIds: (row.programIds || []).map(String), scope: row.scope === "test" ? "test" : "real", caps: caps(row) });
+  const asKey = (row: Row): AgentKey => ({ id: row._id, label: String(row.label || ""), programIds: (row.programIds || []).map(String), scope: row.scope === "test" ? "test" : "real", caps: caps(row), connectionId: typeof row.connectionId === "string" && row.connectionId ? row.connectionId : null });
 
   /** The key behind a bearer value, or null (wrong shape, unknown or revoked). */
   async function resolve(bearer: string): Promise<AgentKey | null> {
@@ -82,11 +87,19 @@ export function createAgentKeys({ collection, transact, now = () => new Date(), 
     const creatorIds = [...new Set(rows.map(row => row.createdBy).filter(Boolean))];
     const creators = new Map((creatorIds.length ? await accounts.find({ _id: { $in: creatorIds } }, { projection: { name: 1 } }).toArray() : []).map(row => [row._id, String(row.name || "")]));
     return rows.map(row => ({
-      id: row._id, label: row.label, scope: row.scope === "test" ? "test" : "real", caps: caps(row),
+      id: row._id, label: row.label, scope: row.scope === "test" ? "test" : "real", caps: caps(row), connectionId: row.connectionId ?? null,
       programs: (row.programIds || []).map((programId: string) => roles.get(programId) ?? { id: programId, name: programId, status: "archived" }),
       tokenHint: row.tokenHint, createdBy: row.createdBy, createdByName: creators.get(row.createdBy) || "", createdAt: row.createdAt,
       lastUsedAt: row.lastUsedAt ?? null, revokedAt: row.revokedAt ?? null, status: row.revokedAt ? "revoked" : "active",
     }));
+  }
+
+  /** A Paperclip program that exists and covers every role of the key, or a refusal. */
+  async function connectionFor(connectionId: string, programIds: string[]) {
+    const row = await connections.findOne({ _id: connectionId }, { projection: { label: 1, programIds: 1 } });
+    if (!row) throw new DomainError("INVALID_REQUEST", "Choose a Paperclip program from Project library → Categories.");
+    if (!programIds.every(programId => (row.programIds || []).includes(programId))) throw new DomainError("INVALID_REQUEST", `${row.label} doesn't write projects for every role of this key.`);
+    return row;
   }
 
   async function execute(method: string, params: Record<string, any>, actor: Principal | null, key: string) {
@@ -104,11 +117,13 @@ export function createAgentKeys({ collection, transact, now = () => new Date(), 
       const roles = await programRows(programIds);
       if (programIds.some(programId => !roles.has(programId) || roles.get(programId)!.status === "archived")) throw new DomainError("INVALID_REQUEST", "Choose internship roles that exist and aren't archived.");
       const scope: AgentScope = params.scope === "test" ? "test" : params.scope === "real" ? "real" : (() => { throw new DomainError("INVALID_REQUEST", "Choose whether the key works with test accounts or real interns."); })();
+      const connectionId = stringValue(params.connectionId) || null;
+      if (connectionId) await connectionFor(connectionId, programIds);
       // The key is made before the transaction and never stored: only its hash is, and the
       // saved request result (kept a week for safe retries) holds only the key's ID.
       const secret = `olk_${token()}`;
-      const { keyId } = await transact(key, actor, { method, params: { label, programIds, scope } }, async session => {
-        const row: Row = { _id: id("AGK"), label, programIds, scope, caps: DEFAULT_AGENT_CAPS, tokenHash: digest(secret), tokenHint: secret.slice(-4), createdBy: actor!.id, createdAt: now() };
+      const { keyId } = await transact(key, actor, { method, params: { label, programIds, scope, connectionId } }, async session => {
+        const row: Row = { _id: id("AGK"), label, programIds, scope, ...(connectionId ? { connectionId } : {}), caps: DEFAULT_AGENT_CAPS, tokenHash: digest(secret), tokenHint: secret.slice(-4), createdBy: actor!.id, createdAt: now() };
         await keys.insertOne(row, { session });
         await auditDecision(audit, session, actor, "agentKey.created", row._id, { label, programIds, scope });
         return { keyId: row._id };
@@ -132,6 +147,17 @@ export function createAgentKeys({ collection, transact, now = () => new Date(), 
       });
       cache.clear();
       return result;
+    }
+    if (method === "agentKey.setConnection") {
+      const keyId = stringValue(params.id), connectionId = stringValue(params.connectionId) || null;
+      const row = keyId ? await keys.findOne({ _id: keyId }) : null;
+      if (!row || row.revokedAt) throw new DomainError("NOT_FOUND", "That key no longer exists or is revoked.");
+      if (connectionId) await connectionFor(connectionId, (row.programIds || []).map(String));
+      await keys.updateOne({ _id: keyId }, connectionId ? { $set: { connectionId } } : { $unset: { connectionId: "" } });
+      await auditEvent(audit, actor, "agentKey.linked", keyId, { label: row.label, connectionId });
+      cache.clear();
+      const [shaped] = await shapeAll([{ ...row, connectionId: connectionId ?? undefined }]);
+      return { key: shaped };
     }
     throw new DomainError("NOT_IMPLEMENTED", "This agent key action is not available.");
   }

@@ -51,6 +51,10 @@ export function memoryDb() {
       const list = doc[key] ??= []; for (const item of value?.$each ?? [value]) if (!list.includes(item)) list.push(item);
     }
     for (const [key, value] of Object.entries(update.$pull || {}) as [string, any][]) doc[key] = (doc[key] || []).filter((item: any) => value?.$in ? !value.$in.includes(item) : item !== value);
+    for (const [key, value] of Object.entries(update.$push || {}) as [string, any][]) {
+      const list = doc[key] ??= []; list.push(...structuredClone(value?.$each ?? [value]));
+      if (typeof value?.$slice === "number" && value.$slice < 0) doc[key] = list.slice(value.$slice);
+    }
   };
   const collection = (name: string): any => {
     const rows = table(name), find = (filter: any) => [...rows.values()].filter(doc => matches(doc, filter));

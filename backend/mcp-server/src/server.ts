@@ -4,7 +4,7 @@ import { z } from "zod";
 import { PortalError, type Portal } from "./portal";
 
 export const SERVER_NAME = "olentra-internship-portal";
-export const SERVER_VERSION = "1.0.0";
+export const SERVER_VERSION = "1.1.0";
 
 /** Sent to every client on connect; agents read it before using the tools. */
 export const SERVER_INSTRUCTIONS = `Olentra internship portal: write reusable real-world projects for the intern project library.
@@ -24,6 +24,11 @@ How to work:
    Give each project a stable externalRef; sending it again returns the existing project.
 4. Later, call list_library to see what staff approved or rejected. A rejection has a reason: use it, then resubmit with the same externalRef.
 
+Project requests (one intern, chosen by staff):
+- Staff can ask for a project for one intern who has no work. Call list_project_requests: each request has an anonymised brief (role, skills, schedule, days left, the exact length) and either the category staff chose with its lead, or a list to choose from.
+- Report progress with update_project_request: routed (the Director gave it to a lead), researching (the lead is researching), writing (the Planner is writing), or failed with a reason.
+- The Planner submits exactly one solo project with submit_library_projects, durationDays equal to the request's lengthDays, skills from the brief, and requestId set to the request's id. Staff then review it and assign it to that intern.
+
 Rules:
 - Never give interns access to Olentra's own website, portals or internal systems, and never ask for passwords or keys.
 - Links may only be documents, designs, boards or references (kind docs, design, board or other).`;
@@ -40,6 +45,7 @@ const task = z.object({
   reminderAfterDays: z.number().int().min(1).max(30).nullable().optional().describe("Days after assignment to remind the intern if they haven't started; null turns reminders off. Default 1."),
 });
 const libraryProject = z.object({
+  requestId: z.string().regex(/^PRQ-[0-9a-f-]{36}$/, "Use a request id from list_project_requests.").optional().describe("Only when this project answers a project request: the request's id. The project must then be solo and run exactly the request's lengthDays."),
   externalRef: z.string().min(1).max(80).describe("Your own stable ID for this project (for example a task ID like OLE-24). Re-sending it returns the same project."),
   programIds: z.array(id).min(1).max(10).describe("Internship role IDs from get_program_context."),
   title: z.string().min(3).max(200).describe("Project name interns will see."),
@@ -113,6 +119,23 @@ export function createOlentraMcpServer(portal: Portal) {
     inputSchema: { projects: z.array(libraryProject).min(1).max(20) },
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   }, async args => answer(() => portal.post("/library", { projects: args.projects })));
+
+  server.registerTool("list_project_requests", {
+    title: "List project requests",
+    description: "Open requests from staff for a project for one intern, for this key's program: an anonymised brief (role, skills, schedule, days left, exact length), the chosen category and lead (or the categories to choose from), and who writes it. Empty when there are none.",
+    annotations: read,
+  }, async () => answer(() => portal.get("/requests")));
+
+  server.registerTool("update_project_request", {
+    title: "Update a project request",
+    description: "Report progress on a project request so staff can follow it: routed (given to a lead), researching, writing, or failed with a reason when no good project is possible. Submitting the project itself marks the request ready.",
+    inputSchema: {
+      requestId: z.string().regex(/^PRQ-[0-9a-f-]{36}$/, "Use a request id from list_project_requests."),
+      status: z.enum(["routed", "researching", "writing", "failed"]),
+      note: z.string().max(500).optional().describe("A short note for staff, for example which lead has it. Required for failed."),
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  }, async args => answer(() => portal.post(`/requests/${args.requestId}/status`, { status: args.status, note: args.note })));
 
   server.registerTool("withdraw_library_project", {
     title: "Withdraw a library project",

@@ -11,6 +11,9 @@ import { createSkillCatalog } from "../modules/project-library/skill-catalog";
 import { createProjectLibrary } from "../modules/project-library/library.service";
 import { createAssignments } from "../modules/project-library/assignments.service";
 import { createAutomation } from "../modules/project-library/automation.service";
+import { createProjectRequests } from "../modules/project-requests/requests.service";
+import { createPaperclipTrigger, readTriggerConfig } from "../modules/project-requests/paperclip-trigger";
+import { createSecretBox, readSecretKey } from "../shared/secret-box";
 import { createGithubApp, readGithubConfig, type GithubApp } from "../modules/github/github-app";
 import { createQuidloClient, readQuidloConfig, type QuidloClient } from "../modules/quidlo/quidlo-client";
 import { createQuidloInvites } from "../modules/quidlo/quidlo-invites";
@@ -157,6 +160,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       projectLibrary.initialize(),
       automation.initialize(),
       assignments.initialize(),
+      projectRequests.initialize(),
       lifecycle.initialize(),
       stories.initialize(),
       reviews.initialize(),
@@ -483,7 +487,18 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   });
   // Automatic assignment of library projects and the daily staff summary (ships switched off).
   const automation = createAutomation({ collection, transact, assignments, account, notice: payload => outbox.enqueue("notice", payload) });
-  const agentApi = createAgentApi({ collection, library: projectLibrary, assignments, catalog: skillCatalog });
+  // On-demand projects for one intern: staff pick a research category, the portal wakes that role's
+  // Paperclip program, and the project comes back for review. Off until PROJECT_REQUEST_SECRET_KEY
+  // is set and an admin saves a program's trigger.
+  const requestSecretKey = readSecretKey(process.env.PROJECT_REQUEST_SECRET_KEY);
+  const projectRequests = createProjectRequests({
+    collection, transact, assignments, library: projectLibrary, account,
+    trigger: createPaperclipTrigger(readTriggerConfig()), box: requestSecretKey ? createSecretBox(requestSecretKey) : null,
+    notice: payload => outbox.enqueue("notice", payload),
+    logError: (error, detail) => logger.error("Project request failed", { ...detail, error }),
+  });
+  projectLibrary.useRequestGate(projectRequests.gate);
+  const agentApi = createAgentApi({ collection, library: projectLibrary, assignments, catalog: skillCatalog, requests: projectRequests });
   const lifecycle = createLifecycle({ collection, transact, outbox, tests, onResumeChanged: (applicationId, fileId, session) => aiReviews.enqueue(applicationId, fileId, session) });
   const communications = createCommunications({ collection, transact, tests });
   const queries = createInternshipQueries(collection, tests);
@@ -1132,6 +1147,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     if (projectLibrary.supports(method)) return projectLibrary.execute(method, params, actor);
     if (assignments.supports(method)) return assignments.execute(method, params, actor);
     if (automation.supports(method)) return automation.execute(method, params, actor, key);
+    if (projectRequests.supports(method)) return projectRequests.execute(method, params, actor, key);
     if (lifecycle.supports(method)) return lifecycle.execute(method, params, actor, key);
     if (stories.supports(method)) return stories.execute(method, params, actor, key);
     if (reviews.supports(method)) return reviews.execute(method, params, actor, key);
@@ -1423,5 +1439,5 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     const passwordHash = await Bun.password.hash(nextPassword, { algorithm: "argon2id" });
     return savePassword(user, passwordHash, user.sessionVersion ?? 1, "account.passwordChanged");
   }
-  return { recordEmail: (entry: Parameters<typeof emailLog.recordDirect>[0]) => emailLog.recordDirect(entry), resolveAgentKey: agentKeys.resolve, agentApi, runProjectLibrary: () => assignments.maintain(), runProjectAutomation: () => automation.tick(), readAutomatedEmailTemplate: templates.readAutomated, aiReviews, db, client, prefix, initialize, login, account, createTestStaff, bootstrapFirstAdmin: staffManagement.bootstrapFirstAdmin, execute, publicData, anonymousData, collection, invalidateAnalytics: communications.invalidateAnalytics, invalidatePublicData, roleCatalog: internshipRoles.catalog, runTrackWindows: (at?: number) => internshipRoles.tickWindows(at), rolePreview: internshipRoles.preview, configureMedia: media.configure, mediaIngest: media.ingest, mediaRead: media.read, mediaPurgePending: media.purgePending, resolveRole: staffManagement.resolveRole, resolveRoleSync: staffManagement.resolveRoleSync, setHooks, processOutbox, runGithubAccess: githubAccess.reconcile, githubAccessEnabled: githubAccess.enabled, runQuidloSync: quidloInvites.reconcile, quidloEnabled: quidloInvites.enabled, runSlackSync: () => slackAccess.reconcile(), slackEnabled: slackAccess.enabled, ingestSlackEvent: slackAccess.ingest, slackSigningSecret: slackConfig?.signingSecret ?? null, slackTeamId: slackConfig?.teamId ?? null,ingestZoomEvent: attendance.ingest, zoomWebhookSecret: zoomSetup.client ? zoomSetup.webhookSecret : null, runAttendanceSync: attendance.syncAll, runAttendanceTick: (at?: Date) => attendance.tick(at), zoomEnabled: attendance.enabled, runRetention, runReminders: remind, runWarnings: (at?: Date) => warnings.run(at), activity: activity.live, runActivityRetention: activity.runRetention, closeStaleActivitySessions: activity.closeStaleSessions, autoProvisionAccount, findApplicationByEmail, findUserByEmail, selfResetPassword, changePassword };
+  return { recordEmail: (entry: Parameters<typeof emailLog.recordDirect>[0]) => emailLog.recordDirect(entry), resolveAgentKey: agentKeys.resolve, agentApi, runProjectLibrary: () => assignments.maintain(), runProjectAutomation: () => automation.tick(), runProjectRequests: () => projectRequests.maintain(), readAutomatedEmailTemplate: templates.readAutomated, aiReviews, db, client, prefix, initialize, login, account, createTestStaff, bootstrapFirstAdmin: staffManagement.bootstrapFirstAdmin, execute, publicData, anonymousData, collection, invalidateAnalytics: communications.invalidateAnalytics, invalidatePublicData, roleCatalog: internshipRoles.catalog, runTrackWindows: (at?: number) => internshipRoles.tickWindows(at), rolePreview: internshipRoles.preview, configureMedia: media.configure, mediaIngest: media.ingest, mediaRead: media.read, mediaPurgePending: media.purgePending, resolveRole: staffManagement.resolveRole, resolveRoleSync: staffManagement.resolveRoleSync, setHooks, processOutbox, runGithubAccess: githubAccess.reconcile, githubAccessEnabled: githubAccess.enabled, runQuidloSync: quidloInvites.reconcile, quidloEnabled: quidloInvites.enabled, runSlackSync: () => slackAccess.reconcile(), slackEnabled: slackAccess.enabled, ingestSlackEvent: slackAccess.ingest, slackSigningSecret: slackConfig?.signingSecret ?? null, slackTeamId: slackConfig?.teamId ?? null,ingestZoomEvent: attendance.ingest, zoomWebhookSecret: zoomSetup.client ? zoomSetup.webhookSecret : null, runAttendanceSync: attendance.syncAll, runAttendanceTick: (at?: Date) => attendance.tick(at), zoomEnabled: attendance.enabled, runRetention, runReminders: remind, runWarnings: (at?: Date) => warnings.run(at), activity: activity.live, runActivityRetention: activity.runRetention, closeStaleActivitySessions: activity.closeStaleSessions, autoProvisionAccount, findApplicationByEmail, findUserByEmail, selfResetPassword, changePassword };
 }

@@ -6,6 +6,7 @@ import { createMcpHandler, windowLimiter } from "../src/http";
 import { createPortalClient } from "../src/portal";
 
 const KEY = `olk_${"k".repeat(43)}`;
+const REQUEST = "PRQ-123e4567-e89b-12d3-a456-426614174000";
 const calls: { method: string; path: string; query: Record<string, string>; body: unknown; auth: string | null }[] = [];
 let portal: ReturnType<typeof Bun.serve>, mcp: ReturnType<typeof Bun.serve>, portalDown: ReturnType<typeof Bun.serve>;
 
@@ -23,6 +24,7 @@ function fakePortal() {
         case "GET /agent/v1/context": return ok({ programs: [{ id: "software-engineer", name: "Software Engineer Intern", status: "published", internshipLengthDays: 60 }], today: "2026-12-08", skills: [{ slug: "react", name: "React" }], demand: { internsWithoutWork: [] } });
         case "GET /agent/v1/library": return ok({ items: [{ id: "LIB-1", status: "pending" }], nextCursor: null });
         case "GET /agent/v1/projects": return ok({ projects: [], nextCursor: null });
+        case "GET /agent/v1/requests": return ok({ requests: [{ id: REQUEST, status: "sent", lengthDays: 14, brief: { programId: "software-engineer", skills: [{ slug: "react", name: "React" }] } }] });
         case "POST /agent/v1/library": {
           const items = (body as any).projects;
           if (items[0].title.startsWith("Bad")) return Response.json({ ok: false, error: { code: "INVALID_REQUEST", message: "Send at most 20 library projects at a time." } }, { status: 400 });
@@ -30,6 +32,7 @@ function fakePortal() {
         }
       }
       if (/^\/agent\/v1\/library\/LIB-[0-9a-f-]{36}\/withdraw$/.test(url.pathname)) return ok({ status: "withdrawn" });
+      if (request.method === "POST" && url.pathname === `/agent/v1/requests/${REQUEST}/status`) return ok({ id: REQUEST, status: (body as any).status });
       return Response.json({ ok: false, error: { code: "NOT_FOUND", message: "Endpoint not found." } }, { status: 404 });
     },
   });
@@ -57,11 +60,13 @@ beforeAll(() => {
 });
 afterAll(async () => { await Promise.all([portal.stop(true), mcp.stop(true), portalDown.stop(true)]); });
 
-test("any MCP client sees the five library tools and the rules, and no intern tools", async () => {
+test("any MCP client sees the library and request tools and the rules, and no intern tools", async () => {
   const client = await connect(`http://127.0.0.1:${mcp.port}/mcp`);
   expect(client.getInstructions()).toContain("You never pick interns");
   const { tools } = await client.listTools();
-  expect(tools.map(tool => tool.name).sort()).toEqual(["get_program_context", "list_library", "list_recent_projects", "submit_library_projects", "withdraw_library_project"]);
+  expect(tools.map(tool => tool.name).sort()).toEqual(["get_program_context", "list_library", "list_project_requests", "list_recent_projects", "submit_library_projects", "update_project_request", "withdraw_library_project"]);
+  expect(client.getInstructions()).toContain("list_project_requests");
+  expect(tools.find(tool => tool.name === "list_project_requests")!.annotations?.readOnlyHint).toBe(true);
   expect(tools.find(tool => tool.name === "list_library")!.annotations?.readOnlyHint).toBe(true);
   expect(tools.find(tool => tool.name === "submit_library_projects")!.annotations?.readOnlyHint).toBe(false);
   await client.close();
@@ -89,6 +94,22 @@ test("each tool calls the portal with the caller's own key and returns structure
   ]);
   expect(calls[1]!.query).toEqual({ refs: "OLE-24,OLE-25", status: "pending" });
   expect(calls[2]!.query).toEqual({ sinceDays: "90" });
+  await client.close();
+});
+
+test("agents read project requests, report progress and submit a project tagged with the request", async () => {
+  calls.length = 0;
+  const client = await connect(`http://127.0.0.1:${mcp.port}/mcp`);
+  const listed: any = await client.callTool({ name: "list_project_requests", arguments: {} });
+  expect(listed.structuredContent.requests[0]).toMatchObject({ id: REQUEST, lengthDays: 14 });
+  const moved: any = await client.callTool({ name: "update_project_request", arguments: { requestId: REQUEST, status: "researching", note: "AI Updates Lab Lead has it" } });
+  expect(moved.structuredContent).toEqual({ id: REQUEST, status: "researching" });
+  await client.callTool({ name: "submit_library_projects", arguments: { projects: [libraryProject({ requestId: REQUEST, durationDays: 14 })] } });
+  expect(calls.map(call => `${call.method} ${call.path}`)).toEqual(["GET /agent/v1/requests", `POST /agent/v1/requests/${REQUEST}/status`, "POST /agent/v1/library"]);
+  expect(calls[1]!.body).toEqual({ status: "researching", note: "AI Updates Lab Lead has it" });
+  expect((calls[2]!.body as any).projects[0].requestId).toBe(REQUEST);
+  const bad: any = await client.callTool({ name: "update_project_request", arguments: { requestId: "PRQ-nope", status: "routed" } });
+  expect(bad.isError).toBe(true);
   await client.close();
 });
 

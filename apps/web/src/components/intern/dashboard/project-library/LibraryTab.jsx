@@ -55,7 +55,7 @@ export default function LibraryTab({ mode, state, update, canManage }) {
                 <tr key={item.id} data-active={state.open === item.id || undefined} onClick={() => update({ open: item.id }, true)}>
                   <td className={styles.titleCell}>
                     <button type="button" className={base.name} onClick={(event) => { event.stopPropagation(); update({ open: item.id }, true); }}>{item.title}</button>
-                    <span className={styles.itemMeta}><span>{item.durationDays} days · {item.tasks} tasks · {item.level}</span><span>{item.source.kind === "agent" ? `${item.source.keyLabel} · ${item.source.externalRef}` : `by ${item.source.byName || "staff"}`}</span></span>
+                    <span className={styles.itemMeta}><span>{item.durationDays} days · {item.tasks} tasks · {item.level}</span><span>{item.source.kind === "agent" ? `${item.source.keyLabel} · ${item.source.externalRef}` : `by ${item.source.byName || "staff"}`}</span>{item.request && <span className={styles.requestBadge}>Requested for {item.request.internName} · {item.request.category}</span>}</span>
                   </td>
                   <td>{item.programIds.map(roleName).join(", ")}</td>
                   <td><SkillChips skills={item.skills.required.map((slug) => ({ slug, name: skillNames.get(slug) || slug }))} kind="required" /></td>

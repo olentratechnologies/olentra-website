@@ -659,6 +659,32 @@ export function createAssignments({ collection, execute, account, library, catal
     };
   }
 
-  return { initialize, supports: (method: string) => ASSIGNMENT_METHODS.has(method), execute: executeStaff, run, maintain, demand, automaticPlan, approveAutomatic, automaticSince, deliveryCheck };
+  // ---- On-demand project requests (project-requests/requests.service.ts) --------------------------
+
+  /**
+   * One intern as a project request needs them: typed skills only (never resume skills), and how
+   * many approved library projects already fit them, so staff can assign one instead of asking agents.
+   */
+  async function requestCandidate(scope: DataScope, applicationId: string) {
+    const { index } = await catalog.load(), names = namer(index);
+    const person = (await people({ scope, ids: [applicationId], useResume: false, index })).get(applicationId) ?? null;
+    if (!person) return null;
+    const items = (await library.approved(scope, [person.programId])).map(toItem);
+    const usage = await usageFor(items.map(item => item.id));
+    const [entry] = suggestSolo([person], items, usage, today(), names);
+    const fits = entry?.suggestion ? 1 + entry.alternatives.length : 0;
+    return { person, names, fits, best: entry?.suggestion ? { libraryId: entry.suggestion.libraryId, title: entry.suggestion.title, score: entry.suggestion.score } : null };
+  }
+
+  /** Real interns who need work, with their best approved library match's score (null when none). */
+  async function needingWork() {
+    const { index } = await catalog.load(), names = namer(index), day = today();
+    const items = (await library.approved("real")).map(toItem);
+    const usage = await usageFor(items.map(item => item.id));
+    const found = [...(await people({ scope: "real", useResume: false, index })).values()].filter(person => needsWork(person, day));
+    return suggestSolo(found, items, usage, day, names).map(entry => ({ person: entry.person, best: entry.suggestion?.score ?? null }));
+  }
+
+  return { initialize, supports: (method: string) => ASSIGNMENT_METHODS.has(method), execute: executeStaff, run, maintain, demand, automaticPlan, approveAutomatic, automaticSince, deliveryCheck, requestCandidate, needingWork };
 }
 export type Assignments = ReturnType<typeof createAssignments>;

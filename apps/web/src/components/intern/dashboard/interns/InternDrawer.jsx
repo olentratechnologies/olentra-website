@@ -10,6 +10,7 @@ import InternCheckins from "../InternCheckins";
 import TemplatePicker from "../TemplatePicker";
 import { InternStanding, StandingBadge } from "../WorkStandards";
 import { ScopeChips } from "../ScheduleSplit";
+import { ProjectRequestCard } from "../project-library/RequestProject";
 import { Avatar, Button, Drawer, EmptyState, Meter, Pill, StatusPill, TabSet, formatDay, kitStyles } from "../kit";
 import styles from "./interns.module.css";
 
@@ -22,7 +23,7 @@ export function InternDrawer({ intern, tab, onTabChange, onClose, access, mentor
   const { isAdmin, canApplications, canMessage, canStanding } = access;
   const full = Boolean(intern?.id);
   const tabs = [
-    full && { value: "overview", label: "Overview", content: <OverviewTab intern={intern} isAdmin={isAdmin} mentors={mentors} onAssignMentor={onAssignMentor} programColor={programColor} /> },
+    full && { value: "overview", label: "Overview", content: <OverviewTab intern={intern} isAdmin={isAdmin} mentors={mentors} onAssignMentor={onAssignMentor} programColor={programColor} access={access} /> },
     canStanding && { value: "standing", label: "Standing", content: open && <InternStanding applicationId={intern.applicationId} commands={commands} notify={notify} onChanged={onChanged} /> },
     { value: "checkins", label: "Check-ins", content: open && <InternCheckins applicationId={intern.applicationId} commands={commands} notify={notify} /> },
     canMessage && { value: "messages", label: "Messages", content: open && <MessagesTab intern={intern} data={data} commands={commands} notify={notify} /> },
@@ -57,7 +58,7 @@ export function InternDrawer({ intern, tab, onTabChange, onClose, access, mentor
   );
 }
 
-function OverviewTab({ intern, isAdmin, mentors, onAssignMentor, programColor }) {
+function OverviewTab({ intern, isAdmin, mentors, onAssignMentor, programColor, access }) {
   const timeline = internTimeline(intern);
   const facts = [
     { icon: GraduationCap, label: "Role", value: <span className={styles.roleChip}><i className={styles.roleDot} style={{ "--swatch": programColor(intern.programId) }} aria-hidden="true" /><span>{intern.program || "—"}</span></span> },
@@ -105,6 +106,9 @@ function OverviewTab({ intern, isAdmin, mentors, onAssignMentor, programColor })
           ))}
         </ul>
       ) : <p className={styles.muted}>Not on a project yet.</p>}
+      {intern.status === "Active" && !intern.projects?.length && access?.canRequestProject && (
+        <ProjectRequestCard applicationId={intern.applicationId} internName={intern.name} canRequest canAssign={access.canAssignLibrary} />
+      )}
     </div>
   );
 }

@@ -18,6 +18,10 @@ olentra-realtime  /agent/v1/*  on its own loopback port (AGENT_API_PORT, 127.0.0
    │  key check · limits · validation · audit · no intern names
    ▼
 project_library (pending) ──Review──► approved library ──matching──► Assign tab / automation sweep ──► project.create → team.assignProject → task.createMany
+
+Staff "Request a project" ─► project_requests ─signed webhook─► Paperclip routine (Director → lead → Planner)
+   ▲                                                             │ list_project_requests · update_project_request
+   └──── Review: "Approve and assign" ◄── library project (requestId) ◄──┘ submit_library_projects
 ```
 
 ## What an agent can and can't do
@@ -27,6 +31,7 @@ project_library (pending) ──Review──► approved library ──matching�
 | Read its roles (and their length), the skill list, today's date and **demand**: interns without work, joiners in the next 30 days, idle interns' skills the library doesn't cover, library stock | See any individual intern, team, name or contact detail. Demand is counts only, and groups smaller than 3 are hidden |
 | Read recent projects and its own library projects, to stay original | Assign projects, create tasks, or email anyone |
 | Add up to 20 library projects at a time; check their status; withdraw a pending one | Add repository or environment links (those grant access) |
+| Read **project requests** for its own Paperclip program: an anonymised brief per request (role, typed skills, schedule, days left, exact length) | See the requested intern's name, email, college, résumé or résumé skills |
 
 ## Library projects
 
@@ -167,6 +172,53 @@ clicking. **It ships switched off.**
   (`projects.read`), `automation.save`, `automation.runNow` and `automation.staffOptions` (admins).
   Every change is audited (Staff & Roles → Activity → *AI agents*).
 
+## Requesting a project for one intern
+
+When an active intern has no project and nothing in the library fits, staff can ask the agents for
+one, on the intern's drawer (Interns) or profile (Projects card): **Request a project**.
+
+1. **Staff choose:** a research **category** from the intern's role, or "Let the Director choose",
+   and a **length** (7 days up to the days left and the role's length). The dialog shows how many
+   approved library projects already fit, and exactly what the agents will see.
+2. **The portal wakes Paperclip:** a background job (`project-requests`, every 15 seconds) fires that
+   program's routine webhook, "On-demand project for an intern", on Paperclip's local address
+   (`PAPERCLIP_LOCAL_URL`, default `http://127.0.0.1:3100`). It is signed HMAC-SHA256
+   (`X-Paperclip-Signature` over `<timestamp>.<body>`, `X-Paperclip-Timestamp`) and carries only
+   `{ requestId }`. A refused send is retried after 1 and 5 minutes, then the request fails.
+3. **The agents work:** the Program Director calls `list_project_requests`, hands the request to the
+   chosen category's lead (or picks one), checks the lead's idea and gives it to the Planner. They
+   report progress with `update_project_request` (`routed`, `researching`, `writing`, or `failed`
+   with a reason). The Planner submits **one solo project** with `durationDays` equal to the
+   request's length and `requestId` set. The portal files it under the chosen category.
+4. **Staff review it:** it appears in Review as "Requested for <intern> · <category>", and the
+   requester gets a notification and an email. **Approve and assign** (or "Edit, then approve")
+   approves it and assigns it to that intern through the normal assignment path. It stays in the
+   library for other interns afterwards.
+
+Statuses: `queued → sent → routed → researching → writing → ready → assigned`, or `stalled` (not
+picked up in 2 hours, or no project in 24 hours: Retry or Cancel), `failed`, `rejected` (staff
+rejected the project) and `cancelled` (staff cancelled, or the intern got a project another way or
+left). One open request per intern; a daily cap per role (10 by default).
+
+**Set-up (admins, Project library → Categories):**
+- **Paperclip programs:** one per company, with its roles, Director and Planner names, and the
+  routine's webhook trigger (URL and signing secret, pasted by an admin; the secret is sealed with
+  AES-256-GCM under `PROJECT_REQUEST_SECRET_KEY` and never shown again).
+- **Categories:** one per lead agent; seeded on first start with the 29 leads of the five programs.
+  Add, rename or switch them off without a code change.
+- **Keys:** link each program's agent key to its program (Agent keys), so the Social Media and
+  Design programs never take each other's requests. A program is ready for a scope when it has a
+  trigger and an active key of that scope linked.
+- **Automatic requests (off):** per role, request a project automatically for a real intern who
+  needs work, has no approved library match at the automation threshold, and has had no work for the
+  Warnings "days without work" setting. One a time per intern, a 7-day cool-down after a failed,
+  rejected or cancelled request, a daily cap, and a default category (or Director's choice) and
+  length. Staff still review every project.
+
+**Permissions:** requesting, cancelling and retrying need `projects.manage` + `interns.read`;
+approving and assigning also needs `tasks.manage`. Set-up is admin-only. Test-scope requests are for
+admins in Test mode and go only to test keys.
+
 ## Fair warnings for multi-task projects
 
 The daily work check's "not started" rule takes a project's tasks in order: a task doesn't count
@@ -195,7 +247,7 @@ The endpoint is `https://mcp.olentratechnologies.com/mcp` (Streamable HTTP), wit
   - URL as above, name "Olentra portal", authentication **Bearer**;
   - paste the key only, without the word "Bearer" (Paperclip adds it, and stores the key as an
     encrypted company secret);
-  - set all five tools to **allowed**, not "Ask first", or every call waits for a click in Paperclip;
+  - set all seven tools to **allowed**, not "Ask first", or every call waits for a click in Paperclip;
   - give access to the **Program Director** and the **Project Planner** (Project Architect in Software
     Engineer) only.
 
@@ -205,7 +257,7 @@ The endpoint is `https://mcp.olentratechnologies.com/mcp` (Streamable HTTP), wit
 - **Any other MCP client:** the same URL and header.
 
 Tools: `get_program_context`, `list_library`, `list_recent_projects`, `submit_library_projects`,
-`withdraw_library_project`.
+`withdraw_library_project`, `list_project_requests`, `update_project_request`.
 
 ## The Paperclip programs
 
@@ -231,6 +283,11 @@ How the agents work (their instructions are in Paperclip, under each agent's `AG
   reviewer's reason.
 - **Project Planner / Architect:** writes each project in the library format and submits it with
   `submit_library_projects`. It records the library ID on the task and in the register.
+- **On-demand requests:** a second routine, "On-demand project for an intern", is assigned to the
+  Program Director with a webhook trigger (signing mode HMAC SHA-256). It runs whenever staff request
+  a project, independent of the weekly run (which can stay paused). The Director routes each request
+  to the chosen lead; the lead researches; the Planner writes and submits one project with the
+  `requestId`.
 - **Nothing else:** no one in Paperclip approves projects or picks interns. The Intern Assigners are
   retired and paused. If the portal tools aren't connected, the Planner leaves the finished project
   as a comment and marks the task blocked.
@@ -244,8 +301,13 @@ How the agents work (their instructions are in Paperclip, under each agent's `AG
   resumes interrupted assignments.
 - **Automation:** a background job (`project-automation`, every 15 minutes) runs the sweep when it's
   on, and the daily summary. To stop it at once, switch it off in the Automation tab.
-- **Audit:** Staff & Roles → Activity → *AI agents* lists keys, library decisions, assignments and
-  skill edits.
+- **Project requests:** a background job (`project-requests`, every 15 seconds) sends queued
+  requests, marks stalled ones, closes requests whose intern got work or left, and (every 15 minutes,
+  only for roles switched on) raises automatic requests. Off until `PROJECT_REQUEST_SECRET_KEY` (32
+  bytes, base64 or hex) is set for `olentra-realtime` by a systemd drop-in and an admin saves a
+  program's trigger.
+- **Audit:** Staff & Roles → Activity → *AI agents* lists keys, library decisions, assignments,
+  project requests and skill edits.
 - **MCP server:** `olentra-mcp.service` (see [scripts/deploy/README.md](../scripts/deploy/README.md)),
   health at `http://127.0.0.1:3004/health`.
 
@@ -259,6 +321,7 @@ How the agents work (their instructions are in Paperclip, under each agent's `AG
 | Suggestions, assigning, runner, demand | `.../project-library/assignments.service.ts` |
 | Automation settings, sweep, daily summary | `.../project-library/automation.service.ts` |
 | Keys, agent API, routes | `backend/realtime-server/src/modules/agent-access/`, `src/interfaces/http/agent.routes.ts` |
+| Project requests, categories, Paperclip trigger, brief | `backend/realtime-server/src/modules/project-requests/` |
 | MCP server | `backend/mcp-server/` |
-| Dashboard page | `apps/web/src/components/intern/dashboard/project-library/` |
-| Tests | `backend/realtime-server/tests/unit/{project-library,agent-access}.test.ts`, `tests/integration/project-library.test.ts`, `backend/mcp-server/tests/` |
+| Dashboard page | `apps/web/src/components/intern/dashboard/project-library/` (requests: `RequestProject.jsx`, `RequestSetupPanel.jsx`) |
+| Tests | `backend/realtime-server/tests/unit/{project-library,project-requests,agent-access}.test.ts`, `tests/integration/project-library.test.ts`, `backend/mcp-server/tests/` |
