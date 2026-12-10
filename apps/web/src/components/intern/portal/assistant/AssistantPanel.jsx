@@ -570,7 +570,7 @@ function ScopedAssistantPanel({ assistantChannel, available, draft, consumeDraft
               {!loading && info && !info.available && <div className={styles.unavailable} role="status"><CircleAlert size={18} aria-hidden="true" /> {info.reason}</div>}
               {!loading && info?.available && empty && (
                 <div className={styles.welcome}>
-                  <p>Hi {info.firstName}! What can I help you with?</p>
+                  <p>Hi {info.firstName}! I&apos;m the Olentra Assistant, an AI. What can I help you with?</p>
                   <div className={styles.suggestions}>
                     {(info.suggestions || []).map(text => <button type="button" key={text} onClick={() => ask(text)} disabled={blocked}>{text}</button>)}
                   </div>

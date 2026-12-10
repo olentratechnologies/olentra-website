@@ -52,7 +52,7 @@ const FOLLOW_UP_RULES = [
   { tools: ["get_my_daily_updates"], stage: "active", prompts: ["Help me write today's daily update"] },
   { tools: ["get_my_checkins"], stage: "active", prompts: ["Help me plan this week"] },
   { tools: ["get_my_application"], prompts: ["What should I do next?", "Where can I see my application?"] },
-  { tools: ["get_my_access"], stage: "active", prompts: ["How do I check my repository access?"] },
+  { tools: ["get_my_access"], stage: "active", prompts: ["Send my GitHub invite again"] },
 ] satisfies { tools: string[]; stage?: SuggestionStage; prompts: string[] }[];
 
 /** Bounded, deterministic suggestions based on successful lookups from this turn. */

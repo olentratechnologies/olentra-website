@@ -620,7 +620,12 @@ test("only the next question carries the portal note; deleting chats keeps chang
   expect(messages.map(m => m.role)).toEqual(["user", "assistant", "tool", "assistant", "note", "user"]);
   expect((messages.at(-2) as any).text).toContain("The portal did it");
   await env.ask(intern, "Where are my projects?");
-  expect(model.requests.at(-1)!.messages.some(message => message.role === "note")).toBe(false);
+  const later = model.requests.at(-1)!.messages;
+  expect(later.some(message => message.role === "note")).toBe(false);
+  // Without the note, the earlier card is replayed with what happened to it, never as still waiting.
+  const replayed = JSON.stringify(later.filter(message => message.role === "tool"));
+  expect(replayed).toContain("approved by the person, and the portal did it");
+  expect(replayed).not.toContain("waiting for the person to approve");
   await env.assistant.maintain();
   const forgotten = await env.assistant.execute("assistant.forget", {}, intern);
   expect(forgotten.removed.cards).toBe(0);

@@ -344,6 +344,16 @@ export function createAssistant({ collection, execute, model, now = () => new Da
   }
 
   /** Replay finished turns, with fresh portal notes attached to the new question. */
+  /** Where a card stands now, in words for the model. */
+  function cardStatus(card: ActionRecord) {
+    if (card.status === "executed") return `approved by the person, and the portal did it: ${plain(card.outcome || "done")}`;
+    if (card.status === "approved") return "approved by the person; the portal is making the change";
+    if (card.status === "failed") return `approved by the person, but the portal refused it: ${plain(card.error || "not done")}`;
+    if (card.status === "rejected") return "declined by the person; nothing changed";
+    if (card.status === "expired" || new Date(card.decideBy) <= now()) return "expired without a decision; nothing changed";
+    return "waiting for the person to approve the card";
+  }
+
   async function modelHistory(conversationId: string, questionSeq: number): Promise<NeutralMessage[]> {
     const [finished, earlierQuestions] = await Promise.all([
       turns.find({ conversationId, status: "done" }).sort({ createdAt: -1 }).limit(HISTORY_TURNS).toArray(),
@@ -354,9 +364,25 @@ export function createAssistant({ collection, execute, model, now = () => new Da
       { role: "note", seq: { $gt: earlierQuestions[0]?.seq ?? 0 }, text: { $ne: NO_CARD_NOTE } },
     ] }).toArray()).sort((a: any, b: any) => a.seq - b.seq);
     const notes: NeutralMessage[] = rows.filter((row: any) => row.role === "note").map((row: any) => ({ role: "note", text: row.text }));
+    // Older portal notes aren't replayed, so a card's result in an earlier turn is replaced by what
+    // happened to it since: the model must never believe an approved or declined card still waits.
+    const cards = await store.forConversation(conversationId);
+    const cardNow = (turnId: string, content: string) => {
+      const match = /^<tool_data>(.*)<\/tool_data>$/s.exec(content);
+      if (!match) return content;
+      let data: any;
+      try { data = JSON.parse(match[1]!); } catch { return content; }
+      if (data?.proposed !== true) return content;
+      const card = cards.find(row => row.turnId === turnId && row.title === data.card);
+      if (!card) return content;
+      return `<tool_data>${safeJson({ ...data, status: cardStatus(card) })}</tool_data>`;
+    };
     const transcript: NeutralMessage[] = rows.filter((row: any) => row.role !== "note").map((row: any): NeutralMessage => row.role === "user" ? { role: "user", text: row.text }
       : row.role === "assistant" ? { role: "assistant", text: row.text || "", toolCalls: row.toolCalls || [], provider: row.provider, raw: row.raw }
-      : { role: "tool", results: (row.results || []).map((result: ToolResult) => ({ ...result, content: result.content.length > REPLAY_TOOL_CHARS ? `${result.content.slice(0, REPLAY_TOOL_CHARS)}…(cut)` : result.content })) });
+      : { role: "tool", results: (row.results || []).map((result: ToolResult) => {
+        const content = cardNow(row.turnId, result.content);
+        return { ...result, content: content.length > REPLAY_TOOL_CHARS ? `${content.slice(0, REPLAY_TOOL_CHARS)}…(cut)` : content };
+      }) });
     return [...transcript, ...notes];
   }
 

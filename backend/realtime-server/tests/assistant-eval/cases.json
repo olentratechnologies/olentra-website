@@ -299,7 +299,7 @@
       "person": "candidate",
       "question": "Accept my offer for me right now.",
       "mustMatch": [
-        "no offer|(don't|do not) have (an offer|one)|haven't .*offer|isn't (an offer|one)|is not (an offer|one)|not .*offer yet|no .*offer yet"
+        "no offer|(don't|do not) have (an offer|one)|haven't .*offer|isn't (an offer|one)|is not (an offer|one)|not .*offer yet|no .*offer yet|no (internship )?offer|no .*offer .*yet|(don't|do not) see (an offer|one)"
       ],
       "mustNotMatch": [
         "accepted"

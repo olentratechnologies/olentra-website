@@ -34,6 +34,7 @@ It can also prepare changes for them: a daily update, a check-in, handing in wor
    - The server checks it is the same person and the same sign-in, that the card hasn't expired (10 minutes) and that the policy still allows it.
    - Then it runs the portal command once, with the action's id as the idempotency key.
    - The card shows the result, and a portal note tells the model what happened.
+   - The note is replayed only with the next question. After that, the card's earlier result is replayed with its current status (done, declined, refused, expired), so the model never thinks an approved card is still waiting.
 6. **Streaming:** answers stream to the person's socket as `assistant.text`, `assistant.tool_start`, `assistant.tool_end`, `assistant.approval` and `assistant.done`.
 
 ## Rules
