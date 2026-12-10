@@ -717,3 +717,20 @@ test("ratings and moods on a card must be whole numbers", async () => {
   expect(await fails(env.assistant.execute("assistant.approve", { actionId: card.id, edits: { mood: 3.5 } }, intern), "INVALID_REQUEST")).toContain("whole number");
   expect((await env.c("assistant_actions").findOne({ _id: card.id })).status).toBe("proposed");
 });
+
+test("the admin figures count cards by outcome, and deleting chats doesn't change them", async () => {
+  const model = scriptedModel([...Array.from({ length: 2 }, () => [
+    () => reply({ toolCalls: [{ id: `w-${Math.random()}`, name: "submit_daily_update", input: { summary: "Built the scorecard template and scored two releases." } }], stop: "tool_use" }),
+    () => reply({ text: "Approve the card below." }),
+  ]).flat()]);
+  const env = await setup({ model });
+  const { card: first } = await proposeAs(env, intern, "Submit my daily update");
+  await env.assistant.execute("assistant.reject", { actionId: first.id }, intern);
+  const { card: second } = await proposeAs(env, intern, "Submit my daily update");
+  await env.assistant.execute("assistant.approve", { actionId: second.id, edits: { hours: 3 } }, intern);
+  await env.assistant.execute("assistant.forget", {}, intern);
+  const stats = await env.assistant.execute("assistant.stats", {}, admin);
+  expect(stats.actions).toEqual({ proposed: 2, executed: 1, failed: 0, rejected: 1, expired: 0, edited: 1 });
+  // This intern is a real account, so response times come from real questions.
+  expect(stats.firstWordMs.from).toBe("real");
+});

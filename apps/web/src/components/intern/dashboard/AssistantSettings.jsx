@@ -17,6 +17,8 @@ const MODELS = [{ id: "claude-haiku-5-5", label: "Claude Haiku 5.5 (fast, low co
 const EFFORTS = [{ id: "low", label: "Low (fastest)" }, { id: "medium", label: "Medium" }, { id: "high", label: "High (slowest)" }];
 const EFFECT = { allow: "Runs at once", approve: "Needs the person's approval", confirm: "Approval and typed confirmation", deny: "Never" };
 const ms = value => typeof value === "number" ? `${(value / 1000).toFixed(1)} s` : "—";
+/** Dollars, with more places for amounts under a cent (a question costs a fraction of one). */
+const usd = value => `$${value > 0 && value < 0.01 ? value.toFixed(4) : value.toFixed(2)}`;
 
 /** The Olentra Assistant in the candidate and intern portal: switch, limits and this month's use (admins only, audited). */
 export default function AssistantSettings({ commands, notify }) {
@@ -99,9 +101,9 @@ export default function AssistantSettings({ commands, notify }) {
       {stats && <Panel className={styles.settingsPanel}>
         <div className={styles.sectionHeading}><div><h2>This month ({stats.month})</h2><p>Real accounts and test accounts together; test questions are also counted on their own.</p></div></div>
         <div className={ui.formGrid}>
-          <div className={ui.field}>Spend<strong>${stats.spendUsd.toFixed(2)} of ${stats.budgetUsd} ({spentShare}%)</strong></div>
+          <div className={ui.field}>Spend<strong>{usd(stats.spendUsd)} of ${stats.budgetUsd} ({spentShare}%)</strong></div>
           <div className={ui.field}>Questions<strong>{stats.questions} ({stats.testQuestions} test) from {stats.people} {stats.people === 1 ? "person" : "people"}</strong></div>
-          <div className={ui.field}>Time to first word<strong>median {ms(stats.firstWordMs.median)} · slowest 5% {ms(stats.firstWordMs.p95)}</strong></div>
+          <div className={ui.field}>Time to first word<strong>median {ms(stats.firstWordMs.median)} · slowest 5% {ms(stats.firstWordMs.p95)}{stats.firstWordMs.from === "test" ? " (test accounts)" : ""}</strong></div>
           <div className={ui.field}>Problems<strong>{stats.failed} failed · {stats.cancelled} stopped · {stats.deniedLookups} refused lookups</strong></div>
           <div className={ui.field}>Changes<strong>{stats.actions ? `${stats.actions.executed} done · ${stats.actions.failed} refused by the portal · ${stats.actions.rejected} declined · ${stats.actions.expired} expired · ${stats.actions.edited} edited before approval` : "—"}</strong></div>
                     <div className={ui.field}>Processed in<strong>{stats.regions.length ? stats.regions.join(", ") : "—"}</strong></div>

@@ -45,7 +45,7 @@ const candidateSnapshot = {
   account: { id: people.candidate.id, name: people.candidate.name, email: people.candidate.email },
   data: {},
   my: {
-    application: { id: "EVAL-A2", name: "Kabir Rao", email: "kabir.eval@example.test", status: "Interview", program: "Business Development Intern", batch: "Batch 5" },
+    application: { id: "EVAL-A2", name: "Kabir Rao", email: "kabir.eval@example.test", status: "Shortlisted", program: "Business Development Intern", batch: "Batch 5" },
     intern: null, offer: null,
     interview: { status: "Scheduled", scheduledAt: "2026-12-11T10:00:00+05:30", durationMinutes: 30, mode: "Zoom", joinUrl: "https://zoom.example/secret-link" },
     onboarding: { status: "Not started" },

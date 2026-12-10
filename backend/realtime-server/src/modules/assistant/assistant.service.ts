@@ -154,6 +154,12 @@ export function createAssistant({ collection, execute, model, now = () => new Da
 
   const readSettings = async () => normalizeSettings(await settingsRows.findOne({ _id: "assistant" }));
   const monthSpend = async (at: Date) => Number((await usage.findOne({ _id: monthKey(at) }))?.costMicros || 0);
+  /** Monthly totals of what happened to cards, kept apart from the cards so deleting chats doesn't change them. */
+  const countActions = async (at: Date, counts: Record<string, number>) => {
+    const inc = Object.fromEntries(Object.entries(counts).filter(([, n]) => n > 0).map(([name, n]) => [`actions.${name}`, n]));
+    if (Object.keys(inc).length) await usage.updateOne({ _id: monthKey(at) }, { $inc: inc, $set: { updatedAt: at } }, { upsert: true }).catch(() => undefined);
+  };
+  const expireCards = async (at: Date) => countActions(at, { expired: await store.expire(at) });
   const stageOf = async (actor: Principal): Promise<Stage> => await interns.findOne({ applicationId: actor.applicationId }, { projection: { _id: 1 } }) ? "intern" : "candidate";
 
   /** Whether this person can use the assistant now, and if not, why (in words they can read). */
@@ -334,6 +340,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
           month: monthKey(at),
         };
         await store.propose(action);
+        await countActions(at, { proposed: 1 });
         proposals.push(action._id);
         record(true, prepared.decision.ruleId, prepared.decision.effect);
         safePush("assistant.approval", { action: publicAction(action) });
@@ -422,7 +429,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     if (action.status === "executed" || action.status === "failed") return { action: publicAction(action) };
     if (action.status === "rejected") throw new DomainError("CONFLICT", "You declined this change.");
     if (action.status === "expired" || (action.status === "proposed" && new Date(action.decideBy) <= at)) {
-      await store.expire(at);
+      await expireCards(at);
       throw new DomainError("CONFLICT", "This card has expired. Ask the assistant again, so it uses your latest details.");
     }
     const tool = TOOL_BY_NAME.get(action.tool);
@@ -454,6 +461,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
       // A private link goes to this response only: never stored, never in the note the model reads.
       link = tool.link?.(result) ?? null;
       await store.markExecuted(id, outcome, now());
+      await countActions(now(), { executed: 1, edited: action.edited ? 1 : 0 });
       await note(action, `The person approved "${action.title}". The portal did it: ${outcome}`);
       if (recordAction) void recordAction(actor, action.method, action.params).catch(() => undefined);
     } catch (error) {
@@ -468,6 +476,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
         throw error;
       }
       await store.markFailed(id, error.message, now());
+      await countActions(now(), { failed: 1 });
       await note(action, `The person approved "${action.title}", but the portal refused it: ${error.message}`);
     }
     return { action: publicAction((await store.get(id, owner(actor)))!), ...(link ? { link } : {}) };
@@ -482,6 +491,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
       return { action: publicAction(current) };
     }
     await note(action, `The person declined "${action.title}". It was not done.`);
+    await countActions(now(), { rejected: 1 });
     return { action: publicAction(action) };
   }
 
@@ -500,22 +510,21 @@ export function createAssistant({ collection, execute, model, now = () => new Da
   async function stats(params: Record<string, any>) {
     const month = /^\d{4}-\d{2}$/.test(String(params.month || "")) ? String(params.month) : monthKey(now());
     const settings = await readSettings();
-    const [spend, rows, actionRows] = await Promise.all([
-      usage.findOne({ _id: month }), turns.find({ month }).sort({ createdAt: -1 }).limit(5000).toArray(),
-      collection("assistant_actions").find({ month }).limit(5000).toArray(),
-    ]);
-    const real = rows.filter((row: any) => !row.test), timed = real.filter((row: any) => typeof row.firstTextMs === "number").map((row: any) => row.firstTextMs).sort((a: number, b: number) => a - b);
+    const [spend, rows] = await Promise.all([usage.findOne({ _id: month }), turns.find({ month }).sort({ createdAt: -1 }).limit(5000).toArray()]);
+    // Response times from real accounts; while there are none yet, from test accounts (and said so).
+    const real = rows.filter((row: any) => !row.test), timingRows = real.length ? real : rows;
+    const timed = timingRows.filter((row: any) => typeof row.firstTextMs === "number").map((row: any) => row.firstTextMs).sort((a: number, b: number) => a - b);
     const pct = (p: number) => timed.length ? timed[Math.min(timed.length - 1, Math.floor(p * timed.length))] : null;
     const toolCounts: Record<string, number> = {};
     for (const row of rows) for (const call of row.toolCalls || []) toolCounts[call.tool] = (toolCounts[call.tool] || 0) + 1;
-    const actions: Record<string, number> = { proposed: 0, approved: 0, executed: 0, failed: 0, rejected: 0, expired: 0, edited: 0 };
-    for (const row of actionRows) { actions[row.status] = (actions[row.status] || 0) + 1; if (row.edited) actions.edited! += 1; }
+    const counted = (spend?.actions ?? {}) as Record<string, number>;
+    const actions = Object.fromEntries(["proposed", "executed", "failed", "rejected", "expired", "edited"].map(name => [name, Number(counted[name] || 0)]));
     return {
       month, configured: Boolean(model), settings,
       spendUsd: dollars(Number(spend?.costMicros || 0)), budgetUsd: settings.monthlyBudgetUsd,
       questions: rows.length, testQuestions: rows.length - real.length, people: new Set(rows.map((row: any) => row.accountId)).size,
       failed: rows.filter((row: any) => row.status === "failed").length, cancelled: rows.filter((row: any) => row.status === "cancelled").length,
-      firstWordMs: { median: pct(0.5), p95: pct(0.95) },
+      firstWordMs: { median: pct(0.5), p95: pct(0.95), from: real.length ? "real" : rows.length ? "test" : "none" },
       deniedLookups: rows.reduce((sum: number, row: any) => sum + (row.toolCalls || []).filter((call: any) => call.effect === "deny").length, 0),
       toolCounts, actions, regions: [...new Set(rows.map((row: any) => row.region).filter(Boolean))],
       agent: AGENT, policyVersion: POLICY_VERSION, promptHash: INSTRUCTIONS_HASH, policy: POLICY_RULES,
@@ -577,7 +586,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     /** Posts news for the person's latest chat (see postUpdate). */
     postUpdate,
     /** Upkeep, every minute: cards nobody decided on expire. */
-    maintain: async () => { await store.expire(now()); },
+    maintain: async () => { await expireCards(now()); },
     /** Ends the answers this server is writing (shutdown). */
     stopAll: () => { for (const turn of running.values()) turn.controller.abort(); },
   };
