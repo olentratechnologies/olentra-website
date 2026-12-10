@@ -17,7 +17,7 @@ export type Owner = { accountId: string; applicationId: string };
 export type ActionRecord = {
   _id: string;
   conversationId: string; turnId: string; accountId: string; applicationId: string; sessionVersion: number; test: boolean; stage: string;
-  agent: { id: string; version: string }; model: string; promptHash: string; policyVersion: string; ruleId: string; effect: "approve" | "confirm";
+  agent: { id: string; version: string }; model: string | null; promptHash: string | null; policyVersion: string; ruleId: string; effect: "approve" | "confirm";
   tool: string; toolVersion: string; method: string; title: string;
   params: Record<string, unknown>; context: Record<string, unknown>; preview: unknown;
   status: ActionStatus; edited: boolean; confirmed: boolean; attempts: number;

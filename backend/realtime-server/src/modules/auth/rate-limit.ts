@@ -28,6 +28,8 @@ export const RATE_LIMITS = {
   assistantOpen: { target: { limit: 30, windowMs: MINUTE }, message: "Too many new chats in a short time. Wait a minute and try again." },
   /** Thumbs up/down on assistant answers, per account. */
   assistantFeedback: { target: { limit: 30, windowMs: MINUTE }, message: "Too much feedback in a short time. Wait a minute and try again." },
+  /** Preparing a staff message from the assistant's help menu, per account. */
+  assistantHelp: { target: { limit: 12, windowMs: MINUTE }, message: "Too many help requests in a short time. Wait a minute and try again." },
 } as const;
 export type RateLimitName = keyof typeof RATE_LIMITS;
 

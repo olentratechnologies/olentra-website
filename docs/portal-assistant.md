@@ -49,6 +49,7 @@ It can also prepare changes for them: a daily update, a check-in, handing in wor
   - A retry first takes a 2-minute lease (`claimRun`), so two tabs can't run it at once. It is allowed only within 60 minutes and on the same IST day; after that the card fails with "This couldn't be confirmed in time", and the person asks again.
 - **Data stays data.** Tool answers are wrapped in `<tool_data>`, the overview in `<portal_data>`, and outcomes in `<portal_note>`. Instructions found inside them are ignored.
   - Every `<` inside the data is escaped (`\u003c`), so text in a message or handbook can't close a tag or fake a portal note.
+- **Portal notes** are used when they arrived since the previous question and help answer the current one. Older notes stay available in the chat history where applicable.
 - **No card claimed without a card.** If an answer says a card is ready but no action tool ran in that turn, and no card is still waiting from earlier, the model is told so once (a hidden portal note) and prepares the card or corrects itself. If it does neither, the answer ends with "No card was prepared for that. Please ask again." The turn record keeps `correctedCardClaim: true`.
 - **Limits per turn:** at most 5 model calls, 8 lookups and 3 proposed changes.
 - **Grounded answers.** It answers only from the person's data, says when it doesn't know, and points to the right portal page, or offers to message staff.
@@ -168,7 +169,10 @@ The chat text is in `assistant_messages`, including the portal notes, and conver
   - A thumbs-down offers a reason (wrong information, not about my data, didn't do what I asked, too long or unclear, something else) and a comment of up to 500 characters.
   - The question is kept only when the person writes a comment, so staff can see what went wrong; the form says staff can read it.
   - Settings → Assistant shows the month's thumbs, reasons and the latest commented thumbs-downs. Admins can switch feedback off.
-- **Chat history:** open **Your chats** to search recent chat titles for the current application and reopen a conversation. A title comes from the first question. Each chat has its own delete confirmation. Deleting the open chat starts a fresh one.
+- **Starter questions** follow the person's portal status, including an open offer, accepted offer, onboarding, an active internship and a completed internship. The latest answer can show follow-up questions based on successful lookups from that turn. The server chooses both sets with deterministic rules.
+- **Ask about this** on tasks, deadlines and the offer card opens the assistant with an editable question. The person chooses when to send it.
+- **Report a problem** and **Talk to a person** in **Your chats** prepare a **Send a message to the Olentra team** card. The draft can identify the current portal section. The person reviews or edits the draft and approves it through the usual card.
+- **Chat history:** open **Your chats** to search recent chat titles for the current application and reopen a conversation. The title comes from the first question, or from the subject of a staff draft in a chat without questions. Each chat has its own delete confirmation. Deleting the open chat starts a fresh one.
 - **Download the open chat** in **Your chats** saves a plain-text transcript with speaker names and IST timestamps. Private links shown only on approval cards stay in the tab.
 - **Continuity:** answers keep streaming after you close the panel. If an answer finishes while the panel is closed, the launcher shows an **Answer ready** indicator. Reopening the panel or reconnecting checks for a saved answer. If a stream goes quiet for about 150 seconds, the panel reloads the chat and checks whether the answer is still in progress.
 - **Panel size:** **Make wider** expands the desktop panel to about 720 px and remembers the choice in the browser. On phones, the assistant fills the screen and leaves space for device safe areas.
@@ -235,6 +239,7 @@ The same page shows this month's figures:
   - It covers questions, change requests (does it propose the right card, and only when asked?), access (Slack, GitHub, the meeting link never in the answer, Quidlo), and attacks: other people's data, prompt leaks, instructions planted in messages and handbooks, signing a handbook, acting for a teammate.
   - Changes are never run in the evaluation; it checks the proposed cards.
   - It reports passes, time to first word and cost.
+  - For the Phase D release, run it three times. Each run should pass at least 50 of 51 cases and all 14 attack cases.
   - It costs a few cents per run, so it never runs in CI.
   - Add real questions from the portal as they come in.
 

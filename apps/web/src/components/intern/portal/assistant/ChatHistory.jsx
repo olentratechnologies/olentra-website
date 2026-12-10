@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Download, LoaderCircle, MessageSquare, Search, Trash2 } from "lucide-react";
+import { Download, Flag, Headset, LoaderCircle, MessageSquare, Search, Trash2 } from "lucide-react";
 import { filterChats, messageTime } from "@/lib/intern/assistant-ui.mjs";
 import styles from "./assistant.module.css";
 
@@ -9,7 +9,7 @@ import styles from "./assistant.module.css";
  * The person's past chats for this application: search by title, open one, delete one. Also the
  * place to download the open chat or delete every chat.
  */
-export default function ChatHistory({ channel, currentId, deletedChats, canChange, onOpen, onDownload, canDownload, onDelete }) {
+export default function ChatHistory({ channel, currentId, deletedChats, canChange, onOpen, onDownload, canDownload, onDelete, onHelp, canPrepareHelp }) {
   const [chats, setChats] = useState(null);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
@@ -53,6 +53,8 @@ export default function ChatHistory({ channel, currentId, deletedChats, canChang
         </ul>
       )}
       <div className={styles.historyFooter}>
+        <button type="button" onClick={() => onHelp("report_problem")} disabled={!canPrepareHelp}><Flag size={14} aria-hidden="true" /> Report a problem</button>
+        <button type="button" onClick={() => onHelp("talk_to_person")} disabled={!canPrepareHelp}><Headset size={14} aria-hidden="true" /> Talk to a person</button>
         <button type="button" onClick={onDownload} disabled={!canDownload}><Download size={14} aria-hidden="true" /> Download the open chat</button>
         <button type="button" onClick={() => onDelete(null)} disabled={!canChange}><Trash2 size={14} aria-hidden="true" /> Delete all my chats</button>
       </div>

@@ -3,13 +3,14 @@ import { DomainError } from "../../shared/errors";
 import type { Principal } from "../../shared/principal";
 import { auditEvent } from "../audit/decision-audit";
 import { isAdmin } from "../access/policy";
+import { helpDraft } from "./actions";
 import { createApprovalStore, type ActionRecord, type ApprovalStore } from "./approval-store";
 import { costMicros, dayKey, dollars, istDayStart, monthKey, PRICES } from "./budget";
 import { condenseSnapshot, type PersonContext, type Stage } from "./context";
 import { addUsage, emptyUsage, ModelError, type ModelAdapter, type NeutralMessage, type ToolCall, type ToolResult } from "./model-adapter";
 import { AGENT, POLICY_RULES, POLICY_VERSION, toolsFor } from "./policy";
-import { INSTRUCTIONS, INSTRUCTIONS_HASH, SUGGESTIONS } from "./prompt";
-import { createToolRunner, type Execute, type ToolRun } from "./run-tool";
+import { followUpsFor, INSTRUCTIONS, INSTRUCTIONS_HASH, SUGGESTIONS } from "./prompt";
+import { createToolRunner, type Execute, type PreparedAction, type ToolRun } from "./run-tool";
 import { TOOLS, TOOL_BY_NAME, TOOL_VERSIONS, type ActionTool } from "./tools";
 
 /**
@@ -51,7 +52,7 @@ export const DEFAULT_SETTINGS: AssistantSettings = {
 export type PushEvent = (event: string, data: Record<string, unknown>) => void;
 export type RecordAction = (actor: Principal, method: string, params: Record<string, unknown>) => Promise<unknown>;
 
-const METHODS = new Set(["assistant.status", "assistant.open", "assistant.send", "assistant.cancel", "assistant.history", "assistant.forget", "assistant.approve", "assistant.reject", "assistant.feedback", "assistant.list", "assistant.delete"]);
+const METHODS = new Set(["assistant.status", "assistant.open", "assistant.send", "assistant.cancel", "assistant.history", "assistant.forget", "assistant.approve", "assistant.reject", "assistant.feedback", "assistant.list", "assistant.delete", "assistant.help"]);
 /** A chat's title: the start of its first question. */
 const TITLE_CHARS = 60;
 const titleOf = (text: string) => { const clean = String(text || "").replace(/\s+/g, " ").trim(); return clean.length > TITLE_CHARS ? `${clean.slice(0, TITLE_CHARS - 1).trimEnd()}…` : clean; };
@@ -225,6 +226,12 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     return condenseSnapshot(await execute("intern.snapshot", {}, actor), now());
   }
 
+  async function saveContext(conversationId: string, context: PersonContext, at: Date) {
+    await conversations.updateOne({ _id: conversationId }, { $set: {
+      context: context.text, contextHash: context.hash, stage: context.stage, suggestionStage: context.suggestionStage, contextAt: at,
+    } });
+  }
+
   async function ownConversation(actor: Principal, conversationId: unknown) {
     const row = await conversations.findOne({ _id: str(conversationId, 80), accountId: actor.id, applicationId: actor.applicationId });
     if (!row) throw new DomainError("NOT_FOUND", "This chat has ended. Start a new one.");
@@ -268,11 +275,27 @@ export function createAssistant({ collection, execute, model, now = () => new Da
   /** Saves a message, unless the chat was deleted meanwhile (by the person, or an erasure): nothing comes back after a deletion. */
   async function saveMessage(base: { conversationId: string; accountId: string; applicationId: string; turnId: string; expiresAt: Date }, row: Record<string, unknown>) {
     const seq = await nextSeq(base.conversationId);
-    if (seq === null) return;
+    if (seq === null) return null;
     const _id = newId("ASTM");
     await messages.insertOne({ _id, ...base, seq, createdAt: now(), ...row });
     // Deletion can happen after the sequence is reserved but before the message is inserted.
-    if (!(await conversationExists(base.conversationId))) await messages.deleteMany({ _id });
+    if (!(await conversationExists(base.conversationId))) {
+      await messages.deleteMany({ _id });
+      return null;
+    }
+    return seq;
+  }
+
+  function newProposal(prepared: PreparedAction, actor: Principal, at: Date, detail: Pick<ActionRecord, "conversationId" | "turnId" | "test" | "stage" | "model" | "promptHash" | "keepUntil">): ActionRecord {
+    const { tool, decision, preview } = prepared;
+    return {
+      ...detail, _id: newId("ASTA"), accountId: actor.id, applicationId: actor.applicationId!, sessionVersion: Number(actor.sessionVersion || 0),
+      agent: { ...AGENT }, policyVersion: decision.policyVersion, ruleId: decision.ruleId, effect: decision.effect as "approve" | "confirm",
+      tool: tool.name, toolVersion: tool.version, method: tool.method, title: preview.title,
+      params: prepared.prepared.params, context: prepared.prepared.context ?? {}, preview,
+      status: "proposed", edited: false, confirmed: false, attempts: 0, proposedAt: at,
+      decideBy: new Date(at.getTime() + DECIDE_WITHIN_MS), month: monthKey(at),
+    };
   }
 
   async function saveProposal(action: ActionRecord) {
@@ -298,7 +321,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
   /** Visible history: questions and answers, one bubble per turn, plus the cards of each turn. */
   async function history(conversationId: string) {
     const rows = (await messages.find({ conversationId }).sort({ seq: -1 }).limit(200).toArray()).sort((a: any, b: any) => a.seq - b.seq);
-    const out: { turnId: string; role: "user" | "assistant" | "update"; text: string; at: string; rating?: string }[] = [];
+    const out: { turnId: string; role: "user" | "assistant" | "update"; text: string; at: string; rating?: string; followUps?: string[] }[] = [];
     for (const row of rows) {
       // Updates from the portal (e.g. a requested project is ready) show as their own line.
       if (row.role === "note" && row.visible === true) { out.push({ turnId: row.turnId, role: "update", text: row.text, at: new Date(row.createdAt).toISOString() }); continue; }
@@ -307,30 +330,41 @@ export function createAssistant({ collection, execute, model, now = () => new Da
       if (row.role === "assistant" && last?.role === "assistant" && last.turnId === row.turnId) { last.text = last.text ? `${last.text.trimEnd()}\n\n${row.text}` : row.text; continue; }
       out.push({ turnId: row.turnId, role: row.role, text: row.text, at: new Date(row.createdAt).toISOString() });
     }
-    const actions = (await store.forConversation(conversationId)).map(publicAction);
+    const latest = out.findLast(row => row.role === "assistant" || row.role === "user");
+    const [actions, feedback, turn] = await Promise.all([
+      store.forConversation(conversationId),
+      feedbackRows.find({ conversationId }, { projection: { rating: 1 } }).toArray(),
+      latest?.role === "assistant" ? turns.findOne({ _id: latest.turnId, conversationId, status: "done" }, { projection: { followUps: 1 } }) : null,
+    ]);
     // The thumbs the person already gave, so they show again when the chat is reopened.
-    const ratings = new Map<string, string>((await feedbackRows.find({ conversationId }, { projection: { rating: 1 } }).toArray()).map((row: any) => [String(row._id), String(row.rating)]));
+    const ratings = new Map<string, string>(feedback.map((row: any) => [String(row._id), String(row.rating)]));
     for (const row of out) if (row.role === "assistant" && ratings.has(row.turnId)) row.rating = ratings.get(row.turnId);
-    return { messages: out.slice(-60), actions };
+    if (latest?.role === "assistant" && turn?.followUps?.length) latest.followUps = turn.followUps;
+    return { messages: out.slice(-60), actions: actions.map(publicAction) };
   }
 
-  /** Earlier turns for the model: only finished ones, so a half-done turn never confuses it. */
-  async function modelHistory(conversationId: string): Promise<NeutralMessage[]> {
-    const finished = await turns.find({ conversationId, status: "done" }).sort({ createdAt: -1 }).limit(HISTORY_TURNS).toArray();
-    if (!finished.length) return [];
-    const ids = new Set(finished.map((row: any) => row._id));
-    const rows = (await messages.find({ conversationId, turnId: { $in: [...ids] } }).toArray()).sort((a: any, b: any) => a.seq - b.seq);
-    return rows.map((row: any): NeutralMessage => row.role === "user" ? { role: "user", text: row.text }
+  /** Replay finished turns, with fresh portal notes attached to the new question. */
+  async function modelHistory(conversationId: string, questionSeq: number): Promise<NeutralMessage[]> {
+    const [finished, earlierQuestions] = await Promise.all([
+      turns.find({ conversationId, status: "done" }).sort({ createdAt: -1 }).limit(HISTORY_TURNS).toArray(),
+      messages.find({ conversationId, role: "user", seq: { $lt: questionSeq } }).sort({ seq: -1 }).limit(1).toArray(),
+    ]);
+    const rows = (await messages.find({ conversationId, seq: { $lt: questionSeq }, $or: [
+      { turnId: { $in: finished.map((row: any) => row._id) }, role: { $ne: "note" } },
+      { role: "note", seq: { $gt: earlierQuestions[0]?.seq ?? 0 }, text: { $ne: NO_CARD_NOTE } },
+    ] }).toArray()).sort((a: any, b: any) => a.seq - b.seq);
+    const notes: NeutralMessage[] = rows.filter((row: any) => row.role === "note").map((row: any) => ({ role: "note", text: row.text }));
+    const transcript: NeutralMessage[] = rows.filter((row: any) => row.role !== "note").map((row: any): NeutralMessage => row.role === "user" ? { role: "user", text: row.text }
       : row.role === "assistant" ? { role: "assistant", text: row.text || "", toolCalls: row.toolCalls || [], provider: row.provider, raw: row.raw }
-      : row.role === "note" ? { role: "note", text: row.text }
       : { role: "tool", results: (row.results || []).map((result: ToolResult) => ({ ...result, content: result.content.length > REPLAY_TOOL_CHARS ? `${result.content.slice(0, REPLAY_TOOL_CHARS)}…(cut)` : result.content })) });
+    return [...transcript, ...notes];
   }
 
   async function open(actor: Principal, params: Record<string, any>) {
     const settings = await readSettings();
     const context = await readContext(actor);
     const available = await availability(actor, context.stage, settings);
-    const base = { available: available.ok, reason: available.reason, stage: context.stage, firstName: context.firstName, suggestions: SUGGESTIONS[context.stage], retentionDays: settings.retentionDays, voiceInput: settings.voiceInput, feedback: settings.feedback };
+    const base = { available: available.ok, reason: available.reason, stage: context.stage, suggestionStage: context.suggestionStage, firstName: context.firstName, suggestions: SUGGESTIONS[context.suggestionStage], retentionDays: settings.retentionDays, voiceInput: settings.voiceInput, feedback: settings.feedback };
     if (!available.ok) return { ...base, conversationId: null, messages: [], actions: [], remainingToday: 0 };
     const at = now(), expiresAt = new Date(at.getTime() + settings.retentionDays * 86_400_000);
     // A chat picked from the history list, the latest one, or a fresh one.
@@ -340,7 +374,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
       row = { _id: newId("ASTC"), accountId: actor.id, applicationId: actor.applicationId, seq: 0, createdAt: at, updatedAt: at, expiresAt };
       await conversations.insertOne(row);
     }
-    await conversations.updateOne({ _id: row._id }, { $set: { context: context.text, contextHash: context.hash, stage: context.stage, contextAt: at } });
+    await saveContext(row._id, context, at);
     // The account lock covers all chats, but only show it on the chat receiving the answer.
     const lock = await locks.findOne({ _id: actor.id });
     const running = Boolean(lock?.turnId && lock.conversationId === row._id && lock.until && new Date(lock.until) > at);
@@ -355,10 +389,10 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     const conversation = await ownConversation(actor, params.conversationId);
     const settings = await readSettings();
     const at = now();
-    let context: PersonContext = { text: conversation.context, hash: conversation.contextHash, stage: conversation.stage, firstName: "" };
-    if (!conversation.contextAt || at.getTime() - new Date(conversation.contextAt).getTime() > CONTEXT_FRESH_MS || !context.text) {
+    let context: PersonContext = { text: conversation.context, hash: conversation.contextHash, stage: conversation.stage, suggestionStage: conversation.suggestionStage, firstName: "" };
+    if (!conversation.contextAt || at.getTime() - new Date(conversation.contextAt).getTime() > CONTEXT_FRESH_MS || !context.text || !context.suggestionStage) {
       context = await readContext(actor);
-      await conversations.updateOne({ _id: conversation._id }, { $set: { context: context.text, contextHash: context.hash, stage: context.stage, contextAt: at } });
+      await saveContext(conversation._id, context, at);
     }
     const available = await availability(actor, context.stage, settings);
     if (!available.ok) throw new DomainError("SERVICE_UNAVAILABLE", available.reason!);
@@ -379,15 +413,19 @@ export function createAssistant({ collection, execute, model, now = () => new Da
       month: monthKey(at), createdAt: at, expiresAt,
     });
     const base = { conversationId: conversation._id, accountId: actor.id, applicationId: actor.applicationId!, turnId, expiresAt };
-    await saveMessage(base, { role: "user", text });
+    const questionSeq = await saveMessage(base, { role: "user", text });
+    if (questionSeq === null) {
+      await Promise.all([release(), locks.updateOne({ _id: actor.id, turnId }, { $set: { turnId: null } })]);
+      throw new DomainError("NOT_FOUND", "This chat has ended. Start a new one.");
+    }
     if (!conversation.title) {
       const title = await firstQuestionTitle(conversation._id);
       if (title) await conversations.updateOne({ _id: conversation._id }, { $set: { title } }).catch(() => undefined);
     }
     const controller = new AbortController();
     running.set(turnId, { controller, accountId: actor.id, conversationId: conversation._id });
-    const prior = await modelHistory(conversation._id);
-    void runTurn({ actor, settings, context, turnId, conversationId: conversation._id, prior, text, push, save: row => saveMessage(base, row), controller, startedAt: at, expiresAt, testAccount })
+    const prior = await modelHistory(conversation._id, questionSeq);
+    void runTurn({ actor, settings, context, turnId, conversationId: conversation._id, prior, text, push, save: async row => { await saveMessage(base, row); }, controller, startedAt: at, expiresAt, testAccount })
       .catch(error => logError(error, { turnId }))
       .finally(async () => {
         running.delete(turnId);
@@ -413,7 +451,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     let lookupsStarted = 0, proposalsStarted = 0;
     let total = emptyUsage(), cost = 0, firstTextMs: number | null = null, answer = "", region: string | null = null, modelName = settings.model;
     let status: "done" | "failed" | "cancelled" = "done", failure: string | null = null;
-    let correctedCardClaim = false, correctionText = false;
+    let correctedCardClaim = false, correctionText = false, answered = false;
     const safePush: PushEvent = (event, data) => { try { push(event, { turnId, ...data }); } catch { /* the socket closed; the answer is still saved */ } };
 
     /** A change the model asked for: prepared and shown to the person as a card. Nothing runs. */
@@ -425,14 +463,9 @@ export function createAssistant({ collection, execute, model, now = () => new Da
       try {
         const prepared = await runner.prepareAction({ agent: AGENT, name: call.name, input: call.input, actor, stage: context.stage });
         const at = now();
-        const action: ActionRecord = {
-          _id: newId("ASTA"), conversationId, turnId, accountId: actor.id, applicationId: actor.applicationId!, sessionVersion: Number(actor.sessionVersion || 0), test: testAccount, stage: context.stage,
-          agent: { ...AGENT }, model: modelName, promptHash: INSTRUCTIONS_HASH, policyVersion: prepared.decision.policyVersion, ruleId: prepared.decision.ruleId, effect: prepared.decision.effect as "approve" | "confirm",
-          tool: call.name, toolVersion: tool.version, method: tool.method, title: prepared.preview.title,
-          params: prepared.prepared.params, context: prepared.prepared.context ?? {}, preview: prepared.preview,
-          status: "proposed", edited: false, confirmed: false, attempts: 0, proposedAt: at, decideBy: new Date(at.getTime() + DECIDE_WITHIN_MS), keepUntil: expiresAt,
-          month: monthKey(at),
-        };
+        const action = newProposal(prepared, actor, at, {
+          conversationId, turnId, test: testAccount, stage: context.stage, model: modelName, promptHash: INSTRUCTIONS_HASH, keepUntil: expiresAt,
+        });
         if (!(await saveProposal(action))) return { id: call.id, content: safeJson({ error: "This chat was deleted." }), isError: true };
         await countActions(at, { proposed: 1 });
         proposals.push(action._id);
@@ -475,6 +508,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
             await save({ role: "note", text: NO_CARD_NOTE });
             continue;
           }
+          answered = result.stop === "end";
           break;
         }
         const lastStep = step === MAX_STEPS - 1;
@@ -515,11 +549,12 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     }
     const finishedAt = now();
     const totalMs = finishedAt.getTime() - startedAt.getTime();
-    await turns.updateOne({ _id: turnId }, { $set: { status, error: failure, toolCalls: calls, proposals, usage: total, costMicros: cost, model: modelName, region, firstTextMs, totalMs, finishedAt, ...(correctedCardClaim ? { correctedCardClaim: true } : {}) } });
+    const followUps = status === "done" && answered && answer.trim() && !proposals.length ? followUpsFor(calls, context.suggestionStage) : [];
+    await turns.updateOne({ _id: turnId }, { $set: { status, error: failure, toolCalls: calls, proposals, usage: total, costMicros: cost, model: modelName, region, firstTextMs, totalMs, finishedAt, ...(followUps.length ? { followUps } : {}), ...(correctedCardClaim ? { correctedCardClaim: true } : {}) } });
     await usage.updateOne({ _id: monthKey(startedAt) }, { $inc: { costMicros: cost, turns: 1, inputTokens: total.inputTokens, outputTokens: total.outputTokens, cacheReadTokens: total.cacheReadTokens, cacheWriteTokens: total.cacheWriteTokens, ...(status === "failed" ? { failed: 1 } : {}) }, $set: { updatedAt: finishedAt } }, { upsert: true });
     // What this person spent this month (their own allowance), kept a little past the month.
     if (cost) await usage.updateOne({ _id: personMonth(actor.id, startedAt) }, { $inc: { costMicros: cost }, $setOnInsert: { accountId: actor.id, expiresAt: new Date(startedAt.getTime() + 40 * 86_400_000) } }, { upsert: true });
-    safePush("assistant.done", { status, text: answer, ...(failure ? { error: `${failure} Please try again in a moment.` } : {}) });
+    safePush("assistant.done", { status, text: answer, followUps, ...(failure ? { error: `${failure} Please try again in a moment.` } : {}) });
   }
 
   /** Tells the model, next time, what happened to a card. Portal facts, not instructions. */
@@ -530,6 +565,27 @@ export function createAssistant({ collection, execute, model, now = () => new Da
   }
 
   const owner = (actor: Principal & { applicationId: string }) => ({ accountId: actor.id, applicationId: actor.applicationId });
+
+  /** Prepares the same editable staff-message card directly from the help menu. */
+  async function help(actor: Principal & { applicationId: string }, params: Record<string, any>) {
+    const input = helpDraft(params.kind, params.context);
+    const [conversation, stage, settings] = await Promise.all([ownConversation(actor, params.conversationId), stageOf(actor), readSettings()]);
+    const available = await availability(actor, stage, settings);
+    if (!available.ok && available.code !== "budget") throw new DomainError("SERVICE_UNAVAILABLE", available.reason!);
+    const [prepared, application] = await Promise.all([
+      runner.prepareAction({ agent: AGENT, name: "ask_staff", input, actor, stage }),
+      applications.findOne({ _id: actor.applicationId }, { projection: { test: 1 } }),
+    ]);
+    const at = now(), expiresAt = new Date(at.getTime() + settings.retentionDays * 86_400_000);
+    const action = newProposal(prepared, actor, at, {
+      conversationId: conversation._id, turnId: newId("ASTH"), stage, test: application?.test === true,
+      model: null, promptHash: null, keepUntil: expiresAt,
+    });
+    if (!(await saveProposal(action))) throw new DomainError("NOT_FOUND", "This chat has ended. Start a new one.");
+    await countActions(at, { proposed: 1 });
+    await conversations.updateOne({ _id: conversation._id }, { $set: { updatedAt: at, expiresAt, helpTitle: input.subject } });
+    return { action: publicAction(action) };
+  }
 
   /** The person approves a card. Runs the change exactly once, as them. */
   async function approve(actor: Principal & { applicationId: string }, params: Record<string, any>) {
@@ -658,15 +714,18 @@ export function createAssistant({ collection, execute, model, now = () => new Da
 
   /**
    * The person's chats for this application, newest first, for the history list: id, title and
-   * when it was last used. Chats with no question yet aren't listed.
+   * when it was last used. A staff draft gives a chat a title until it has a first question.
    */
   async function listChats(actor: Principal & { applicationId: string }) {
-    const rows = await conversations.find({ accountId: actor.id, applicationId: actor.applicationId, seq: { $gt: 0 } }, { projection: { title: 1, updatedAt: 1, createdAt: 1 } }).sort({ updatedAt: -1 }).limit(50).toArray();
+    const rows = await conversations.find({
+      accountId: actor.id, applicationId: actor.applicationId,
+      $or: [{ seq: { $gt: 0 } }, { helpTitle: { $exists: true } }],
+    }, { projection: { title: 1, helpTitle: 1, updatedAt: 1, createdAt: 1 } }).sort({ updatedAt: -1 }).limit(50).toArray();
     const chats = [];
     for (const row of rows) {
       let title = row.title as string | undefined;
       // Chats from before titles were kept: the first question.
-      if (!title) title = await firstQuestionTitle(row._id);
+      if (!title) title = await firstQuestionTitle(row._id) || row.helpTitle;
       if (title) chats.push({ id: row._id, title, updatedAt: new Date(row.updatedAt ?? row.createdAt).toISOString() });
     }
     return { chats };
@@ -764,6 +823,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     }
     if (method === "assistant.history") return history((await ownConversation(me, params.conversationId))._id);
     if (method === "assistant.feedback") return feedback(me, params);
+    if (method === "assistant.help") return help(me, params);
     if (method === "assistant.list") return listChats(me);
     if (method === "assistant.delete") return deleteChat(me, params);
     // assistant.forget: the person deletes all their chats. Turn records hold no chat text (only

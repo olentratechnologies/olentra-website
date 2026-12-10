@@ -49,6 +49,24 @@ const offerFields = (o: Record<string, any>): Preview["fields"] => [
 ];
 const reasonField: EditableField = { name: "reason", label: "Reason (optional)", type: "textarea", max: 1000, optional: true };
 
+const HELP_PAGES = new Map([
+  ["/intern/portal", "Dashboard"], ["/intern/portal/application", "My Application"],
+  ["/intern/portal/onboarding", "Onboarding"], ["/intern/portal/projects", "My Projects"],
+  ["/intern/portal/team", "My Team"], ["/intern/portal/attendance", "Attendance"],
+  ["/intern/portal/submissions", "Submissions"], ["/intern/portal/certificates", "Certificates & Documents"],
+  ["/intern/portal/profile", "My Profile"], ["/intern/portal/handbook", "Handbook"],
+]);
+
+/** The help menu shares a fixed page label. The person can add any other context on the card. */
+export function helpDraft(kind: unknown, context: unknown): { subject: string; body: string } {
+  const path = typeof context === "string" ? context.replace(/\/$/, "") : "";
+  const page = HELP_PAGES.get(path) ?? (/^\/intern\/portal\/projects\/[\w-]+$/.test(path) ? "My Projects" : null);
+  const where = page ? `\n\nPortal page: ${page}` : "";
+  if (kind === "report_problem") return { subject: "Problem with the Olentra Assistant", body: `I ran into a problem with the Olentra Assistant and would appreciate help.${where}` };
+  if (kind === "talk_to_person") return { subject: "I'd like to talk to the Olentra team", body: `I'd like to speak with someone from the Olentra team.${where}` };
+  throw new DomainError("INVALID_REQUEST", "Choose how you'd like help.");
+}
+
 export const ACTION_TOOLS: ActionTool[] = [
   {
     kind: "action", name: "submit_daily_update", title: "Submit today's daily update", version: "1", method: "worklog.submit", annotations: WRITE,

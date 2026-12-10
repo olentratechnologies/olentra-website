@@ -136,14 +136,18 @@ function AnswerActions({ row, latest, busy, onRetry, onAnnounce, speech, feedbac
 }
 
 export default function AssistantPanel() {
-  const { assistantChannel, connected, session, my } = useInternship();
+  const { assistantChannel, assistantAvailable, assistantDraft, consumeAssistantDraft, connected, session, my } = useInternship();
   if (session?.role !== "intern" || !my?.application?.id) return null;
   // A different account or application gets independent chat state and in-flight requests.
-  return <ScopedAssistantPanel key={`${session.accountId}:${my.application.id}`} assistantChannel={assistantChannel} connected={connected} accountId={session.accountId} />;
+  return (
+    <ScopedAssistantPanel key={`${session.accountId}:${my.application.id}`}
+      assistantChannel={assistantChannel} available={assistantAvailable} draft={assistantDraft}
+      consumeDraft={consumeAssistantDraft} connected={connected} accountId={session.accountId}
+    />
+  );
 }
 
-function ScopedAssistantPanel({ assistantChannel, connected, accountId }) {
-  const [available, setAvailable] = useState(false);
+function ScopedAssistantPanel({ assistantChannel, available, draft, consumeDraft, connected, accountId }) {
   const [open, setOpen] = useState(false);
   const [info, setInfo] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -160,6 +164,8 @@ function ScopedAssistantPanel({ assistantChannel, connected, accountId }) {
   const [deleteError, setDeleteError] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [deletedChats, setDeletedChats] = useState([]);
+  const [preparingHelp, setPreparingHelp] = useState(false);
+  const [helpCardId, setHelpCardId] = useState(null);
   const [showJump, setShowJump] = useState(false);
   const [voiceNote, setVoiceNote] = useState(false);
   const [view, setView] = useState("chat");
@@ -171,6 +177,7 @@ function ScopedAssistantPanel({ assistantChannel, connected, accountId }) {
   const speech = useReadAloud();
   const dictation = useDictation({ onText: text => setInput(old => (old ? `${old.trimEnd()} ${text}` : text).slice(0, MAX_QUESTION)) });
   const listRef = useRef(null), inputRef = useRef(null), launcherRef = useRef(null);
+  const triggerRef = useRef(null), preparingHelpRef = useRef(false), helpCardRef = useRef(null);
   const busyRef = useRef(null), infoRef = useRef(null), loadRef = useRef(null), deletingRef = useRef(false), mountedRef = useRef(true);
   const followRef = useRef(true), streamRef = useRef(""), cardRef = useRef(false), wasOpen = useRef(false), wasConnected = useRef(false), openRef = useRef(false), lastEventRef = useRef(0);
   infoRef.current = info; openRef.current = open;
@@ -180,14 +187,6 @@ function ScopedAssistantPanel({ assistantChannel, connected, accountId }) {
   const wideKey = `${WIDE_KEY}.${accountId}`;
   useEffect(() => { try { setWide(window.localStorage.getItem(wideKey) === "1"); } catch { /* private mode */ } }, [wideKey]);
   const toggleWide = () => setWide(old => { try { window.localStorage.setItem(wideKey, old ? "0" : "1"); } catch { /* private mode */ } return !old; });
-
-  // Show the button only when the assistant is on for this person.
-  useEffect(() => {
-    let live = true;
-    if (!connected) return undefined;
-    assistantChannel.status().then(result => { if (live && result.ok) setAvailable(Boolean(result.data?.available)); });
-    return () => { live = false; };
-  }, [assistantChannel, connected]);
 
   const load = useCallback(async (fresh = false, conversationId = null, { background = false, recover = false } = {}) => {
     if (!mountedRef.current || (background && loadRef.current)) return false;
@@ -252,20 +251,38 @@ function ScopedAssistantPanel({ assistantChannel, connected, accountId }) {
   const focusInput = () => setTimeout(() => inputRef.current?.focus(), 30);
 
   useEffect(() => {
+    if (!available || !draft) return;
+    if (!openRef.current) triggerRef.current = draft.trigger;
+    dictation.stop();
+    setInput(String(draft.prompt ?? "").slice(0, MAX_QUESTION));
+    setSendError(""); setView("chat"); setOpen(true);
+    consumeDraft(draft);
+    focusInput();
+  }, [available, draft, consumeDraft, dictation.stop]);
+
+  useEffect(() => {
+    if (!helpCardId || !helpCardRef.current) return;
+    helpCardRef.current.focus();
+    setHelpCardId(null);
+  }, [helpCardId, open, view]);
+
+  useEffect(() => {
     const reopened = open && !wasOpen.current;
     const reconnected = connected && !wasConnected.current;
     if (reopened) {
       try { setNotice(window.localStorage.getItem(NOTICE_KEY) !== "seen"); } catch { setNotice(true); }
       setUnread(false);
-      focusInput();
+      if (!helpCardId) focusInput();
     } else if (!open && wasOpen.current) {
       // Focus goes back to the button that opened the panel; reading and dictation stop.
       speech.stop(); dictation.stop();
-      setTimeout(() => launcherRef.current?.focus(), 0);
+      const trigger = triggerRef.current;
+      triggerRef.current = null;
+      setTimeout(() => (trigger?.isConnected ? trigger : launcherRef.current)?.focus(), 0);
     }
     wasOpen.current = open;
     wasConnected.current = connected;
-    if (!connected || deletingRef.current) return;
+    if (!connected || deletingRef.current || preparingHelpRef.current) return;
     const conversationId = infoRef.current?.conversationId;
     if (reconnected && busyRef.current) {
       setWaiting(true);
@@ -273,7 +290,7 @@ function ScopedAssistantPanel({ assistantChannel, connected, accountId }) {
     } else if ((reopened || reconnected) && open && !busyRef.current) {
       void load(false, conversationId, { background: Boolean(conversationId) }).then(loaded => { if (loaded && !conversationId && openRef.current) focusInput(); });
     }
-  }, [open, connected, load, speech.stop, dictation.stop]);
+  }, [open, connected, load, helpCardId, speech.stop, dictation.stop]);
 
   // Alt+A opens the assistant (or moves to the question box when it's open).
   useEffect(() => {
@@ -309,7 +326,7 @@ function ScopedAssistantPanel({ assistantChannel, connected, accountId }) {
         if (message.event === "assistant.text") return { ...row, turnId: data.turnId, text: row.text + (data.delta || "") };
         if (message.event === "assistant.tool_start") return { ...row, turnId: data.turnId, steps: [...row.steps, { id: data.callId, title: data.title, ok: null }] };
         if (message.event === "assistant.tool_end") return { ...row, steps: row.steps.map(step => step.id === data.callId ? { ...step, ok: data.ok } : step) };
-        if (message.event === "assistant.done") return { ...row, turnId: data.turnId, at: now(), text: data.status === "done" ? data.text || row.text : row.text, status: data.status, error: data.error || null };
+        if (message.event === "assistant.done") return { ...row, turnId: data.turnId, at: now(), text: data.status === "done" ? data.text || row.text : row.text, status: data.status, error: data.error || null, followUps: data.followUps };
         return row;
       }));
       if (message.event === "assistant.done") {
@@ -360,7 +377,7 @@ function ScopedAssistantPanel({ assistantChannel, connected, accountId }) {
   const ask = async text => {
     const question = String(text ?? input).trim();
     // Not while a chat is loading: a question sent now would go to the chat being replaced.
-    if (!question || busyRef.current || waiting || loadRef.current?.background === false || deletingRef.current || !connected || !info?.conversationId) return;
+    if (!question || busyRef.current || waiting || loadRef.current?.background === false || deletingRef.current || preparingHelpRef.current || !connected || !info?.conversationId) return;
     loadRef.current = null;
     setInput(""); setSendError(""); speech.stop(); dictation.stop();
     const stamp = Date.now();
@@ -420,8 +437,29 @@ function ScopedAssistantPanel({ assistantChannel, connected, accountId }) {
   };
   const retry = () => { const question = lastQuestion(messages); if (question) void ask(question); };
   const edit = () => { setInput(lastQuestion(messages)); focusInput(); };
-  const blocked = Boolean(busy) || waiting || loading || deleting || !connected;
-  const cannotChangeChat = () => blocked || busyRef.current || loadRef.current?.background === false || deletingRef.current;
+  const blocked = Boolean(busy) || waiting || loading || deleting || preparingHelp || !connected;
+  const cannotChangeChat = () => blocked || busyRef.current || loadRef.current?.background === false || deletingRef.current || preparingHelpRef.current;
+  const prepareHelp = async kind => {
+    const conversationId = info?.conversationId;
+    if (!conversationId || cannotChangeChat()) return;
+    preparingHelpRef.current = true;
+    loadRef.current = null;
+    setPreparingHelp(true); setSendError(""); setView("chat");
+    const result = await assistantChannel.help(conversationId, kind, window.location.pathname);
+    if (!mountedRef.current) return;
+    preparingHelpRef.current = false;
+    setPreparingHelp(false);
+    if (!result.ok) {
+      setSendError(result.error || "The message draft couldn't be prepared.");
+      if (openRef.current) focusInput();
+      return;
+    }
+    const action = result.data.action;
+    followRef.current = true;
+    setHelpCardId(action.id);
+    setActions(rows => rows.some(row => row.id === action.id) ? rows : [...rows, action]);
+    setAnnounce("A message to the Olentra team is ready for you to review.");
+  };
   const fresh = async () => {
     if (cannotChangeChat()) return;
     setView("chat"); setSendError("");
@@ -510,7 +548,12 @@ function ScopedAssistantPanel({ assistantChannel, connected, accountId }) {
           </header>
 
           {view === "history" ? (
-            <ChatHistory channel={assistantChannel} currentId={info?.conversationId} deletedChats={deletedChats} canChange={!blocked} onOpen={openChat} onDownload={download} canDownload={!busy && !waiting && !loading && messages.some(row => row.text)} onDelete={confirmRemoval} />
+            <ChatHistory
+              channel={assistantChannel} currentId={info?.conversationId} deletedChats={deletedChats}
+              canChange={!blocked} onOpen={openChat} onDownload={download}
+              canDownload={!busy && !waiting && !loading && messages.some(row => row.text)}
+              onDelete={confirmRemoval} onHelp={prepareHelp} canPrepareHelp={Boolean(info?.conversationId) && !blocked}
+            />
           ) : (
           <>
           <div className={styles.bodyWrap}>
@@ -523,10 +566,11 @@ function ScopedAssistantPanel({ assistantChannel, connected, accountId }) {
               )}
               {waiting && <div className={styles.loading} role="status"><LoaderCircle size={16} className={styles.spin} aria-hidden="true" /> An answer is still being written. It appears here when it&apos;s ready.</div>}
               {loading && <div className={styles.loading} role="status"><LoaderCircle size={18} className={styles.spin} aria-hidden="true" /> Getting your portal ready…</div>}
+              {preparingHelp && <div className={styles.loading} role="status"><LoaderCircle size={16} className={styles.spin} aria-hidden="true" /> Preparing your message…</div>}
               {!loading && info && !info.available && <div className={styles.unavailable} role="status"><CircleAlert size={18} aria-hidden="true" /> {info.reason}</div>}
               {!loading && info?.available && empty && (
                 <div className={styles.welcome}>
-                  <p>Hi {info.firstName}! I&apos;m an AI assistant. Ask me about your {info.stage === "intern" ? "tasks, deadlines, projects, handbooks and standing" : "application, interview and next steps"}.</p>
+                  <p>Hi {info.firstName}! What can I help you with?</p>
                   <div className={styles.suggestions}>
                     {(info.suggestions || []).map(text => <button type="button" key={text} onClick={() => ask(text)} disabled={blocked}>{text}</button>)}
                   </div>
@@ -557,11 +601,18 @@ function ScopedAssistantPanel({ assistantChannel, connected, accountId }) {
                   {row.error && <p className={styles.error}>{row.error}</p>}
                   {row.turnId && actions.filter(action => action.turnId === row.turnId).map(action => <ActionCard key={`${action.id}-${action.status}`} action={action} link={links[action.id]} onApprove={approveAction} onReject={rejectAction} />)}
                   {row.status !== "streaming" && <AnswerActions row={row} latest={row === lastAnswer} busy={blocked} onRetry={retry} onAnnounce={setAnnounce} speech={speech} feedbackOn={info?.feedback !== false} onRate={rateAnswer} />}
+                  {row === lastAnswer && row.status === "done" && row.followUps?.length > 0 && (
+                    <div className={styles.suggestions} role="group" aria-label="Suggested follow-up questions">
+                      {row.followUps.map(text => <button type="button" key={text} disabled={blocked} onClick={() => ask(text)}>{text}</button>)}
+                    </div>
+                  )}
                 </div>
               ))}
               {/* Cards from a turn with no text of its own. */}
               {actions.filter(action => !messages.some(row => row.role === "assistant" && row.turnId === action.turnId)).map(action => (
-                <div key={`${action.id}-${action.status}`} className={styles.assistant}><ActionCard action={action} link={links[action.id]} onApprove={approveAction} onReject={rejectAction} /></div>
+                <div key={`${action.id}-${action.status}`} className={styles.assistant} ref={action.id === helpCardId ? helpCardRef : undefined} tabIndex={action.id === helpCardId ? -1 : undefined}>
+                  <ActionCard action={action} link={links[action.id]} onApprove={approveAction} onReject={rejectAction} />
+                </div>
               ))}
             </div>
             {showJump && <button type="button" className={styles.jump} onClick={jump}><ArrowDown size={14} aria-hidden="true" /> Jump to latest</button>}

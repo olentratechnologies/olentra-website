@@ -18,7 +18,7 @@ import { useInternship } from "@/components/intern/InternshipProvider";
 import { civilDay } from "@/lib/intern/portal-home-model.mjs";
 import { InternProjectLinks } from "../ProjectLinks";
 import { TeamRoster } from "./MyTeam";
-import { EmptyState, Heading, Panel, Progress, Status, WorkGate, formatDate } from "./PortalUI";
+import { AskAssistantButton, EmptyState, Heading, Panel, Progress, Status, WorkGate, formatDate } from "./PortalUI";
 import portal from "./portal.module.css";
 import styles from "./my-team.module.css";
 
@@ -119,10 +119,27 @@ function UpcomingDeadlines({ projects, projectsById, ownTasks }) {
   const dates = [
     ...projects
       .filter(project => project.status !== "Completed" && project.dueOn?.slice(0, 10) >= today)
-      .map(project => ({ id: project.id, title: project.name, label: "Team project", dueOn: project.dueOn, href: projectHref(project.id) })),
+      .map(project => ({
+        id: project.id,
+        title: project.name,
+        label: "Team project",
+        dueOn: project.dueOn,
+        href: projectHref(project.id),
+        prompt: `When is the deadline for “${project.name}”, and what should I finish before then?`,
+      })),
     ...ownTasks
       .filter(task => task.status !== "Approved" && task.dueOn?.slice(0, 10) >= today)
-      .map(task => ({ id: task.id, title: task.title, label: `Your task · ${projectsById.get(task.projectId).name}`, dueOn: task.dueOn, href: projectHref(task.projectId, task.id) })),
+      .map(task => {
+        const project = projectsById.get(task.projectId);
+        return {
+          id: task.id,
+          title: task.title,
+          label: `Your task · ${project.name}`,
+          dueOn: task.dueOn,
+          href: projectHref(task.projectId, task.id),
+          prompt: `When is my task “${task.title}” in “${project.name}” due, and what should I finish before then?`,
+        };
+      }),
   ].sort((a, b) => a.dueOn.localeCompare(b.dueOn) || a.title.localeCompare(b.title));
   return (
     <TeamSection title="Upcoming deadlines" icon={CalendarDays}>
@@ -134,7 +151,10 @@ function UpcomingDeadlines({ projects, projectsById, ownTasks }) {
                 <Link className={portal.textLink} href={date.href}>{date.title}</Link>
                 <span className={styles.meta}>{date.label}</span>
               </div>
-              <span className={styles.date}><DateText date={date.dueOn} /></span>
+              <div className={portal.actions}>
+                <span className={styles.date}><DateText date={date.dueOn} /></span>
+                <AskAssistantButton subject={`deadline for ${date.title}`} prompt={date.prompt} />
+              </div>
             </li>
           ))}
         </ul>

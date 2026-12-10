@@ -704,6 +704,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
             // Each portal-assistant chat stores a copy of the person's context: don't let a script open them endlessly.
             if ((request.method === "assistant.open" || request.method === "assistant.list" || request.method === "assistant.delete") && principal) await runtime.limiter.consume("assistantOpen", null, principal.id);
             if (request.method === "assistant.feedback" && principal) await runtime.limiter.consume("assistantFeedback", null, principal.id);
+            if (request.method === "assistant.help" && principal) await runtime.limiter.consume("assistantHelp", null, principal.id);
             result = await runtime.domain.execute(request.method, request.params || {}, principal, request.idempotencyKey);
             if (principal?.role === "company" && socket.data.token) await runtime.auth.verify(socket.data.token);
             // Portal actions on the allow-list go into the intern activity log; logging never fails the request.

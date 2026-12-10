@@ -41,6 +41,7 @@ function shapeSnapshot(snapshot) {
   return { data:{...blank,...raw,user,settings:{...blank.settings,...raw.settings,integrations:{...blank.settings.integrations,...raw.settings?.integrations}}, programs:(raw.programs || []).map(p=>({...p,color:p.accent || "#2583ff", detail:p.fee == null || p.stipend == null ? "Not configured" : `Fee ₹${p.fee}, stipend ₹${p.stipend}`,share:total ? Math.round((stats?.byProgram?.[p.id] || 0) / total * 100) : 0})), metrics:raw.metrics?.length ? raw.metrics : definitions.map(m=>({...m,value:counts[m.id],change:null,trend:[]})),chart:stats ? { periods:[{id:"1Y",label:"12 months",maxValue:Math.max(1,...stats.months.map(m=>m.applications || 0)),points:stats.months}] } : chart,navigation,dateRanges,quickActions:raw.quickActions || [],insights:raw.insights || []}, my:{...emptyMy,...snapshot?.my}, account };
 }
 export function InternshipProvider({ children }) {
+  const pathname = usePathname();
   const [snapshot,setSnapshot]=useState(()=>shapeSnapshot(null)), [ready,setReady]=useState(false), [authReady,setAuthReady]=useState(false), [sessionReady,setSessionReady]=useState(false), [authUnavailable,setAuthUnavailable]=useState(false), [connected,setConnected]=useState(false), [workspaceState,setWorkspaceState]=useState(null), [sessionNotice,setSessionNotice]=useState(""), [toast,setToast]=useState(""), [query,setQuery]=useState(""), [dateRange,setDateRange]=useState("all"), [notificationDialog,setNotificationDialog]=useState(false);
   const [testModeOn,setTestModeOn]=useState(false), testModeRef=useRef(false);
   const client = useRef(null), snapshotRef = useRef(snapshot), mounted = useRef(false), refreshTimer = useRef(null), applicationCache = useRef(new Map()), snapshotVersion = useRef(0), refreshCoordinator = useRef(null), queryCacheRef = useRef(null);
@@ -203,6 +204,7 @@ export function InternshipProvider({ children }) {
     list:()=>call("assistant.list",{},false),
     remove:conversationId=>call("assistant.delete",{conversationId},false),
     send:(conversationId,text)=>call("assistant.send",{conversationId,text},false),
+    help:(conversationId,kind,context)=>call("assistant.help",{conversationId,kind,context},false),
     cancel:turnId=>call("assistant.cancel",{turnId},false),
     forget:()=>call("assistant.forget",{},false),
     // Approving a card makes the change in the portal, so the workspace reloads afterwards.
@@ -212,9 +214,27 @@ export function InternshipProvider({ children }) {
     feedback:(turnId,{rating,reason,comment}={})=>call("assistant.feedback",{turnId,rating:rating??null,...(reason?{reason}:{}),...(comment?{comment}:{})},false),
     listen:listener=>client.current ? client.current.addAssistantListener(listener) : ()=>{},
   }),[call]);
+  // The launcher and contextual buttons share the server's availability decision.
+  const [assistantStatus, setAssistantStatus] = useState(null);
+  const [assistantDraft, setAssistantDraft] = useState(null);
+  const inPortal = pathname === "/intern/portal" || pathname?.startsWith("/intern/portal/");
+  const assistantScope = inPortal && snapshot.account?.role === "intern" && snapshot.my.application?.id ? queryScope : null;
+  const assistantAvailable = Boolean(assistantScope && assistantStatus?.scope === assistantScope && assistantStatus.available);
+  useEffect(() => {
+    if (!assistantScope || !connected) return undefined;
+    let live = true;
+    assistantChannel.status().then(result => {
+      if (live && result.ok) setAssistantStatus({ scope: assistantScope, available: Boolean(result.data?.available) });
+    });
+    return () => { live = false; };
+  }, [assistantChannel, assistantScope, connected]);
+  const openAssistant = useCallback((prompt, trigger) => {
+    if (assistantAvailable) setAssistantDraft({ scope: assistantScope, prompt, trigger });
+  }, [assistantAvailable, assistantScope]);
+  const consumeAssistantDraft = useCallback(draft => setAssistantDraft(current => current === draft ? null : current), []);
   // A portal tab's presence ({state, path}); the client only sends it while signed in as an intern.
   const presence=useMemo(()=>({report:frame=>client.current?.reportPresence(frame) ?? false}),[]);
-  const value={...snapshot,switchApplication,testMode,setTestMode,insightsChannel,staffEvents,activityChannel,assistantChannel,presence,queryCache,seed:{metrics:[],metricsByRange:{}},ready,authReady,sessionReady,authUnavailable,connected,workspaceState,retryWorkspace,session:snapshot.account ? {role:snapshot.account.role,accountId:snapshot.account.id}:null,sessionNotice,demoAccounts:[],commands,signIn,verifyMagicLink,requestMagicLink,signOut,requestPasswordReset:async(email)=>{try{const result=await internAuth("request-password-reset",{email});return {ok:true,message:result?.message||"Password reset instructions sent."};}catch(error){return {ok:false,error:error?.message||"Unable to send reset link. Please try again."};}},resetPassword:async({token,password})=>{try{await internAuth("reset-password",{token,password});return {ok:true};}catch(error){return {ok:false,error:error?.message||"Unable to reset password. The link may have expired."};}},notify,toast,dismissToast:()=>setToast(""),query,setQuery,dateRange,setDateRange,notificationDialog,setNotificationDialog,
+  const value={...snapshot,switchApplication,testMode,setTestMode,insightsChannel,staffEvents,activityChannel,assistantChannel,assistantAvailable,openAssistant,assistantDraft:assistantDraft?.scope===assistantScope?assistantDraft:null,consumeAssistantDraft,presence,queryCache,seed:{metrics:[],metricsByRange:{}},ready,authReady,sessionReady,authUnavailable,connected,workspaceState,retryWorkspace,session:snapshot.account ? {role:snapshot.account.role,accountId:snapshot.account.id}:null,sessionNotice,demoAccounts:[],commands,signIn,verifyMagicLink,requestMagicLink,signOut,requestPasswordReset:async(email)=>{try{const result=await internAuth("request-password-reset",{email});return {ok:true,message:result?.message||"Password reset instructions sent."};}catch(error){return {ok:false,error:error?.message||"Unable to send reset link. Please try again."};}},resetPassword:async({token,password})=>{try{await internAuth("reset-password",{token,password});return {ok:true};}catch(error){return {ok:false,error:error?.message||"Unable to reset password. The link may have expired."};}},notify,toast,dismissToast:()=>setToast(""),query,setQuery,dateRange,setDateRange,notificationDialog,setNotificationDialog,
     updateApplication:(id,patch,version)=>legacy("application.update",{id,patch,expectedVersion:version ?? snapshotRef.current.data.applications.find(a=>a.id===id)?.version}),updateIntern:(id,patch)=>legacy("intern.update",{id,patch}),createProject:project=>legacy("project.create",{project},null),updateProject:(id,patch)=>legacy("project.update",{id,patch}),deleteProject:id=>legacy("project.delete",{id}),generateCertificates:internIds=>legacy("certificate.generate",{internIds},[]),updateSettings:patch=>legacy("settings.update",{patch}),addActivity:entry=>legacy("activity.add",entry),markNotificationsRead:()=>commands.markNotificationsRead(snapshotRef.current.my.notifications.map(n=>n.id)),resetDemo:async()=>{notify("Demo data is not used by the internship service.");return false},reload};
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }

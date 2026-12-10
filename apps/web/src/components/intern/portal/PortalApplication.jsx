@@ -21,6 +21,7 @@ import {
 import { useInternship } from "@/components/intern/InternshipProvider";
 import { applicationDurationLabel, internScheduleLabel } from "@/lib/intern/opportunities.mjs";
 import {
+  AskAssistantButton,
   Button,
   EmptyState,
   ErrorMessage,
@@ -41,7 +42,7 @@ import { formatDeadline } from "@/lib/intern/offer-policy.mjs";
 
 export default function PortalApplication() {
   const { features, ready: featuresReady } = useSiteFeatures();
-  const { ready, my, commands, notify } = useInternship();
+  const { ready, my, commands, notify, assistantAvailable } = useInternship();
   const [declining, setDeclining] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
   const [celebrating, setCelebrating] = useState(false);
@@ -270,6 +271,14 @@ export default function PortalApplication() {
               Your decision has been shared with the Olentra team. You can
               contact the team through Messages if you need help.
             </Notice>
+          )}
+          {assistantAvailable && (
+            <div className={styles.offerActions}>
+              <AskAssistantButton
+                subject="internship offer"
+                prompt="Can you explain my internship offer and what I should do next?"
+              />
+            </div>
           )}
         </Panel></section>
       )}

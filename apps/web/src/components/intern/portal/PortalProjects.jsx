@@ -25,6 +25,7 @@ import {
 import { useInternship } from "@/components/intern/InternshipProvider";
 import { PlanetArtwork } from "../dashboard/DashboardVisuals";
 import {
+  AskAssistantButton,
   Button,
   EmptyState,
   ErrorMessage,
@@ -272,7 +273,7 @@ export default function PortalProjects() {
 }
 
 export function PortalProjectDetail({ projectId }) {
-  const { ready, my, data, commands, notify } = useInternship();
+  const { ready, my, data, commands, notify, assistantAvailable } = useInternship();
   const handbook = useHandbookStatus();
   const [submitting, setSubmitting] = useState(null);
   const [taskTab, setTaskTab] = useUrlParam("tasks", "all", 12);
@@ -335,6 +336,14 @@ export function PortalProjectDetail({ projectId }) {
                   <div>
                     <span>Project deadline</span>
                     <strong>{formatDate(project.dueOn)}</strong>
+                    {project.dueOn && assistantAvailable && (
+                      <div className={styles.actions}>
+                        <AskAssistantButton
+                          subject={`deadline for ${project.name}`}
+                          prompt={`When is the deadline for “${project.name}”, and what should I finish before then?`}
+                        />
+                      </div>
+                    )}
                   </div>
                   <div>
                     <span>Your assigned tasks</span>
@@ -441,6 +450,10 @@ export function PortalProjectDetail({ projectId }) {
                                 : `${dueLabel(task.dueOn)} · ${formatDate(task.dueOn)}`}
                           </span>
                           <div className={styles.actions}>
+                            <AskAssistantButton
+                              subject={`task named ${task.title}`}
+                              prompt={`What should I know about my task “${task.title}” in “${project.name}”?`}
+                            />
                             {latest && (
                               <Link
                                 href="/intern/portal/submissions"

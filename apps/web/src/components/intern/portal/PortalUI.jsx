@@ -8,6 +8,7 @@ import {
   Check,
   LoaderCircle,
   LockKeyhole,
+  Sparkles,
 } from "lucide-react";
 import { useInternship } from "@/components/intern/InternshipProvider";
 import LoadingIndicator from "@olentra/ui/LoadingIndicator";
@@ -32,6 +33,16 @@ export function Button({
       {busy && <LoaderCircle size={15} className={styles.spinner} />}
       {children}
     </button>
+  );
+}
+export function AskAssistantButton({ subject, prompt }) {
+  const { assistantAvailable, openAssistant } = useInternship();
+  if (!assistantAvailable) return null;
+  return (
+    <Button variant="ghost" aria-label={`Ask about this ${subject}`} onClick={event => openAssistant(prompt, event.currentTarget)}>
+      <Sparkles size={14} aria-hidden="true" />
+      Ask about this
+    </Button>
   );
 }
 export function Panel({ children, className = "", ...props }) {

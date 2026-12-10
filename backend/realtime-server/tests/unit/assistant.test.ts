@@ -5,7 +5,7 @@ import { createClaudeAdapter } from "../../src/modules/assistant/claude-adapter"
 import { condenseSnapshot } from "../../src/modules/assistant/context";
 import type { ModelAdapter, ModelRequest, ModelResult } from "../../src/modules/assistant/model-adapter";
 import { AGENT, decide, POLICY_RULES, POLICY_VERSION, toolsFor } from "../../src/modules/assistant/policy";
-import { INSTRUCTIONS_HASH } from "../../src/modules/assistant/prompt";
+import { followUpsFor, INSTRUCTIONS_HASH, SUGGESTIONS } from "../../src/modules/assistant/prompt";
 import { createToolRunner } from "../../src/modules/assistant/run-tool";
 import { TOOLS } from "../../src/modules/assistant/tools";
 import { costMicros } from "../../src/modules/assistant/budget";
@@ -185,6 +185,56 @@ test("the context keeps the person's work and drops contact details and other pe
   expect(candidateContext.stage).toBe("candidate");
   expect(candidateContext.text).toContain("Scheduled");
   expect(candidateContext.text).not.toContain("zoom.example/secret");
+});
+
+test("starter questions use the signed-in person's offer, onboarding and internship status", async () => {
+  const env = await setup();
+  const openOffer = await env.assistant.execute("assistant.open", {}, candidate);
+  expect(openOffer).toMatchObject({ stage: "candidate", suggestionStage: "offer_sent", suggestions: ["Show my offer", "What happens if I accept?", "When do I need to decide?"] });
+  expect(openOffer.suggestions).not.toContain("When is my interview?");
+  const suggestions = (my: Record<string, unknown>) => SUGGESTIONS[condenseSnapshot({ my }, env.clock.now).suggestionStage];
+  expect(suggestions({ offer: { status: "Sent", expiresOn: env.clock.now.toISOString() } })).toBe(SUGGESTIONS.candidate);
+  expect(suggestions({ offer: { status: "Accepted" }, onboarding: { status: "Not started" } })).toBe(SUGGESTIONS.offer_accepted);
+  expect(suggestions({ offer: { status: "Accepted" }, onboarding: { status: "Draft" } })).toBe(SUGGESTIONS.onboarding);
+  expect(suggestions({ offer: { status: "Accepted" }, onboarding: { status: "Submitted" } })).toBe(SUGGESTIONS.onboarding);
+  expect(suggestions({ intern: { status: "Active" } })).toBe(SUGGESTIONS.active);
+  expect(suggestions({ intern: { status: "Completed" } })).toBe(SUGGESTIONS.completed);
+  expect(suggestions({ intern: { status: "Paused" } })).toBe(SUGGESTIONS.inactive);
+});
+
+test("follow-up rules select a bounded set from successful tools in the current stage", () => {
+  const calls = [
+    { tool: "get_my_application", ok: true },
+    { tool: "get_my_attendance", ok: false },
+    { tool: "get_my_checkins", ok: true },
+    { tool: "refresh_my_overview", ok: true },
+    { tool: "get_project_plan", ok: true },
+    { tool: "toString", ok: true },
+  ];
+  const expected = ["Help me plan this week", "Start my next task", "What should I do next?"];
+  expect(followUpsFor(calls, "active")).toEqual(expected);
+  expect(followUpsFor(calls.toReversed(), "active")).toEqual(expected);
+  expect(followUpsFor(calls, "completed")).toEqual(["What should I do next?", "Where can I see my application?"]);
+  expect(followUpsFor([{ tool: "refresh_my_overview", ok: false }], "active")).toEqual([]);
+});
+
+test("only the latest answer's follow-up questions stream and reload with the chat", async () => {
+  const model = scriptedModel([
+    () => reply({ toolCalls: [{ id: "refresh", name: "refresh_my_overview", input: {} }], stop: "tool_use" }),
+    () => reply({ text: "The scorecard is due on Sat 12 Dec." }),
+    () => reply({ text: "You're welcome." }),
+  ]);
+  const env = await setup({ model });
+  const { opened, events } = await env.ask(intern, "Has my next deadline moved?");
+  const followUps = ["Help me plan this week", "Start my next task"];
+  expect(events.at(-1)?.data.followUps).toEqual(followUps);
+  const recovered = await env.assistant.execute("assistant.history", { conversationId: opened.conversationId }, intern);
+  expect(recovered.messages.at(-1)).toMatchObject({ role: "assistant", followUps });
+  expect(model.requests).toHaveLength(2);
+  const next = await env.ask(intern, "Thanks!");
+  expect(next.events.at(-1)?.data.followUps).toEqual([]);
+  const history = await env.assistant.execute("assistant.history", { conversationId: opened.conversationId }, intern);
+  expect(history.messages.some((row: any) => row.followUps)).toBe(false);
 });
 
 test("the assistant is off until an admin turns it on, and Test mode admits only test accounts", async () => {
@@ -555,11 +605,12 @@ test("switching the assistant off stops pending cards; a spent budget doesn't", 
   expect((await env.assistant.execute("assistant.approve", { actionId: card.id }, intern)).action.status).toBe("executed");
 });
 
-test("the next question carries the portal note; deleting chats keeps changes that were made", async () => {
+test("only the next question carries the portal note; deleting chats keeps changes that were made", async () => {
   const model = scriptedModel([
     () => reply({ toolCalls: [{ id: "w1", name: "submit_daily_update", input: { summary: "Built the scorecard template and scored two releases." } }], stop: "tool_use" }),
     () => reply({ text: "Approve the card below." }),
     () => reply({ text: "Yes, it's saved." }),
+    () => reply({ text: "You can find projects in My Projects." }),
   ]);
   const env = await setup({ model });
   const { card } = await proposeAs(env, intern, "Submit my daily update");
@@ -568,6 +619,8 @@ test("the next question carries the portal note; deleting chats keeps changes th
   const messages = model.requests.at(-1)!.messages;
   expect(messages.map(m => m.role)).toEqual(["user", "assistant", "tool", "assistant", "note", "user"]);
   expect((messages.at(-2) as any).text).toContain("The portal did it");
+  await env.ask(intern, "Where are my projects?");
+  expect(model.requests.at(-1)!.messages.some(message => message.role === "note")).toBe(false);
   await env.assistant.maintain();
   const forgotten = await env.assistant.execute("assistant.forget", {}, intern);
   expect(forgotten.removed.cards).toBe(0);
@@ -585,6 +638,42 @@ test("the Claude adapter sends portal notes as labelled data inside the next use
   const last = sent[0].messages.at(-1);
   expect(sent[0].messages.map((m: any) => m.role)).toEqual(["user", "assistant", "user"]);
   expect(last.content.map((b: any) => b.text)).toEqual(["<portal_note>The person approved it.</portal_note>", "Done?"]);
+});
+
+test("the help menu prepares an editable staff message with only the fixed page label", async () => {
+  const model = scriptedModel([]);
+  const env = await setup({ model });
+  const { conversationId } = await env.assistant.execute("assistant.open", {}, intern);
+  const report = { conversationId, kind: "report_problem", context: "/intern/portal/projects/private-project-id" };
+  await fails(env.assistant.execute("assistant.help", report, candidate), "NOT_FOUND");
+  await fails(env.assistant.execute("assistant.help", { ...report, kind: "anything_else" }, intern), "INVALID_REQUEST");
+
+  const { action } = await env.assistant.execute("assistant.help", report, intern);
+  expect(action).toMatchObject({ tool: "ask_staff", effect: "approve", status: "proposed" });
+  expect(action.editable).toEqual([
+    expect.objectContaining({ name: "subject", value: "Problem with the Olentra Assistant" }),
+    expect.objectContaining({ name: "body", value: expect.stringContaining("Portal page: My Projects") }),
+  ]);
+  expect(JSON.stringify(action)).not.toContain("private-project-id");
+  expect((await env.assistant.execute("assistant.history", { conversationId }, intern)).actions).toEqual([action]);
+  expect((await env.assistant.execute("assistant.list", {}, intern)).chats).toMatchObject([{ id: conversationId, title: "Problem with the Olentra Assistant" }]);
+  expect(env.calls.some(call => call.method === "message.send")).toBe(false);
+  expect(await env.c("assistant_turns").countDocuments({})).toBe(0);
+  expect(await env.c("assistant_actions").findOne({ _id: action.id })).toMatchObject({ model: null, promptHash: null });
+
+  const body = "I couldn’t open the task details. Could you help?";
+  const approved = await env.assistant.execute("assistant.approve", { actionId: action.id, edits: { body } }, intern);
+  expect(approved.action.status).toBe("executed");
+  expect(env.calls.filter(call => call.method === "message.send")).toEqual([
+    { method: "message.send", params: { applicationId: intern.applicationId, subject: "Problem with the Olentra Assistant", body }, actor: intern.applicationId, key: action.id },
+  ]);
+
+  const { action: contact } = await env.assistant.execute("assistant.help", { conversationId, kind: "talk_to_person", context: "https://example.test/private-invite" }, intern);
+  expect(contact.editable).toEqual([
+    expect.objectContaining({ name: "subject", value: "I'd like to talk to the Olentra team" }),
+    expect.objectContaining({ name: "body", value: "I'd like to speak with someone from the Olentra team." }),
+  ]);
+  expect(model.requests).toHaveLength(0);
 });
 
 // ---- Phase 3: hand-offs and access -----------------------------------------------------------

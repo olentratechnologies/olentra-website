@@ -124,6 +124,7 @@
 
 .welcome p { margin: 0 0 10px; }
 .suggestions { display: flex; flex-wrap: wrap; gap: 8px; }
+.actions + .suggestions { margin-top: 6px; }
 .suggestions button {
   padding: 7px 11px;
   border: 1px solid var(--ad-border, #dbe5f5);
@@ -133,7 +134,8 @@
   font-size: 13px;
   cursor: pointer;
 }
-.suggestions button:hover { border-color: var(--ad-blue, #185de8); }
+.suggestions button:hover:not(:disabled) { border-color: var(--ad-blue, #185de8); }
+.suggestions button:disabled { opacity: 0.45; cursor: default; }
 
 .userRow { align-self: flex-end; max-width: 88%; display: grid; justify-items: end; }
 .assistant { max-width: 88%; }
