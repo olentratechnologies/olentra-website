@@ -158,6 +158,22 @@ It holds no chat text.
 
 The chat text is in `assistant_messages`, including the portal notes, and conversations are in `assistant_conversations`.
 
+## In the chat panel
+
+- **Under each answer:** its time (IST), **Copy** (plain text), **Read aloud**, thumbs up/down, and **Try again** on the latest answer. **Edit** puts the last question back in the box.
+- **Read aloud** uses the browser's own voices (`speechSynthesis`), preferring Indian English: free, and the text never leaves the device. It has pause, stop and speed (1×, 1.25×, 1.5×, 0.75×, remembered in the browser). It reads in short pieces, because some browsers stop long speech part-way, and it stops when the panel closes, a new question is asked or the tab is hidden.
+- **Voice input** (dictation): off until an admin turns it on (Settings → Assistant → In the chat). It uses the browser's speech service. In Chrome and Edge the audio goes to Google or Microsoft, so the first use explains that. The words go into the box and are never sent by themselves. Shown only where the browser supports it (not Firefox).
+- **Feedback:** `assistant.feedback({ turnId, rating: "up" | "down" | null, reason?, comment? })`, on the person's own finished answers only, 30 a minute.
+  - Stored in `assistant_feedback`: one row per answer, expiring with the chat, and removed by "Delete my chats" and by erasure.
+  - A thumbs-down offers a reason (wrong information, not about my data, didn't do what I asked, too long or unclear, something else) and a comment of up to 500 characters.
+  - The question is kept only when the person writes a comment, so staff can see what went wrong; the form says staff can read it.
+  - Settings → Assistant shows the month's thumbs, reasons and the latest commented thumbs-downs. Admins can switch feedback off.
+- **Accessibility:**
+  - The conversation is a labelled log (`aria-busy` while an answer streams). Screen readers hear the finished answer once, never piece by piece, and every message says who wrote it.
+  - Focus returns to the launcher on close; every control has a visible focus ring; forced-colours mode is supported; dark-mode button colours keep 4.5:1 contrast.
+  - **Alt+A** opens the assistant.
+- **Answers** render as safe Markdown (`AnswerText.jsx`): no raw HTML or images. Web links open in a new tab, `/intern/portal/...` links in place, and any other link shows as text.
+
 ## Privacy
 
 - **Retention:** chats, turn records and cards expire after the retention period (default 30 days, through TTL indexes).

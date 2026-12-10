@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { answerLink, isComposingEnter, isNearBottom, lastQuestion, messageTime, plainText } from "../src/lib/intern/assistant-ui.mjs";
+import { answerLink, isComposingEnter, isNearBottom, lastQuestion, messageTime, pickVoice, plainText, speechChunks } from "../src/lib/intern/assistant-ui.mjs";
 
 test("copying and reading aloud use the answer's plain text, without Markdown marks", () => {
   const answer = "Your **next deadline** is *Sat 12 Dec*.\n\n- Build the checklist\n- Verify `keyboard` access\n\nSee [My Projects](/intern/portal/projects).";
@@ -44,4 +44,19 @@ test("Retry and Edit use the person's last question", () => {
 test("message times are shown in India time", () => {
   assert.deepEqual(messageTime("2026-12-10T09:05:00.000Z"), { short: "14:35", full: "Thu, 10 Dec 2026, 14:35 IST", iso: "2026-12-10T09:05:00.000Z" });
   assert.equal(messageTime("not a date"), null);
+});
+
+test("answers are read aloud in short pieces, a sentence or list line at a time", () => {
+  assert.deepEqual(speechChunks("Your deadline is Sat 12 Dec. It's for the checklist!\n\n• Build it\n• Test it"), ["Your deadline is Sat 12 Dec.", "It's for the checklist!", "Build it", "Test it"]);
+  const long = speechChunks(`${"word ".repeat(80)}end`, 100);
+  assert.ok(long.length > 1 && long.every(piece => piece.length <= 100));
+  assert.deepEqual(speechChunks(""), []);
+});
+
+test("read aloud prefers an Indian English voice", () => {
+  const voices = [{ name: "US", lang: "en-US" }, { name: "UK", lang: "en-GB" }, { name: "IN", lang: "en_IN" }, { name: "HI", lang: "hi-IN", default: true }];
+  assert.equal(pickVoice(voices).name, "IN");
+  assert.equal(pickVoice(voices.slice(0, 2)).name, "UK");
+  assert.equal(pickVoice([{ name: "HI", lang: "hi-IN", default: true }]).name, "HI");
+  assert.equal(pickVoice([]), null);
 });

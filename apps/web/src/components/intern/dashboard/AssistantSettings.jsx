@@ -21,6 +21,8 @@ const ms = value => typeof value === "number" ? `${(value / 1000).toFixed(1)} s`
 const usd = value => `$${value > 0 && value < 0.01 ? value.toFixed(4) : value.toFixed(2)}`;
 
 /** The Olentra Assistant in the candidate and intern portal: switch, limits and this month's use (admins only, audited). */
+const FEEDBACK_REASONS = [["wrong", "Wrong information"], ["not_mine", "Not about their data"], ["not_done", "Didn't do what was asked"], ["too_long", "Too long or unclear"], ["other", "Something else"]];
+
 export default function AssistantSettings({ commands, notify }) {
   const query = useInternQuery("assistant.stats", {});
   const stats = query.data;
@@ -66,6 +68,11 @@ export default function AssistantSettings({ commands, notify }) {
               <label><input type="checkbox" checked={form.stages.candidate} onChange={event => set("stages", { ...form.stages, candidate: event.target.checked })} /> Candidates (before joining)</label>
               <label><input type="checkbox" checked={form.stages.intern} onChange={event => set("stages", { ...form.stages, intern: event.target.checked })} /> Interns</label>
             </fieldset>
+            <fieldset className={ui.field}>
+              <legend>In the chat</legend>
+              <label><input type="checkbox" checked={form.feedback !== false} onChange={event => set("feedback", event.target.checked)} /> Thumbs up/down on answers (a comment, with its question, is shown to staff below)</label>
+              <label><input type="checkbox" checked={form.voiceInput === true} onChange={event => set("voiceInput", event.target.checked)} /> Voice input (dictation by the browser&apos;s speech service: in Chrome and Edge the audio goes to Google or Microsoft)</label>
+            </fieldset>
             <label className={ui.field}>Model
               <select value={form.model} onChange={event => set("model", event.target.value)}>
                 {MODELS.map(model => <option key={model.id} value={model.id}>{model.label}</option>)}
@@ -110,8 +117,24 @@ export default function AssistantSettings({ commands, notify }) {
           <div className={ui.field}>Problems<strong>{stats.failed} failed · {stats.cancelled} stopped · {stats.deniedLookups} refused lookups</strong></div>
           <div className={ui.field}>Changes<strong>{stats.actions ? `${stats.actions.executed} done · ${stats.actions.failed} refused by the portal · ${stats.actions.rejected} declined · ${stats.actions.expired} expired · ${stats.actions.edited} edited before approval` : "—"}</strong></div>
                     <div className={ui.field}>Processed in<strong>{stats.regions.length ? stats.regions.join(", ") : "—"}</strong></div>
+          <div className={ui.field}>Answer feedback<strong>{stats.feedback ? `${stats.feedback.up} 👍 · ${stats.feedback.down} 👎${stats.feedback.down ? ` (${FEEDBACK_REASONS.filter(([key]) => stats.feedback.reasons?.[key]).map(([key, label]) => `${label.toLowerCase()} ${stats.feedback.reasons[key]}`).join(", ") || "no reason given"})` : ""}` : "—"}</strong></div>
           <div className={ui.field}>Version<strong>{stats.agent.id} {stats.agent.version} · policy {stats.policyVersion} · prompt {stats.promptHash}</strong></div>
         </div>
+        {stats.feedback?.recent?.length > 0 && (
+          <div className={styles.feedbackList}>
+            <h3>Recent thumbs-down with a comment</h3>
+            <p>Only what the person chose to send: their reason, comment and the question it was about.</p>
+            <ul>
+              {stats.feedback.recent.map((item, index) => (
+                <li key={`${item.at}-${index}`}>
+                  <span>{new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(item.at))} IST · {FEEDBACK_REASONS.find(([key]) => key === item.reason)?.[1] || "No reason"}{item.test ? " · test account" : ""}</span>
+                  {item.question && <q>{item.question}</q>}
+                  <p>{item.comment}</p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </Panel>}
 
       {stats && <Panel className={styles.settingsPanel}>

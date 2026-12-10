@@ -38,16 +38,23 @@ export type AssistantSettings = {
   processingNote: string;
   /** Most one person can spend in a month, so nobody can use up everyone's budget. */
   personMonthlyUsd: number;
+  /** Dictation with the browser's own speech service (in Chrome that sends audio to Google). Off unless an admin turns it on. */
+  voiceInput: boolean;
+  /** Thumbs up/down on answers. */
+  feedback: boolean;
   revision: number;
 };
 export const DEFAULT_SETTINGS: AssistantSettings = {
   mode: "off", stages: { candidate: true, intern: true }, model: "claude-haiku-5-5", effort: "low",
-  monthlyBudgetUsd: 40, dailyLimit: 30, retentionDays: 30, processingNote: "", personMonthlyUsd: 2, revision: 0,
+  monthlyBudgetUsd: 40, dailyLimit: 30, retentionDays: 30, processingNote: "", personMonthlyUsd: 2, voiceInput: false, feedback: true, revision: 0,
 };
 export type PushEvent = (event: string, data: Record<string, unknown>) => void;
 export type RecordAction = (actor: Principal, method: string, params: Record<string, unknown>) => Promise<unknown>;
 
-const METHODS = new Set(["assistant.status", "assistant.open", "assistant.send", "assistant.cancel", "assistant.history", "assistant.forget", "assistant.approve", "assistant.reject"]);
+const METHODS = new Set(["assistant.status", "assistant.open", "assistant.send", "assistant.cancel", "assistant.history", "assistant.forget", "assistant.approve", "assistant.reject", "assistant.feedback"]);
+/** Why an answer was unhelpful, as offered on the thumbs-down form. */
+export const FEEDBACK_REASONS = ["wrong", "not_mine", "not_done", "too_long", "other"] as const;
+const MAX_FEEDBACK_COMMENT = 500;
 const ADMIN_METHODS = new Set(["assistantSettings.get", "assistantSettings.save", "assistant.stats"]);
 const MAX_TEXT = 2000;
 /**
@@ -99,6 +106,8 @@ export function normalizeSettings(row: any): AssistantSettings {
     retentionDays: Math.round(n(row?.retentionDays, 1, 365, base.retentionDays)),
     processingNote: str(row?.processingNote, 500),
     personMonthlyUsd: n(row?.personMonthlyUsd, 0.1, 100, base.personMonthlyUsd),
+    voiceInput: row?.voiceInput === true,
+    feedback: row?.feedback !== false,
     revision: Math.max(0, Math.floor(Number(row?.revision) || 0)),
   };
 }
@@ -152,6 +161,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
   const usage = collection("assistant_usage"), settingsRows = collection("settings"), applications = collection("applications"), interns = collection("interns"), audit = collection("staff_audit");
   const store = approvals ?? createApprovalStore(collection("assistant_actions"));
   const locks = collection("assistant_locks");
+  const feedbackRows = collection("assistant_feedback");
   const runner = createToolRunner({ execute, now: () => now().getTime() });
   /** Turns running on this server, so the person can stop one. */
   const running = new Map<string, { controller: AbortController; accountId: string }>();
@@ -171,6 +181,11 @@ export function createAssistant({ collection, execute, model, now = () => new Da
       store.initialize(),
       usage.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
       usage.createIndex({ accountId: 1 }),
+      feedbackRows.createIndex({ month: 1, createdAt: -1 }),
+      feedbackRows.createIndex({ accountId: 1 }),
+      feedbackRows.createIndex({ applicationId: 1 }),
+      feedbackRows.createIndex({ conversationId: 1 }),
+      feedbackRows.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     ]);
   }
 
@@ -261,7 +276,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
   /** Visible history: questions and answers, one bubble per turn, plus the cards of each turn. */
   async function history(conversationId: string) {
     const rows = (await messages.find({ conversationId }).sort({ seq: -1 }).limit(200).toArray()).sort((a: any, b: any) => a.seq - b.seq);
-    const out: { turnId: string; role: "user" | "assistant" | "update"; text: string; at: string }[] = [];
+    const out: { turnId: string; role: "user" | "assistant" | "update"; text: string; at: string; rating?: string }[] = [];
     for (const row of rows) {
       // Updates from the portal (e.g. a requested project is ready) show as their own line.
       if (row.role === "note" && row.visible === true) { out.push({ turnId: row.turnId, role: "update", text: row.text, at: new Date(row.createdAt).toISOString() }); continue; }
@@ -271,6 +286,9 @@ export function createAssistant({ collection, execute, model, now = () => new Da
       out.push({ turnId: row.turnId, role: row.role, text: row.text, at: new Date(row.createdAt).toISOString() });
     }
     const actions = (await store.forConversation(conversationId)).map(publicAction);
+    // The thumbs the person already gave, so they show again when the chat is reopened.
+    const ratings = new Map<string, string>((await feedbackRows.find({ conversationId }, { projection: { rating: 1 } }).toArray()).map((row: any) => [String(row._id), String(row.rating)]));
+    for (const row of out) if (row.role === "assistant" && ratings.has(row.turnId)) row.rating = ratings.get(row.turnId);
     return { messages: out.slice(-60), actions };
   }
 
@@ -290,7 +308,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     const settings = await readSettings();
     const context = await readContext(actor);
     const available = await availability(actor, context.stage, settings);
-    const base = { available: available.ok, reason: available.reason, stage: context.stage, firstName: context.firstName, suggestions: SUGGESTIONS[context.stage], retentionDays: settings.retentionDays };
+    const base = { available: available.ok, reason: available.reason, stage: context.stage, firstName: context.firstName, suggestions: SUGGESTIONS[context.stage], retentionDays: settings.retentionDays, voiceInput: settings.voiceInput, feedback: settings.feedback };
     if (!available.ok) return { ...base, conversationId: null, messages: [], actions: [], remainingToday: 0 };
     const at = now(), expiresAt = new Date(at.getTime() + settings.retentionDays * 86_400_000);
     let row = params.fresh === true ? null : (await conversations.find({ accountId: actor.id, applicationId: actor.applicationId }).sort({ updatedAt: -1 }).limit(1).toArray())[0];
@@ -576,6 +594,45 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     await saveMessage({ conversationId: conversation._id, accountId: conversation.accountId, applicationId, turnId: turn._id, expiresAt: conversation.expiresAt }, { role: "note", visible: true, text: plain(str(text, 600)) });
   }
 
+  /**
+   * Thumbs up or down on one of the person's own answers, with an optional reason and comment for
+   * a thumbs-down. One per answer; giving it again replaces it, and an empty rating removes it. The
+   * question is kept with it only when the person writes a comment, so staff see what went wrong.
+   */
+  async function feedback(actor: Principal & { applicationId: string }, params: Record<string, any>) {
+    const settings = await readSettings();
+    if (!settings.feedback) throw new DomainError("FORBIDDEN", "Feedback is switched off.");
+    const turn = await turns.findOne({ _id: str(params.turnId, 80), accountId: actor.id, applicationId: actor.applicationId });
+    if (!turn || turn.status !== "done") throw new DomainError("NOT_FOUND", "That answer can't be rated.");
+    if (params.rating === null || params.rating === "") {
+      await feedbackRows.deleteMany({ _id: turn._id, accountId: actor.id });
+      return { rating: null };
+    }
+    if (params.rating !== "up" && params.rating !== "down") throw new DomainError("INVALID_REQUEST", "Choose thumbs up or thumbs down.");
+    const reason = params.rating === "down" && FEEDBACK_REASONS.includes(params.reason) ? params.reason : null;
+    const comment = params.rating === "down" ? str(params.comment, MAX_FEEDBACK_COMMENT) : "";
+    let question = "";
+    if (comment) question = str((await messages.findOne({ conversationId: turn.conversationId, turnId: turn._id, role: "user" }, { projection: { text: 1 } }))?.text, 300);
+    const at = now();
+    await feedbackRows.updateOne({ _id: turn._id }, {
+      $set: { accountId: actor.id, applicationId: actor.applicationId, conversationId: turn.conversationId, test: Boolean(turn.test), rating: params.rating, reason, comment, question, month: monthKey(at), updatedAt: at, expiresAt: turn.expiresAt ?? new Date(at.getTime() + settings.retentionDays * 86_400_000) },
+      $setOnInsert: { createdAt: at },
+    }, { upsert: true });
+    return { rating: params.rating, reason, comment };
+  }
+
+  /** Answer quality for a month: thumbs counts, reasons, and the latest thumbs-down with a comment (no other chat text). */
+  async function feedbackSummary(month: string) {
+    const rows = await feedbackRows.find({ month }).sort({ updatedAt: -1 }).limit(5000).toArray();
+    const reasons = Object.fromEntries(FEEDBACK_REASONS.map(reason => [reason, rows.filter((row: any) => row.rating === "down" && row.reason === reason).length]));
+    return {
+      up: rows.filter((row: any) => row.rating === "up").length,
+      down: rows.filter((row: any) => row.rating === "down").length,
+      reasons,
+      recent: rows.filter((row: any) => row.rating === "down" && row.comment).slice(0, 20).map((row: any) => ({ at: new Date(row.updatedAt).toISOString(), reason: row.reason, comment: row.comment, question: row.question || "", test: Boolean(row.test) })),
+    };
+  }
+
   async function stats(params: Record<string, any>) {
     const month = /^\d{4}-\d{2}$/.test(String(params.month || "")) ? String(params.month) : monthKey(now());
     const settings = await readSettings();
@@ -596,6 +653,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
       firstWordMs: { median: pct(0.5), p95: pct(0.95), from: real.length ? "real" : rows.length ? "test" : "none" },
       deniedLookups: rows.reduce((sum: number, row: any) => sum + (row.toolCalls || []).filter((call: any) => call.effect === "deny").length, 0),
       toolCounts, actions, regions: [...new Set(rows.map((row: any) => row.region).filter(Boolean))],
+      feedback: await feedbackSummary(month),
       agent: AGENT, policyVersion: POLICY_VERSION, promptHash: INSTRUCTIONS_HASH, policy: POLICY_RULES,
     };
   }
@@ -605,7 +663,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     if (Number(params.revision) !== current.revision) throw new DomainError("CONFLICT", "Someone else changed these settings. Reload and try again.");
     const next = normalizeSettings({ ...current, ...params, revision: current.revision + 1 });
     await settingsRows.updateOne({ _id: "assistant", $or: [{ revision: current.revision }, { revision: { $exists: false } }] }, { $set: { ...next, updatedAt: now(), updatedBy: actor.id } }, { upsert: true });
-    await auditEvent(audit, actor, "assistant.settings.saved", "assistant", { mode: next.mode, stages: next.stages, model: next.model, monthlyBudgetUsd: next.monthlyBudgetUsd, dailyLimit: next.dailyLimit, retentionDays: next.retentionDays });
+    await auditEvent(audit, actor, "assistant.settings.saved", "assistant", { mode: next.mode, stages: next.stages, model: next.model, monthlyBudgetUsd: next.monthlyBudgetUsd, dailyLimit: next.dailyLimit, retentionDays: next.retentionDays, personMonthlyUsd: next.personMonthlyUsd, voiceInput: next.voiceInput, feedback: next.feedback });
     return next;
   }
 
@@ -638,12 +696,13 @@ export function createAssistant({ collection, execute, model, now = () => new Da
       return { stopping: Boolean(turn && turn.accountId === me.id) };
     }
     if (method === "assistant.history") return history((await ownConversation(me, params.conversationId))._id);
+    if (method === "assistant.feedback") return feedback(me, params);
     // assistant.forget: the person deletes all their chats. Turn records hold no chat text (only
     // what produced each answer, tokens and timings); they stay until they expire, so the daily
     // limit still counts today's questions. Changes that were made stay as the record of what was done.
     for (const turn of running.values()) if (turn.accountId === me.id) turn.controller.abort();
     const filter = { accountId: me.id };
-    const [a, b, c] = await Promise.all([conversations.deleteMany(filter), messages.deleteMany(filter), store.dropUnexecuted(me.id), store.redactExecuted(me.id)]);
+    const [a, b, c] = await Promise.all([conversations.deleteMany(filter), messages.deleteMany(filter), store.dropUnexecuted(me.id), store.redactExecuted(me.id), feedbackRows.deleteMany(filter)]);
     return { removed: { conversations: a.deletedCount, messages: b.deletedCount, cards: c } };
   }
 

@@ -872,3 +872,44 @@ test("a card still waiting from earlier isn't mistaken for a false claim, and or
   expect(model.requests).toHaveLength(4);
   expect(await env.c("assistant_turns").countDocuments({ correctedCardClaim: true })).toBe(0);
 });
+
+// ---- Feedback on answers ---------------------------------------------------------------------
+
+test("people rate their own answers; a comment keeps the question for staff, and deleting chats removes it", async () => {
+  const env = await setup({ model: scriptedModel([() => reply({ text: "Your next deadline is Sat 12 Dec." }), () => reply({ text: "Hi." })]) });
+  const { started, opened } = await env.ask(intern, "When is my next deadline?");
+  expect(await env.assistant.execute("assistant.feedback", { turnId: started.turnId, rating: "up" }, intern)).toMatchObject({ rating: "up" });
+  // Someone else can't rate it.
+  await fails(env.assistant.execute("assistant.feedback", { turnId: started.turnId, rating: "down" }, candidate), "NOT_FOUND");
+  // A thumbs-down replaces it; only a down keeps a reason and comment; the comment brings the question along.
+  await env.assistant.execute("assistant.feedback", { turnId: started.turnId, rating: "down", reason: "wrong", comment: "The deadline is the 15th." }, intern);
+  const row = await env.c("assistant_feedback").findOne({ _id: started.turnId });
+  expect(row).toMatchObject({ rating: "down", reason: "wrong", comment: "The deadline is the 15th.", question: "When is my next deadline?", accountId: intern.id });
+  expect(row.expiresAt).toBeTruthy();
+  await fails(env.assistant.execute("assistant.feedback", { turnId: started.turnId, rating: "meh" }, intern), "INVALID_REQUEST");
+  // The rating shows again when the chat is reopened.
+  const reopened = await env.assistant.execute("assistant.open", {}, intern);
+  expect(reopened.messages.find((m: any) => m.role === "assistant")).toMatchObject({ rating: "down" });
+  expect(opened.feedback).toBe(true);
+  expect(opened.voiceInput).toBe(false);
+  // Staff see counts, reasons and commented thumbs-downs.
+  const stats = await env.assistant.execute("assistant.stats", {}, admin);
+  expect(stats.feedback).toMatchObject({ up: 0, down: 1, reasons: { wrong: 1 } });
+  expect(stats.feedback.recent[0]).toMatchObject({ reason: "wrong", comment: "The deadline is the 15th.", question: "When is my next deadline?" });
+  // Clearing the rating removes it; deleting chats removes any left.
+  await env.assistant.execute("assistant.feedback", { turnId: started.turnId, rating: null }, intern);
+  expect(await env.c("assistant_feedback").countDocuments({})).toBe(0);
+  await env.assistant.execute("assistant.feedback", { turnId: started.turnId, rating: "up" }, intern);
+  await env.assistant.execute("assistant.forget", {}, intern);
+  expect(await env.c("assistant_feedback").countDocuments({})).toBe(0);
+});
+
+test("a thumbs-down without a comment keeps no chat text, and admins can switch feedback off", async () => {
+  const env = await setup({ model: scriptedModel([() => reply({ text: "Done." })]), settings: { feedback: false } });
+  const { started } = await env.ask(intern, "Hello");
+  await fails(env.assistant.execute("assistant.feedback", { turnId: started.turnId, rating: "down" }, intern), "FORBIDDEN");
+  await env.c("settings").updateOne({ _id: "assistant" }, { $set: { feedback: true } });
+  await env.assistant.execute("assistant.feedback", { turnId: started.turnId, rating: "down", reason: "too_long", comment: "" }, intern);
+  expect(await env.c("assistant_feedback").findOne({ _id: started.turnId })).toMatchObject({ reason: "too_long", comment: "", question: "" });
+  expect(normalizeSettings({ voiceInput: "yes", feedback: 0 })).toMatchObject({ voiceInput: false, feedback: true });
+});

@@ -206,6 +206,8 @@ export function InternshipProvider({ children }) {
     // Approving a card makes the change in the portal, so the workspace reloads afterwards.
     approve:(actionId,{typedText,edits}={})=>call("assistant.approve",{actionId,...(typedText?{typedText}:{}),...(edits&&Object.keys(edits).length?{edits}:{})},true),
     reject:actionId=>call("assistant.reject",{actionId},false),
+    // Thumbs up or down on an answer; rating null takes it back.
+    feedback:(turnId,{rating,reason,comment}={})=>call("assistant.feedback",{turnId,rating:rating??null,...(reason?{reason}:{}),...(comment?{comment}:{})},false),
     listen:listener=>client.current ? client.current.addAssistantListener(listener) : ()=>{},
   }),[call]);
   // A portal tab's presence ({state, path}); the client only sends it while signed in as an intern.

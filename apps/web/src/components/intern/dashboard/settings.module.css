@@ -607,3 +607,13 @@
   text-decoration: underline;
   cursor: pointer;
 }
+
+/* Settings → Assistant: thumbs-down comments people chose to send. */
+.feedbackList { margin-top: 16px; }
+.feedbackList h3 { margin: 0 0 4px; font-size: 14px; }
+.feedbackList > p { margin: 0 0 10px; color: var(--ad-muted, #3f598a); font-size: 13px; }
+.feedbackList ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.feedbackList li { padding: 10px 12px; border: 1px solid var(--ad-border, #dbe5f5); border-radius: 10px; display: grid; gap: 4px; font-size: 13px; }
+.feedbackList li > span { color: var(--ad-subtle, #6682ad); font-size: 12px; }
+.feedbackList q { color: var(--ad-muted, #3f598a); font-style: italic; }
+.feedbackList li > p { margin: 0; }

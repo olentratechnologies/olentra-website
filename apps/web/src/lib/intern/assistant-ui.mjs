@@ -59,3 +59,31 @@ export function messageTime(iso) {
   const full = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(date);
   return { short, full: `${full} IST`, iso: date.toISOString() };
 }
+
+/**
+ * Text split into short pieces for reading aloud. Some browsers stop long utterances part-way, so
+ * each piece is a sentence or a list line, and long ones are split at commas or spaces.
+ */
+export function speechChunks(text, max = 180) {
+  const pieces = [];
+  for (const line of String(text || "").split(/\n+/).map(item => item.replace(/^•\s*/, "").trim()).filter(Boolean)) {
+    for (const sentence of line.match(/[^.!?]+[.!?]+["')\]]*\s*|[^.!?]+$/g) || [line]) {
+      let rest = sentence.trim();
+      while (rest.length > max) {
+        const cut = Math.max(rest.lastIndexOf(", ", max), rest.lastIndexOf(" ", max));
+        const at = cut > max / 3 ? cut + 1 : max;
+        pieces.push(rest.slice(0, at).trim());
+        rest = rest.slice(at).trim();
+      }
+      if (rest) pieces.push(rest);
+    }
+  }
+  return pieces;
+}
+
+/** The voice to read with: Indian English first, then British, then any English, then the default. */
+export function pickVoice(voices) {
+  const list = Array.from(voices || []);
+  const by = test => list.find(voice => test(String(voice.lang || "").replace("_", "-").toLowerCase()));
+  return by(lang => lang === "en-in") || by(lang => lang === "en-gb") || by(lang => lang.startsWith("en")) || list.find(voice => voice.default) || null;
+}

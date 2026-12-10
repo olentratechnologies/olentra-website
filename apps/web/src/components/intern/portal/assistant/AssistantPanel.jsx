@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, Bell, Check, CircleAlert, Copy, LoaderCircle, Plus, RotateCcw, Send, Sparkles, SquarePen, Square, Trash2, X } from "lucide-react";
+import { ArrowDown, Bell, Check, CircleAlert, Copy, LoaderCircle, Mic, MicOff, Pause, Play, Plus, RotateCcw, Send, Sparkles, SquarePen, Square, ThumbsDown, ThumbsUp, Trash2, Volume2, X } from "lucide-react";
 import { useInternship } from "@/components/intern/InternshipProvider";
 import { KitProvider, Kbd, Tip } from "@/components/intern/dashboard/kit/primitives";
 import { Button, Modal } from "@/components/intern/portal/PortalUI";
 import { isComposingEnter, isNearBottom, lastQuestion, messageTime, plainText } from "@/lib/intern/assistant-ui.mjs";
 import ActionCard from "./ActionCard";
 import AnswerText from "./AnswerText";
+import { useDictation, useReadAloud } from "./useSpeech";
 import styles from "./assistant.module.css";
 
 /**
@@ -16,6 +17,8 @@ import styles from "./assistant.module.css";
  * portal data, and changes something only when they approve the card it shows.
  */
 const NOTICE_KEY = "olentra.assistant.notice.v1";
+const VOICE_NOTE_KEY = "olentra.assistant.voiceNote.v1";
+const REASONS = [["wrong", "Wrong information"], ["not_mine", "Not about my data"], ["not_done", "Didn't do what I asked"], ["too_long", "Too long or unclear"], ["other", "Something else"]];
 const MAX_QUESTION = 2000;
 const now = () => new Date().toISOString();
 
@@ -45,9 +48,49 @@ function Time({ at }) {
   return <Tip content={time.full}><time className={styles.time} dateTime={time.iso} aria-label={time.full}>{time.short}</time></Tip>;
 }
 
-/** The small buttons under an answer: Copy, and Try again on the latest one. */
-function AnswerActions({ row, latest, busy, onRetry, onAnnounce }) {
+/** Why a thumbs-down: a reason and an optional comment, sent only when the person chooses. */
+function FeedbackForm({ onSend, onCancel }) {
+  const [reason, setReason] = useState("");
+  const [comment, setComment] = useState("");
+  const [sending, setSending] = useState(false);
+  const firstRef = useRef(null);
+  useEffect(() => { firstRef.current?.focus(); }, []);
+  const send = async event => { event.preventDefault(); setSending(true); await onSend({ reason, comment: comment.trim() }); setSending(false); };
+  return (
+    <form className={styles.feedbackForm} onSubmit={send} aria-label="What went wrong?">
+      <fieldset>
+        <legend>What went wrong? (optional)</legend>
+        <div className={styles.reasons}>
+          {REASONS.map(([value, label], index) => (
+            <label key={value} className={reason === value ? styles.reasonOn : undefined}>
+              <input ref={index === 0 ? firstRef : undefined} type="radio" name="reason" value={value} checked={reason === value} onChange={() => setReason(value)} /> {label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <label className={styles.cardEdit}>Tell us more (optional; staff can read this, with your question)
+        <textarea rows={2} maxLength={500} value={comment} onChange={event => setComment(event.target.value)} />
+      </label>
+      <div className={styles.cardActions}>
+        <button type="submit" className={styles.approve} disabled={sending}>Send feedback</button>
+        <button type="button" className={styles.decline} onClick={onCancel}>Skip</button>
+      </div>
+    </form>
+  );
+}
+
+/** The small buttons under an answer: Copy, Read aloud, thumbs, and Try again on the latest one. */
+function AnswerActions({ row, latest, busy, onRetry, onAnnounce, speech, feedbackOn, onRate }) {
   const [copied, setCopied] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const reading = speech.supported && speech.speakingId === row.id;
+  const rate = async (rating, extra) => {
+    const next = row.rating === rating && !extra ? null : rating;
+    const ok = await onRate(row, next, extra);
+    if (!ok) return;
+    if (next === "down" && !extra) setAsking(true);
+    else { setAsking(false); onAnnounce(next ? "Thanks for your feedback." : "Feedback removed."); }
+  };
   const copy = async () => {
     const ok = await copyText(plainText(row.text));
     onAnnounce(ok ? "Answer copied." : "Couldn't copy. Select the text and copy it instead.");
@@ -61,11 +104,29 @@ function AnswerActions({ row, latest, busy, onRetry, onAnnounce }) {
           <button type="button" onClick={copy} aria-label={copied ? "Copied" : "Copy answer"}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button>
         </Tip>
       )}
+      {row.text && speech.supported && (reading ? (
+        <>
+          {speech.paused
+            ? <Tip content="Resume"><button type="button" onClick={speech.resume} aria-label="Resume reading"><Play size={14} aria-hidden="true" /></button></Tip>
+            : <Tip content="Pause"><button type="button" onClick={speech.pause} aria-label="Pause reading"><Pause size={14} aria-hidden="true" /></button></Tip>}
+          <Tip content="Stop reading"><button type="button" onClick={speech.stop} aria-label="Stop reading"><Square size={13} aria-hidden="true" /></button></Tip>
+          <Tip content="Reading speed"><button type="button" className={styles.rate} onClick={speech.nextRate} aria-label={`Reading speed ${speech.rate} times. Change speed`}>{speech.rate}×</button></Tip>
+        </>
+      ) : (
+        <Tip content="Read aloud"><button type="button" onClick={() => speech.play(row.id, row.text)} aria-label="Read answer aloud"><Volume2 size={14} aria-hidden="true" /></button></Tip>
+      ))}
+      {feedbackOn && row.turnId && row.status === "done" && row.text && (
+        <>
+          <Tip content="Good answer"><button type="button" onClick={() => rate("up")} aria-label="Good answer" aria-pressed={row.rating === "up"} className={row.rating === "up" ? styles.on : undefined}><ThumbsUp size={14} aria-hidden="true" /></button></Tip>
+          <Tip content="Bad answer"><button type="button" onClick={() => rate("down")} aria-label="Bad answer" aria-pressed={row.rating === "down"} className={row.rating === "down" ? styles.on : undefined}><ThumbsDown size={14} aria-hidden="true" /></button></Tip>
+        </>
+      )}
       {latest && !busy && (
         <Tip content="Ask again">
           <button type="button" onClick={onRetry} aria-label="Try again: ask the same question again"><RotateCcw size={14} aria-hidden="true" /></button>
         </Tip>
       )}
+      {asking && <FeedbackForm onSend={extra => rate("down", extra)} onCancel={() => { setAsking(false); onAnnounce("Thanks for your feedback."); }} />}
     </div>
   );
 }
@@ -89,6 +150,9 @@ export default function AssistantPanel() {
   const [announce, setAnnounce] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [showJump, setShowJump] = useState(false);
+  const [voiceNote, setVoiceNote] = useState(false);
+  const speech = useReadAloud();
+  const dictation = useDictation({ onText: text => setInput(old => (old ? `${old.trimEnd()} ${text}` : text).slice(0, MAX_QUESTION)) });
   const listRef = useRef(null), inputRef = useRef(null), launcherRef = useRef(null), busyRef = useRef(null);
   const followRef = useRef(true), streamRef = useRef(""), cardRef = useRef(false), wasOpen = useRef(false);
   busyRef.current = busy;
@@ -113,7 +177,7 @@ export default function AssistantPanel() {
     if (!result.ok) { setInfo({ available: false, reason: result.error || "The assistant is unavailable right now." }); return; }
     setInfo(result.data);
     setActions(result.data.actions || []);
-    setMessages((result.data.messages || []).map((row, i) => ({ id: `${row.turnId}-${row.role}-${i}`, role: row.role, text: row.text, turnId: row.turnId, at: row.at, status: "done", steps: [] })));
+    setMessages((result.data.messages || []).map((row, i) => ({ id: `${row.turnId}-${row.role}-${i}`, role: row.role, text: row.text, turnId: row.turnId, at: row.at, rating: row.rating ?? null, status: "done", steps: [] })));
     followRef.current = true;
   }, [assistantChannel]);
 
@@ -126,8 +190,9 @@ export default function AssistantPanel() {
       if (!info) void load();
       focusInput();
     } else if (wasOpen.current) {
-      // Focus goes back to the button that opened the panel.
+      // Focus goes back to the button that opened the panel; reading and dictation stop.
       wasOpen.current = false;
+      speech.stop(); dictation.stop();
       setTimeout(() => launcherRef.current?.focus(), 0);
     }
   }, [open, info, load]);
@@ -197,7 +262,7 @@ export default function AssistantPanel() {
     const question = String(text ?? input).trim();
     // Not while a chat is loading: a question sent now would go to the chat being replaced.
     if (!question || busy || loading || !info?.conversationId) return;
-    setInput(""); setSendError("");
+    setInput(""); setSendError(""); speech.stop(); dictation.stop();
     const stamp = Date.now();
     followRef.current = true; streamRef.current = ""; cardRef.current = false;
     setMessages(rows => [...rows, { id: `u-${stamp}`, role: "user", text: question, at: now(), status: "done", steps: [] }, { id: `a-${stamp}`, role: "assistant", text: "", status: "streaming", steps: [] }]);
@@ -221,6 +286,20 @@ export default function AssistantPanel() {
     }
     return result.error || "That didn't work. Please try again.";
   };
+  const rateAnswer = async (row, rating, extra = {}) => {
+    const result = await assistantChannel.feedback(row.turnId, { rating, ...extra });
+    if (!result.ok) { setAnnounce(result.error || "Feedback couldn't be saved."); return false; }
+    setMessages(rows => rows.map(item => item.id === row.id ? { ...item, rating } : item));
+    return true;
+  };
+  const mic = () => {
+    if (dictation.listening) { dictation.stop(); return; }
+    let seen = false;
+    try { seen = window.localStorage.getItem(VOICE_NOTE_KEY) === "seen"; } catch { /* private mode */ }
+    if (!seen) { setVoiceNote(true); return; }
+    dictation.start();
+  };
+  const acceptVoiceNote = () => { setVoiceNote(false); try { window.localStorage.setItem(VOICE_NOTE_KEY, "seen"); } catch { /* private mode */ } dictation.start(); };
   const approveAction = async (action, options) => settle(await assistantChannel.approve(action.id, options), action);
   const rejectAction = async action => settle(await assistantChannel.reject(action.id), action);
 
@@ -308,7 +387,7 @@ export default function AssistantPanel() {
                   {row.status === "cancelled" && <p className={styles.meta}>Stopped.</p>}
                   {row.error && <p className={styles.error}>{row.error}</p>}
                   {row.turnId && actions.filter(action => action.turnId === row.turnId).map(action => <ActionCard key={`${action.id}-${action.status}`} action={action} link={links[action.id]} onApprove={approveAction} onReject={rejectAction} />)}
-                  {row.status !== "streaming" && <AnswerActions row={row} latest={row === lastAnswer} busy={Boolean(busy) || loading} onRetry={retry} onAnnounce={setAnnounce} />}
+                  {row.status !== "streaming" && <AnswerActions row={row} latest={row === lastAnswer} busy={Boolean(busy) || loading} onRetry={retry} onAnnounce={setAnnounce} speech={speech} feedbackOn={info?.feedback !== false} onRate={rateAnswer} />}
                 </div>
               ))}
               {/* Cards from a turn with no text of its own. */}
@@ -320,6 +399,17 @@ export default function AssistantPanel() {
           </div>
 
           {sendError && <p className={styles.sendError} role="alert">{sendError}</p>}
+          {dictation.error && <p className={styles.sendError} role="alert">{dictation.error}</p>}
+          {voiceNote && (
+            <div className={styles.voiceNote} role="group" aria-label="About dictation">
+              <p>Dictation uses your browser&apos;s speech service (in Chrome and Edge, Google or Microsoft process the audio). Your words go into the box, and nothing is sent until you press Send.</p>
+              <div className={styles.cardActions}>
+                <button type="button" className={styles.approve} onClick={acceptVoiceNote}>Start dictation</button>
+                <button type="button" className={styles.decline} onClick={() => setVoiceNote(false)}>Cancel</button>
+              </div>
+            </div>
+          )}
+          {dictation.listening && <p className={styles.listening} role="status"><Mic size={13} aria-hidden="true" /> Listening… {dictation.interim}</p>}
           <form className={styles.composer} onSubmit={event => { event.preventDefault(); void ask(); }}>
             <textarea
               ref={inputRef} rows={1} maxLength={MAX_QUESTION} value={input} placeholder={info?.available ? "Ask about your internship…" : ""}
@@ -327,6 +417,13 @@ export default function AssistantPanel() {
               onChange={event => setInput(event.target.value)}
               onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !isComposingEnter(event)) { event.preventDefault(); void ask(); } }}
             />
+            {info?.voiceInput && dictation.supported && !busy && (
+              <Tip content={dictation.listening ? "Stop dictation" : "Dictate"}>
+                <button type="button" className={dictation.listening ? styles.micOn : styles.micButton} onClick={mic} disabled={!info?.available} aria-label={dictation.listening ? "Stop dictation" : "Dictate your question"} aria-pressed={dictation.listening}>
+                  {dictation.listening ? <MicOff size={16} aria-hidden="true" /> : <Mic size={16} aria-hidden="true" />}
+                </button>
+              </Tip>
+            )}
             {busy ? (
               <Tip content="Stop"><button type="button" onClick={stop} disabled={!busy.turnId} aria-label="Stop the answer"><Square size={16} aria-hidden="true" /></button></Tip>
             ) : (

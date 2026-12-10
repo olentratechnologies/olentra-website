@@ -160,7 +160,7 @@
 .text th, .text td { padding: 4px 8px; border: 1px solid var(--ad-border, #dbe5f5); text-align: left; vertical-align: top; }
 
 /* Under each answer: its time, Copy and Try again. Visible, not hover-only, so touch and keyboard users get them too. */
-.actions { display: flex; align-items: center; gap: 2px; margin-top: 3px; color: var(--ad-subtle, #6682ad); }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; margin-top: 3px; color: var(--ad-subtle, #6682ad); }
 .actionsEnd { justify-content: flex-end; }
 .actions button {
   display: inline-grid;
@@ -175,6 +175,25 @@
 }
 .actions button:hover { color: var(--ad-text, #10214e); background: var(--ad-panel-alt, #eef3fb); }
 .time { padding: 0 4px; font-size: 11.5px; font-variant-numeric: tabular-nums; }
+.actions button.on { color: var(--ad-blue, #185de8); background: color-mix(in srgb, var(--ad-blue, #185de8) 12%, transparent); }
+.actions button.rate { width: auto; padding: 0 6px; font: 600 11.5px/1 var(--font-inter, system-ui); font-variant-numeric: tabular-nums; }
+
+/* Thumbs-down: why, optionally. */
+.feedbackForm { flex-basis: 100%; display: grid; gap: 8px; margin-top: 6px; padding: 10px; border: 1px solid var(--ad-border, #dbe5f5); border-radius: 10px; background: var(--ad-panel, #fff); color: var(--ad-text, #10214e); font-size: 13px; }
+.feedbackForm fieldset { margin: 0; padding: 0; border: 0; }
+.feedbackForm legend { margin-bottom: 6px; font-weight: 600; }
+.reasons { display: flex; flex-wrap: wrap; gap: 6px; }
+.reasons label { display: inline-flex; align-items: center; gap: 4px; padding: 4px 9px; border: 1px solid var(--ad-border, #dbe5f5); border-radius: 999px; cursor: pointer; }
+.reasons label:focus-within { outline: 2px solid var(--as-focus); outline-offset: 1px; }
+.reasons input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.reasonOn { border-color: var(--ad-blue, #185de8) !important; color: var(--ad-blue, #185de8); background: color-mix(in srgb, var(--ad-blue, #185de8) 10%, transparent); }
+
+/* Dictation. */
+.composer button.micButton { color: var(--ad-muted, #3f598a); background: var(--ad-panel-alt, #eef3fb); }
+.composer button.micOn { color: #fff; background: var(--as-danger); }
+.voiceNote { margin: 8px 12px 0; padding: 10px 12px; border: 1px solid var(--ad-border, #dbe5f5); border-radius: 10px; background: var(--ad-panel-alt, #f4f7fd); font-size: 12.5px; color: var(--ad-muted, #3f598a); display: grid; gap: 8px; }
+.voiceNote p { margin: 0; }
+.listening { display: flex; align-items: center; gap: 6px; margin: 0; padding: 6px 14px 0; color: var(--ad-muted, #3f598a); font-size: 12.5px; }
 .user .text { padding: 0; background: none; }
 
 .steps { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 3px; color: var(--ad-subtle, #6682ad); font-size: 12px; }
