@@ -60,7 +60,8 @@ export interface ModelAdapter {
 
 /** A model call that failed. `retryable`: the provider was busy or unreachable; the request itself was fine. */
 export class ModelError extends Error {
-  constructor(message: string, readonly retryable: boolean, readonly status?: number) { super(message); this.name = "ModelError"; }
+  /** `usage`: tokens the provider had already counted when the call stopped (they are billed). */
+  constructor(message: string, readonly retryable: boolean, readonly status?: number, readonly usage?: ModelUsage) { super(message); this.name = "ModelError"; }
 }
 
 export const emptyUsage = (): ModelUsage => ({ inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 });

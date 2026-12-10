@@ -176,7 +176,8 @@ export default function AssistantPanel() {
 
   const ask = async text => {
     const question = String(text ?? input).trim();
-    if (!question || busy || !info?.conversationId) return;
+    // Not while a chat is loading: a question sent now would go to the chat being replaced.
+    if (!question || busy || loading || !info?.conversationId) return;
     setInput("");
     const stamp = Date.now();
     setMessages(rows => [...rows, { id: `u-${stamp}`, role: "user", text: question, status: "done", steps: [] }, { id: `a-${stamp}`, role: "assistant", text: "", status: "streaming", steps: [] }]);
@@ -200,11 +201,11 @@ export default function AssistantPanel() {
   const rejectAction = async action => settle(await assistantChannel.reject(action.id), action);
 
   const stop = async () => { if (busy?.turnId) await assistantChannel.cancel(busy.turnId); };
-  const fresh = async () => { if (busy) return; setMessages([]); setActions([]); await load(true); inputRef.current?.focus(); };
+  const fresh = async () => { if (busy || loading) return; setInfo(old => old ? { ...old, conversationId: null } : old); setMessages([]); setActions([]); await load(true); inputRef.current?.focus(); };
   const forget = async () => {
-    if (busy || !window.confirm("Delete all your chats with the assistant? This can't be undone.")) return;
+    if (busy || loading || !window.confirm("Delete all your chats with the assistant? This can't be undone.")) return;
     await assistantChannel.forget();
-    setMessages([]); setActions([]); await load(true);
+    setInfo(old => old ? { ...old, conversationId: null } : old); setMessages([]); setActions([]); await load(true);
   };
   const dismissNotice = () => { setNotice(false); try { window.localStorage.setItem(NOTICE_KEY, "seen"); } catch { /* private mode */ } };
 
@@ -222,8 +223,8 @@ export default function AssistantPanel() {
           <header className={styles.header}>
             <div className={styles.title}><Sparkles size={18} aria-hidden="true" /> <strong>Olentra Assistant</strong></div>
             <div className={styles.headerActions}>
-              <button type="button" onClick={fresh} disabled={Boolean(busy)} title="New chat" aria-label="New chat"><Plus size={17} /></button>
-              <button type="button" onClick={forget} disabled={Boolean(busy)} title="Delete my chats" aria-label="Delete my chats"><Trash2 size={16} /></button>
+              <button type="button" onClick={fresh} disabled={Boolean(busy) || loading} title="New chat" aria-label="New chat"><Plus size={17} /></button>
+              <button type="button" onClick={forget} disabled={Boolean(busy) || loading} title="Delete my chats" aria-label="Delete my chats"><Trash2 size={16} /></button>
               <button type="button" onClick={() => setOpen(false)} title="Close" aria-label="Close assistant"><X size={18} /></button>
             </div>
           </header>
@@ -276,7 +277,7 @@ export default function AssistantPanel() {
             {busy ? (
               <button type="button" onClick={stop} disabled={!busy.turnId} aria-label="Stop the answer" title="Stop"><Square size={16} /></button>
             ) : (
-              <button type="submit" disabled={!input.trim() || !info?.available} aria-label="Send" title="Send"><Send size={16} /></button>
+              <button type="submit" disabled={!input.trim() || !info?.available || loading} aria-label="Send" title="Send"><Send size={16} /></button>
             )}
           </form>
           <p className={styles.footer}>{info?.available && typeof info.remainingToday === "number" ? `${info.remainingToday} questions left today · ` : ""}AI answers can be wrong; the portal is the source of truth.</p>

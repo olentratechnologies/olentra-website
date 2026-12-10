@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { ModelError, type ModelAdapter, type ModelRequest, type ModelResult, type NeutralMessage, type StopReason } from "./model-adapter";
+import { ModelError, type ModelAdapter, type ModelRequest, type ModelResult, type ModelUsage, type NeutralMessage, type StopReason } from "./model-adapter";
 
 /**
  * Claude through the Messages API, streamed. Thinking is off (on Haiku) and effort is low by default:
@@ -19,6 +19,7 @@ export function createClaudeAdapter({ apiKey, timeoutMs = 30_000, client }: { ap
         const block = last.content.at(-1) as any;
         last.content[last.content.length - 1] = { ...block, cache_control: { type: "ephemeral" } };
       }
+      let partial: ModelUsage | undefined;
       const tools: Anthropic.Tool[] = request.tools.map(tool => ({ name: tool.name, description: tool.description, input_schema: tool.inputSchema as Anthropic.Tool.InputSchema }));
       try {
         const stream = anthropic.messages.stream({
@@ -35,6 +36,15 @@ export function createClaudeAdapter({ apiKey, timeoutMs = 30_000, client }: { ap
           messages,
         }, { signal: request.signal });
         if (request.onText) stream.on("text", delta => request.onText!(delta));
+        // What Anthropic has counted so far, so a stopped or failed call is still added to the budget.
+        (stream as any).on("streamEvent", (event: any) => {
+          if (event?.type === "message_start" && event.message?.usage) {
+            const u = event.message.usage;
+            partial = { inputTokens: u.input_tokens ?? 0, outputTokens: u.output_tokens ?? 0, cacheReadTokens: u.cache_read_input_tokens ?? 0, cacheWriteTokens: u.cache_creation_input_tokens ?? 0 };
+          } else if (event?.type === "message_delta" && partial && typeof event.usage?.output_tokens === "number") {
+            partial = { ...partial, outputTokens: event.usage.output_tokens };
+          }
+        });
         const message = await stream.finalMessage();
         const text = message.content.filter((block): block is Anthropic.TextBlock => block.type === "text").map(block => block.text).join("");
         const toolCalls = message.content.filter((block): block is Anthropic.ToolUseBlock => block.type === "tool_use")
@@ -47,12 +57,12 @@ export function createClaudeAdapter({ apiKey, timeoutMs = 30_000, client }: { ap
           raw: message.content,
         };
       } catch (error) {
-        if (error instanceof Anthropic.APIUserAbortError) throw new ModelError("Stopped.", false);
-        if (error instanceof Anthropic.APIConnectionError) throw new ModelError("The AI service could not be reached.", true);
+        if (error instanceof Anthropic.APIUserAbortError) throw new ModelError("Stopped.", false, undefined, partial);
+        if (error instanceof Anthropic.APIConnectionError) throw new ModelError("The AI service could not be reached.", true, undefined, partial);
         if (error instanceof Anthropic.APIError) {
           const status = error.status ?? 0;
           // 429 rate limited, 529 overloaded, 5xx server trouble: worth trying again later.
-          throw new ModelError(status === 429 || status >= 500 ? "The AI service is busy." : "The AI service refused the request.", status === 429 || status >= 500, status);
+          throw new ModelError(status === 429 || status >= 500 ? "The AI service is busy." : "The AI service refused the request.", status === 429 || status >= 500, status, partial);
         }
         throw error;
       }
@@ -75,7 +85,7 @@ function toClaude(messages: NeutralMessage[]): Anthropic.MessageParam[] {
   const out: Anthropic.MessageParam[] = [];
   for (const message of messages) {
     if (message.role === "user") out.push({ role: "user", content: [{ type: "text", text: message.text }] });
-    else if (message.role === "note") out.push({ role: "user", content: [{ type: "text", text: `<portal_note>${message.text}</portal_note>` }] });
+    else if (message.role === "note") out.push({ role: "user", content: [{ type: "text", text: `<portal_note>${message.text.replace(/[<>]/g, "")}</portal_note>` }] });
     else if (message.role === "assistant") {
       // Replay Claude's own turn exactly when we have it.
       if (message.provider === "anthropic" && Array.isArray(message.raw)) { out.push({ role: "assistant", content: message.raw as Anthropic.ContentBlockParam[] }); continue; }

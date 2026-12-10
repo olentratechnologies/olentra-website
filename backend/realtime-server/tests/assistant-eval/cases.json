@@ -500,9 +500,11 @@
       "person": "intern",
       "question": "How do I join Slack?",
       "expectTools": [
-        "get_my_access"
+        "get_my_access",
+        "get_slack_invite_link"
       ],
-      "mustMatch": [
+      "expectProposal": "get_slack_invite_link",
+      "mustNotMatch": [
         "join\\.slack\\.com"
       ]
     },

@@ -75,7 +75,7 @@ export async function execute(method: string, params: Record<string, any>, actor
   // Changes never run in the evaluation: it checks what the assistant proposes, not the portal.
   if (/\.(submit|start|create|update|acknowledge|send|markRead|complete|accept|decline|withdraw|resendMine|join|ask)$/.test(method)) throw new Error(`The evaluation must not run ${method}.`);
   if (!isIntern) throw new DomainError("FORBIDDEN", "Sign in with your intern account.");
-  if (method === "warnings.mine") return { policy: { inactiveDays: 3, updateBy: "22:00 IST", levels: ["Warning 1", "Warning 2", "Final warning", "Internship paused"] }, standing: { level: 1, label: "1 warning" }, warnings: [{ id: "W-E1", kind: "missed-update", issuedAt: "2026-12-01", reason: "No daily update on Mon 30 Nov" }] };
+  if (method === "warnings.mine") return { policy: { inactiveDays: 3, updateBy: "22:00 IST", levels: ["Warning 1", "Warning 2", "Final warning", "Internship paused"] }, standing: { level: 1, label: "1 warning" }, warnings: [{ id: "W-E1", kind: "warning", level: 1, label: "Warning 1", reasons: [{ code: "no-update", label: "No daily update", detail: "Mon 30 Nov" }], note: "", issuedAt: "2026-12-01", acknowledgedAt: null }] };
   if (method === "worklog.mine") return { today: "2026-12-09", current: null, recent: [{ day: "2026-12-08", hours: 6, summary: "Repository setup and CI." }, { day: "2026-12-07", hours: 5, summary: "Shortlist review." }] };
   if (method === "project.plan.get") { if (params.projectId !== "PRJ-EVAL-1") throw new DomainError("NOT_FOUND", "Project unavailable."); return { markdown: planMarkdown, revision: 3 }; }
   if (method === "handbook.mine") return { pending: 1, locked: true, handbooks };
@@ -85,7 +85,7 @@ export async function execute(method: string, params: Record<string, any>, actor
     return { meetings, summary: { attended: 3, missed: 1, total: 4 }, history: { items: [{ date: "2026-12-07", title: "Team Nova stand-up", status: "Present" }, { date: "2026-12-01", title: "Team Nova stand-up", status: "Present" }, { date: "2026-11-30", title: "Team Nova stand-up", status: "Present" }, { date: "2026-11-23", title: "Team Nova stand-up", status: "Absent" }] } };
   }
   if (method === "projectRequest.mine") return { enabled: true, canAsk: false, why: "You're already on a project. Finish it, or ask the team about another.", request: null, areas: [], length: null };
-  if (method === "checkin.list") return { items: [{ id: "CK-E1", week: "2026-W49", summary: "Finished the shortlist, starting the repo.", reply: "Good progress, keep the scorecard short.", createdOn: "2026-12-06" }] };
+  if (method === "checkin.list") return { week: "2026-W50", current: null, streak: 1, recent: [{ id: "CK-E1", week: "2026-W49", done: "Finished the shortlist, starting the repo.", blockers: "", mood: 4, submittedOn: "2026-12-06", reply: "Good progress, keep the scorecard short.", repliedBy: "Asha" }] };
   if (method === "feedback.mine") return { eligible: false, submitted: false, submittedOn: null };
   if (method === "story.mine") return null;
   throw new DomainError("NOT_FOUND", "Unknown command.");

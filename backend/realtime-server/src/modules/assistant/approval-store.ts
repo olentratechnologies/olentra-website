@@ -22,6 +22,8 @@ export type ActionRecord = {
   params: Record<string, unknown>; context: Record<string, unknown>; preview: unknown;
   status: ActionStatus; edited: boolean; confirmed: boolean; attempts: number;
   proposedAt: Date; decideBy: Date; decidedAt?: Date | null; executedAt?: Date | null;
+  /** While a run is under way: no second run starts before this time. */
+  runUntil?: Date | null;
   outcome?: string | null; error?: string | null;
   /** When the record itself is deleted (retention). */
   keepUntil: Date;
@@ -34,7 +36,9 @@ export interface ApprovalStore {
   propose(record: ActionRecord): Promise<ActionRecord>;
   get(id: string, owner: Owner): Promise<ActionRecord | null>;
   /** proposed → approved, only while it can still be decided. Null if it wasn't proposed or has passed its time. */
-  approve(id: string, owner: Owner, change: { params: Record<string, unknown>; preview: unknown; edited: boolean; confirmed: boolean; at: Date }): Promise<ActionRecord | null>;
+  approve(id: string, owner: Owner, change: { params: Record<string, unknown>; preview: unknown; edited: boolean; confirmed: boolean; at: Date; runUntil: Date }): Promise<ActionRecord | null>;
+  /** Claims the next run of an approved action (after an unknown result or a stopped run). False if a run is under way. */
+  claimRun(id: string, at: Date, until: Date): Promise<boolean>;
   markExecuted(id: string, outcome: string, at: Date): Promise<void>;
   markFailed(id: string, error: string, at: Date): Promise<void>;
   /** A run whose result is unknown (the action stays approved, for the person to retry). */
@@ -44,6 +48,8 @@ export interface ApprovalStore {
   forConversation(conversationId: string): Promise<ActionRecord[]>;
   /** The person deleted their chats: drop everything that never ran. Executed actions stay as the record of what was done. */
   dropUnexecuted(accountId: string): Promise<number>;
+  /** The person deleted their chats: keep what was done (tool, outcome, dates), but not the text they wrote. */
+  redactExecuted(accountId: string): Promise<number>;
 }
 
 export function createApprovalStore(actions: any): ApprovalStore {
@@ -60,13 +66,17 @@ export function createApprovalStore(actions: any): ApprovalStore {
     },
     async propose(record) { await actions.insertOne(record); return record; },
     get: (id, owner) => actions.findOne(mine(id, owner)),
-    async approve(id, owner, { params, preview, edited, confirmed, at }) {
-      const done = await actions.updateOne({ ...mine(id, owner), status: "proposed", decideBy: { $gt: at } }, { $set: { status: "approved", params, preview, edited, confirmed, decidedAt: at } });
+    async approve(id, owner, { params, preview, edited, confirmed, at, runUntil }) {
+      const done = await actions.updateOne({ ...mine(id, owner), status: "proposed", decideBy: { $gt: at } }, { $set: { status: "approved", params, preview, edited, confirmed, decidedAt: at, runUntil } });
       return done.matchedCount ? actions.findOne({ _id: id }) : null;
+    },
+    async claimRun(id, at, until) {
+      const done = await actions.updateOne({ _id: id, status: "approved", $or: [{ runUntil: null }, { runUntil: { $exists: false } }, { runUntil: { $lte: at } }] }, { $set: { runUntil: until } });
+      return done.matchedCount > 0;
     },
     async markExecuted(id, outcome, at) { await actions.updateOne({ _id: id, status: "approved" }, { $set: { status: "executed", outcome, executedAt: at, error: null }, $inc: { attempts: 1 } }); },
     async markFailed(id, error, at) { await actions.updateOne({ _id: id, status: "approved" }, { $set: { status: "failed", error, executedAt: at }, $inc: { attempts: 1 } }); },
-    async noteAttempt(id, error) { await actions.updateOne({ _id: id, status: "approved" }, { $set: { error }, $inc: { attempts: 1 } }); },
+    async noteAttempt(id, error) { await actions.updateOne({ _id: id, status: "approved" }, { $set: { error, runUntil: null }, $inc: { attempts: 1 } }); },
     async reject(id, owner, at) {
       const done = await actions.updateOne({ ...mine(id, owner), status: "proposed" }, { $set: { status: "rejected", decidedAt: at } });
       return done.matchedCount ? actions.findOne({ _id: id }) : null;
@@ -74,5 +84,8 @@ export function createApprovalStore(actions: any): ApprovalStore {
     async expire(at) { return (await actions.updateMany({ status: "proposed", decideBy: { $lte: at } }, { $set: { status: "expired" } })).modifiedCount ?? 0; },
     async forConversation(conversationId) { return (await actions.find({ conversationId }).toArray()).sort((a: ActionRecord, b: ActionRecord) => +new Date(a.proposedAt) - +new Date(b.proposedAt)); },
     async dropUnexecuted(accountId) { return (await actions.deleteMany({ accountId, status: { $in: ["proposed", "rejected", "expired", "failed"] } })).deletedCount ?? 0; },
+    async redactExecuted(accountId) {
+      return (await actions.updateMany({ accountId, status: "executed" }, { $set: { params: {}, context: {}, preview: { fields: [], note: "Details removed when you deleted your chats." }, redactedAt: new Date() } })).modifiedCount ?? 0;
+    },
   };
 }

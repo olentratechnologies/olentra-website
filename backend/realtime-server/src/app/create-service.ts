@@ -668,7 +668,11 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
             const data = socket.data as InternSocketData;
             const principal = data.token ? (await runtime.auth.verify(data.token)).account : null;
             await runtime.limiter.consume("assistant", null, principal?.id ?? null);
-            result = await runtime.domain.assistant.execute(request.method, request.params || {}, principal, (event, payload) => { socket.send(JSON.stringify({ type: "event", event, data: payload })); });
+            // Only while this socket is still signed in as the same person (not after a sign-out or another sign-in).
+            result = await runtime.domain.assistant.execute(request.method, request.params || {}, principal, (event, payload) => {
+              if ((socket.data as InternSocketData).principal?.id !== principal?.id) return;
+              socket.send(JSON.stringify({ type: "event", event, data: payload }));
+            });
           } else if (request.method === "activity.unsubscribe") {
             const data = socket.data as InternSocketData;
             runtime.domain.activity?.unwatch(data.id);
@@ -697,6 +701,8 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
             result = { ...(await runtime.insights.get()), viewers: runtime.insightsViewers() };
           } else {
             const principal = socket.data.token ? (await runtime.auth.verify(socket.data.token)).account : null;
+            // Each portal-assistant chat stores a copy of the person's context: don't let a script open them endlessly.
+            if (request.method === "assistant.open" && principal) await runtime.limiter.consume("assistantOpen", null, principal.id);
             result = await runtime.domain.execute(request.method, request.params || {}, principal, request.idempotencyKey);
             if (principal?.role === "company" && socket.data.token) await runtime.auth.verify(socket.data.token);
             // Portal actions on the allow-list go into the intern activity log; logging never fails the request.

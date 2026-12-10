@@ -4,7 +4,7 @@ import type { Principal } from "../../shared/principal";
 import { auditEvent } from "../audit/decision-audit";
 import { isAdmin } from "../access/policy";
 import { createApprovalStore, type ActionRecord, type ApprovalStore } from "./approval-store";
-import { costMicros, dollars, istDayStart, monthKey, PRICES } from "./budget";
+import { costMicros, dayKey, dollars, istDayStart, monthKey, PRICES } from "./budget";
 import { condenseSnapshot, type PersonContext, type Stage } from "./context";
 import { addUsage, emptyUsage, ModelError, type ModelAdapter, type NeutralMessage, type ToolCall, type ToolResult } from "./model-adapter";
 import { AGENT, POLICY_RULES, POLICY_VERSION, toolsFor } from "./policy";
@@ -36,11 +36,13 @@ export type AssistantSettings = {
   retentionDays: number;
   /** Where the AI provider processes data and the agreement in place, as recorded by an admin. */
   processingNote: string;
+  /** Most one person can spend in a month, so nobody can use up everyone's budget. */
+  personMonthlyUsd: number;
   revision: number;
 };
 export const DEFAULT_SETTINGS: AssistantSettings = {
   mode: "off", stages: { candidate: true, intern: true }, model: "claude-haiku-5-5", effort: "low",
-  monthlyBudgetUsd: 40, dailyLimit: 30, retentionDays: 30, processingNote: "", revision: 0,
+  monthlyBudgetUsd: 40, dailyLimit: 30, retentionDays: 30, processingNote: "", personMonthlyUsd: 2, revision: 0,
 };
 export type PushEvent = (event: string, data: Record<string, unknown>) => void;
 export type RecordAction = (actor: Principal, method: string, params: Record<string, unknown>) => Promise<unknown>;
@@ -48,6 +50,13 @@ export type RecordAction = (actor: Principal, method: string, params: Record<str
 const METHODS = new Set(["assistant.status", "assistant.open", "assistant.send", "assistant.cancel", "assistant.history", "assistant.forget", "assistant.approve", "assistant.reject"]);
 const ADMIN_METHODS = new Set(["assistantSettings.get", "assistantSettings.save", "assistant.stats"]);
 const MAX_TEXT = 2000;
+/**
+ * An answer saying a card is ready ("I've prepared a card", "approve it below"). If no card was
+ * prepared, the model is told so once and asked to prepare it or correct itself.
+ */
+const CLAIMS_CARD = /\bcard\b[^.!?\n]{0,60}\b(below|ready|prepared)\b|\b(prepared|set up|made|created)\b[^.!?\n]{0,60}\bcard\b/i;
+const NO_CARD_NOTE = "No card was prepared in your last answer: no action tool was called, so the person sees no card. If they asked for a change, call the action tool now and write nothing else. Otherwise, say in one short sentence that no card was prepared.";
+
 /** Model calls per turn, tool calls per turn, and changes proposed per turn. */
 const MAX_STEPS = 5, MAX_TOOL_CALLS = 8, MAX_PROPOSALS = 3;
 const MAX_OUTPUT_TOKENS = 1200;
@@ -63,8 +72,17 @@ const DECIDE_WITHIN_MS = 10 * 60_000;
 const RUN_LEASE_MS = 2 * 60_000;
 /** Portal refusals that mean "not now" rather than "no": the card stays approved, with Try again. */
 const TEMPORARY = new Set(["SERVICE_UNAVAILABLE", "RATE_LIMITED"]);
-/** An approved change may run again only after a recorded unknown result, or once its run has clearly stopped. */
-const canRunAgain = (action: ActionRecord, at: Date) => Number(action.attempts || 0) > 0 || (action.decidedAt ? at.getTime() - new Date(action.decidedAt).getTime() > RUN_LEASE_MS : true);
+/** An approved change whose result is unknown may be tried again for this long, and only on the same IST day (a daily update must not land on another day). */
+const RETRY_WINDOW_MS = 60 * 60_000;
+const withinRetryWindow = (action: ActionRecord, at: Date) => Boolean(action.decidedAt) && at.getTime() - new Date(action.decidedAt!).getTime() < RETRY_WINDOW_MS && dayKey(new Date(action.decidedAt!)) === dayKey(at);
+/** An approved change may run again within the retry window, when no run is under way (its lease has passed or was released). */
+const canRunAgain = (action: ActionRecord, at: Date) => withinRetryWindow(action, at) && (!action.runUntil || new Date(action.runUntil) <= at);
+/** Text from the portal put inside a note: no angle brackets, so it can't fake a tag. */
+const plain = (text: string) => String(text).replace(/[<>]/g, "");
+/** JSON for the model with "<" escaped (still valid JSON), so it can't close a tag. */
+const safeJson = (value: unknown) => JSON.stringify(value).replace(/</g, "\\u003c");
+/** Tool answers from earlier turns are shortened when replayed, to keep each question cheap. */
+const REPLAY_TOOL_CHARS = 2_000;
 
 const str = (value: unknown, max = 200) => typeof value === "string" ? value.trim().slice(0, max) : "";
 const newId = (prefix: string) => `${prefix}-${randomUUID()}`;
@@ -80,6 +98,7 @@ export function normalizeSettings(row: any): AssistantSettings {
     dailyLimit: Math.round(n(row?.dailyLimit, 1, 500, base.dailyLimit)),
     retentionDays: Math.round(n(row?.retentionDays, 1, 365, base.retentionDays)),
     processingNote: str(row?.processingNote, 500),
+    personMonthlyUsd: n(row?.personMonthlyUsd, 0.1, 100, base.personMonthlyUsd),
     revision: Math.max(0, Math.floor(Number(row?.revision) || 0)),
   };
 }
@@ -132,6 +151,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
   const conversations = collection("assistant_conversations"), messages = collection("assistant_messages"), turns = collection("assistant_turns");
   const usage = collection("assistant_usage"), settingsRows = collection("settings"), applications = collection("applications"), interns = collection("interns"), audit = collection("staff_audit");
   const store = approvals ?? createApprovalStore(collection("assistant_actions"));
+  const locks = collection("assistant_locks");
   const runner = createToolRunner({ execute, now: () => now().getTime() });
   /** Turns running on this server, so the person can stop one. */
   const running = new Map<string, { controller: AbortController; accountId: string }>();
@@ -149,6 +169,8 @@ export function createAssistant({ collection, execute, model, now = () => new Da
       turns.createIndex({ month: 1, status: 1 }),
       turns.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
       store.initialize(),
+      usage.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+      usage.createIndex({ accountId: 1 }),
     ]);
   }
 
@@ -191,17 +213,37 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     return row;
   }
 
+  /** Today's questions for one account: an atomic counter, so parallel chats can't get around the limit. */
+  const dayCounter = (actor: Principal, at: Date) => `day:${dayKey(at)}:${actor.id}`;
   async function usedToday(actor: Principal) {
-    return turns.countDocuments({ accountId: actor.id, createdAt: { $gte: istDayStart(now()) } });
+    return Number((await usage.findOne({ _id: dayCounter(actor, now()) }))?.questions || 0);
   }
+  async function reserveQuestion(actor: Principal, limit: number, at: Date) {
+    const _id = dayCounter(actor, at);
+    const row = await usage.findOneAndUpdate({ _id }, { $inc: { questions: 1 }, $setOnInsert: { accountId: actor.id, expiresAt: new Date(istDayStart(at).getTime() + 2 * 86_400_000) } }, { upsert: true, returnDocument: "after" });
+    if (Number(row?.questions || 0) > limit) {
+      await usage.updateOne({ _id }, { $inc: { questions: -1 } });
+      throw new DomainError("RATE_LIMITED", `You've reached today's limit of ${limit} questions. The assistant is back tomorrow; the portal has everything in the meantime.`);
+    }
+    return () => usage.updateOne({ _id }, { $inc: { questions: -1 } });
+  }
+  /** One answer at a time per person, across all their chats and tabs. */
+  async function lockAccount(accountId: string, turnId: string, at: Date) {
+    await locks.updateOne({ _id: accountId }, { $setOnInsert: { turnId: null } }, { upsert: true });
+    return (await locks.updateOne({ _id: accountId, $or: [{ turnId: null }, { until: { $lt: at } }] }, { $set: { turnId, until: new Date(at.getTime() + TURN_LOCK_MS) } })).matchedCount > 0;
+  }
+  const personMonth = (accountId: string, at: Date) => `${monthKey(at)}:${accountId}`;
 
   /** The next position in a chat. Atomic, so answers, notes and approvals never collide. */
   async function nextSeq(conversationId: string) {
     const row = await conversations.findOneAndUpdate({ _id: conversationId }, { $inc: { seq: 1 } }, { returnDocument: "after", projection: { seq: 1 } });
-    return Number(row?.seq || 0);
+    return row ? Number(row.seq) : null;
   }
+  /** Saves a message, unless the chat was deleted meanwhile (by the person, or an erasure): nothing comes back after a deletion. */
   async function saveMessage(base: { conversationId: string; accountId: string; applicationId: string; turnId: string; expiresAt: Date }, row: Record<string, unknown>) {
-    await messages.insertOne({ _id: newId("ASTM"), ...base, seq: await nextSeq(base.conversationId), createdAt: now(), ...row });
+    const seq = await nextSeq(base.conversationId);
+    if (seq === null) return;
+    await messages.insertOne({ _id: newId("ASTM"), ...base, seq, createdAt: now(), ...row });
   }
 
   /** What the person's card shows. */
@@ -241,7 +283,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     return rows.map((row: any): NeutralMessage => row.role === "user" ? { role: "user", text: row.text }
       : row.role === "assistant" ? { role: "assistant", text: row.text || "", toolCalls: row.toolCalls || [], provider: row.provider, raw: row.raw }
       : row.role === "note" ? { role: "note", text: row.text }
-      : { role: "tool", results: row.results || [] });
+      : { role: "tool", results: (row.results || []).map((result: ToolResult) => ({ ...result, content: result.content.length > REPLAY_TOOL_CHARS ? `${result.content.slice(0, REPLAY_TOOL_CHARS)}…(cut)` : result.content })) });
   }
 
   async function open(actor: Principal, params: Record<string, any>) {
@@ -253,7 +295,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     const at = now(), expiresAt = new Date(at.getTime() + settings.retentionDays * 86_400_000);
     let row = params.fresh === true ? null : (await conversations.find({ accountId: actor.id, applicationId: actor.applicationId }).sort({ updatedAt: -1 }).limit(1).toArray())[0];
     if (!row) {
-      row = { _id: newId("ASTC"), accountId: actor.id, applicationId: actor.applicationId, seq: 0, createdAt: at, updatedAt: at, expiresAt, activeTurn: null };
+      row = { _id: newId("ASTC"), accountId: actor.id, applicationId: actor.applicationId, seq: 0, createdAt: at, updatedAt: at, expiresAt };
       await conversations.insertOne(row);
     }
     await conversations.updateOne({ _id: row._id }, { $set: { context: context.text, contextHash: context.hash, stage: context.stage, contextAt: at } });
@@ -274,14 +316,14 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     }
     const available = await availability(actor, context.stage, settings);
     if (!available.ok) throw new DomainError("SERVICE_UNAVAILABLE", available.reason!);
-    if (await usedToday(actor) >= settings.dailyLimit) throw new DomainError("RATE_LIMITED", `You've reached today's limit of ${settings.dailyLimit} questions. The assistant is back tomorrow; the portal has everything in the meantime.`);
+    const spent = Number((await usage.findOne({ _id: personMonth(actor.id, at) }))?.costMicros || 0);
+    if (spent >= settings.personMonthlyUsd * 1_000_000) throw new DomainError("RATE_LIMITED", "You've used this month's assistant allowance. It resets on the 1st; the portal has everything in the meantime.");
+    const release = await reserveQuestion(actor, settings.dailyLimit, at);
     const turnId = newId("ASTT");
-    // One answer at a time per chat.
-    const locked = await conversations.updateOne(
-      { _id: conversation._id, $or: [{ activeTurn: null }, { activeTurnUntil: { $lt: at } }] },
-      { $set: { activeTurn: turnId, activeTurnUntil: new Date(at.getTime() + TURN_LOCK_MS) } },
-    );
-    if (!locked.matchedCount) throw new DomainError("CONFLICT", "Wait for the current answer to finish, or stop it.");
+    if (!(await lockAccount(actor.id, turnId, at))) {
+      await release();
+      throw new DomainError("CONFLICT", "Wait for the current answer to finish, or stop it.");
+    }
     const expiresAt = new Date(at.getTime() + settings.retentionDays * 86_400_000);
     const testAccount = (await applications.findOne({ _id: actor.applicationId }, { projection: { test: 1 } }))?.test === true;
     await turns.insertOne({
@@ -299,7 +341,8 @@ export function createAssistant({ collection, execute, model, now = () => new Da
       .catch(error => logError(error, { turnId }))
       .finally(async () => {
         running.delete(turnId);
-        await conversations.updateOne({ _id: conversation._id, activeTurn: turnId }, { $set: { activeTurn: null, updatedAt: now(), expiresAt } }).catch(() => undefined);
+        await locks.updateOne({ _id: actor.id, turnId }, { $set: { turnId: null } }).catch(() => undefined);
+        await conversations.updateOne({ _id: conversation._id }, { $set: { updatedAt: now(), expiresAt } }).catch(() => undefined);
       });
     return { turnId };
   }
@@ -320,13 +363,14 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     let lookupsStarted = 0, proposalsStarted = 0;
     let total = emptyUsage(), cost = 0, firstTextMs: number | null = null, answer = "", region: string | null = null, modelName = settings.model;
     let status: "done" | "failed" | "cancelled" = "done", failure: string | null = null;
+    let correctedCardClaim = false, correctionText = false;
     const safePush: PushEvent = (event, data) => { try { push(event, { turnId, ...data }); } catch { /* the socket closed; the answer is still saved */ } };
 
     /** A change the model asked for: prepared and shown to the person as a card. Nothing runs. */
     async function propose(call: ToolCall): Promise<ToolResult> {
       const started = now().getTime(), tool = TOOL_BY_NAME.get(call.name)!;
       const record = (ok: boolean, ruleId: string, effect: ToolRun["effect"], error?: string) => { calls.push({ tool: call.name, version: tool.version, ruleId, effect, ok, ms: now().getTime() - started, ...(error ? { error } : {}) }); };
-      if (proposalsStarted >= MAX_PROPOSALS) { record(false, "limit.proposals", "approve", "limit"); return { id: call.id, content: JSON.stringify({ error: "Too many changes at once. Propose the rest after these are approved." }), isError: true }; }
+      if (proposalsStarted >= MAX_PROPOSALS) { record(false, "limit.proposals", "approve", "limit"); return { id: call.id, content: safeJson({ error: "Too many changes at once. Propose the rest after these are approved." }), isError: true }; }
       proposalsStarted++;
       try {
         const prepared = await runner.prepareAction({ agent: AGENT, name: call.name, input: call.input, actor, stage: context.stage });
@@ -339,16 +383,18 @@ export function createAssistant({ collection, execute, model, now = () => new Da
           status: "proposed", edited: false, confirmed: false, attempts: 0, proposedAt: at, decideBy: new Date(at.getTime() + DECIDE_WITHIN_MS), keepUntil: expiresAt,
           month: monthKey(at),
         };
+        // A chat deleted meanwhile (by the person, or an erasure) gets no new card.
+        if (!(await conversations.findOne({ _id: conversationId }, { projection: { _id: 1 } }))) return { id: call.id, content: safeJson({ error: "This chat was deleted." }), isError: true };
         await store.propose(action);
         await countActions(at, { proposed: 1 });
         proposals.push(action._id);
         record(true, prepared.decision.ruleId, prepared.decision.effect);
         safePush("assistant.approval", { action: publicAction(action) });
-        return { id: call.id, content: `<tool_data>${JSON.stringify({ proposed: true, status: "waiting for the person to approve the card", card: prepared.preview.title, needsTypedConfirmation: action.effect === "confirm" })}</tool_data>` };
+        return { id: call.id, content: `<tool_data>${safeJson({ proposed: true, status: "waiting for the person to approve the card", card: prepared.preview.title, needsTypedConfirmation: action.effect === "confirm" })}</tool_data>` };
       } catch (error) {
         const decisionRule = POLICY_RULES.find(rule => rule.tool === call.name);
         record(false, decisionRule?.id ?? "default.deny", decisionRule?.effect ?? "deny", error instanceof DomainError ? error.code : "failed");
-        return { id: call.id, content: JSON.stringify({ error: error instanceof DomainError ? error.message : "That can't be prepared right now." }), isError: true };
+        return { id: call.id, content: safeJson({ error: error instanceof DomainError ? error.message : "That can't be prepared right now." }), isError: true };
       }
     }
 
@@ -362,7 +408,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
             if (firstTextMs === null) firstTextMs = now().getTime() - startedAt.getTime();
             // Text after a lookup starts a new paragraph, as it does in the saved history.
             if (!stepText && answer) { answer = answer.trimEnd(); delta = "\n\n" + delta; }
-            stepText = true; answer += delta; safePush("assistant.text", { delta });
+            stepText = true; answer += delta; if (correctedCardClaim) correctionText = true; safePush("assistant.text", { delta });
           },
         });
         total = addUsage(total, result.usage);
@@ -373,13 +419,21 @@ export function createAssistant({ collection, execute, model, now = () => new Da
         if (result.stop === "refusal") { const note = "I can't help with that one."; answer += note; safePush("assistant.text", { delta: note }); break; }
         if (result.stop !== "tool_use" || !result.toolCalls.length) {
           if (result.stop === "max_tokens") { answer += "…"; safePush("assistant.text", { delta: "…" }); }
+          // The answer says a card is ready, but none was prepared in this turn and none is waiting from before.
+          if (result.stop === "end" && !correctedCardClaim && !proposals.length && step < MAX_STEPS - 1 && CLAIMS_CARD.test(result.text)
+            && !(await store.forConversation(conversationId)).some(action => action.status === "proposed")) {
+            correctedCardClaim = true;
+            conversation.push({ role: "note", text: NO_CARD_NOTE });
+            await save({ role: "note", text: NO_CARD_NOTE });
+            continue;
+          }
           break;
         }
         const lastStep = step === MAX_STEPS - 1;
         const results: ToolResult[] = await Promise.all(result.toolCalls.map(async (call: ToolCall): Promise<ToolResult> => {
           const tool = TOOL_BY_NAME.get(call.name);
           // Every tool call gets an answer, even past the limits, so the saved chat stays valid.
-          if (lastStep || lookupsStarted >= MAX_TOOL_CALLS) return { id: call.id, content: JSON.stringify({ error: "Too many lookups for one question. Answer with what you have." }), isError: true };
+          if (lastStep || lookupsStarted >= MAX_TOOL_CALLS) return { id: call.id, content: safeJson({ error: "Too many lookups for one question. Answer with what you have." }), isError: true };
           lookupsStarted++;
           if (tool?.kind === "action") return propose(call);
           safePush("assistant.tool_start", { callId: call.id, title: tool?.title ?? "Checking the portal" });
@@ -397,6 +451,8 @@ export function createAssistant({ collection, execute, model, now = () => new Da
         }
       }
     } catch (error) {
+      // Tokens the provider already counted before the call stopped are billed: add them to the budget.
+      if (error instanceof ModelError && error.usage) { total = addUsage(total, error.usage); cost += costMicros(settings.model, error.usage); }
       if (controller.signal.aborted) status = "cancelled";
       else {
         status = "failed";
@@ -404,10 +460,17 @@ export function createAssistant({ collection, execute, model, now = () => new Da
         if (!(error instanceof ModelError)) logError(error, { turnId });
       }
     }
+    // Corrected, yet still no card and nothing said about it: say so plainly rather than leave the claim standing.
+    if (correctedCardClaim && !proposals.length && !correctionText && status === "done") {
+      const note = "\n\nNo card was prepared for that. Please ask again.";
+      answer += note; safePush("assistant.text", { delta: note });
+    }
     const finishedAt = now();
     const totalMs = finishedAt.getTime() - startedAt.getTime();
-    await turns.updateOne({ _id: turnId }, { $set: { status, error: failure, toolCalls: calls, proposals, usage: total, costMicros: cost, model: modelName, region, firstTextMs, totalMs, finishedAt } });
-    if (cost || status !== "cancelled") await usage.updateOne({ _id: monthKey(startedAt) }, { $inc: { costMicros: cost, turns: 1, inputTokens: total.inputTokens, outputTokens: total.outputTokens, cacheReadTokens: total.cacheReadTokens, cacheWriteTokens: total.cacheWriteTokens, ...(status === "failed" ? { failed: 1 } : {}) }, $set: { updatedAt: finishedAt } }, { upsert: true });
+    await turns.updateOne({ _id: turnId }, { $set: { status, error: failure, toolCalls: calls, proposals, usage: total, costMicros: cost, model: modelName, region, firstTextMs, totalMs, finishedAt, ...(correctedCardClaim ? { correctedCardClaim: true } : {}) } });
+    await usage.updateOne({ _id: monthKey(startedAt) }, { $inc: { costMicros: cost, turns: 1, inputTokens: total.inputTokens, outputTokens: total.outputTokens, cacheReadTokens: total.cacheReadTokens, cacheWriteTokens: total.cacheWriteTokens, ...(status === "failed" ? { failed: 1 } : {}) }, $set: { updatedAt: finishedAt } }, { upsert: true });
+    // What this person spent this month (their own allowance), kept a little past the month.
+    if (cost) await usage.updateOne({ _id: personMonth(actor.id, startedAt) }, { $inc: { costMicros: cost }, $setOnInsert: { accountId: actor.id, expiresAt: new Date(startedAt.getTime() + 40 * 86_400_000) } }, { upsert: true });
     safePush("assistant.done", { status, text: answer, ...(failure ? { error: `${failure} Please try again in a moment.` } : {}) });
   }
 
@@ -415,7 +478,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
   async function note(action: ActionRecord, text: string) {
     const conversation = await conversations.findOne({ _id: action.conversationId }, { projection: { expiresAt: 1 } });
     if (!conversation) return;
-    await saveMessage({ conversationId: action.conversationId, accountId: action.accountId, applicationId: action.applicationId, turnId: action.turnId, expiresAt: conversation.expiresAt ?? action.keepUntil }, { role: "note", text, actionId: action._id });
+    await saveMessage({ conversationId: action.conversationId, accountId: action.accountId, applicationId: action.applicationId, turnId: action.turnId, expiresAt: conversation.expiresAt ?? action.keepUntil }, { role: "note", text: plain(text), actionId: action._id });
   }
 
   const owner = (actor: Principal & { applicationId: string }) => ({ accountId: actor.id, applicationId: actor.applicationId });
@@ -425,7 +488,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     const id = str(params.actionId, 80), at = now();
     let action = await store.get(id, owner(actor));
     if (!action) throw new DomainError("NOT_FOUND", "That change isn't available any more.");
-    if (Number(action.sessionVersion) !== Number(actor.sessionVersion || 0)) throw new DomainError("FORBIDDEN", "You signed in again since this was prepared. Ask the assistant again.");
+    if (Number(action.sessionVersion) !== Number(actor.sessionVersion || 0)) throw new DomainError("FORBIDDEN", "This card was prepared before a sign-in change on your account. Ask the assistant again.");
     if (action.status === "executed" || action.status === "failed") return { action: publicAction(action) };
     if (action.status === "rejected") throw new DomainError("CONFLICT", "You declined this change.");
     if (action.status === "expired" || (action.status === "proposed" && new Date(action.decideBy) <= at)) {
@@ -441,7 +504,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
       }
       const { params: finalParams, edited } = applyEdits(tool, action.params, params.edits);
       const preview = edited ? tool.preview(finalParams, action.context) : action.preview;
-      const approved = await store.approve(id, owner(actor), { params: finalParams, preview, edited, confirmed: action.effect === "confirm", at });
+      const approved = await store.approve(id, owner(actor), { params: finalParams, preview, edited, confirmed: action.effect === "confirm", at, runUntil: new Date(at.getTime() + RUN_LEASE_MS) });
       if (!approved) {
         // Another tab or a double click got there first.
         const current = await store.get(id, owner(actor));
@@ -449,9 +512,15 @@ export function createAssistant({ collection, execute, model, now = () => new Da
         throw new DomainError("CONFLICT", "This card can't be approved any more. Ask the assistant again.");
       }
       action = approved;
-    } else if (!canRunAgain(action, at)) {
-      // Approved moments ago and still running (another tab, a double click): don't start it twice.
-      return { action: publicAction(action) };
+    } else {
+      // Approved earlier. Too late to retry: the person checks the portal and asks again.
+      if (!withinRetryWindow(action, at)) {
+        await store.markFailed(id, "This couldn't be confirmed in time. Check the portal, and ask the assistant again if it isn't done.", at);
+        await countActions(at, { failed: 1 });
+        return { action: publicAction((await store.get(id, owner(actor)))!) };
+      }
+      // Still running (another tab, a double click), or another retry got there first: don't start it twice.
+      if (!canRunAgain(action, at) || !(await store.claimRun(id, at, new Date(at.getTime() + RUN_LEASE_MS)))) return { action: publicAction(action) };
     }
     // Approved (now, or earlier and interrupted): run it with the action's own idempotency key.
     let link: { label: string; url: string } | null = null;
@@ -504,7 +573,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     if (!conversation) return;
     const turn = (await turns.find({ conversationId: conversation._id, status: "done" }).sort({ createdAt: -1 }).limit(1).toArray())[0];
     if (!turn) return;
-    await saveMessage({ conversationId: conversation._id, accountId: conversation.accountId, applicationId, turnId: turn._id, expiresAt: conversation.expiresAt }, { role: "note", visible: true, text: str(text, 600) });
+    await saveMessage({ conversationId: conversation._id, accountId: conversation.accountId, applicationId, turnId: turn._id, expiresAt: conversation.expiresAt }, { role: "note", visible: true, text: plain(str(text, 600)) });
   }
 
   async function stats(params: Record<string, any>) {
@@ -574,7 +643,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     // limit still counts today's questions. Changes that were made stay as the record of what was done.
     for (const turn of running.values()) if (turn.accountId === me.id) turn.controller.abort();
     const filter = { accountId: me.id };
-    const [a, b, c] = await Promise.all([conversations.deleteMany(filter), messages.deleteMany(filter), store.dropUnexecuted(me.id)]);
+    const [a, b, c] = await Promise.all([conversations.deleteMany(filter), messages.deleteMany(filter), store.dropUnexecuted(me.id), store.redactExecuted(me.id)]);
     return { removed: { conversations: a.deletedCount, messages: b.deletedCount, cards: c } };
   }
 

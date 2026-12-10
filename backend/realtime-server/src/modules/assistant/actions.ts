@@ -1,4 +1,5 @@
 import { DomainError } from "../../shared/errors";
+import { MAX_QUOTE, MIN_QUOTE } from "../stories/stories.service";
 import type { ActionTool, EditableField, InputSchema, Preview, ToolAnnotations } from "./tools";
 
 /**
@@ -102,14 +103,17 @@ export const ACTION_TOOLS: ActionTool[] = [
     outcome: (_r, _p, c) => `Your work for "${c.title}" is submitted for review.`,
   },
   {
-    kind: "action", name: "acknowledge_warning", title: "Acknowledge a warning", version: "1", method: "warnings.acknowledge", annotations: WRITE,
+    kind: "action", name: "acknowledge_warning", title: "Acknowledge a warning", version: "2", method: "warnings.acknowledge", annotations: WRITE,
     description: "Acknowledges one of the person's warnings, optionally with a reply to staff, after they approve. Get the warning id from get_my_warnings.",
     inputSchema: schema({ warningId: { type: "string" }, response: { type: "string", maxLength: 1000 } }, ["warningId"]),
     prepare: async (input, _actor, read) => {
       const warning = ((await read("warnings.mine", {}))?.warnings ?? []).find((row: any) => row.id === input.warningId);
       if (!warning) throw new DomainError("NOT_FOUND", "That warning isn't on your record.");
       if (warning.acknowledgedAt || warning.acknowledged) fail("You've already acknowledged that warning.");
-      return { params: { id: warning.id, response: text(input.response, 1000) }, context: { reason: warning.reason ?? warning.note ?? "", issuedAt: warning.issuedAt ?? "" } };
+      // warnings.mine gives a level label, a list of reasons and an optional note (modules/warnings shapeRow).
+      const reasons = (warning.reasons ?? []).map((row: any) => [row?.label, row?.detail].filter(Boolean).join(": ")).filter(Boolean);
+      const reason = [warning.label, ...reasons, warning.note].filter(Boolean).join(" · ");
+      return { params: { id: warning.id, response: text(input.response, 1000) }, context: { reason, issuedAt: warning.issuedAt ?? "" } };
     },
     preview: (p, c) => ({ title: `Acknowledge the warning from ${day(c.issuedAt)}`, fields: [{ label: "Warning", value: shown(c.reason) }, { label: "My reply to staff", value: shown(p.response) }] }),
     editable: [{ name: "response", label: "Reply to staff (optional)", type: "textarea", max: 1000, optional: true }],
@@ -195,12 +199,21 @@ export const ACTION_TOOLS: ActionTool[] = [
     outcome: () => "Thank you, your feedback is submitted.",
   },
   {
-    kind: "action", name: "submit_story", title: "Submit my success story", version: "1", method: "story.submit", annotations: WRITE,
-    description: "Submits the person's success-story quote for the careers page, after they approve. Use their own words.",
-    inputSchema: schema({ quote: { type: "string", minLength: 20, maxLength: 1000 } }, ["quote"]),
-    prepare: async input => { const quote = text(input.quote, 1000); if (quote.length < 20) throw new DomainError("INVALID_REQUEST", "The story needs a little more: at least 20 characters."); return { params: { quote } }; },
-    preview: p => ({ title: "Submit your success story", fields: [{ label: "Your words", value: shown(p.quote) }], note: "Staff review it before it appears on the careers page." }),
-    editable: [{ name: "quote", label: "Your words", type: "textarea", max: 1000 }],
+    kind: "action", name: "submit_story", title: "Submit my success story", version: "3", method: "story.submit", annotations: SERIOUS, confirmPhrase: "PUBLISH",
+    description: `Submits the person's success-story quote (${MIN_QUOTE} to ${MAX_QUOTE} characters) for the careers page, after they approve and type PUBLISH; stories open once their certificate is issued. Use their own words. Approving is their consent to show it publicly, and the card says so.`,
+    inputSchema: schema({ quote: { type: "string", minLength: MIN_QUOTE, maxLength: MAX_QUOTE } }, ["quote"]),
+    prepare: async (input, _actor, read) => {
+      const quote = text(input.quote, 2000).replace(/\s+/g, " ");
+      if (quote.length < MIN_QUOTE || quote.length > MAX_QUOTE) throw new DomainError("INVALID_REQUEST", `A story needs ${MIN_QUOTE} to ${MAX_QUOTE} characters (this one has ${quote.length}).`);
+      const existing = await read("story.mine", {});
+      // The portal needs explicit consent to show the story publicly: the typed PUBLISH on this card is that consent.
+      return { params: { quote, consent: true }, context: { replaces: existing?.status ?? "" } };
+    },
+    preview: (p, c) => ({
+      title: c.replaces ? "Replace your success story" : "Submit your success story", fields: [{ label: "Your words", value: shown(p.quote) }],
+      note: `By typing PUBLISH and approving, you agree Olentra may show your story publicly on the careers page. Staff review it first.${c.replaces ? " This replaces your current story, which comes off the careers page until the new one is approved." : ""}`,
+    }),
+    editable: [{ name: "quote", label: "Your words", type: "textarea", min: MIN_QUOTE, max: MAX_QUOTE }],
     outcome: () => "Your story is submitted for review.",
   },
 
@@ -225,11 +238,12 @@ export const ACTION_TOOLS: ActionTool[] = [
     outcome: () => "Sent to the research team. You'll get an update here and a notification when your project is ready.",
   },
   {
-    kind: "action", name: "resend_repository_invite", title: "Send my GitHub invite again", version: "1", method: "github.resendMine", annotations: WRITE,
-    description: "Sends the person's GitHub repository invite for one of their projects again, when the invite is still open or failed (for example it expired or got lost). Check get_my_access first. Access that was removed needs staff.",
+    kind: "action", name: "resend_repository_invite", title: "Send my GitHub invite again", version: "2", method: "github.resendMine", annotations: WRITE,
+    description: "Sends the person's GitHub repository invite for one of their projects again, when the invite is still open or failed (for example it expired or got lost). An open invite they can't find is the usual reason, so when they ask, prepare the card. Check get_my_access first. Access that was removed needs staff.",
     inputSchema: schema({ projectId: { type: "string" } }, ["projectId"]),
     prepare: async (input, _actor, read) => {
       const result = await read("intern.snapshot", {}), my = result?.my ?? {};
+      if (result?.data?.githubIntegration?.enabled === false) fail("GitHub access isn't set up yet. Your mentor will add you to the repository.");
       const project = (my.projects ?? []).find((row: any) => row.id === input.projectId);
       if (!project) throw new DomainError("NOT_FOUND", "That isn't one of your projects.");
       const repos = (project.links ?? []).filter((link: any) => link.kind === "repository");
@@ -242,6 +256,24 @@ export const ACTION_TOOLS: ActionTool[] = [
     },
     preview: (_p, c) => ({ title: "Send your GitHub invite again", fields: [{ label: "Project", value: shown(c.project) }, { label: "Repository", value: shown(c.repositories) }, { label: "GitHub account", value: `@${c.login}` }] }),
     outcome: (_r, _p, c) => `A fresh invite is on its way to @${c.login}; it usually arrives within a few minutes. Accept it on GitHub.`,
+  },
+  {
+    kind: "action", name: "get_slack_invite_link", title: "Get my Slack invite link", version: "1", method: "intern.snapshot", annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }, approveLabel: "Get the link",
+    description: "Shows the person the Slack workspace invite link on a card only they see, when they aren't in Slack yet. You never see the link.",
+    inputSchema: schema({}),
+    prepare: async (_input, _actor, read) => {
+      const slack = (await read("intern.snapshot", {}))?.data?.slackIntegration;
+      if (!slack?.enabled) fail("Slack isn't set up yet. Message the team for an invite.");
+      if (slack.status === "in_slack") fail("You're already in Olentra's Slack workspace.");
+      if (!slack.inviteUrl) fail("There's no Slack invite link right now. Message the team for one.");
+      return { params: {}, context: { until: slack.expiresOn ?? "" } };
+    },
+    preview: (_p, c) => ({ title: "Your Slack invite link", fields: c.until ? [{ label: "Valid until", value: day(c.until) }] : [], note: "Use it to join Olentra's Slack workspace. Don't share it." }),
+    outcome: () => "Your Slack invite link is ready on this card.",
+    link: result => {
+      const url = result?.data?.slackIntegration?.inviteUrl;
+      return typeof url === "string" && /^https:\/\//.test(url) ? { label: "Join Olentra's Slack", url } : null;
+    },
   },
   {
     kind: "action", name: "get_meeting_link", title: "Get my meeting link", version: "1", method: "attendance.join", annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }, approveLabel: "Get my link",

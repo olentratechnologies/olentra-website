@@ -15,6 +15,9 @@ const KEEP = new Set([
   "from", "sender", "senderName", "senderRole", "direction", "read", "readAt", "unread", "acknowledged", "acknowledgedAt",
   "hours", "minutes", "count", "total", "attended", "missed", "present", "absent", "registration", "level", "points",
   "eligible", "submitted", "hasPlan", "memberCount", "meetings", "records", "standing", "policy", "items",
+  // Field names the portal's own answers use (checked against the real commands in tests/integration/assistant.test.ts).
+  "reasons", "detail", "issuedBy", "withdrawnAt", "withdrawReason", "until", "response", "taskTitle", "subject", "week", "done", "blockers", "mood",
+  "repliedBy", "repliedOn", "quote", "reviewedOn", "appliedOn", "statusChangedOn", "withdrawnOn", "history", "streak", "notes",
 ]);
 /** Never sent, wherever they appear. */
 const DROP = new Set(["email", "phone", "college", "address", "resume", "resumeId", "links", "url", "joinUrl", "token", "accessToken", "password", "applicationId", "applicationIds", "accountId", "userId", "team", "createdBy", "reviewerId", "mentorId", "attemptLog"]);
@@ -88,7 +91,8 @@ export function condenseSnapshot(snapshot: any, now: Date): PersonContext {
     latestMessages: compactRows(my.messages ?? [], 3),
     learningResources: compactRows(my.resources ?? [], 15),
   };
-  const json = JSON.stringify(data, (_key, value) => value === undefined || (Array.isArray(value) && !value.length) ? undefined : value);
+  // "<" is escaped (still valid JSON), so text in the data can't close <portal_data> or fake a <portal_note>.
+  const json = JSON.stringify(data, (_key, value) => value === undefined || (Array.isArray(value) && !value.length) ? undefined : value).replace(/</g, "\\u003c");
   const text = [
     todayLine(now),
     `The person's first name is ${firstName}. They are signed in as ${stage === "intern" ? "an intern" : "a candidate (not yet an intern)"}.`,

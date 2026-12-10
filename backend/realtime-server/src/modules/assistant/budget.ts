@@ -24,6 +24,9 @@ export const dollars = (micros: number) => Math.round(micros) / 1_000_000;
 /** The budget month in IST, e.g. "2026-12". */
 export const monthKey = (at: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit" }).format(at);
 
+/** The IST day, e.g. "2026-12-10". */
+export const dayKey = (at: Date) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
+
 /** Midnight IST at the start of the day containing `at`. */
 export function istDayStart(at: Date) {
   const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit" }).format(at);

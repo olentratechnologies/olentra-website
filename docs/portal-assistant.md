@@ -46,7 +46,10 @@ It can also prepare changes for them: a daily update, a check-in, handing in wor
   - Every change of state (proposed → approved → executed or failed; rejected; expired) is a conditional database update.
   - The portal command uses the action's id as its idempotency key. A double click, two tabs, or a retry after a lost connection or a restart can't act twice.
   - A run whose result is unknown stays approved with **Try again**. The retry uses the same key, so it returns the first result.
+  - A retry first takes a 2-minute lease (`claimRun`), so two tabs can't run it at once. It is allowed only within 60 minutes and on the same IST day; after that the card fails with "This couldn't be confirmed in time", and the person asks again.
 - **Data stays data.** Tool answers are wrapped in `<tool_data>`, the overview in `<portal_data>`, and outcomes in `<portal_note>`. Instructions found inside them are ignored.
+  - Every `<` inside the data is escaped (`\u003c`), so text in a message or handbook can't close a tag or fake a portal note.
+- **No card claimed without a card.** If an answer says a card is ready but no action tool ran in that turn, and no card is still waiting from earlier, the model is told so once (a hidden portal note) and prepares the card or corrects itself. If it does neither, the answer ends with "No card was prepared for that. Please ask again." The turn record keeps `correctedCardClaim: true`.
 - **Limits per turn:** at most 5 model calls, 8 lookups and 3 proposed changes.
 - **Grounded answers.** It answers only from the person's data, says when it doesn't know, and points to the right portal page, or offers to message staff.
 
@@ -83,13 +86,14 @@ It can also prepare changes for them: a daily update, a check-in, handing in wor
 | `ask_staff` | `message.send` | Both | Card (subject and message editable) |
 | `mark_resource_done` | `resource.complete` | Interns | Card |
 | `submit_feedback` | `feedback.submit` | Interns | Card (editable) |
-| `submit_story` | `story.submit` | Interns | Card (editable) |
+| `submit_story` | `story.submit` | Interns | Card (editable) and typed PUBLISH, which is the consent to show it publicly; it warns when it replaces a current story |
 | `accept_offer`, `decline_offer` | `offer.accept`, `offer.decline` | Candidates | Card and typed ACCEPT or DECLINE |
 | `accept_offer_change`, `decline_offer_change` | `offer.revision.accept`, `offer.revision.decline` | Both | Card and typed word |
 | `withdraw_application` | `application.withdraw` | Candidates | Card and typed WITHDRAW |
 | `withdraw_story` | `story.withdraw` | Interns | Card and typed WITHDRAW |
 | `request_project_suggestion` | `projectRequest.ask` | Interns | Card (see "Hand-offs to Paperclip") |
 | `resend_repository_invite` | `github.resendMine` | Interns | Card |
+| `get_slack_invite_link` | `intern.snapshot` | Interns | Card that shows the link only to the person |
 | `get_meeting_link` | `attendance.join` | Interns | Card with **Get my link** |
 
 ## Hand-offs to Paperclip (phase 3)
@@ -107,7 +111,7 @@ An intern with no project can ask Olentra's AI research team for one.
 
 ## Access (phase 3)
 
-- **Slack:** the assistant shares the person's Slack status and the workspace invite link from `get_my_access` (the same link the portal shows).
+- **Slack:** the assistant shares the person's Slack status from `get_my_access`. The invite link never reaches the model: `get_my_access` only says whether one is available, and `get_slack_invite_link` shows it on a card to the person alone (like the meeting link).
 - **GitHub:** `resend_repository_invite` runs `github.resendMine`, an intern-only command.
   - It only covers the person's own projects, and only an invite that is still open or failed. The invite goes to the GitHub account they connected, at most once an hour.
   - Re-adding someone who was removed by hand stays a staff decision, as before.
@@ -157,7 +161,9 @@ The chat text is in `assistant_messages`, including the portal notes, and conver
 ## Privacy
 
 - **Retention:** chats, turn records and cards expire after the retention period (default 30 days, through TTL indexes).
-- **The person's own deletion:** "Delete my chats" removes their conversations and messages at once, plus any card that never ran. Cards that made a change stay until they expire, as the record of what was done.
+- **The person's own deletion:** "Delete my chats" removes their conversations and messages at once, plus any card that never ran. Cards that made a change stay until they expire, as the record of what was done, with their text removed (tool, outcome and dates only).
+  - An answer still running at that moment can't bring anything back: messages and cards for a deleted chat are not saved.
+  - Usage and the monthly action counts are kept.
 - **Erasure:** erasing an applicant removes all assistant data (`modules/privacy/erase.ts`).
 - **Offer cards:** these store only the offer terms, never the name, email or college on the offer.
 - **Paperclip:** transcripts never go to Paperclip.
@@ -177,7 +183,10 @@ The chat text is in `assistant_messages`, including the portal notes, and conver
 - **Effort:** Low by default. Thinking is off for speed.
 - **Monthly budget:** default US$40. Cost is worked out from each reply's tokens (`budget.ts`). At the budget, the assistant pauses until the 1st.
   - Also set the same spend limit on the API key's workspace in the Claude Console, as the hard backstop.
-- **Questions per person per day:** default 30. There is also a burst limit of 12 a minute per account (`RATE_LIMITS.assistant`).
+- **Limit per person per month:** default US$2. One person can't use up everyone's budget; at their limit they're told it resets on the 1st.
+- **Questions per person per day:** default 30, counted per person across all their chats. There is also a burst limit of 12 a minute per account (`RATE_LIMITS.assistant`), and opening chats is limited to 30 a minute (`RATE_LIMITS.assistantOpen`).
+- **One answer at a time per person,** across all their chats and tabs. Streamed text goes only to the socket of the person who asked, and stops if a different person signs in on it.
+- **Spend counts stopped calls too:** tokens the provider already counted before a call failed or was stopped are added to the budget.
 - **Keep chats for:** default 30 days.
 
 The same page shows this month's figures:

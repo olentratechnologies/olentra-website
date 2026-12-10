@@ -12,7 +12,7 @@ import type { Stage } from "./context";
  *   confirm  the person approves and types a word to confirm (offers, withdrawals)
  *   deny     never
  */
-export const AGENT = { id: "olentra-assistant", version: "1.2.0" } as const;
+export const AGENT = { id: "olentra-assistant", version: "1.3.0" } as const;
 export type Agent = { id: string; version: string };
 export type Effect = "allow" | "approve" | "confirm" | "deny";
 export type PolicyRule = { id: string; tool: string; stages: Stage[]; effect: Effect; why: string };
@@ -45,13 +45,14 @@ export const POLICY_RULES: readonly PolicyRule[] = Object.freeze([
   { id: "act.ask-staff", tool: "ask_staff", stages: BOTH, effect: "approve", why: "Send their question to staff as a portal message." },
   { id: "act.resource", tool: "mark_resource_done", stages: INTERN, effect: "approve", why: "Mark a learning resource done." },
   { id: "act.feedback", tool: "submit_feedback", stages: INTERN, effect: "approve", why: "End-of-internship feedback, once." },
-  { id: "act.story", tool: "submit_story", stages: INTERN, effect: "approve", why: "Their success story for review." },
+  { id: "act.story", tool: "submit_story", stages: INTERN, effect: "confirm", why: "Their success story for review; the typed PUBLISH is their consent to show it publicly." },
   { id: "read.project-request", tool: "get_my_project_request", stages: INTERN, effect: "allow", why: "Whether they can ask for a project, and how their request is going." },
   { id: "read.access", tool: "get_my_access", stages: INTERN, effect: "allow", why: "Their own Slack and GitHub access." },
   // Hand-offs and access (phase 3).
   { id: "act.project-request", tool: "request_project_suggestion", stages: INTERN, effect: "approve", why: "Asks the Paperclip research team with an anonymised brief; staff review before assigning. Off unless an admin allows it." },
   { id: "act.github-resend", tool: "resend_repository_invite", stages: INTERN, effect: "approve", why: "Re-sends their own open or failed invite, at most hourly." },
   { id: "act.meeting-link", tool: "get_meeting_link", stages: INTERN, effect: "approve", why: "Their personal Zoom link, shown only on their card, never to the model." },
+  { id: "act.slack-link", tool: "get_slack_invite_link", stages: INTERN, effect: "approve", why: "The Slack invite link, shown only on their card, never to the model." },
   // Serious: approval plus a typed word.
   { id: "act.offer-accept", tool: "accept_offer", stages: CANDIDATE, effect: "confirm", why: "Formal acceptance of their offer." },
   { id: "act.offer-decline", tool: "decline_offer", stages: CANDIDATE, effect: "confirm", why: "Closes their offer and application." },

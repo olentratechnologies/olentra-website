@@ -80,7 +80,8 @@ export async function eraseApplicant({ db, client, prefix, applicationId, before
       // Their acknowledgement of the portal activity notice goes with their account.
       await wipe("activity_notices", { _id: { $in: accountIds } });
       // Their assistant chats on any application of a removed account.
-      for (const name of ["assistant_conversations", "assistant_messages", "assistant_turns", "assistant_actions"]) removed[name] = (removed[name] || 0) + (await c(name).deleteMany({ accountId: { $in: accountIds } }, opts)).deletedCount;
+      for (const name of ["assistant_conversations", "assistant_messages", "assistant_turns", "assistant_actions", "assistant_usage"]) removed[name] = (removed[name] || 0) + (await c(name).deleteMany({ accountId: { $in: accountIds } }, opts)).deletedCount;
+      await wipe("assistant_locks", { _id: { $in: accountIds } });
       await wipe("certificates", { $or: [{ applicationId }, { internId: { $in: internIds } }] });
       // OCI bytes are deleted by the durable cleanup worker after commit.
       await c("files").updateMany({ _id: { $in: uploads.filter(row => row.storage === "oci").map(row => row._id) } }, { $set: { status: "deleting" }, $unset: { applicationId: "", ownerApplicationId: "", accessTokenHash: "", name: "", type: "", size: "" } }, opts);

@@ -79,6 +79,9 @@ export default function AssistantSettings({ commands, notify }) {
             <label className={ui.field}>Monthly budget (US$)
               <input type="number" min={1} max={1000} step={1} value={form.monthlyBudgetUsd} onChange={event => set("monthlyBudgetUsd", Number(event.target.value))} />
             </label>
+            <label className={ui.field}>Limit per person per month (US$)
+              <input type="number" min={0.1} max={100} step={0.1} value={form.personMonthlyUsd} onChange={event => set("personMonthlyUsd", Number(event.target.value))} />
+            </label>
             <label className={ui.field}>Questions per person per day
               <input type="number" min={1} max={500} step={1} value={form.dailyLimit} onChange={event => set("dailyLimit", Number(event.target.value))} />
             </label>

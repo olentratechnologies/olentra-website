@@ -98,11 +98,12 @@ export const READ_TOOLS: ReadTool[] = [
     shape: result => ({ plan: clip(result?.markdown, 20_000) || "No plan has been written for this project yet." }),
   },
   {
-    kind: "read", name: "get_my_checkins", title: "My check-ins", version: "1",
+    kind: "read", name: "get_my_checkins", title: "My check-ins", version: "2",
     description: "The person's weekly check-ins and any replies from staff.",
     inputSchema: noInput, annotations: READ, method: "checkin.list",
     toParams: (_input, actor) => ({ applicationId: actor.applicationId }),
-    shape: result => ({ summary: compactRows([result], 1, ["items", "checkins"])[0] ?? null, checkins: compactRows(result?.items ?? result?.checkins ?? [], 20) }),
+    // checkin.list answers { week, current, recent, streak } (modules/checkins).
+    shape: result => ({ thisWeek: result?.week ?? null, thisWeekDone: Boolean(result?.current), streak: result?.streak ?? null, checkins: compactRows(result?.recent ?? [], 12) }),
   },
   {
     kind: "read", name: "get_my_daily_updates", title: "My daily updates", version: "1",
@@ -186,14 +187,15 @@ export const READ_TOOLS: ReadTool[] = [
     }),
   },
   {
-    kind: "read", name: "get_my_access", title: "My Slack and GitHub access", version: "1",
-    description: "The person's access to Olentra's tools: their Slack status and invite link, their connected GitHub account, and their access to each project repository (granted, invited, pending, paused or ended). Quidlo invites are sent by an admin.",
+    kind: "read", name: "get_my_access", title: "My Slack and GitHub access", version: "2",
+    description: "The person's access to Olentra's tools: their Slack status and whether an invite link is available (get_slack_invite_link shows it), their connected GitHub account, and their access to each project repository (granted, invited, pending, paused or ended). Quidlo invites are sent by an admin.",
     inputSchema: noInput, annotations: READ, method: "intern.snapshot",
     toParams: () => ({}),
     shape: result => {
       const slack = result?.data?.slackIntegration ?? null, my = result?.my ?? {};
       return {
-        slack: !slack?.enabled ? { available: false } : { status: slack.status, workspace: slack.workspaceUrl ?? null, inviteLink: slack.inviteUrl ?? null, inviteLinkUntil: slack.expiresOn ?? null, channels: (slack.channels ?? []).slice(0, 30).map((row: any) => row?.name ?? row).filter(Boolean) },
+        // The invite link lets anyone join the workspace, so it never goes to the model: get_slack_invite_link shows it on a card.
+        slack: !slack?.enabled ? { available: false } : { status: slack.status, workspace: slack.workspaceUrl ?? null, inviteLinkAvailable: Boolean(slack.inviteUrl), inviteLinkUntil: slack.expiresOn ?? null, channels: (slack.channels ?? []).slice(0, 30).map((row: any) => row?.name ?? row).filter(Boolean) },
         github: { available: result?.data?.githubIntegration?.enabled !== false, connectedAs: my.application?.githubAccount?.login ?? null },
         repositories: (my.projects ?? []).flatMap((project: any) => (project.links ?? []).filter((link: any) => link.kind === "repository").map((link: any) => ({
           projectId: project.id, project: clip(project.name, 140), repository: clip(link.label || link.url, 200), url: typeof link.url === "string" && /^https:\/\/github\.com\//.test(link.url) ? link.url : null,

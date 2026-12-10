@@ -24,6 +24,8 @@ export const RATE_LIMITS = {
   agentApi: { target: { limit: 600, windowMs: MINUTE }, message: "Too many agent API requests for this key. Slow down and retry in a minute." },
   /** Questions to the portal assistant, per account (its daily limit is set in Settings → Assistant). */
   assistant: { target: { limit: 12, windowMs: MINUTE }, message: "You're asking very quickly. Wait a minute and try again." },
+  /** Opening or starting a chat with the portal assistant, per account. */
+  assistantOpen: { target: { limit: 30, windowMs: MINUTE }, message: "Too many new chats in a short time. Wait a minute and try again." },
 } as const;
 export type RateLimitName = keyof typeof RATE_LIMITS;
 

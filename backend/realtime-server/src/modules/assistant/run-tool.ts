@@ -28,7 +28,8 @@ export function createToolRunner({ execute, now = () => Date.now() }: { execute:
     const tool = TOOL_BY_NAME.get(name);
     const decision = decide(agent, name, stage);
     const done = (ok: boolean, payload: unknown, error?: string): ToolRun => {
-      let content = JSON.stringify(payload ?? null);
+      // "<" is escaped (still valid JSON), so text inside the data can't close <tool_data> or fake a <portal_note>.
+      let content = JSON.stringify(payload ?? null).replace(/</g, "\\u003c");
       if (content.length > MAX_TOOL_CHARS) content = content.slice(0, MAX_TOOL_CHARS) + "…(cut)";
       return { tool: name, version: tool?.version ?? null, ruleId: decision.ruleId, effect: decision.effect, ok, ms: now() - started, content: ok ? `<tool_data>${content}</tool_data>` : content, ...(error ? { error } : {}) };
     };
