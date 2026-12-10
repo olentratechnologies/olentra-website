@@ -156,7 +156,7 @@ function CategoryEditor({ category, onClose, onSave }) {
 /** Per role: request projects automatically for real interns left without work (off by default). */
 function AutomaticRequests({ data, save }) {
   const [draft, setDraft] = useState(null);
-  const current = draft ?? { manualDailyCap: data.settings.manualDailyCap, roles: data.settings.roles };
+  const current = draft ?? { manualDailyCap: data.settings.manualDailyCap, roles: data.settings.roles, internRequests: data.settings.internRequests ?? { enabled: false, dailyCap: 5 } };
   const [busy, setBusy] = useState(false), [error, setError] = useState("");
   const roleSetting = (programId) => current.roles[programId] ?? { mode: "off", categoryId: null, lengthDays: 14, dailyCap: 3 };
   const setRole = (programId, patch) => setDraft({ ...current, roles: { ...current.roles, [programId]: { ...roleSetting(programId), ...patch } } });
@@ -165,7 +165,7 @@ function AutomaticRequests({ data, save }) {
   const roles = data.roles.filter((role) => role.status !== "archived" && categoriesFor(role.id).length);
   async function submit() {
     setBusy(true); setError("");
-    const problem = await save("requestSetup.saveSettings", { settings: { manualDailyCap: Number(current.manualDailyCap), roles: Object.fromEntries(Object.entries(current.roles).map(([programId, value]) => [programId, { ...value, lengthDays: Number(value.lengthDays), dailyCap: Number(value.dailyCap) }])) } }, "Request settings saved.");
+    const problem = await save("requestSetup.saveSettings", { settings: { manualDailyCap: Number(current.manualDailyCap), internRequests: { enabled: Boolean(current.internRequests.enabled), dailyCap: Number(current.internRequests.dailyCap) }, roles: Object.fromEntries(Object.entries(current.roles).map(([programId, value]) => [programId, { ...value, lengthDays: Number(value.lengthDays), dailyCap: Number(value.dailyCap) }])) } }, "Request settings saved.");
     setBusy(false);
     if (problem) setError(problem); else setDraft(null);
   }
@@ -175,6 +175,12 @@ function AutomaticRequests({ data, save }) {
       status="ready">
       <div className={styles.keyForm} style={{ maxWidth: "none" }}>
         <label className={styles.field} style={{ maxWidth: 260 }}>Staff requests per role per day<input type="number" min={1} max={200} value={current.manualDailyCap} onChange={(event) => setDraft({ ...current, manualDailyCap: event.target.value })} /></label>
+        {/* Interns asking for a project themselves, through the portal assistant (docs/portal-assistant.md). */}
+        <label className={styles.field} style={{ maxWidth: 520 }}>
+          <span><input type="checkbox" checked={Boolean(current.internRequests.enabled)} onChange={(event) => setDraft({ ...current, internRequests: { ...current.internRequests, enabled: event.target.checked } })} /> Interns with no project can ask the portal assistant for one</span>
+          <small>Same anonymised brief and review as a staff request; the intern gets updates in the portal. Off by default.</small>
+        </label>
+        <label className={styles.field} style={{ maxWidth: 260 }}>Intern requests per role per day<input type="number" min={1} max={50} value={current.internRequests.dailyCap} disabled={!current.internRequests.enabled} onChange={(event) => setDraft({ ...current, internRequests: { ...current.internRequests, dailyCap: event.target.value } })} /></label>
         {roles.length ? (
           <ul className={styles.categoryList}>
             {roles.map((role) => {

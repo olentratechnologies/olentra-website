@@ -195,6 +195,13 @@ one, on the intern's drawer (Interns) or profile (Projects card): **Request a pr
    approves it and assigns it to that intern through the normal assignment path. It stays in the
    library for other interns afterwards.
 
+**Interns can ask too:** an active intern with no project can ask through the portal assistant
+(`projectRequest.ask`, origin `intern`; docs/portal-assistant.md). It's off until an admin turns on
+"Interns with no project can ask the portal assistant for one" under Automatic requests, with its own
+daily limit per role. The intern's request follows the same steps: same brief, same agents, same staff
+review. Staff are told in the dashboard, not by the requester email. The intern gets a portal
+notification and an update in their assistant chat at each step.
+
 Statuses: `queued → sent → routed → researching → writing → ready → assigned`, or `stalled` (not
 picked up in 2 hours, or no project in 24 hours: Retry or Cancel), `failed`, `rejected` (staff
 rejected the project) and `cancelled` (staff cancelled, or the intern got a project another way or

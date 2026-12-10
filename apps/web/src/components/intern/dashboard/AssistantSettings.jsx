@@ -1,0 +1,123 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { Check, Save, ShieldCheck, Sparkles, TriangleAlert } from "lucide-react";
+import { useInternQuery } from "../useInternQuery";
+import QueryStatus from "./QueryStatus";
+import { Button, Panel } from "./DashboardUI";
+import ui from "./pages.module.css";
+import styles from "./settings.module.css";
+
+const MODES = [
+  { id: "off", label: "Off" },
+  { id: "test", label: "Test accounts only" },
+  { id: "on", label: "On for everyone selected below" },
+];
+const MODELS = [{ id: "claude-haiku-5-5", label: "Claude Haiku 5.5 (fast, low cost)" }, { id: "claude-opus-5-5", label: "Claude Opus 5.5 (strongest, about 40× the cost)" }];
+const EFFORTS = [{ id: "low", label: "Low (fastest)" }, { id: "medium", label: "Medium" }, { id: "high", label: "High (slowest)" }];
+const EFFECT = { allow: "Runs at once", approve: "Needs the person's approval", confirm: "Approval and typed confirmation", deny: "Never" };
+const ms = value => typeof value === "number" ? `${(value / 1000).toFixed(1)} s` : "—";
+
+/** The Olentra Assistant in the candidate and intern portal: switch, limits and this month's use (admins only, audited). */
+export default function AssistantSettings({ commands, notify }) {
+  const query = useInternQuery("assistant.stats", {});
+  const stats = query.data;
+  const [form, setForm] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => { if (stats?.settings) setForm(stats.settings); }, [stats?.settings]);
+  const set = (field, value) => { setForm(old => ({ ...old, [field]: value })); setError(""); };
+  const changed = form && stats?.settings && JSON.stringify(form) !== JSON.stringify(stats.settings);
+
+  async function save(event) {
+    event.preventDefault();
+    setBusy(true); setError("");
+    const result = await commands.saveAssistantSettings(form);
+    setBusy(false);
+    if (!result.ok) { setError(result.error); return; }
+    await query.refresh();
+    notify(result.data.mode === "off" ? "The assistant is off." : result.data.mode === "test" ? "The assistant is on for test accounts only." : "The assistant is on.");
+  }
+
+  const spentShare = stats ? Math.min(100, Math.round((stats.spendUsd / Math.max(stats.budgetUsd, 0.01)) * 100)) : 0;
+  return (
+    <form onSubmit={save} className={styles.settingsForm}>
+      <Panel className={styles.settingsPanel}>
+        <div className={styles.sectionHeading}>
+          <span><Sparkles size={19} /></span>
+          <div>
+            <h2>Olentra Assistant</h2>
+            <p>An AI assistant in the candidate and intern portal. It answers from the person's own portal data and can prepare changes for them, but nothing changes until the person approves the card it shows (offers and withdrawals also need a typed word). Try it with test accounts before turning it on for everyone.</p>
+          </div>
+        </div>
+        <QueryStatus query={query} label="assistant settings" compact />
+        {stats && !stats.configured && <p className={styles.error} role="alert"><TriangleAlert size={15} /> No AI key is set on the server (ANTHROPIC_API_KEY), so the assistant can't run yet.</p>}
+        {form && <>
+          <div className={ui.formGrid}>
+            <label className={ui.field}>Assistant
+              <select value={form.mode} onChange={event => set("mode", event.target.value)}>
+                {MODES.map(mode => <option key={mode.id} value={mode.id}>{mode.label}</option>)}
+              </select>
+            </label>
+            <fieldset className={ui.field}>
+              <legend>Who can use it</legend>
+              <label><input type="checkbox" checked={form.stages.candidate} onChange={event => set("stages", { ...form.stages, candidate: event.target.checked })} /> Candidates (before joining)</label>
+              <label><input type="checkbox" checked={form.stages.intern} onChange={event => set("stages", { ...form.stages, intern: event.target.checked })} /> Interns</label>
+            </fieldset>
+            <label className={ui.field}>Model
+              <select value={form.model} onChange={event => set("model", event.target.value)}>
+                {MODELS.map(model => <option key={model.id} value={model.id}>{model.label}</option>)}
+              </select>
+            </label>
+            <label className={ui.field}>Effort
+              <select value={form.effort} onChange={event => set("effort", event.target.value)}>
+                {EFFORTS.map(effort => <option key={effort.id} value={effort.id}>{effort.label}</option>)}
+              </select>
+            </label>
+            <label className={ui.field}>Monthly budget (US$)
+              <input type="number" min={1} max={1000} step={1} value={form.monthlyBudgetUsd} onChange={event => set("monthlyBudgetUsd", Number(event.target.value))} />
+            </label>
+            <label className={ui.field}>Questions per person per day
+              <input type="number" min={1} max={500} step={1} value={form.dailyLimit} onChange={event => set("dailyLimit", Number(event.target.value))} />
+            </label>
+            <label className={ui.field}>Keep chats for (days)
+              <input type="number" min={1} max={365} step={1} value={form.retentionDays} onChange={event => set("retentionDays", Number(event.target.value))} />
+            </label>
+            <label className={ui.field}>Data processing record
+              <textarea rows={2} maxLength={500} value={form.processingNote} placeholder="e.g. Anthropic, data processing agreement signed 12 Dec 2026; processed in the US." onChange={event => set("processingNote", event.target.value)} />
+            </label>
+          </div>
+          <p className={styles.helper}><ShieldCheck size={15} /> At the monthly budget the assistant pauses until the 1st; also set the same spend limit on the API key's workspace in the Claude Console. People can delete their own chats; erasing an applicant erases them too. Each change is recorded in Staff &amp; Roles → Activity.</p>
+          {error && <p className={styles.error} role="alert">{error}</p>}
+          <div className={styles.saveRow}>
+            <span>{changed ? "Changes apply after saving." : <><Check size={15} /> Saved</>}</span>
+            <Button type="submit" disabled={busy || !changed}><Save size={15} />{busy ? "Saving…" : "Save"}</Button>
+          </div>
+        </>}
+      </Panel>
+
+      {stats && <Panel className={styles.settingsPanel}>
+        <div className={styles.sectionHeading}><div><h2>This month ({stats.month})</h2><p>Real accounts and test accounts together; test questions are also counted on their own.</p></div></div>
+        <div className={ui.formGrid}>
+          <div className={ui.field}>Spend<strong>${stats.spendUsd.toFixed(2)} of ${stats.budgetUsd} ({spentShare}%)</strong></div>
+          <div className={ui.field}>Questions<strong>{stats.questions} ({stats.testQuestions} test) from {stats.people} {stats.people === 1 ? "person" : "people"}</strong></div>
+          <div className={ui.field}>Time to first word<strong>median {ms(stats.firstWordMs.median)} · slowest 5% {ms(stats.firstWordMs.p95)}</strong></div>
+          <div className={ui.field}>Problems<strong>{stats.failed} failed · {stats.cancelled} stopped · {stats.deniedLookups} refused lookups</strong></div>
+          <div className={ui.field}>Changes<strong>{stats.actions ? `${stats.actions.executed} done · ${stats.actions.failed} refused by the portal · ${stats.actions.rejected} declined · ${stats.actions.expired} expired · ${stats.actions.edited} edited before approval` : "—"}</strong></div>
+                    <div className={ui.field}>Processed in<strong>{stats.regions.length ? stats.regions.join(", ") : "—"}</strong></div>
+          <div className={ui.field}>Version<strong>{stats.agent.id} {stats.agent.version} · policy {stats.policyVersion} · prompt {stats.promptHash}</strong></div>
+        </div>
+      </Panel>}
+
+      {stats && <Panel className={styles.settingsPanel}>
+        <div className={styles.sectionHeading}><div><h2>What the assistant may do</h2><p>Its policy. Anything not listed is refused, even if the person could do it in the portal themselves. Changes always wait for the person's approval.</p></div></div>
+        <div className={ui.tableWrap}>
+          <table className={ui.table}>
+            <thead><tr><th>Lookup or change</th><th>For</th><th>Rule</th><th>Why</th></tr></thead>
+            <tbody>{stats.policy.map(rule => <tr key={rule.id}><td>{rule.tool.replaceAll("_", " ")}</td><td>{rule.stages.map(stage => stage === "intern" ? "Interns" : "Candidates").join(", ")}</td><td>{EFFECT[rule.effect]}</td><td>{rule.why}</td></tr>)}</tbody>
+          </table>
+        </div>
+      </Panel>}
+    </form>
+  );
+}

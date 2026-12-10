@@ -457,6 +457,8 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
     // Project requests: wake Paperclip for new requests, flag stalled ones, and (when switched on per
     // role) request projects for interns left without work.
     const stopProjectRequests = runLeasedJob(jobLeases, "project-requests", 15_000, () => domain.runProjectRequests(), error => logger.error("Project request upkeep failed", { error }));
+    // Portal assistant: cards nobody approved within their time expire.
+    const stopAssistant = runLeasedJob(jobLeases, "assistant", 60_000, () => domain.runAssistant(), error => logger.error("Portal assistant upkeep failed", { error }));
     const publicAssignmentRoutes = createPublicAssignmentRoutes({ execute: (method, params, actor, key) => domain.execute(method, params, actor, key ?? ""), limiter, sendJson });
     const siteFeatures = createSiteFeatureStore(domain.collection("site_features") as any);
     const nextRuntime: InternshipRuntime = {
@@ -483,7 +485,8 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
       async close() {
         localStopped = true;
         // Each job finishes its run in progress (briefly) and hands its lease back, so the next process picks it up at once.
-        await Promise.all([stopProjectLibrary(), stopProjectAutomation(), stopProjectRequests(), stopDirectWorker(), stopDirectCleanup(), stopOutbox(), stopGithubAccess(), stopQuidloSync(), stopSlackSync(), stopAttendance(), stopAiReview(), stopUploadCleanup(), stopRetention(), stopReminders(), stopWarnings(), stopTrackWindows(), stopActivityRetention(), stopActivitySessions()]);
+        domain.assistant.stopAll();
+        await Promise.all([stopProjectLibrary(), stopProjectAutomation(), stopProjectRequests(), stopAssistant(), stopDirectWorker(), stopDirectCleanup(), stopOutbox(), stopGithubAccess(), stopQuidloSync(), stopSlackSync(), stopAttendance(), stopAiReview(), stopUploadCleanup(), stopRetention(), stopReminders(), stopWarnings(), stopTrackWindows(), stopActivityRetention(), stopActivitySessions()]);
         await domain.activity.stop().catch(error => logger.warn("Intern activity could not be saved on shutdown", { error }));
         broadcastInsights.cancel(); broadcastViewers.cancel();
         await changes.close().catch(() => {});
@@ -659,6 +662,13 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
             const principal = data.token ? (await runtime.auth.verify(data.token)).account : null;
             result = await runtime.domain.activity.watch(data.id, principal, request.params || {}, payload => { socket.send(payload); });
             data.activity = true;
+          } else if (request.method === "assistant.send") {
+            // The portal assistant streams its answer to this socket as assistant.* events; the
+            // reply here only says the answer has started (docs/portal-assistant.md).
+            const data = socket.data as InternSocketData;
+            const principal = data.token ? (await runtime.auth.verify(data.token)).account : null;
+            await runtime.limiter.consume("assistant", null, principal?.id ?? null);
+            result = await runtime.domain.assistant.execute(request.method, request.params || {}, principal, (event, payload) => { socket.send(JSON.stringify({ type: "event", event, data: payload })); });
           } else if (request.method === "activity.unsubscribe") {
             const data = socket.data as InternSocketData;
             runtime.domain.activity?.unwatch(data.id);

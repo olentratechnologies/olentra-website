@@ -23,7 +23,9 @@ const backgroundWrites = new Set(["program.configure", "settings.update", "appli
   // The project library, its assignments, skills and agent keys refresh their own page; assigned projects follow in the background.
   "library.approve", "library.reject", "library.save", "library.retire", "library.restore",
   "assignment.approve", "assignment.dismiss", "assignment.retry", "assignment.takeOver", "assignment.finishWithout", "assignment.cancel",
-  "skill.save", "skill.archive", "agentKey.create", "agentKey.revoke", "automation.save", "automation.runNow"]);
+  "skill.save", "skill.archive", "agentKey.create", "agentKey.revoke", "automation.save", "automation.runNow",
+  // A change approved in the portal assistant: its card shows the result; the portal catches up in the background.
+  "assistant.approve"]);
 const locallyReconciled = new Set(["program.configure", "settings.update"]);
 export const canRefreshInternWriteInBackground = method => backgroundWrites.has(method);
 export const canReconcileInternWrite = method => locallyReconciled.has(method);

@@ -826,3 +826,20 @@ test("on a repository without the app, notes made by hand are kept", async () =>
   await access.reconcile();
   expect(project().links[0].access.a1).toEqual({ status: "granted", updatedBy: "staff" });
 });
+
+test("an intern can re-send their own open invite (through the portal assistant), at most hourly", async () => {
+  const { access, github, connect, advance } = setup();
+  // The invite goes to their connected GitHub account, so that comes first.
+  await expect(access.execute("github.resendMine", { projectId: "p1" }, intern("a1"))).rejects.toMatchObject({ code: "CONFLICT" });
+  await connect("a1", "asha-dev", 42);
+  await access.reconcile();
+  expect(github.calls.filter(call => call.startsWith("invite"))).toHaveLength(1);
+  await expect(access.execute("github.resendMine", { projectId: "p1" }, intern("a1"))).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("less than an hour ago") });
+  advance(2 * 60 * 60_000);
+  expect(await access.execute("github.resendMine", { projectId: "p1" }, intern("a1"))).toMatchObject({ resent: 1, login: "asha-dev" });
+  await access.reconcile();
+  expect(github.calls.filter(call => call.startsWith("invite"))).toHaveLength(2);
+  // Only their own projects, and staff keep their own resend.
+  await expect(access.execute("github.resendMine", { projectId: "p1" }, intern("a9"))).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(access.execute("github.resendMine", { projectId: "p1" }, manager)).rejects.toMatchObject({ code: "FORBIDDEN" });
+});

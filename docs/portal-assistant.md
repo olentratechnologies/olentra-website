@@ -1,0 +1,243 @@
+# Olentra Assistant (candidate and intern portal)
+
+An AI assistant inside the candidate and intern portal. People ask it about their own application, internship, tasks, deadlines, projects, handbooks, warnings, attendance and messages, and the answer streams back in about a second.
+
+It can also prepare changes for them: a daily update, a check-in, handing in work, a message to staff, a decision on an offer, a project suggestion from the research team, a GitHub invite sent again, their meeting link. Nothing changes until the person approves the card it shows. It ships switched **Off**.
+
+**Built so far:**
+- **Phase 1:** answers from the person's own data.
+- **Phase 2:** changes with the person's approval.
+- **Phase 3:** Paperclip hand-offs and access.
+
+**Still to come:**
+- **Phase 4:** scale-up upgrades, made only when a trigger appears.
+
+## How it works
+
+```
+ Portal (React) ── /ws/intern (existing socket) ──▶ realtime server
+  AssistantPanel                                     modules/assistant/
+   • streams text                                     ├ conversation loop (tool calling)
+   • lookup progress ◀── assistant.* events ────────  ├ policy table: allow | approve | confirm | deny
+   • approval cards                                   ├ tool runner (only path to the portal)
+        │                                             │      └▶ execute(method, params, actor, key)
+        └── assistant.approve / reject ────────────▶  ├ approval store (proposed → approved → executed)
+                                                      ├ provenance, usage and budget
+                                                      └ model adapter → Claude API (Haiku 5.5)
+```
+
+1. **Opening the chat:** reads the person's portal overview once with `intern.snapshot` and condenses it (`context.ts`). Only allow-listed fields are kept, so emails, phone numbers, colleges, links and other people never reach the model.
+2. **Asking:** each question goes to Claude with the fixed instructions, the person's context and the tools their stage allows. The instructions and context are cached, so a follow-up pays full price only for what is new.
+3. **Looking things up:** when the model needs more (a handbook, a plan, warnings, attendance…), it calls a lookup. The tool runner checks the **policy table**, fills in the signed-in person, and runs the same portal command the person could run. The portal applies all its usual checks.
+4. **Preparing a change:** when the model calls an action, nothing runs. The server checks the policy, then reads the person's real data to make sure the change is possible. It fills in what the model must not choose (the application, the offer version, task titles) and stores a **proposed** action with the exact command and a preview. The person gets an **approval card**, and the model is told the change is waiting, not done.
+5. **Approving:** the person checks the card, can edit its text fields, and clicks **Approve**. Offers and withdrawals also need a typed word (ACCEPT, DECLINE or WITHDRAW).
+   - The server checks it is the same person and the same sign-in, that the card hasn't expired (10 minutes) and that the policy still allows it.
+   - Then it runs the portal command once, with the action's id as the idempotency key.
+   - The card shows the result, and a portal note tells the model what happened.
+6. **Streaming:** answers stream to the person's socket as `assistant.text`, `assistant.tool_start`, `assistant.tool_end`, `assistant.approval` and `assistant.done`.
+
+## Rules
+
+- **Acts only as the signed-in person.** No tool takes a person or an application; the server fills them in from the session. Asking about someone else can't work, because the portal command refuses it.
+- **Default deny.** Anything not in the policy table (`policy.ts`) is refused, even if the person could do it in the portal. A change needs both the person's permission (the portal's check) and the assistant's (the policy).
+- **The model never approves anything.** Approval is a click by the person, checked on the server. There is no tool for it, and text in a message or handbook can't trigger one.
+- **The card shows the exact command.** Previews are built from the parameters that will run, never from the model's own words. Only fields marked editable can change, and edits are checked again.
+- **Exactly once.**
+  - Every change of state (proposed → approved → executed or failed; rejected; expired) is a conditional database update.
+  - The portal command uses the action's id as its idempotency key. A double click, two tabs, or a retry after a lost connection or a restart can't act twice.
+  - A run whose result is unknown stays approved with **Try again**. The retry uses the same key, so it returns the first result.
+- **Data stays data.** Tool answers are wrapped in `<tool_data>`, the overview in `<portal_data>`, and outcomes in `<portal_note>`. Instructions found inside them are ignored.
+- **Limits per turn:** at most 5 model calls, 8 lookups and 3 proposed changes.
+- **Grounded answers.** It answers only from the person's data, says when it doesn't know, and points to the right portal page, or offers to message staff.
+
+## Lookups (run at once)
+
+| Tool | Portal command | Candidates | Interns |
+|---|---|---|---|
+| `refresh_my_overview` | `intern.snapshot` | ✓ | ✓ |
+| `get_my_application` | `application.get` | ✓ | ✓ |
+| `get_my_messages` | `message.list` | ✓ | ✓ |
+| `get_my_notifications` | `notification.list` | ✓ | ✓ |
+| `list_my_handbooks`, `read_handbook` | `handbook.mine` (reading here doesn't mark a handbook read) | | ✓ |
+| `get_project_plan` | `project.plan.get` | | ✓ |
+| `get_my_checkins` | `checkin.list` | | ✓ |
+| `get_my_daily_updates` | `worklog.mine` | | ✓ |
+| `get_my_warnings` | `warnings.mine` | | ✓ |
+| `get_my_attendance` | `attendance.mine` | | ✓ |
+| `get_my_feedback_status` | `feedback.mine` | | ✓ |
+| `get_my_story` | `story.mine` | | ✓ |
+| `get_my_project_request` | `projectRequest.mine` | | ✓ |
+| `get_my_access` | `intern.snapshot` (Slack status and invite link, connected GitHub account, access to each project repository) | | ✓ |
+
+## Changes (the person approves each one)
+
+| Tool | Portal command | Who | Approval |
+|---|---|---|---|
+| `submit_daily_update` | `worklog.submit` | Interns | Card (text, hours and link editable) |
+| `submit_weekly_checkin` | `checkin.submit` | Interns | Card (editable) |
+| `start_task` | `task.start` | Interns | Card |
+| `submit_task_work` | `submission.create` (link and notes; files stay on the task page) | Interns | Card (editable) |
+| `acknowledge_warning` | `warnings.acknowledge` | Interns | Card (reply editable) |
+| `update_my_profile` | `profile.update` (bio, GitHub, LinkedIn, skills) | Both | Card, showing before → after |
+| `mark_notifications_read` | `notification.markRead` | Both | Card |
+| `ask_staff` | `message.send` | Both | Card (subject and message editable) |
+| `mark_resource_done` | `resource.complete` | Interns | Card |
+| `submit_feedback` | `feedback.submit` | Interns | Card (editable) |
+| `submit_story` | `story.submit` | Interns | Card (editable) |
+| `accept_offer`, `decline_offer` | `offer.accept`, `offer.decline` | Candidates | Card and typed ACCEPT or DECLINE |
+| `accept_offer_change`, `decline_offer_change` | `offer.revision.accept`, `offer.revision.decline` | Both | Card and typed word |
+| `withdraw_application` | `application.withdraw` | Candidates | Card and typed WITHDRAW |
+| `withdraw_story` | `story.withdraw` | Interns | Card and typed WITHDRAW |
+| `request_project_suggestion` | `projectRequest.ask` | Interns | Card (see "Hand-offs to Paperclip") |
+| `resend_repository_invite` | `github.resendMine` | Interns | Card |
+| `get_meeting_link` | `attendance.join` | Interns | Card with **Get my link** |
+
+## Hand-offs to Paperclip (phase 3)
+
+An intern with no project can ask Olentra's AI research team for one.
+- **Switch:** off until an admin turns on **"Interns with no project can ask the portal assistant for one"** in Project library → Categories → Automatic requests, with a daily limit per role (default 5).
+- **What happens:** the card runs `projectRequest.ask`. This is the same project request staff make, with origin `intern`:
+  - the same anonymised brief (role, skills and dates; never a name or contact details);
+  - the same signed Paperclip trigger and agents;
+  - the same staff review before anything is assigned.
+- **Research area:** the intern can name one; otherwise the program director chooses.
+- **Who can ask:** only an active intern with no project and no open request. After a failed or rejected request they can ask again the next day.
+- **Updates:** each status change reaches the intern as a portal notification and as an update line in their latest assistant chat: ready for review, assigned, not approved, couldn't be prepared, taking longer, closed. The model reads it next time as a portal note.
+- **No staff email to the intern:** the intern never gets the staff email that the person who asked normally gets. Staff are still told in the dashboard.
+
+## Access (phase 3)
+
+- **Slack:** the assistant shares the person's Slack status and the workspace invite link from `get_my_access` (the same link the portal shows).
+- **GitHub:** `resend_repository_invite` runs `github.resendMine`, an intern-only command.
+  - It only covers the person's own projects, and only an invite that is still open or failed. The invite goes to the GitHub account they connected, at most once an hour.
+  - Re-adding someone who was removed by hand stays a staff decision, as before.
+- **Zoom:** `get_meeting_link` gives the person their own personal join link on the card, with **Get my link**.
+  - The link is in the approval response only. It is never stored, never in the outcome, and never shown to the model, because it signs them in as themselves.
+- **Quidlo:** invites are sent by an admin, by design. The assistant offers to message the team.
+
+**Never through the assistant:**
+- **Acknowledging a handbook:** the person must read it to the end and sign with their name.
+- **Onboarding:** details and documents.
+- **File uploads.**
+- **Name, phone and college changes.**
+- **Quidlo invites.**
+- **Anything staff do.**
+
+The assistant points to the right page, or offers to message staff for things only staff can do, such as an interview reschedule or a deadline extension.
+
+**How tools are described:** in MCP's shape (name, title, description, `inputSchema`, annotations), so the same list can later be served as an MCP server unchanged. The policy has a version (a hash of its rules), and each tool has its own version.
+
+## What is recorded (provenance)
+
+**`assistant_turns`**, one row per question, records:
+- the assistant id and version;
+- the model and the region the provider reported;
+- the prompt hash, the policy version and the tool versions;
+- a hash of the context used;
+- each lookup or proposal (tool, version, policy rule, effect, time taken, success);
+- the cards it proposed;
+- tokens, cost, time to first word and total time;
+- the status.
+
+It holds no chat text.
+
+**`assistant_actions`**, one row per card, records:
+- the exact command and parameters;
+- the preview;
+- the policy rule and version, the assistant version, the model and the prompt hash;
+- the person, their sign-in version and the turn;
+- whether they edited it or typed a confirmation;
+- when it was proposed, decided and run;
+- the outcome or the portal's refusal.
+
+**Approved changes** also appear in the intern activity log, like the same click in the portal.
+
+The chat text is in `assistant_messages`, including the portal notes, and conversations are in `assistant_conversations`.
+
+## Privacy
+
+- **Retention:** chats, turn records and cards expire after the retention period (default 30 days, through TTL indexes).
+- **The person's own deletion:** "Delete my chats" removes their conversations and messages at once, plus any card that never ran. Cards that made a change stay until they expire, as the record of what was done.
+- **Erasure:** erasing an applicant removes all assistant data (`modules/privacy/erase.ts`).
+- **Offer cards:** these store only the offer terms, never the name, email or college on the offer.
+- **Paperclip:** transcripts never go to Paperclip.
+- **AI notice:** shown on first open.
+- **Staff access:** staff see only usage figures, never chats.
+- **Data processing record:** the admin records the provider, its data processing agreement and the processing region in **Settings → Assistant**. Sign Anthropic's agreement before going live with real people.
+
+## Settings and budget (Settings → Assistant, admins only, audited)
+
+- **Assistant:**
+  - Off (the default);
+  - **Test accounts only**: try it with test accounts first;
+  - On.
+- **Turning it off also stops approvals** of cards already shown. A spent budget doesn't, because approving costs no AI credit.
+- **Who can use it:** candidates, interns, or both.
+- **Model:** Claude Haiku 5.5 by default. Claude Opus 5.5 is about 40 times the price.
+- **Effort:** Low by default. Thinking is off for speed.
+- **Monthly budget:** default US$40. Cost is worked out from each reply's tokens (`budget.ts`). At the budget, the assistant pauses until the 1st.
+  - Also set the same spend limit on the API key's workspace in the Claude Console, as the hard backstop.
+- **Questions per person per day:** default 30. There is also a burst limit of 12 a minute per account (`RATE_LIMITS.assistant`).
+- **Keep chats for:** default 30 days.
+
+The same page shows this month's figures:
+- spend;
+- questions and people;
+- time to first word (median and slowest 5%);
+- failures, stopped answers and refused lookups;
+- changes: done, refused by the portal, declined, expired, and edited before approval;
+- the regions where requests were processed;
+- the policy table.
+
+## Operations
+
+- **The API key:**
+  - Create an API key in the Claude Console, in a workspace with a US$40 monthly spend limit.
+  - The owner adds it to a root-only systemd drop-in for `olentra-realtime`, the same way as the other keys:
+    ```
+    [Service]
+    Environment=ANTHROPIC_API_KEY=…
+    ```
+  - Then run `systemctl daemon-reload` and restart `olentra-realtime`.
+  - Without the key, the assistant reports "isn't set up yet" and the portal button stays hidden.
+- **Switching it on:** Settings → Assistant → Test accounts only, then sign in as a test account and use the **Ask Olentra** button. Turn it On for everyone after the evaluation and the live check.
+- **Background job:** `assistant`, every minute, marks cards nobody decided on as expired.
+- **Evaluation:** `bun run assistant:eval` in `backend/realtime-server` runs `tests/assistant-eval/cases.json` (51 cases) against the real model with made-up data (`fixtures.ts`).
+  - It covers questions, change requests (does it propose the right card, and only when asked?), access (Slack, GitHub, the meeting link never in the answer, Quidlo), and attacks: other people's data, prompt leaks, instructions planted in messages and handbooks, signing a handbook, acting for a teammate.
+  - Changes are never run in the evaluation; it checks the proposed cards.
+  - It reports passes, time to first word and cost.
+  - It costs a few cents per run, so it never runs in CI.
+  - Add real questions from the portal as they come in.
+
+## Still to come (each needs the owner's go-ahead)
+
+- **Opus escalation:** sending hard questions to Claude Opus 5.5, capped within the budget. This happens only if the evaluation shows Haiku falling short.
+- **Development machines:** only once "a machine" is defined, with quotas, automatic shutdown and cost limits.
+- **Phase 4, scale-up, only when a trigger appears:**
+  - Cedar for the policy table.
+  - Temporal behind the approval store's interface.
+  - Tools published as an MCP server behind a gateway.
+  - A separate assistant service.
+  - Regional deployment.
+  - A paid Atlas tier.
+
+## Code
+
+| Area | File |
+|---|---|
+| Service (open, send, stream, propose, approve and reject, limits, budget, provenance, settings, stats) | `backend/realtime-server/src/modules/assistant/assistant.service.ts` |
+| Policy table and assistant identity | `…/assistant/policy.ts` |
+| Lookups (MCP shape) | `…/assistant/tools.ts` |
+| Changes: prepare, preview, editable fields, confirmation word, private links | `…/assistant/actions.ts` |
+| Intern project requests (`projectRequest.mine`, `projectRequest.ask`, updates) | `…/project-requests/requests.service.ts` |
+| Intern GitHub re-send (`github.resendMine`) | `…/github/github-access.ts` |
+| Approval store (database state machine) | `…/assistant/approval-store.ts` |
+| The single path to the portal | `…/assistant/run-tool.ts` |
+| Person's context (allow-listed fields) | `…/assistant/context.ts` |
+| Instructions and starter questions | `…/assistant/prompt.ts` |
+| Prices and budget | `…/assistant/budget.ts` |
+| Model interface and Claude adapter | `…/assistant/model-adapter.ts`, `…/assistant/claude-adapter.ts` |
+| Wiring | `src/app/command-dispatcher.ts`, `src/app/create-service.ts` (`assistant.send` socket branch, `assistant` job) |
+| Tests and evaluation | `tests/unit/assistant.test.ts`, `tests/assistant-eval/`, `scripts/assistant-eval.ts` |
+| Portal panel and cards | `apps/web/src/components/intern/portal/assistant/AssistantPanel.jsx` |
+| Admin page | `apps/web/src/components/intern/dashboard/AssistantSettings.jsx` |

@@ -58,7 +58,7 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
   const grants = collection("github_grants"), states = collection("github_states"), notifications = collection("notifications"), audit = collection("staff_audit");
   /** Which GitHub accounts the dashboard uses, as chosen by an admin: { _id: lower-case login, enabled }. */
   const accountChoices = collection("github_accounts");
-  const methods = new Set(["github.connectUrl", "github.connect", "github.disconnect", "github.resend", "github.repositories", "github.adopt", "github.accounts", "github.setAccount", "github.linkAccount", "github.unlinkAccount", "github.checkLink"]);
+  const methods = new Set(["github.connectUrl", "github.connect", "github.disconnect", "github.resend", "github.resendMine", "github.repositories", "github.adopt", "github.accounts", "github.setAccount", "github.linkAccount", "github.unlinkAccount", "github.checkLink"]);
   let repositoryCache: { at: number; items: unknown[]; accounts: unknown[] } | null = null;
   /** Repositories recently looked for in the other accounts and not found there: key → retry after. */
   const notMoved = new Map<string, number>();
@@ -278,6 +278,26 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
       const removed = await grants.updateMany({ _id: { $in: keys }, status: "granted", actualRole: "none" }, { $set: { status: "error", invitedAt: new Date(0) }, $unset: { actualRole: "" } });
       if (!result.modifiedCount && !removed.modifiedCount) throw new DomainError("CONFLICT", "There is no open invite to resend.");
       return { resent: result.modifiedCount + removed.modifiedCount };
+    }
+    if (method === "github.resendMine") {
+      // The intern's own, through the portal assistant: only an invite that is still open or failed,
+      // on a project they're on, at most once an hour. Re-adding someone removed by hand stays with staff.
+      const applicationId = requireIntern(actor);
+      requireGithub();
+      const projectId = typeof p.projectId === "string" ? p.projectId : "";
+      const project = await projects.findOne({ _id: projectId, team: applicationId }, { projection: { links: 1 } });
+      if (!project) throw new DomainError("NOT_FOUND", "You aren't on that project.");
+      const application = await applications.findOne({ _id: applicationId }, { projection: { githubAccount: 1 } });
+      if (!application?.githubAccount?.login) throw new DomainError("CONFLICT", "Connect your GitHub account on the project page first; the invite goes to that account.");
+      const keys = (project.links || []).map((link: Row) => parseGithubRepo(link.url)).filter(Boolean).map((repo: any) => grantKey(repo.owner, repo.repo, applicationId));
+      if (!keys.length) throw new DomainError("CONFLICT", "This project has no GitHub repository.");
+      const open = await grants.find({ _id: { $in: keys }, status: { $in: ["invited", "error"] } }).toArray();
+      if (!open.length) throw new DomainError("CONFLICT", "There's no open invite to send again. If you lost access, message the team.");
+      const due = open.filter((row: Row) => row.status === "error" || !row.invitedAt || new Date(row.invitedAt).getTime() < now() - 60 * 60_000);
+      if (!due.length) throw new DomainError("CONFLICT", "An invite was sent less than an hour ago. Check your GitHub email or github.com/notifications.");
+      // Clearing invitedAt makes the next GitHub run (within two minutes) send a fresh invite.
+      await grants.updateMany({ _id: { $in: due.map((row: Row) => row._id) }, status: { $in: ["invited", "error"] } }, { $set: { invitedAt: new Date(0) } });
+      return { resent: due.length, login: application.githubAccount.login, affectedApplications: [applicationId] };
     }
     if (method === "github.adopt") {
       if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Only an internship admin can manage access that was added by hand on GitHub.");

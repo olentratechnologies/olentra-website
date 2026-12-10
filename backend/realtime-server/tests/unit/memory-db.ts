@@ -66,6 +66,13 @@ export function memoryDb() {
       insertOne: async (doc: any) => { if (rows.has(doc._id)) throw Object.assign(new Error("duplicate"), { code: 11000 }); rows.set(doc._id, structuredClone(doc)); },
       insertMany: async (docs: any[]) => { for (const doc of docs) if (rows.has(doc._id)) throw Object.assign(new Error("duplicate"), { code: 11000 }); for (const doc of docs) rows.set(doc._id, structuredClone(doc)); },
       updateOne: async (filter: any, update: any, options: any = {}) => { let doc = find(filter)[0]; if (!doc && options.upsert) { doc = { _id: filter._id, ...structuredClone(update.$setOnInsert || {}) }; rows.set(doc._id, doc); } if (doc) apply(doc, update); return { matchedCount: doc ? 1 : 0, modifiedCount: doc ? 1 : 0 }; },
+      findOneAndUpdate: async (filter: any, update: any, options: any = {}) => {
+        let doc = find(filter)[0];
+        if (!doc && options.upsert) { doc = { _id: filter._id, ...structuredClone(update.$setOnInsert || {}) }; rows.set(doc._id, doc); }
+        if (!doc) return null;
+        const before = structuredClone(doc); apply(doc, update);
+        return structuredClone(options.returnDocument === "after" ? doc : before);
+      },
       updateMany: async (filter: any, update: any) => { const docs = find(filter); docs.forEach(doc => apply(doc, update)); return { modifiedCount: docs.length }; },
       deleteMany: async (filter: any) => { const docs = find(filter); for (const doc of docs) rows.delete(doc._id); return { deletedCount: docs.length }; },
       aggregate: (pipeline: any[]) => {

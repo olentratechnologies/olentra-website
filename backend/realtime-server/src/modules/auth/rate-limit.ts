@@ -22,6 +22,8 @@ export const RATE_LIMITS = {
   verifiedResume: { target: { limit: 3, windowMs: HOUR }, message: "Resume upload limit reached. Verify again to retry your application." },
   /** The AI agent API, per program key (docs/agent-portal-connection.md). */
   agentApi: { target: { limit: 600, windowMs: MINUTE }, message: "Too many agent API requests for this key. Slow down and retry in a minute." },
+  /** Questions to the portal assistant, per account (its daily limit is set in Settings → Assistant). */
+  assistant: { target: { limit: 12, windowMs: MINUTE }, message: "You're asking very quickly. Wait a minute and try again." },
 } as const;
 export type RateLimitName = keyof typeof RATE_LIMITS;
 

@@ -33,6 +33,8 @@ type Notice = (payload: Record<string, string>) => Promise<unknown>;
 export const REQUEST_METHODS = new Set([
   "projectRequest.options", "projectRequest.create", "projectRequest.get", "projectRequest.list", "projectRequest.cancel", "projectRequest.retry", "projectRequest.approveAndAssign",
   "requestSetup.get", "requestSetup.saveConnection", "requestSetup.saveCategory", "requestSetup.saveSettings",
+  // The intern's own, through the portal assistant (docs/portal-assistant.md).
+  "projectRequest.mine", "projectRequest.ask",
 ]);
 export const REQUEST_STATUSES = ["queued", "sent", "routed", "researching", "writing", "ready", "stalled", "assigned", "rejected", "failed", "cancelled"] as const;
 export type RequestStatus = typeof REQUEST_STATUSES[number];
@@ -51,7 +53,28 @@ export const DEFAULT_MANUAL_CAP = 10;
 const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
 
 export type AutoSetting = { mode: "off" | "auto"; categoryId: string | null; lengthDays: number; dailyCap: number };
-export type RequestSettings = { manualDailyCap: number; roles: Record<string, AutoSetting> };
+/** Whether interns may ask for a project themselves (through the portal assistant), and how many a day per role. */
+export type InternRequests = { enabled: boolean; dailyCap: number };
+export type RequestSettings = { manualDailyCap: number; roles: Record<string, AutoSetting>; internRequests: InternRequests };
+export type RequestOrigin = "staff" | "automatic" | "intern";
+/** An intern who asked can ask again a day after a request failed or was rejected. */
+const INTERN_COOLDOWN = 24 * 60 * 60_000;
+/** What an intern is told about their own request, by status. */
+export const INTERN_STATUS: Record<string, string> = {
+  queued: "Sent to the research team", sent: "Sent to the research team", routed: "The program director is choosing a research area",
+  researching: "Researching ideas that fit your skills", writing: "Writing your project", ready: "Ready. The Olentra team is reviewing it before assigning it to you",
+  stalled: "Taking longer than expected. The team has been told", assigned: "Assigned to you", rejected: "The team didn't approve the suggested project",
+  failed: "Couldn't be prepared this time. The team has been told", cancelled: "Closed",
+};
+/** The update an intern gets when their own request reaches one of these statuses. */
+const INTERN_UPDATES: Partial<Record<string, { title: string; body: string }>> = {
+  ready: { title: "Your project suggestion is ready", body: "The research team wrote a project for you. The Olentra team is reviewing it and will assign it to you." },
+  assigned: { title: "Your requested project is assigned", body: "Your new project is in My Projects. Open it to see the plan and your first tasks." },
+  rejected: { title: "Your project suggestion wasn't approved", body: "The team didn't approve the suggested project. They'll find you another one, or you can ask again tomorrow." },
+  failed: { title: "Your project suggestion couldn't be prepared", body: "The research team couldn't prepare a project this time. The Olentra team has been told." },
+  stalled: { title: "Your project suggestion is taking longer", body: "It's taking longer than expected. The Olentra team has been told and will follow up." },
+  cancelled: { title: "Your project request was closed", body: "Your project request was closed. If you still need a project, ask again or message the team." },
+};
 
 /** The stored request settings with defaults for anything missing (automatic requests are off). */
 export function normalizeRequestSettings(row: Record<string, any> | null | undefined): RequestSettings {
@@ -64,8 +87,11 @@ export function normalizeRequestSettings(row: Record<string, any> | null | undef
       dailyCap: Number.isInteger(v?.dailyCap) && v.dailyCap >= 1 && v.dailyCap <= 50 ? v.dailyCap : 3,
     };
   }
-  const cap = row?.manualDailyCap;
-  return { manualDailyCap: Number.isInteger(cap) && cap >= 1 && cap <= 200 ? cap : DEFAULT_MANUAL_CAP, roles };
+  const cap = row?.manualDailyCap, internCap = row?.internRequests?.dailyCap;
+  return {
+    manualDailyCap: Number.isInteger(cap) && cap >= 1 && cap <= 200 ? cap : DEFAULT_MANUAL_CAP, roles,
+    internRequests: { enabled: row?.internRequests?.enabled === true, dailyCap: Number.isInteger(internCap) && internCap >= 1 && internCap <= 50 ? internCap : 5 },
+  };
 }
 
 export type RequestGate = {
@@ -75,7 +101,7 @@ export type RequestGate = {
   accepted: (key: AgentKey, requestId: string, libraryId: string) => Promise<void>;
 };
 
-export function createProjectRequests({ collection, transact, assignments, library, trigger, box, account, notice, now = () => new Date(), background, logError = () => {} }: {
+export function createProjectRequests({ collection, transact, assignments, library, trigger, box, account, notice, now = () => new Date(), background, logError = () => {}, internUpdate }: {
   collection: (name: string) => Collection<Row>; transact?: Transact; assignments: Assignments; library: ProjectLibrary;
   /** Null when Paperclip can't be reached from this server. */
   trigger: PaperclipTrigger | null;
@@ -84,6 +110,8 @@ export function createProjectRequests({ collection, transact, assignments, libra
   account: (userId: string) => Promise<Principal | null>;
   notice?: Notice; now?: () => Date;
   background?: (task: () => Promise<void>) => void; logError?: (error: unknown, detail: Record<string, unknown>) => void;
+  /** Tells the intern's assistant chat how their own request is going (docs/portal-assistant.md). */
+  internUpdate?: (applicationId: string, text: string) => Promise<void>;
 }) {
   const requests = collection("project_requests"), connections = collection("project_request_connections"), categories = collection("project_request_categories");
   const idle = collection("project_request_idle"), settings = collection("settings"), programs = collection("programs"), keys = collection("agent_keys");
@@ -168,7 +196,7 @@ export function createProjectRequests({ collection, transact, assignments, libra
     return groups;
   }
 
-  async function capLeft(programId: string, origin: "staff" | "automatic", cap: number) {
+  async function capLeft(programId: string, origin: RequestOrigin, cap: number) {
     const since = new Date(istDayStart(istDate(now())));
     const used = await requests.countDocuments({ programId, origin, createdAt: { $gte: since } });
     return Math.max(0, cap - used);
@@ -215,7 +243,7 @@ export function createProjectRequests({ collection, transact, assignments, libra
   }
 
   /** Creates one request (staff or automatic); the job wakes Paperclip within seconds. */
-  async function open({ scope, applicationId, categoryId, length, origin, actor, key }: { scope: DataScope; applicationId: string; categoryId: string; length: number; origin: "staff" | "automatic"; actor: Principal | null; key: string }) {
+  async function open({ scope, applicationId, categoryId, length, origin, actor, key }: { scope: DataScope; applicationId: string; categoryId: string; length: number; origin: RequestOrigin; actor: Principal | null; key: string }) {
     const candidate = await assignments.requestCandidate(scope, applicationId);
     if (!candidate) throw new DomainError("CONFLICT", "Only active interns can get a requested project.");
     const { person, names } = candidate;
@@ -233,7 +261,7 @@ export function createProjectRequests({ collection, transact, assignments, libra
     const blocked = await readiness(connection, scope);
     if (blocked) throw new DomainError("CONFLICT", `${connection.label}: ${blocked}`);
     const config = await readSettings();
-    const cap = origin === "staff" ? config.manualDailyCap : config.roles[person.programId]?.dailyCap ?? 3;
+    const cap = origin === "staff" ? config.manualDailyCap : origin === "intern" ? config.internRequests.dailyCap : config.roles[person.programId]?.dailyCap ?? 3;
     if (await capLeft(person.programId, origin, cap) <= 0) throw new DomainError("CONFLICT", `The daily limit of ${cap} requests for this role is used up. Try again tomorrow.`);
     if (await requests.findOne({ applicationId, scope, open: true }, { projection: { _id: 1 } })) throw new DomainError("CONFLICT", "This intern already has an open request.");
     const brief = buildBrief({ person, programName: program.name, internshipLengthDays: program.internshipLengthDays, lengthDays: length, today: day, names });
@@ -243,7 +271,7 @@ export function createProjectRequests({ collection, transact, assignments, libra
       connectionId: connection._id, connectionLabel: String(connection.label), directorName: String(connection.directorName || "Program Director"), plannerName: String(connection.plannerName || "Planner"),
       categoryId: category?._id ?? null, categoryLabel: category ? String(category.label) : null, leadName: category ? String(category.leadName || "") : null,
       lengthDays: length, brief, requestedBy: actor ? { id: actor.id, name: actor.name } : null,
-      history: [{ status: "queued", at, by: actor?.name ?? "Automatic", note: category ? `${category.label}, ${length} days` : `Director chooses, ${length} days` }],
+      history: [{ status: "queued", at, by: actor?.name ?? "Automatic", note: `${category ? category.label : "Director chooses"}, ${length} days${origin === "intern" ? ", asked by the intern in the portal assistant" : ""}` }],
       attempts: 0, nextAttemptAt: at, createdAt: at, updatedAt: at,
     };
     const insert = async (session?: ClientSession) => {
@@ -302,7 +330,17 @@ export function createProjectRequests({ collection, transact, assignments, libra
       $set: { status: to, updatedAt: at, ...extra }, ...(closing ? { $unset: { open: "", nextAttemptAt: "" } } : {}),
       $push: { history: { $each: [{ status: to, at, by: entry.by, ...(entry.note ? { note: entry.note.slice(0, 500) } : {}) }], $slice: -50 } } as any,
     });
+    if (done.modifiedCount > 0 && INTERN_UPDATES[to]) await tellIntern(requestId, to).catch(error => logError(error, { where: "project request intern update", requestId }));
     return done.modifiedCount > 0;
+  }
+
+  /** An intern who asked for a project themselves hears how it went: a portal notification and a line in their assistant chat. */
+  async function tellIntern(requestId: string, status: string) {
+    const row = await requests.findOne({ _id: requestId }, { projection: { origin: 1, applicationId: 1 } });
+    const update = INTERN_UPDATES[status];
+    if (row?.origin !== "intern" || !update) return;
+    await notifications.insertOne({ _id: id("NTF"), recipientRole: "intern", applicationId: row.applicationId, title: update.title, body: update.body, href: status === "assigned" ? "/intern/portal/projects" : "/intern/portal", createdOn: now().toISOString() });
+    await internUpdate?.(row.applicationId, `${update.title}. ${update.body}`);
   }
 
   async function cancel(p: Record<string, any>, actor: Principal) {
@@ -461,13 +499,72 @@ export function createProjectRequests({ collection, transact, assignments, libra
         next.roles[programId] = { mode: value.mode, categoryId, lengthDays: value.lengthDays, dailyCap: value.dailyCap };
       }
     }
+    if (input.internRequests !== undefined) {
+      const value = input.internRequests;
+      if (!value || typeof value !== "object" || typeof value.enabled !== "boolean") bad("internRequests.enabled: use true or false.");
+      if (!Number.isInteger(value.dailyCap) || value.dailyCap < 1 || value.dailyCap > 50) bad("internRequests.dailyCap: use 1 to 50.");
+      next.internRequests = { enabled: value.enabled, dailyCap: value.dailyCap };
+    }
     await settings.updateOne({ _id: SETTINGS_ID }, { $set: { ...next, updatedAt: now(), updatedBy: actor.id } }, { upsert: true });
     const switchedOn = Object.entries(next.roles).filter(([programId, value]) => value.mode === "auto" && current.roles[programId]?.mode !== "auto").map(([programId]) => programId);
-    await auditEvent(audit, actor, "projectRequest.settingsSaved", SETTINGS_ID, { manualDailyCap: next.manualDailyCap, automaticRoles: Object.entries(next.roles).filter(([, value]) => value.mode === "auto").map(([programId]) => programId), ...(switchedOn.length ? { switchedOn } : {}) });
+    await auditEvent(audit, actor, "projectRequest.settingsSaved", SETTINGS_ID, { manualDailyCap: next.manualDailyCap, internRequests: next.internRequests, automaticRoles: Object.entries(next.roles).filter(([, value]) => value.mode === "auto").map(([programId]) => programId), ...(switchedOn.length ? { switchedOn } : {}) });
     return setupView();
   }
 
+  // ---- Interns (through the portal assistant) ----------------------------------------------------
+
+  const internActor = (actor: Principal | null) => {
+    if (actor?.role !== "intern" || !actor.applicationId) throw new DomainError("FORBIDDEN", "Sign in to your intern portal.");
+    return actor as Principal & { applicationId: string };
+  };
+  const internScope = async (applicationId: string): Promise<DataScope> => (await applications.findOne({ _id: applicationId }, { projection: { test: 1 } }))?.test === true ? "test" : "real";
+  /** The intern's own view of a request: no agent names, keys or brief. */
+  const forIntern = (row: Row) => ({ id: row._id, status: row.status, progress: INTERN_STATUS[row.status] ?? row.status, area: row.categoryLabel ?? "Chosen by the program director", lengthDays: row.lengthDays, askedOn: row.createdAt, updatedOn: row.updatedAt, askedByMe: row.origin === "intern" });
+
+  /** Whether the intern can ask for a project now, the research areas for their role, and their current or latest request. */
+  async function mine(actor: Principal & { applicationId: string }) {
+    const config = await readSettings(), scope = await internScope(actor.applicationId);
+    const latest = (await requests.find({ applicationId: actor.applicationId, scope }).sort({ createdAt: -1 }).limit(1).toArray())[0] ?? null;
+    const base = { enabled: config.internRequests.enabled, request: latest ? forIntern(latest) : null };
+    if (!config.internRequests.enabled) return { ...base, canAsk: false, why: "Asking for a project yourself isn't switched on. Message the Olentra team instead.", areas: [], length: null };
+    const candidate = await assignments.requestCandidate(scope, actor.applicationId);
+    if (!candidate) return { ...base, canAsk: false, why: "You can ask for a project once your internship is active.", areas: [], length: null };
+    const { person } = candidate, program = await programInfo(person.programId);
+    const bounds = lengthBounds(daysLeftFor(person, today()), program.internshipLengthDays);
+    const groups = (await choicesFor(person.programId, scope)).filter(group => group.connected);
+    const recentNo = latest && ["failed", "rejected"].includes(latest.status) && now().getTime() - new Date(latest.updatedAt).getTime() < INTERN_COOLDOWN;
+    const why = latest?.open ? "You already have a project request in progress."
+      : person.hasActiveProject ? "You're already on a project. Finish it, or ask the team about another."
+      : !bounds.possible ? `Fewer than ${MIN_LENGTH} days of your internship are left.`
+      : !groups.length ? "The research team isn't available for your role yet."
+      : recentNo ? "Your last request didn't work out. You can ask again tomorrow, or message the team." : null;
+    return {
+      ...base, canAsk: !why, why, length: bounds,
+      // A role served by two programs (Social Media and Design & Creative) names the program, so each director can be chosen.
+      areas: groups.flatMap(group => group.categories.map(cat => {
+        const director = cat.id.startsWith(DIRECTOR_PREFIX);
+        const label = director ? (groups.length > 1 ? `${group.label}: let the program director choose` : "Let the program director choose") : groups.length > 1 ? `${group.label}: ${cat.label}` : cat.label;
+        return { id: cat.id, label, description: cat.description };
+      })),
+    };
+  }
+
+  /** The intern asks for a project: the same anonymised brief and Paperclip run as a staff request, reviewed by staff before it's assigned. */
+  async function ask(p: Record<string, any>, actor: Principal & { applicationId: string }, key: string) {
+    const view = await mine(actor);
+    if (!view.canAsk) throw new DomainError("CONFLICT", view.why ?? "You can't ask for a project right now.");
+    const areaId = text(p.categoryId);
+    const area = areaId ? view.areas.find(row => row.id === areaId) : view.areas.find(row => row.id.startsWith(DIRECTOR_PREFIX)) ?? view.areas[0];
+    if (!area) throw new DomainError("INVALID_REQUEST", "Choose one of the research areas for your role.");
+    const length = p.lengthDays === undefined || p.lengthDays === null ? view.length!.default : Number(p.lengthDays);
+    const made = await open({ scope: await internScope(actor.applicationId), applicationId: actor.applicationId, categoryId: area.id, length, origin: "intern", actor, key });
+    const row = made && "id" in made ? await requests.findOne({ _id: made.id }) : null;
+    return row ? forIntern(row) : made;
+  }
+
   async function execute(method: string, p: Record<string, any>, actor: Principal | null, key = "") {
+    if (method === "projectRequest.mine") return mine(internActor(actor));
+    if (method === "projectRequest.ask") return ask(p, internActor(actor), key);
     if (method === "projectRequest.options") { staff(actor, "projects.read", "interns.read"); return options(p, actor); }
     if (method === "projectRequest.get") { staff(actor, "projects.read", "interns.read"); return get(p, actor); }
     if (method === "projectRequest.list") { staff(actor, "projects.read", "interns.read"); return list(p, actor); }
@@ -558,7 +655,8 @@ export function createProjectRequests({ collection, transact, assignments, libra
     const name = String(app?.name || "an intern");
     const href = libraryId ? `/intern/dashboard/project-library?tab=review&open=${libraryId}` : `/intern/dashboard/applications/${encodeURIComponent(row.applicationId)}`;
     await notifications.insertOne({ _id: id("NTF"), recipientRole: "company", applicationId: row.applicationId, title, body: `${name}: ${body}`, href, createdOn: now().toISOString() });
-    const requester = row.requestedBy?.id ? await account(row.requestedBy.id).catch(() => null) : null;
+    // An intern who asked through the assistant hears about it in the portal instead (move()).
+    const requester = row.requestedBy?.id && row.origin !== "intern" ? await account(row.requestedBy.id).catch(() => null) : null;
     if (notice && requester?.email && row.scope === "real") {
       const first = requester.name.trim().split(/\s+/)[0] || "there";
       await notice({ to: requester.email, subject: `${title} · ${name}`, intro: `Hi ${first},\n\n${body}`, items: [`Intern: ${name}`, `Category: ${row.categoryLabel ?? "Director chooses"}`, `Length: ${row.lengthDays} days`].join("\n"), ctaLabel: libraryId ? "Review the project" : "Open the intern", ctaPath: href, quiet: "1" });

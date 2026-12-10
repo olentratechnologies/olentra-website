@@ -74,11 +74,13 @@ export async function eraseApplicant({ db, client, prefix, applicationId, before
         const only = storyPhotos.filter(id => !elsewhere.has(id));
         if (only.length) removed.media = (await c("media").updateMany({ _id: { $in: only }, deletedAt: { $exists: false } }, { $set: { deletedAt: new Date(), deletedBy: "erasure", visibility: "private", alt: "", caption: "", purgePending: true }, $unset: { consent: "" } }, opts)).modifiedCount;
       }
-      for (const name of ["offers", "offer_versions", "onboarding", "interns", "tasks", "submissions", "messages", "notifications", "stories", "interviews", "activity", "reviews", "checkins", "feedback", "resource_progress", "email_log", "activity_events", "activity_sessions", "activity_days", "slack_overrides", "slack_invites", "applicant_assignments", "warnings", "worklogs"]) await wipe(name, { applicationId });
+      for (const name of ["offers", "offer_versions", "onboarding", "interns", "tasks", "submissions", "messages", "notifications", "stories", "interviews", "activity", "reviews", "checkins", "feedback", "resource_progress", "email_log", "activity_events", "activity_sessions", "activity_days", "slack_overrides", "slack_invites", "applicant_assignments", "warnings", "worklogs", "project_requests", "assistant_conversations", "assistant_messages", "assistant_turns", "assistant_actions"]) await wipe(name, { applicationId });
       // Hand-ins to the removed Day-1 assignment are still in the database; they go with the person.
       await wipe("assessments", { applicationId });
       // Their acknowledgement of the portal activity notice goes with their account.
       await wipe("activity_notices", { _id: { $in: accountIds } });
+      // Their assistant chats on any application of a removed account.
+      for (const name of ["assistant_conversations", "assistant_messages", "assistant_turns", "assistant_actions"]) removed[name] = (removed[name] || 0) + (await c(name).deleteMany({ accountId: { $in: accountIds } }, opts)).deletedCount;
       await wipe("certificates", { $or: [{ applicationId }, { internId: { $in: internIds } }] });
       // OCI bytes are deleted by the durable cleanup worker after commit.
       await c("files").updateMany({ _id: { $in: uploads.filter(row => row.storage === "oci").map(row => row._id) } }, { $set: { status: "deleting" }, $unset: { applicationId: "", ownerApplicationId: "", accessTokenHash: "", name: "", type: "", size: "" } }, opts);

@@ -67,10 +67,12 @@ async function setup({ status = 200 }: { status?: number } = {}) {
   const fired: { url: string; headers: Record<string, string>; body: string }[] = [];
   const fetcher = async (url: string, init?: RequestInit) => { fired.push({ url, headers: init!.headers as Record<string, string>, body: String(init!.body) }); return new Response("{}", { status }); };
   const notices: Record<string, string>[] = [];
+  const updates: [string, string][] = [];
   const requests = createProjectRequests({
     collection: c, assignments, library, account: async (userId: string) => accounts[userId] ?? null,
     trigger: createPaperclipTrigger({ baseUrl: "http://127.0.0.1:3100" }, fetcher, now), box: createSecretBox(randomBytes(32)),
     notice: async payload => { notices.push(payload); }, now, background: task => { pending.push(task()); },
+    internUpdate: async (applicationId, text) => { updates.push([applicationId, text]); },
   });
   library.useRequestGate(requests.gate);
   await requests.initialize();
@@ -82,7 +84,7 @@ async function setup({ status = 200 }: { status?: number } = {}) {
     return requests.execute(method, params, actor, `key-${method}-${Math.random().toString(36).slice(2, 12)}`) as Promise<any>;
   };
   const connect = () => run("requestSetup.saveConnection", { connection: { id: "software-engineer", label: "Software Engineer Interns", programIds: ["software-engineer"], directorName: "Program Director", plannerName: "Project Architect", trigger: { url: TRIGGER_URL, secret: SECRET } } }, admin);
-  return { db, c, clock, calls, fired, notices, library, assignments, requests, api, settle, run, connect };
+  return { db, c, clock, calls, fired, notices, updates, library, assignments, requests, api, settle, run, connect };
 }
 
 test("the brief's days left and the length staff may ask for", () => {
@@ -274,4 +276,60 @@ test("automatic requests stay off until switched on, then wait for idle days and
   // The cap of one a day holds.
   expect(await requests.automatic()).toBe(0);
   await fails(run("requestSetup.saveSettings", { settings: { roles: { "software-engineer": { mode: "auto", categoryId: "social-media.trend-response", lengthDays: 14, dailyCap: 1 } } } }, admin), "INVALID_REQUEST");
+});
+
+test("an intern can ask for a project only when an admin allows it, and hears how it goes", async () => {
+  const { run, connect, settle, api, c, notices, updates, clock } = await setup();
+  const arjun = { id: "ACC-A2", role: "intern" as const, name: "Arjun Rao", email: "A2@example.test", applicationId: "A2", sessionVersion: 1 };
+  await connect();
+  // Off until an admin allows it.
+  expect(await run("projectRequest.mine", {}, arjun)).toMatchObject({ enabled: false, canAsk: false, request: null });
+  await fails(run("projectRequest.ask", {}, arjun), "CONFLICT");
+  await run("requestSetup.saveSettings", { settings: { internRequests: { enabled: true, dailyCap: 2 } } }, admin);
+  await fails(run("requestSetup.saveSettings", { settings: { internRequests: { enabled: true, dailyCap: 0 } } }, admin), "INVALID_REQUEST");
+  const view = await run("projectRequest.mine", {}, arjun);
+  expect(view).toMatchObject({ enabled: true, canAsk: true, why: null, length: { min: 7, max: 30, default: 14 } });
+  expect(view.areas[0].label).toBe("Let the program director choose");
+  expect(view.areas.map((area: any) => area.label)).toContain("AI Updates Lab");
+  // Interns never reach the staff methods, and staff-only details stay out of their view.
+  await fails(run("projectRequest.create", { applicationId: "A2", categoryId: "software-engineer.ai-updates-lab", lengthDays: 14 }, arjun), "FORBIDDEN");
+  await fails(run("projectRequest.mine", {}, manager), "FORBIDDEN");
+
+  const asked = await run("projectRequest.ask", {}, arjun);
+  expect(asked).toMatchObject({ status: "queued", area: "Chosen by the program director", lengthDays: 14, askedByMe: true });
+  expect(JSON.stringify(asked)).not.toMatch(/brief|Architect|leadName|connection/i);
+  const row = await c("project_requests").findOne({ _id: asked.id });
+  expect(row).toMatchObject({ origin: "intern", applicationId: "A2", requestedBy: { id: "ACC-A2" }, categoryId: null });
+  expect(row.history[0].note).toContain("asked by the intern");
+  await settle();
+  await fails(run("projectRequest.ask", {}, arjun), "CONFLICT");
+  expect((await run("projectRequest.mine", {}, arjun)).request).toMatchObject({ id: asked.id, progress: "Sent to the research team" });
+
+  // The agents couldn't write one: the intern hears it in the portal (never a staff email), staff are told as usual.
+  await api.reportRequest(seKey, asked.id, { status: "failed", note: "No good fit" });
+  expect(updates).toEqual([["A2", expect.stringContaining("couldn't be prepared")]]);
+  expect(await c("notifications").findOne({ recipientRole: "intern", applicationId: "A2" })).toMatchObject({ title: "Your project suggestion couldn't be prepared", href: "/intern/portal" });
+  expect(await c("notifications").findOne({ recipientRole: "company", applicationId: "A2" })).toBeTruthy();
+  expect(notices.some(notice => notice.to === "A2@example.test")).toBe(false);
+  expect((await run("projectRequest.mine", {}, arjun)).why).toContain("tomorrow");
+
+  // A day later they can ask again, for a chosen area and length.
+  clock.now = new Date(clock.now.getTime() + 25 * 60 * 60_000);
+  const again = await run("projectRequest.ask", { categoryId: "software-engineer.ai-updates-lab", lengthDays: 10 }, arjun);
+  expect(again).toMatchObject({ area: "AI Updates Lab", lengthDays: 10 });
+  await fails(run("projectRequest.ask", {}, { ...arjun, id: "ACC-A4", applicationId: "A4" }), "CONFLICT");
+});
+
+test("an intern whose role two programs serve can choose either program's director", async () => {
+  const { run, c } = await setup();
+  const sana = { id: "ACC-A6", role: "intern" as const, name: "Sana Khan", email: "A6@example.test", applicationId: "A6", sessionVersion: 1 };
+  for (const [id, label] of [["social-media", "Social Media Interns"], ["design-creative", "Design & Creative Interns"]]) {
+    await run("requestSetup.saveConnection", { connection: { id, label, programIds: ["social-creative"], directorName: "Program Director", plannerName: "Project Planner", trigger: { url: TRIGGER_URL.replace("softwareEng01", id.replace("-", "")), secret: SECRET } } }, admin);
+    await c("agent_keys").insertOne({ _id: `AGK-${id}`, label, programIds: ["social-creative"], scope: "real", connectionId: id, tokenHash: "x" });
+  }
+  await run("requestSetup.saveSettings", { settings: { internRequests: { enabled: true, dailyCap: 5 } } }, admin);
+  const labels = (await run("projectRequest.mine", {}, sana)).areas.map((area: any) => area.label);
+  expect(labels).toContain("Design & Creative Interns: let the program director choose");
+  expect(labels).toContain("Social Media Interns: let the program director choose");
+  expect(new Set(labels).size).toBe(labels.length);
 });

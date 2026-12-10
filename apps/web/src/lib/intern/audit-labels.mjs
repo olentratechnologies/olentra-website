@@ -264,6 +264,8 @@ const LABELS = {
   "skill.saved": (detail) => `Saved the skill "${detail?.name || "?"}"`,
   "skill.archived": () => "Retired a skill",
   "skill.restored": () => "Restored a skill",
+  // The portal assistant (docs/portal-assistant.md).
+  "assistant.settings.saved": (detail) => detail?.mode === "off" ? "Turned off the portal assistant" : `Set the portal assistant to ${detail?.mode === "test" ? "test accounts only" : "on"} (budget US$${detail?.monthlyBudgetUsd ?? "?"} a month, ${detail?.dailyLimit ?? "?"} questions a day)`,
 };
 
 export function describeAudit(entry) {
@@ -283,4 +285,5 @@ export const AUDIT_FILTERS = [
   { id: "publicAssignments", label: "Public assignments" },
   { id: "warnings", label: "Warnings & pauses" },
   { id: "agent", label: "AI agents" },
+  { id: "assistant", label: "Portal assistant" },
 ];
