@@ -1951,6 +1951,12 @@
     Arial,
     sans-serif;
 }
+/* Keep toasts clear of the assistant's launcher and panel. */
+:global(body:has([data-olentra-assistant="launcher"])) .toast { bottom: 84px; }
+@media (min-width: 641px) {
+  :global(body:has([data-olentra-assistant="panel"])) .toast { right: 462px; }
+}
+
 .toast > span {
   display: grid;
   place-items: center;

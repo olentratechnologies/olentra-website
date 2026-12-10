@@ -1,8 +1,13 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { Bell, Check, CircleAlert, Clock, ExternalLink, LoaderCircle, Plus, Send, ShieldCheck, Sparkles, Square, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ArrowDown, Bell, Check, CircleAlert, Copy, LoaderCircle, Plus, RotateCcw, Send, Sparkles, SquarePen, Square, Trash2, X } from "lucide-react";
 import { useInternship } from "@/components/intern/InternshipProvider";
+import { KitProvider, Kbd, Tip } from "@/components/intern/dashboard/kit/primitives";
+import { Button, Modal } from "@/components/intern/portal/PortalUI";
+import { isComposingEnter, isNearBottom, lastQuestion, messageTime, plainText } from "@/lib/intern/assistant-ui.mjs";
+import ActionCard from "./ActionCard";
+import AnswerText from "./AnswerText";
 import styles from "./assistant.module.css";
 
 /**
@@ -11,82 +16,56 @@ import styles from "./assistant.module.css";
  * portal data, and changes something only when they approve the card it shows.
  */
 const NOTICE_KEY = "olentra.assistant.notice.v1";
+const MAX_QUESTION = 2000;
+const now = () => new Date().toISOString();
 
-/** A small, safe subset of Markdown: paragraphs, "- " lists and **bold**. Never renders HTML. */
-function Rich({ text }) {
-  const blocks = String(text || "").split(/\n{2,}/);
-  const inline = line => line.split(/(\*\*[^*]+\*\*)/g).map((part, i) => part.startsWith("**") && part.endsWith("**") && part.length > 4 ? <strong key={i}>{part.slice(2, -2)}</strong> : <Fragment key={i}>{part}</Fragment>);
-  return blocks.map((block, index) => {
-    const lines = block.split("\n").filter(line => line.trim());
-    if (lines.length && lines.every(line => /^\s*([-•*]|\d+[.)])\s+/.test(line))) {
-      return <ul key={index}>{lines.map((line, i) => <li key={i}>{inline(line.replace(/^\s*([-•*]|\d+[.)])\s+/, ""))}</li>)}</ul>;
+/** Copies text and says so. Falls back to a hidden textarea where the Clipboard API isn't allowed. */
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    try {
+      const area = Object.assign(document.createElement("textarea"), { value: text, readOnly: true });
+      area.style.cssText = "position:fixed;opacity:0;pointer-events:none";
+      document.body.append(area);
+      area.select();
+      const done = document.execCommand("copy");
+      area.remove();
+      return done;
+    } catch {
+      return false;
     }
-    return <p key={index}>{lines.map((line, i) => <Fragment key={i}>{i > 0 && <br />}{inline(line)}</Fragment>)}</p>;
-  });
+  }
 }
 
-const STATUS = {
-  approved: "Working on it…",
-  executed: "Done",
-  failed: "Couldn't be done",
-  rejected: "Declined",
-  expired: "Expired. Ask again for a fresh card.",
-};
-const timeOf = iso => { try { return new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }).format(new Date(iso)); } catch { return ""; } };
+function Time({ at }) {
+  const time = at ? messageTime(at) : null;
+  if (!time) return null;
+  return <Tip content={time.full}><time className={styles.time} dateTime={time.iso} aria-label={time.full}>{time.short}</time></Tip>;
+}
 
-/**
- * A change the assistant prepared. It shows exactly what the portal will do; nothing happens until
- * the person approves (serious ones also need a typed word). Editable fields can be changed first.
- */
-function ActionCard({ action, link, onApprove, onReject }) {
-  const [values, setValues] = useState(() => Object.fromEntries((action.editable || []).map(field => [field.name, field.value ?? ""])));
-  const [typed, setTyped] = useState("");
-  const [working, setWorking] = useState(false);
-  const [error, setError] = useState("");
-  const proposed = action.status === "proposed";
-  const serious = Boolean(action.confirmPhrase);
-  const ready = !serious || typed.trim().toUpperCase() === action.confirmPhrase;
-  const run = async fn => { setWorking(true); setError(""); const problem = await fn(); setWorking(false); if (problem) setError(problem); };
-  const approve = () => run(() => {
-    const edits = Object.fromEntries((action.editable || []).filter(field => String(values[field.name] ?? "") !== String(field.value ?? "")).map(field => [field.name, values[field.name]]));
-    return onApprove(action, { typedText: serious ? typed : undefined, edits });
-  });
+/** The small buttons under an answer: Copy, and Try again on the latest one. */
+function AnswerActions({ row, latest, busy, onRetry, onAnnounce }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    const ok = await copyText(plainText(row.text));
+    onAnnounce(ok ? "Answer copied." : "Couldn't copy. Select the text and copy it instead.");
+    if (ok) { setCopied(true); setTimeout(() => setCopied(false), 2000); }
+  };
   return (
-    <div className={`${styles.card} ${serious ? styles.cardSerious : ""}`} role="group" aria-label={`Change to approve: ${action.preview?.title || action.title}`}>
-      <div className={styles.cardHead}><ShieldCheck size={15} aria-hidden="true" /> <strong>{action.preview?.title || action.title}</strong></div>
-      {action.preview?.fields?.length > 0 && (
-        <dl className={styles.cardFields}>
-          {action.preview.fields.filter(field => !(proposed && (action.editable || []).some(edit => edit.label === field.label))).map(field => <Fragment key={field.label}><dt>{field.label}</dt><dd>{field.value}</dd></Fragment>)}
-        </dl>
+    <div className={styles.actions}>
+      <Time at={row.at} />
+      {row.text && (
+        <Tip content={copied ? "Copied" : "Copy"}>
+          <button type="button" onClick={copy} aria-label={copied ? "Copied" : "Copy answer"}>{copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}</button>
+        </Tip>
       )}
-      {proposed && (action.editable || []).map(field => (
-        <label key={field.name} className={styles.cardEdit}>{field.label}
-          {field.type === "textarea"
-            ? <textarea rows={3} maxLength={field.max} value={values[field.name] ?? ""} onChange={event => setValues(old => ({ ...old, [field.name]: event.target.value }))} />
-            : <input type={field.type === "number" ? "number" : field.type === "url" ? "url" : "text"} min={field.min} max={field.type === "number" ? field.max : undefined} maxLength={field.type === "number" ? undefined : field.max} step={field.type === "number" ? (field.integer ? 1 : "any") : undefined} value={values[field.name] ?? ""} onChange={event => setValues(old => ({ ...old, [field.name]: event.target.value }))} />}
-        </label>
-      ))}
-      {action.preview?.note && <p className={styles.cardNote}>{action.preview.note}</p>}
-      {proposed && serious && (
-        <label className={styles.cardEdit}>Type <strong>{action.confirmPhrase}</strong> to confirm
-          <input value={typed} onChange={event => setTyped(event.target.value)} autoComplete="off" />
-        </label>
+      {latest && !busy && (
+        <Tip content="Ask again">
+          <button type="button" onClick={onRetry} aria-label="Try again: ask the same question again"><RotateCcw size={14} aria-hidden="true" /></button>
+        </Tip>
       )}
-      {proposed ? (
-        <div className={styles.cardActions}>
-          <button type="button" className={styles.approve} onClick={approve} disabled={working || !ready}>{working ? <LoaderCircle size={14} className={styles.spin} aria-hidden="true" /> : <Check size={14} aria-hidden="true" />} {action.approveLabel || "Approve"}</button>
-          <button type="button" className={styles.decline} onClick={() => run(() => onReject(action))} disabled={working}>Decline</button>
-          <span className={styles.cardMeta}><Clock size={12} aria-hidden="true" /> until {timeOf(action.decideBy)}</span>
-        </div>
-      ) : (
-        <p className={`${styles.cardStatus} ${styles[`status_${action.status}`] || ""}`}>
-          {action.status === "executed" ? <Check size={14} aria-hidden="true" /> : action.status === "approved" ? <LoaderCircle size={14} className={styles.spin} aria-hidden="true" /> : <CircleAlert size={14} aria-hidden="true" />}
-          {" "}{action.status === "executed" ? action.outcome || STATUS.executed : action.status === "failed" ? action.error || STATUS.failed : action.canRetry ? "We couldn't confirm this went through." : STATUS[action.status]}
-          {action.canRetry && <button type="button" className={styles.retry} onClick={() => run(() => onApprove(action, {}))} disabled={working}>Try again</button>}
-        </p>
-      )}
-      {link && <a className={styles.cardLink} href={link.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} aria-hidden="true" /> {link.label}</a>}
-      {error && <p className={styles.error} role="alert">{error}</p>}
     </div>
   );
 }
@@ -104,10 +83,14 @@ export default function AssistantPanel() {
   // Private links (e.g. a personal meeting link) live only in this tab, never in the saved chat.
   const [links, setLinks] = useState({});
   const [input, setInput] = useState("");
+  const [sendError, setSendError] = useState("");
   const [busy, setBusy] = useState(null); // { turnId|null }
   const [notice, setNotice] = useState(false);
   const [announce, setAnnounce] = useState("");
-  const listRef = useRef(null), inputRef = useRef(null), busyRef = useRef(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [showJump, setShowJump] = useState(false);
+  const listRef = useRef(null), inputRef = useRef(null), launcherRef = useRef(null), busyRef = useRef(null);
+  const followRef = useRef(true), streamRef = useRef(""), cardRef = useRef(false), wasOpen = useRef(false);
   busyRef.current = busy;
 
   // Show the button only when the assistant is on for this person.
@@ -130,18 +113,37 @@ export default function AssistantPanel() {
     if (!result.ok) { setInfo({ available: false, reason: result.error || "The assistant is unavailable right now." }); return; }
     setInfo(result.data);
     setActions(result.data.actions || []);
-    setMessages((result.data.messages || []).map((row, i) => ({ id: `${row.turnId}-${row.role}-${i}`, role: row.role, text: row.text, turnId: row.turnId, status: "done", steps: [] })));
+    setMessages((result.data.messages || []).map((row, i) => ({ id: `${row.turnId}-${row.role}-${i}`, role: row.role, text: row.text, turnId: row.turnId, at: row.at, status: "done", steps: [] })));
+    followRef.current = true;
   }, [assistantChannel]);
 
+  const focusInput = () => setTimeout(() => inputRef.current?.focus(), 30);
+
   useEffect(() => {
-    if (!open) return undefined;
-    try { setNotice(window.localStorage.getItem(NOTICE_KEY) !== "seen"); } catch { setNotice(true); }
-    if (!info) void load();
-    setTimeout(() => inputRef.current?.focus(), 50);
-    const onKey = event => { if (event.key === "Escape") setOpen(false); };
+    if (open) {
+      wasOpen.current = true;
+      try { setNotice(window.localStorage.getItem(NOTICE_KEY) !== "seen"); } catch { setNotice(true); }
+      if (!info) void load();
+      focusInput();
+    } else if (wasOpen.current) {
+      // Focus goes back to the button that opened the panel.
+      wasOpen.current = false;
+      setTimeout(() => launcherRef.current?.focus(), 0);
+    }
+  }, [open, info, load]);
+
+  // Alt+A opens the assistant (or moves to the question box when it's open).
+  useEffect(() => {
+    if (!available) return undefined;
+    const onKey = event => {
+      if (!event.altKey || event.ctrlKey || event.metaKey || event.code !== "KeyA") return;
+      event.preventDefault();
+      setOpen(true);
+      focusInput();
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, info, load]);
+  }, [available]);
 
   // Streamed answer events for the current turn.
   useEffect(() => {
@@ -153,39 +155,61 @@ export default function AssistantPanel() {
       if (message.event === "assistant.approval" && data.action) {
         setActions(rows => rows.some(row => row.id === data.action.id) ? rows : [...rows, data.action]);
         setMessages(rows => rows.map(row => row.role === "assistant" && row.status === "streaming" ? { ...row, turnId: data.turnId } : row));
-        setAnnounce("A change is ready for your approval.");
+        cardRef.current = true;
         return;
       }
+      if (message.event === "assistant.text") streamRef.current += data.delta || "";
       setMessages(rows => rows.map(row => {
         if (row.role !== "assistant" || row.status !== "streaming") return row;
         if (message.event === "assistant.text") return { ...row, turnId: data.turnId, text: row.text + (data.delta || "") };
         if (message.event === "assistant.tool_start") return { ...row, turnId: data.turnId, steps: [...row.steps, { id: data.callId, title: data.title, ok: null }] };
         if (message.event === "assistant.tool_end") return { ...row, steps: row.steps.map(step => step.id === data.callId ? { ...step, ok: data.ok } : step) };
-        if (message.event === "assistant.done") return { ...row, turnId: data.turnId, text: data.status === "done" ? data.text || row.text : row.text, status: data.status, error: data.error || null };
+        if (message.event === "assistant.done") return { ...row, turnId: data.turnId, at: now(), text: data.status === "done" ? data.text || row.text : row.text, status: data.status, error: data.error || null };
         return row;
       }));
       if (message.event === "assistant.done") {
         setBusy(null);
-        setAnnounce(data.status === "done" ? "Answer ready." : data.status === "cancelled" ? "Stopped." : "The answer failed.");
+        // The finished answer is read out once, never piece by piece while it streams.
+        const said = plainText(data.status === "done" ? data.text || streamRef.current : streamRef.current);
+        const card = cardRef.current ? " A change is ready for your approval below." : "";
+        setAnnounce(data.status === "done" ? `Assistant: ${said.slice(0, 1500)}${card}` : data.status === "cancelled" ? `Stopped.${card}` : `The answer failed. ${data.error || ""}`);
+        streamRef.current = ""; cardRef.current = false;
         setInfo(old => old ? { ...old, remainingToday: Math.max(0, (old.remainingToday ?? 1) - 1) } : old);
       }
     });
   }, [open, assistantChannel]);
 
-  useEffect(() => { listRef.current?.scrollTo({ top: listRef.current.scrollHeight }); }, [messages]);
+  // Follow a streaming answer only while the reader is at the bottom; otherwise offer "Jump to latest".
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    if (followRef.current) { list.scrollTo({ top: list.scrollHeight }); setShowJump(false); } else setShowJump(true);
+  }, [messages, actions]);
+  const onScroll = () => {
+    const list = listRef.current;
+    if (!list) return;
+    followRef.current = isNearBottom(list);
+    if (followRef.current) setShowJump(false);
+  };
+  const jump = () => { followRef.current = true; listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" }); setShowJump(false); };
 
   const ask = async text => {
     const question = String(text ?? input).trim();
     // Not while a chat is loading: a question sent now would go to the chat being replaced.
     if (!question || busy || loading || !info?.conversationId) return;
-    setInput("");
+    setInput(""); setSendError("");
     const stamp = Date.now();
-    setMessages(rows => [...rows, { id: `u-${stamp}`, role: "user", text: question, status: "done", steps: [] }, { id: `a-${stamp}`, role: "assistant", text: "", status: "streaming", steps: [] }]);
+    followRef.current = true; streamRef.current = ""; cardRef.current = false;
+    setMessages(rows => [...rows, { id: `u-${stamp}`, role: "user", text: question, at: now(), status: "done", steps: [] }, { id: `a-${stamp}`, role: "assistant", text: "", status: "streaming", steps: [] }]);
     setBusy({ turnId: null });
     const result = await assistantChannel.send(info.conversationId, question);
     if (result.ok) { setBusy(old => old ? { turnId: result.data.turnId } : old); return; }
+    // Not sent: the question goes back in the box so nothing has to be retyped.
     setBusy(null);
-    setMessages(rows => rows.map(row => row.id === `a-${stamp}` ? { ...row, status: "failed", error: result.error || "The assistant couldn't answer. Please try again." } : row));
+    setMessages(rows => rows.filter(row => row.id !== `u-${stamp}` && row.id !== `a-${stamp}`));
+    setInput(current => current || question);
+    setSendError(result.error || "The question couldn't be sent. Please try again.");
+    focusInput();
   };
 
   const settle = (result, action) => {
@@ -201,89 +225,127 @@ export default function AssistantPanel() {
   const rejectAction = async action => settle(await assistantChannel.reject(action.id), action);
 
   const stop = async () => { if (busy?.turnId) await assistantChannel.cancel(busy.turnId); };
-  const fresh = async () => { if (busy || loading) return; setInfo(old => old ? { ...old, conversationId: null } : old); setMessages([]); setActions([]); await load(true); inputRef.current?.focus(); };
+  const retry = () => { const question = lastQuestion(messages); if (question) void ask(question); };
+  const edit = () => { setInput(lastQuestion(messages)); focusInput(); };
+  const fresh = async () => { if (busy || loading) return; setInfo(old => old ? { ...old, conversationId: null } : old); setMessages([]); setActions([]); setSendError(""); await load(true); focusInput(); };
   const forget = async () => {
-    if (busy || loading || !window.confirm("Delete all your chats with the assistant? This can't be undone.")) return;
+    setConfirmDelete(false);
     await assistantChannel.forget();
-    setInfo(old => old ? { ...old, conversationId: null } : old); setMessages([]); setActions([]); await load(true);
+    setInfo(old => old ? { ...old, conversationId: null } : old); setMessages([]); setActions([]); setSendError(""); await load(true);
+    setAnnounce("Your chats are deleted.");
+    focusInput();
   };
   const dismissNotice = () => { setNotice(false); try { window.localStorage.setItem(NOTICE_KEY, "seen"); } catch { /* private mode */ } };
+  const onPanelKey = event => { if (event.key === "Escape" && !confirmDelete) { event.stopPropagation(); setOpen(false); } };
 
   if (!available) return null;
   const empty = !messages.length;
+  const lastAnswer = [...messages].reverse().find(row => row.role === "assistant");
+  const lastUser = [...messages].reverse().find(row => row.role === "user");
   return (
-    <>
+    <KitProvider>
       {!open && (
-        <button type="button" className={styles.launcher} onClick={() => setOpen(true)} aria-label="Open Olentra Assistant">
-          <Sparkles size={18} aria-hidden="true" /> <span>Ask Olentra</span>
-        </button>
+        <Tip content={<>Ask Olentra <Kbd>Alt</Kbd> <Kbd>A</Kbd></>}>
+          <button ref={launcherRef} type="button" className={styles.launcher} onClick={() => setOpen(true)} aria-keyshortcuts="Alt+A" data-olentra-assistant="launcher">
+            <Sparkles size={18} aria-hidden="true" /> <span>Ask Olentra</span>
+          </button>
+        </Tip>
       )}
       {open && (
-        <section className={styles.panel} role="dialog" aria-modal="false" aria-label="Olentra Assistant">
+        <section className={styles.panel} role="dialog" aria-modal="false" aria-labelledby="olentra-assistant-title" onKeyDown={onPanelKey} data-olentra-assistant="panel">
           <header className={styles.header}>
-            <div className={styles.title}><Sparkles size={18} aria-hidden="true" /> <strong>Olentra Assistant</strong></div>
+            <div className={styles.title}>
+              <Sparkles size={18} aria-hidden="true" />
+              <strong id="olentra-assistant-title">Olentra Assistant</strong>
+              <Tip content="Answers are written by AI and can be wrong. The portal is the source of truth."><span className={styles.aiBadge} tabIndex={0}>AI</span></Tip>
+            </div>
             <div className={styles.headerActions}>
-              <button type="button" onClick={fresh} disabled={Boolean(busy) || loading} title="New chat" aria-label="New chat"><Plus size={17} /></button>
-              <button type="button" onClick={forget} disabled={Boolean(busy) || loading} title="Delete my chats" aria-label="Delete my chats"><Trash2 size={16} /></button>
-              <button type="button" onClick={() => setOpen(false)} title="Close" aria-label="Close assistant"><X size={18} /></button>
+              <Tip content="New chat"><button type="button" onClick={fresh} disabled={Boolean(busy) || loading} aria-label="New chat"><Plus size={17} aria-hidden="true" /></button></Tip>
+              <Tip content="Delete my chats"><button type="button" onClick={() => setConfirmDelete(true)} disabled={Boolean(busy) || loading} aria-label="Delete my chats"><Trash2 size={16} aria-hidden="true" /></button></Tip>
+              <Tip content="Close (Esc)"><button type="button" onClick={() => setOpen(false)} aria-label="Close assistant"><X size={18} aria-hidden="true" /></button></Tip>
             </div>
           </header>
 
-          <div className={styles.body} ref={listRef}>
-            {notice && (
-              <div className={styles.notice}>
-                <p><strong>An AI assistant.</strong> It reads only your own portal data. It can prepare changes for you, but nothing changes until you approve the card it shows. It can make mistakes, so check important details. Chats are kept for {info?.retentionDays ?? 30} days.</p>
-                <button type="button" onClick={dismissNotice}>Got it</button>
-              </div>
-            )}
-            {loading && <div className={styles.loading}><LoaderCircle size={18} className={styles.spin} aria-hidden="true" /> Getting your portal ready…</div>}
-            {!loading && info && !info.available && <div className={styles.unavailable}><CircleAlert size={18} aria-hidden="true" /> {info.reason}</div>}
-            {!loading && info?.available && empty && (
-              <div className={styles.welcome}>
-                <p>Hi {info.firstName}! Ask me about your {info.stage === "intern" ? "tasks, deadlines, projects, handbooks and standing" : "application, interview and next steps"}.</p>
-                <div className={styles.suggestions}>
-                  {(info.suggestions || []).map(text => <button type="button" key={text} onClick={() => ask(text)}>{text}</button>)}
+          <div className={styles.bodyWrap}>
+            <div className={styles.body} ref={listRef} onScroll={onScroll} role="log" aria-label="Conversation with the Olentra Assistant" aria-busy={Boolean(busy)}>
+              {notice && (
+                <div className={styles.notice}>
+                  <p><strong>You&apos;re chatting with an AI assistant.</strong> It reads only your own portal data. It can prepare changes for you, but nothing changes until you approve the card it shows. It can make mistakes, so check important details. Chats are kept for {info?.retentionDays ?? 30} days.</p>
+                  <button type="button" onClick={dismissNotice}>Got it</button>
                 </div>
-              </div>
-            )}
-            {messages.map(row => row.role === "update" ? (
-              <p key={row.id} className={styles.update}><Bell size={14} aria-hidden="true" /> {row.text}</p>
-            ) : (
-              <div key={row.id} className={row.role === "user" ? styles.user : styles.assistant}>
-                {row.steps?.length > 0 && (
-                  <ul className={styles.steps} aria-label="What the assistant checked">
-                    {row.steps.map(step => <li key={step.id}>{step.ok === null ? <LoaderCircle size={13} className={styles.spin} aria-hidden="true" /> : step.ok ? <Check size={13} aria-hidden="true" /> : <CircleAlert size={13} aria-hidden="true" />} {step.title}</li>)}
-                  </ul>
-                )}
-                {row.text ? <div className={styles.text}><Rich text={row.text} /></div> : row.status === "streaming" && !row.steps?.length ? <div className={styles.typing} aria-label="Thinking"><span /><span /><span /></div> : null}
-                {row.status === "cancelled" && <p className={styles.meta}>Stopped.</p>}
-                {row.error && <p className={styles.error}>{row.error}</p>}
-                {row.role === "assistant" && row.turnId && actions.filter(action => action.turnId === row.turnId).map(action => <ActionCard key={`${action.id}-${action.status}`} action={action} link={links[action.id]} onApprove={approveAction} onReject={rejectAction} />)}
-              </div>
-            ))}
-            {/* Cards from a turn with no text of its own. */}
-            {actions.filter(action => !messages.some(row => row.role === "assistant" && row.turnId === action.turnId)).map(action => (
-              <div key={`${action.id}-${action.status}`} className={styles.assistant}><ActionCard action={action} link={links[action.id]} onApprove={approveAction} onReject={rejectAction} /></div>
-            ))}
+              )}
+              {loading && <div className={styles.loading} role="status"><LoaderCircle size={18} className={styles.spin} aria-hidden="true" /> Getting your portal ready…</div>}
+              {!loading && info && !info.available && <div className={styles.unavailable} role="status"><CircleAlert size={18} aria-hidden="true" /> {info.reason}</div>}
+              {!loading && info?.available && empty && (
+                <div className={styles.welcome}>
+                  <p>Hi {info.firstName}! I&apos;m an AI assistant. Ask me about your {info.stage === "intern" ? "tasks, deadlines, projects, handbooks and standing" : "application, interview and next steps"}.</p>
+                  <div className={styles.suggestions}>
+                    {(info.suggestions || []).map(text => <button type="button" key={text} onClick={() => ask(text)}>{text}</button>)}
+                  </div>
+                </div>
+              )}
+              {messages.map(row => row.role === "update" ? (
+                <p key={row.id} className={styles.update}><Bell size={14} aria-hidden="true" /> <span className={styles.srOnly}>Portal update: </span>{row.text}</p>
+              ) : row.role === "user" ? (
+                <div key={row.id} className={styles.userRow}>
+                  <div className={styles.user}><span className={styles.srOnly}>You said: </span>{row.text}</div>
+                  <div className={`${styles.actions} ${styles.actionsEnd}`}>
+                    {row === lastUser && !busy && (
+                      <Tip content="Edit and ask again"><button type="button" onClick={edit} aria-label="Edit your last question"><SquarePen size={14} aria-hidden="true" /></button></Tip>
+                    )}
+                    <Time at={row.at} />
+                  </div>
+                </div>
+              ) : (
+                <div key={row.id} className={styles.assistant}>
+                  <span className={styles.srOnly}>Assistant said: </span>
+                  {row.steps?.length > 0 && (
+                    <ul className={styles.steps} aria-label="What the assistant checked">
+                      {row.steps.map(step => <li key={step.id}>{step.ok === null ? <LoaderCircle size={13} className={styles.spin} aria-hidden="true" /> : step.ok ? <Check size={13} aria-hidden="true" /> : <CircleAlert size={13} aria-hidden="true" />} {step.title}</li>)}
+                    </ul>
+                  )}
+                  {row.text ? <div className={styles.text}><AnswerText text={row.text} /></div> : row.status === "streaming" && !row.steps?.length ? <div className={styles.typing} role="status"><span aria-hidden="true" /><span aria-hidden="true" /><span aria-hidden="true" /><span className={styles.srOnly}>The assistant is answering…</span></div> : null}
+                  {row.status === "cancelled" && <p className={styles.meta}>Stopped.</p>}
+                  {row.error && <p className={styles.error}>{row.error}</p>}
+                  {row.turnId && actions.filter(action => action.turnId === row.turnId).map(action => <ActionCard key={`${action.id}-${action.status}`} action={action} link={links[action.id]} onApprove={approveAction} onReject={rejectAction} />)}
+                  {row.status !== "streaming" && <AnswerActions row={row} latest={row === lastAnswer} busy={Boolean(busy) || loading} onRetry={retry} onAnnounce={setAnnounce} />}
+                </div>
+              ))}
+              {/* Cards from a turn with no text of its own. */}
+              {actions.filter(action => !messages.some(row => row.role === "assistant" && row.turnId === action.turnId)).map(action => (
+                <div key={`${action.id}-${action.status}`} className={styles.assistant}><ActionCard action={action} link={links[action.id]} onApprove={approveAction} onReject={rejectAction} /></div>
+              ))}
+            </div>
+            {showJump && <button type="button" className={styles.jump} onClick={jump}><ArrowDown size={14} aria-hidden="true" /> Jump to latest</button>}
           </div>
 
+          {sendError && <p className={styles.sendError} role="alert">{sendError}</p>}
           <form className={styles.composer} onSubmit={event => { event.preventDefault(); void ask(); }}>
             <textarea
-              ref={inputRef} rows={1} maxLength={2000} value={input} placeholder={info?.available ? "Ask about your internship…" : ""}
-              disabled={!info?.available} aria-label="Your question"
+              ref={inputRef} rows={1} maxLength={MAX_QUESTION} value={input} placeholder={info?.available ? "Ask about your internship…" : ""}
+              disabled={!info?.available} aria-label="Your question" aria-describedby={input.length > MAX_QUESTION - 200 ? "olentra-assistant-count" : undefined}
               onChange={event => setInput(event.target.value)}
-              onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void ask(); } }}
+              onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey && !isComposingEnter(event)) { event.preventDefault(); void ask(); } }}
             />
             {busy ? (
-              <button type="button" onClick={stop} disabled={!busy.turnId} aria-label="Stop the answer" title="Stop"><Square size={16} /></button>
+              <Tip content="Stop"><button type="button" onClick={stop} disabled={!busy.turnId} aria-label="Stop the answer"><Square size={16} aria-hidden="true" /></button></Tip>
             ) : (
-              <button type="submit" disabled={!input.trim() || !info?.available || loading} aria-label="Send" title="Send"><Send size={16} /></button>
+              <Tip content="Send (Enter)"><button type="submit" disabled={!input.trim() || !info?.available || loading} aria-label="Send"><Send size={16} aria-hidden="true" /></button></Tip>
             )}
           </form>
-          <p className={styles.footer}>{info?.available && typeof info.remainingToday === "number" ? `${info.remainingToday} questions left today · ` : ""}AI answers can be wrong; the portal is the source of truth.</p>
-          <div className={styles.srOnly} aria-live="polite">{announce}</div>
+          <p className={styles.footer}>
+            {input.length > MAX_QUESTION - 200 && <span id="olentra-assistant-count" className={styles.count}>{input.length} / {MAX_QUESTION} · </span>}
+            {info?.available && typeof info.remainingToday === "number" ? `${info.remainingToday} questions left today · ` : ""}AI answers can be wrong; the portal is the source of truth.
+          </p>
+          <div className={styles.srOnly} aria-live="polite" aria-atomic="true">{announce}</div>
         </section>
       )}
-    </>
+      <Modal open={confirmDelete} onOpenChange={setConfirmDelete} title="Delete all your chats?" description="This removes all your chats with the assistant. Changes you already approved stay done. This can't be undone.">
+        <div className={styles.modalActions}>
+          <Button variant="secondary" onClick={() => setConfirmDelete(false)}>Cancel</Button>
+          <Button variant="danger" onClick={forget}>Delete my chats</Button>
+        </div>
+      </Modal>
+    </KitProvider>
   );
 }

@@ -1,0 +1,61 @@
+/**
+ * Small, framework-free helpers for the portal assistant panel, kept here so they can be tested
+ * with node --test (apps/web/scripts/assistant-ui.test.mjs).
+ */
+
+/**
+ * The answer as plain text, for copying and reading aloud: Markdown marks removed, links reduced
+ * to their text, list items kept on their own lines.
+ */
+export function plainText(markdown) {
+  return String(markdown || "")
+    .replace(/```[^\n]*\n([\s\S]*?)```/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|__)(.+?)\1/g, "$2")
+    .replace(/(^|[^\w*])\*(?!\s)([^*\n]+?)\*(?!\w)/g, "$1$2")
+    .replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, "")
+    .replace(/^[ \t]{0,3}>[ \t]?/gm, "")
+    .replace(/^[ \t]*\|?[ \t]*:?-{3,}:?[ \t]*(\|[ \t]*:?-{3,}:?[ \t]*)*\|?[ \t]*$/gm, "")
+    .replace(/^[ \t]*[-*+•][ \t]+/gm, "• ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** True while the reader is at (or within `slack` pixels of) the bottom: only then does the list follow a streaming answer. */
+export function isNearBottom({ scrollTop, scrollHeight, clientHeight }, slack = 48) {
+  return scrollHeight - scrollTop - clientHeight <= slack;
+}
+
+/** Enter pressed to pick a character in an input method (Chinese, Japanese, Korean…), which must not send the question. */
+export function isComposingEnter(event) {
+  return Boolean(event?.isComposing || event?.nativeEvent?.isComposing || event?.keyCode === 229);
+}
+
+/** Only these links in an answer are followed: web links open in a new tab, portal paths in the same tab. */
+export function answerLink(href) {
+  const value = String(href || "").trim();
+  if (/^\/intern\/portal(\/[\w\-./?=&#%]*)?$/.test(value) && !value.includes("..")) return { href: value, external: false };
+  try {
+    const url = new URL(value);
+    return ["http:", "https:"].includes(url.protocol) ? { href: url.href, external: true } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The person's last question, for Retry and Edit. */
+export function lastQuestion(messages) {
+  for (let i = (messages?.length ?? 0) - 1; i >= 0; i--) if (messages[i].role === "user") return messages[i].text;
+  return "";
+}
+
+/** "14:05" in India time, the portal's clock, plus the full date and time for a tooltip. */
+export function messageTime(iso) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  const short = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }).format(date);
+  const full = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(date);
+  return { short, full: `${full} IST`, iso: date.toISOString() };
+}
