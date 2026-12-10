@@ -199,7 +199,9 @@ export function InternshipProvider({ children }) {
   // The portal assistant: answers stream back as assistant.* events on this socket (docs/portal-assistant.md).
   const assistantChannel=useMemo(()=>({
     status:()=>call("assistant.status",{},false),
-    open:(fresh=false)=>call("assistant.open",fresh?{fresh:true}:{},false),
+    open:(fresh=false,conversationId=null)=>call("assistant.open",conversationId?{conversationId}:fresh?{fresh:true}:{},false),
+    list:()=>call("assistant.list",{},false),
+    remove:conversationId=>call("assistant.delete",{conversationId},false),
     send:(conversationId,text)=>call("assistant.send",{conversationId,text},false),
     cancel:turnId=>call("assistant.cancel",{turnId},false),
     forget:()=>call("assistant.forget",{},false),

@@ -87,3 +87,21 @@ export function pickVoice(voices) {
   const by = test => list.find(voice => test(String(voice.lang || "").replace("_", "-").toLowerCase()));
   return by(lang => lang === "en-in") || by(lang => lang === "en-gb") || by(lang => lang.startsWith("en")) || list.find(voice => voice.default) || null;
 }
+
+/** A chat as plain text for "Download chat": who said what and when, without Markdown marks. */
+export function chatTranscript(messages, { title = "Olentra Assistant chat", downloadedAt = new Date().toISOString() } = {}) {
+  const who = role => (role === "user" ? "You" : role === "update" ? "Portal update" : "Assistant");
+  const lines = [title, `Downloaded ${messageTime(downloadedAt)?.full ?? ""}`, "Answers are written by AI and can be wrong; the portal is the source of truth.", ""];
+  for (const row of messages || []) {
+    if (!row?.text) continue;
+    const time = row.at ? messageTime(row.at)?.full : null;
+    lines.push(`${who(row.role)}${time ? ` (${time})` : ""}:`, plainText(row.text), "");
+  }
+  return `${lines.join("\n").trimEnd()}\n`;
+}
+
+/** Chats whose title contains every word typed in the search box. */
+export function filterChats(chats, query) {
+  const words = String(query || "").toLowerCase().split(/\s+/).filter(Boolean);
+  return (chats || []).filter(chat => words.every(word => String(chat.title || "").toLowerCase().includes(word)));
+}

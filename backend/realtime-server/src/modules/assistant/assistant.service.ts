@@ -51,7 +51,10 @@ export const DEFAULT_SETTINGS: AssistantSettings = {
 export type PushEvent = (event: string, data: Record<string, unknown>) => void;
 export type RecordAction = (actor: Principal, method: string, params: Record<string, unknown>) => Promise<unknown>;
 
-const METHODS = new Set(["assistant.status", "assistant.open", "assistant.send", "assistant.cancel", "assistant.history", "assistant.forget", "assistant.approve", "assistant.reject", "assistant.feedback"]);
+const METHODS = new Set(["assistant.status", "assistant.open", "assistant.send", "assistant.cancel", "assistant.history", "assistant.forget", "assistant.approve", "assistant.reject", "assistant.feedback", "assistant.list", "assistant.delete"]);
+/** A chat's title: the start of its first question. */
+const TITLE_CHARS = 60;
+const titleOf = (text: string) => { const clean = String(text || "").replace(/\s+/g, " ").trim(); return clean.length > TITLE_CHARS ? `${clean.slice(0, TITLE_CHARS - 1).trimEnd()}…` : clean; };
 /** Why an answer was unhelpful, as offered on the thumbs-down form. */
 export const FEEDBACK_REASONS = ["wrong", "not_mine", "not_done", "too_long", "other"] as const;
 const MAX_FEEDBACK_COMMENT = 500;
@@ -164,7 +167,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
   const feedbackRows = collection("assistant_feedback");
   const runner = createToolRunner({ execute, now: () => now().getTime() });
   /** Turns running on this server, so the person can stop one. */
-  const running = new Map<string, { controller: AbortController; accountId: string }>();
+  const running = new Map<string, { controller: AbortController; accountId: string; conversationId: string }>();
 
   async function initialize() {
     await Promise.all([
@@ -242,10 +245,13 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     }
     return () => usage.updateOne({ _id }, { $inc: { questions: -1 } });
   }
+  const conversationExists = async (conversationId: string) =>
+    Boolean(await conversations.findOne({ _id: conversationId }, { projection: { _id: 1 } }));
+
   /** One answer at a time per person, across all their chats and tabs. */
-  async function lockAccount(accountId: string, turnId: string, at: Date) {
+  async function lockAccount(accountId: string, turnId: string, conversationId: string, at: Date) {
     await locks.updateOne({ _id: accountId }, { $setOnInsert: { turnId: null } }, { upsert: true });
-    return (await locks.updateOne({ _id: accountId, $or: [{ turnId: null }, { until: { $lt: at } }] }, { $set: { turnId, until: new Date(at.getTime() + TURN_LOCK_MS) } })).matchedCount > 0;
+    return (await locks.updateOne({ _id: accountId, $or: [{ turnId: null }, { until: { $lt: at } }] }, { $set: { turnId, conversationId, until: new Date(at.getTime() + TURN_LOCK_MS) } })).matchedCount > 0;
   }
   const personMonth = (accountId: string, at: Date) => `${monthKey(at)}:${accountId}`;
 
@@ -254,11 +260,27 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     const row = await conversations.findOneAndUpdate({ _id: conversationId }, { $inc: { seq: 1 } }, { returnDocument: "after", projection: { seq: 1 } });
     return row ? Number(row.seq) : null;
   }
+  async function firstQuestionTitle(conversationId: string) {
+    const [first] = await messages.find({ conversationId, role: "user" }).sort({ seq: 1 }).limit(1).toArray();
+    return titleOf(first?.text || "");
+  }
+
   /** Saves a message, unless the chat was deleted meanwhile (by the person, or an erasure): nothing comes back after a deletion. */
   async function saveMessage(base: { conversationId: string; accountId: string; applicationId: string; turnId: string; expiresAt: Date }, row: Record<string, unknown>) {
     const seq = await nextSeq(base.conversationId);
     if (seq === null) return;
-    await messages.insertOne({ _id: newId("ASTM"), ...base, seq, createdAt: now(), ...row });
+    const _id = newId("ASTM");
+    await messages.insertOne({ _id, ...base, seq, createdAt: now(), ...row });
+    // Deletion can happen after the sequence is reserved but before the message is inserted.
+    if (!(await conversationExists(base.conversationId))) await messages.deleteMany({ _id });
+  }
+
+  async function saveProposal(action: ActionRecord) {
+    if (!(await conversationExists(action.conversationId))) return false;
+    await store.propose(action);
+    if (await conversationExists(action.conversationId)) return true;
+    await store.dropUnexecuted(action.accountId, action.conversationId);
+    return false;
   }
 
   /** What the person's card shows. */
@@ -311,13 +333,19 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     const base = { available: available.ok, reason: available.reason, stage: context.stage, firstName: context.firstName, suggestions: SUGGESTIONS[context.stage], retentionDays: settings.retentionDays, voiceInput: settings.voiceInput, feedback: settings.feedback };
     if (!available.ok) return { ...base, conversationId: null, messages: [], actions: [], remainingToday: 0 };
     const at = now(), expiresAt = new Date(at.getTime() + settings.retentionDays * 86_400_000);
-    let row = params.fresh === true ? null : (await conversations.find({ accountId: actor.id, applicationId: actor.applicationId }).sort({ updatedAt: -1 }).limit(1).toArray())[0];
+    // A chat picked from the history list, the latest one, or a fresh one.
+    let row = params.conversationId ? await ownConversation(actor, params.conversationId)
+      : params.fresh === true ? null : (await conversations.find({ accountId: actor.id, applicationId: actor.applicationId }).sort({ updatedAt: -1 }).limit(1).toArray())[0];
     if (!row) {
       row = { _id: newId("ASTC"), accountId: actor.id, applicationId: actor.applicationId, seq: 0, createdAt: at, updatedAt: at, expiresAt };
       await conversations.insertOne(row);
     }
     await conversations.updateOne({ _id: row._id }, { $set: { context: context.text, contextHash: context.hash, stage: context.stage, contextAt: at } });
-    return { ...base, conversationId: row._id, ...(await history(row._id)), remainingToday: Math.max(0, settings.dailyLimit - await usedToday(actor)) };
+    // The account lock covers all chats, but only show it on the chat receiving the answer.
+    const lock = await locks.findOne({ _id: actor.id });
+    const running = Boolean(lock?.turnId && lock.conversationId === row._id && lock.until && new Date(lock.until) > at);
+    const runningTurnId = running ? String(lock.turnId) : null;
+    return { ...base, conversationId: row._id, ...(await history(row._id)), remainingToday: Math.max(0, settings.dailyLimit - await usedToday(actor)), running, runningTurnId };
   }
 
   async function send(actor: Principal, params: Record<string, any>, push: PushEvent) {
@@ -338,7 +366,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     if (spent >= settings.personMonthlyUsd * 1_000_000) throw new DomainError("RATE_LIMITED", "You've used this month's assistant allowance. It resets on the 1st; the portal has everything in the meantime.");
     const release = await reserveQuestion(actor, settings.dailyLimit, at);
     const turnId = newId("ASTT");
-    if (!(await lockAccount(actor.id, turnId, at))) {
+    if (!(await lockAccount(actor.id, turnId, conversation._id, at))) {
       await release();
       throw new DomainError("CONFLICT", "Wait for the current answer to finish, or stop it.");
     }
@@ -352,8 +380,12 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     });
     const base = { conversationId: conversation._id, accountId: actor.id, applicationId: actor.applicationId!, turnId, expiresAt };
     await saveMessage(base, { role: "user", text });
+    if (!conversation.title) {
+      const title = await firstQuestionTitle(conversation._id);
+      if (title) await conversations.updateOne({ _id: conversation._id }, { $set: { title } }).catch(() => undefined);
+    }
     const controller = new AbortController();
-    running.set(turnId, { controller, accountId: actor.id });
+    running.set(turnId, { controller, accountId: actor.id, conversationId: conversation._id });
     const prior = await modelHistory(conversation._id);
     void runTurn({ actor, settings, context, turnId, conversationId: conversation._id, prior, text, push, save: row => saveMessage(base, row), controller, startedAt: at, expiresAt, testAccount })
       .catch(error => logError(error, { turnId }))
@@ -401,9 +433,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
           status: "proposed", edited: false, confirmed: false, attempts: 0, proposedAt: at, decideBy: new Date(at.getTime() + DECIDE_WITHIN_MS), keepUntil: expiresAt,
           month: monthKey(at),
         };
-        // A chat deleted meanwhile (by the person, or an erasure) gets no new card.
-        if (!(await conversations.findOne({ _id: conversationId }, { projection: { _id: 1 } }))) return { id: call.id, content: safeJson({ error: "This chat was deleted." }), isError: true };
-        await store.propose(action);
+        if (!(await saveProposal(action))) return { id: call.id, content: safeJson({ error: "This chat was deleted." }), isError: true };
         await countActions(at, { proposed: 1 });
         proposals.push(action._id);
         record(true, prepared.decision.ruleId, prepared.decision.effect);
@@ -505,7 +535,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
   async function approve(actor: Principal & { applicationId: string }, params: Record<string, any>) {
     const id = str(params.actionId, 80), at = now();
     let action = await store.get(id, owner(actor));
-    if (!action) throw new DomainError("NOT_FOUND", "That change isn't available any more.");
+    if (!action || !(await conversationExists(action.conversationId))) throw new DomainError("NOT_FOUND", "That change isn't available any more.");
     if (Number(action.sessionVersion) !== Number(actor.sessionVersion || 0)) throw new DomainError("FORBIDDEN", "This card was prepared before a sign-in change on your account. Ask the assistant again.");
     if (action.status === "executed" || action.status === "failed") return { action: publicAction(action) };
     if (action.status === "rejected") throw new DomainError("CONFLICT", "You declined this change.");
@@ -540,6 +570,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
       // Still running (another tab, a double click), or another retry got there first: don't start it twice.
       if (!canRunAgain(action, at) || !(await store.claimRun(id, at, new Date(at.getTime() + RUN_LEASE_MS)))) return { action: publicAction(action) };
     }
+    if (!(await conversationExists(action.conversationId))) throw new DomainError("NOT_FOUND", "That change isn't available any more.");
     // Approved (now, or earlier and interrupted): run it with the action's own idempotency key.
     let link: { label: string; url: string } | null = null;
     try {
@@ -603,7 +634,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     const settings = await readSettings();
     if (!settings.feedback) throw new DomainError("FORBIDDEN", "Feedback is switched off.");
     const turn = await turns.findOne({ _id: str(params.turnId, 80), accountId: actor.id, applicationId: actor.applicationId });
-    if (!turn || turn.status !== "done") throw new DomainError("NOT_FOUND", "That answer can't be rated.");
+    if (!turn || turn.status !== "done" || !(await conversationExists(turn.conversationId))) throw new DomainError("NOT_FOUND", "That answer can't be rated.");
     if (params.rating === null || params.rating === "") {
       await feedbackRows.deleteMany({ _id: turn._id, accountId: actor.id });
       return { rating: null };
@@ -618,7 +649,43 @@ export function createAssistant({ collection, execute, model, now = () => new Da
       $set: { accountId: actor.id, applicationId: actor.applicationId, conversationId: turn.conversationId, test: Boolean(turn.test), rating: params.rating, reason, comment, question, month: monthKey(at), updatedAt: at, expiresAt: turn.expiresAt ?? new Date(at.getTime() + settings.retentionDays * 86_400_000) },
       $setOnInsert: { createdAt: at },
     }, { upsert: true });
+    if (!(await conversationExists(turn.conversationId))) {
+      await feedbackRows.deleteMany({ _id: turn._id, accountId: actor.id });
+      throw new DomainError("NOT_FOUND", "That answer can't be rated.");
+    }
     return { rating: params.rating, reason, comment };
+  }
+
+  /**
+   * The person's chats for this application, newest first, for the history list: id, title and
+   * when it was last used. Chats with no question yet aren't listed.
+   */
+  async function listChats(actor: Principal & { applicationId: string }) {
+    const rows = await conversations.find({ accountId: actor.id, applicationId: actor.applicationId, seq: { $gt: 0 } }, { projection: { title: 1, updatedAt: 1, createdAt: 1 } }).sort({ updatedAt: -1 }).limit(50).toArray();
+    const chats = [];
+    for (const row of rows) {
+      let title = row.title as string | undefined;
+      // Chats from before titles were kept: the first question.
+      if (!title) title = await firstQuestionTitle(row._id);
+      if (title) chats.push({ id: row._id, title, updatedAt: new Date(row.updatedAt ?? row.createdAt).toISOString() });
+    }
+    return { chats };
+  }
+
+  /** Deletes one chat, like "Delete my chats" does for all of them. */
+  async function deleteChat(actor: Principal & { applicationId: string }, params: Record<string, any>) {
+    const conversation = await ownConversation(actor, params.conversationId);
+    for (const turn of running.values()) if (turn.accountId === actor.id && turn.conversationId === conversation._id) turn.controller.abort();
+    const filter = { conversationId: conversation._id, accountId: actor.id };
+    // Remove the parent first so writers can detect deletion before leaving more chat data.
+    await conversations.deleteMany({ _id: conversation._id, accountId: actor.id });
+    const [deletedMessages, cards] = await Promise.all([
+      messages.deleteMany(filter),
+      store.dropUnexecuted(actor.id, conversation._id),
+      store.redactRetained(actor.id, conversation._id),
+      feedbackRows.deleteMany(filter),
+    ]);
+    return { removed: { messages: deletedMessages.deletedCount, cards } };
   }
 
   /** Answer quality for a month: thumbs counts, reasons, and the latest thumbs-down with a comment (no other chat text). */
@@ -697,13 +764,18 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     }
     if (method === "assistant.history") return history((await ownConversation(me, params.conversationId))._id);
     if (method === "assistant.feedback") return feedback(me, params);
+    if (method === "assistant.list") return listChats(me);
+    if (method === "assistant.delete") return deleteChat(me, params);
     // assistant.forget: the person deletes all their chats. Turn records hold no chat text (only
     // what produced each answer, tokens and timings); they stay until they expire, so the daily
     // limit still counts today's questions. Changes that were made stay as the record of what was done.
     for (const turn of running.values()) if (turn.accountId === me.id) turn.controller.abort();
     const filter = { accountId: me.id };
-    const [a, b, c] = await Promise.all([conversations.deleteMany(filter), messages.deleteMany(filter), store.dropUnexecuted(me.id), store.redactExecuted(me.id), feedbackRows.deleteMany(filter)]);
-    return { removed: { conversations: a.deletedCount, messages: b.deletedCount, cards: c } };
+    const deleted = await conversations.deleteMany(filter);
+    const [deletedMessages, cards] = await Promise.all([
+      messages.deleteMany(filter), store.dropUnexecuted(me.id), store.redactRetained(me.id), feedbackRows.deleteMany(filter),
+    ]);
+    return { removed: { conversations: deleted.deletedCount, messages: deletedMessages.deletedCount, cards } };
   }
 
   return {

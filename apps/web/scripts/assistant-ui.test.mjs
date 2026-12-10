@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { answerLink, isComposingEnter, isNearBottom, lastQuestion, messageTime, pickVoice, plainText, speechChunks } from "../src/lib/intern/assistant-ui.mjs";
+import { answerLink, chatTranscript, filterChats, isComposingEnter, isNearBottom, lastQuestion, messageTime, pickVoice, plainText, speechChunks } from "../src/lib/intern/assistant-ui.mjs";
 
 test("copying and reading aloud use the answer's plain text, without Markdown marks", () => {
   const answer = "Your **next deadline** is *Sat 12 Dec*.\n\n- Build the checklist\n- Verify `keyboard` access\n\nSee [My Projects](/intern/portal/projects).";
@@ -59,4 +59,20 @@ test("read aloud prefers an Indian English voice", () => {
   assert.equal(pickVoice(voices.slice(0, 2)).name, "UK");
   assert.equal(pickVoice([{ name: "HI", lang: "hi-IN", default: true }]).name, "HI");
   assert.equal(pickVoice([]), null);
+});
+
+test("a downloaded chat says who said what and when, as plain text", () => {
+  const text = chatTranscript([
+    { role: "user", text: "When is my deadline?", at: "2026-12-10T09:05:00.000Z" },
+    { role: "assistant", text: "**Sat 12 Dec**", at: "2026-12-10T09:05:30.000Z" },
+    { role: "assistant", text: "" },
+  ], { downloadedAt: "2026-12-10T10:00:00.000Z" });
+  assert.equal(text, "Olentra Assistant chat\nDownloaded Thu, 10 Dec 2026, 15:30 IST\nAnswers are written by AI and can be wrong; the portal is the source of truth.\n\nYou (Thu, 10 Dec 2026, 14:35 IST):\nWhen is my deadline?\n\nAssistant (Thu, 10 Dec 2026, 14:35 IST):\nSat 12 Dec\n");
+});
+
+test("searching past chats matches every word in the title", () => {
+  const chats = [{ title: "Do I have any warnings?" }, { title: "When is my next deadline?" }];
+  assert.deepEqual(filterChats(chats, "next DEADLINE").map(chat => chat.title), ["When is my next deadline?"]);
+  assert.equal(filterChats(chats, "").length, 2);
+  assert.equal(filterChats(chats, "offer").length, 0);
 });

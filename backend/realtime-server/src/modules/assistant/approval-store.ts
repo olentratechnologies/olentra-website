@@ -47,9 +47,9 @@ export interface ApprovalStore {
   expire(at: Date): Promise<number>;
   forConversation(conversationId: string): Promise<ActionRecord[]>;
   /** The person deleted their chats: drop everything that never ran. Executed actions stay as the record of what was done. */
-  dropUnexecuted(accountId: string): Promise<number>;
-  /** The person deleted their chats: keep what was done (tool, outcome, dates), but not the text they wrote. */
-  redactExecuted(accountId: string): Promise<number>;
+  dropUnexecuted(accountId: string, conversationId?: string): Promise<number>;
+  /** Keep records for actions that ran or may still be in flight, with chat details removed. */
+  redactRetained(accountId: string, conversationId?: string): Promise<number>;
 }
 
 export function createApprovalStore(actions: any): ApprovalStore {
@@ -83,9 +83,9 @@ export function createApprovalStore(actions: any): ApprovalStore {
     },
     async expire(at) { return (await actions.updateMany({ status: "proposed", decideBy: { $lte: at } }, { $set: { status: "expired" } })).modifiedCount ?? 0; },
     async forConversation(conversationId) { return (await actions.find({ conversationId }).toArray()).sort((a: ActionRecord, b: ActionRecord) => +new Date(a.proposedAt) - +new Date(b.proposedAt)); },
-    async dropUnexecuted(accountId) { return (await actions.deleteMany({ accountId, status: { $in: ["proposed", "rejected", "expired", "failed"] } })).deletedCount ?? 0; },
-    async redactExecuted(accountId) {
-      return (await actions.updateMany({ accountId, status: "executed" }, { $set: { params: {}, context: {}, preview: { fields: [], note: "Details removed when you deleted your chats." }, redactedAt: new Date() } })).modifiedCount ?? 0;
+    async dropUnexecuted(accountId, conversationId) { return (await actions.deleteMany({ accountId, ...(conversationId ? { conversationId } : {}), status: { $in: ["proposed", "rejected", "expired", "failed"] } })).deletedCount ?? 0; },
+    async redactRetained(accountId, conversationId) {
+      return (await actions.updateMany({ accountId, ...(conversationId ? { conversationId } : {}), status: { $in: ["approved", "executed"] } }, { $set: { params: {}, context: {}, preview: { fields: [], note: "Details removed when you deleted your chats." }, redactedAt: new Date() } })).modifiedCount ?? 0;
     },
   };
 }

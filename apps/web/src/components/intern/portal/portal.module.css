@@ -1953,8 +1953,9 @@
 }
 /* Keep toasts clear of the assistant's launcher and panel. */
 :global(body:has([data-olentra-assistant="launcher"])) .toast { bottom: 84px; }
-@media (min-width: 641px) {
+@media (min-width: 681px) {
   :global(body:has([data-olentra-assistant="panel"])) .toast { right: 462px; }
+  :global(body:has([data-olentra-assistant="panel"][data-wide="true"])) .toast { right: 762px; }
 }
 
 .toast > span {

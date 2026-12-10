@@ -168,6 +168,10 @@ The chat text is in `assistant_messages`, including the portal notes, and conver
   - A thumbs-down offers a reason (wrong information, not about my data, didn't do what I asked, too long or unclear, something else) and a comment of up to 500 characters.
   - The question is kept only when the person writes a comment, so staff can see what went wrong; the form says staff can read it.
   - Settings → Assistant shows the month's thumbs, reasons and the latest commented thumbs-downs. Admins can switch feedback off.
+- **Chat history:** open **Your chats** to search recent chat titles for the current application and reopen a conversation. A title comes from the first question. Each chat has its own delete confirmation. Deleting the open chat starts a fresh one.
+- **Download the open chat** in **Your chats** saves a plain-text transcript with speaker names and IST timestamps. Private links shown only on approval cards stay in the tab.
+- **Continuity:** answers keep streaming after you close the panel. If an answer finishes while the panel is closed, the launcher shows an **Answer ready** indicator. Reopening the panel or reconnecting checks for a saved answer. If a stream goes quiet for about 150 seconds, the panel reloads the chat and checks whether the answer is still in progress.
+- **Panel size:** **Make wider** expands the desktop panel to about 720 px and remembers the choice in the browser. On phones, the assistant fills the screen and leaves space for device safe areas.
 - **Accessibility:**
   - The conversation is a labelled log (`aria-busy` while an answer streams). Screen readers hear the finished answer once, never piece by piece, and every message says who wrote it.
   - Focus returns to the launcher on close; every control has a visible focus ring; forced-colours mode is supported; dark-mode button colours keep 4.5:1 contrast.
@@ -177,7 +181,7 @@ The chat text is in `assistant_messages`, including the portal notes, and conver
 ## Privacy
 
 - **Retention:** chats, turn records and cards expire after the retention period (default 30 days, through TTL indexes).
-- **The person's own deletion:** "Delete my chats" removes their conversations and messages at once, plus any card that never ran. Cards that made a change stay until they expire, as the record of what was done, with their text removed (tool, outcome and dates only).
+- **The person's own deletion:** **Delete all my chats** removes their conversations, messages, feedback and unused cards. Deleting one chat removes those same records for that chat. Approved and executed action records stay until they expire, with their chat details removed.
   - An answer still running at that moment can't bring anything back: messages and cards for a deleted chat are not saved.
   - Usage and the monthly action counts are kept.
 - **Erasure:** erasing an applicant removes all assistant data (`modules/privacy/erase.ts`).

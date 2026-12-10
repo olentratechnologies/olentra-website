@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, Bell, Check, CircleAlert, Copy, LoaderCircle, Mic, MicOff, Pause, Play, Plus, RotateCcw, Send, Sparkles, SquarePen, Square, ThumbsDown, ThumbsUp, Trash2, Volume2, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, Bell, Check, CircleAlert, Copy, History, LoaderCircle, Maximize2, Mic, MicOff, Minimize2, Pause, Play, Plus, RotateCcw, Send, Sparkles, SquarePen, Square, ThumbsDown, ThumbsUp, Volume2, X } from "lucide-react";
 import { useInternship } from "@/components/intern/InternshipProvider";
 import { KitProvider, Kbd, Tip } from "@/components/intern/dashboard/kit/primitives";
 import { Button, Modal } from "@/components/intern/portal/PortalUI";
-import { isComposingEnter, isNearBottom, lastQuestion, messageTime, plainText } from "@/lib/intern/assistant-ui.mjs";
+import { chatTranscript, isComposingEnter, isNearBottom, lastQuestion, messageTime, plainText } from "@/lib/intern/assistant-ui.mjs";
 import ActionCard from "./ActionCard";
 import AnswerText from "./AnswerText";
+import ChatHistory from "./ChatHistory";
 import { useDictation, useReadAloud } from "./useSpeech";
 import styles from "./assistant.module.css";
 
@@ -18,6 +19,9 @@ import styles from "./assistant.module.css";
  */
 const NOTICE_KEY = "olentra.assistant.notice.v1";
 const VOICE_NOTE_KEY = "olentra.assistant.voiceNote.v1";
+const WIDE_KEY = "olentra.assistant.wide.v1";
+/** No word from a running answer for this long (the server gives up after 2 minutes): reload the chat instead of waiting forever. */
+const STALL_MS = 150_000;
 const REASONS = [["wrong", "Wrong information"], ["not_mine", "Not about my data"], ["not_done", "Didn't do what I asked"], ["too_long", "Too long or unclear"], ["other", "Something else"]];
 const MAX_QUESTION = 2000;
 const now = () => new Date().toISOString();
@@ -132,9 +136,13 @@ function AnswerActions({ row, latest, busy, onRetry, onAnnounce, speech, feedbac
 }
 
 export default function AssistantPanel() {
-  const { assistantChannel, session, my } = useInternship();
-  // A person with applications to several roles has one chat per application.
-  const applicationId = my?.application?.id ?? null;
+  const { assistantChannel, connected, session, my } = useInternship();
+  if (session?.role !== "intern" || !my?.application?.id) return null;
+  // A different account or application gets independent chat state and in-flight requests.
+  return <ScopedAssistantPanel key={`${session.accountId}:${my.application.id}`} assistantChannel={assistantChannel} connected={connected} accountId={session.accountId} />;
+}
+
+function ScopedAssistantPanel({ assistantChannel, connected, accountId }) {
   const [available, setAvailable] = useState(false);
   const [open, setOpen] = useState(false);
   const [info, setInfo] = useState(null);
@@ -148,54 +156,124 @@ export default function AssistantPanel() {
   const [busy, setBusy] = useState(null); // { turnId|null }
   const [notice, setNotice] = useState(false);
   const [announce, setAnnounce] = useState("");
-  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(null);
+  const [deleteError, setDeleteError] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const [deletedChats, setDeletedChats] = useState([]);
   const [showJump, setShowJump] = useState(false);
   const [voiceNote, setVoiceNote] = useState(false);
+  const [view, setView] = useState("chat");
+  const [wide, setWide] = useState(false);
+  // An answer finished while the panel was closed.
+  const [unread, setUnread] = useState(false);
+  // An answer started earlier (another tab, or before a reload) is still being written.
+  const [waiting, setWaiting] = useState(false);
   const speech = useReadAloud();
   const dictation = useDictation({ onText: text => setInput(old => (old ? `${old.trimEnd()} ${text}` : text).slice(0, MAX_QUESTION)) });
-  const listRef = useRef(null), inputRef = useRef(null), launcherRef = useRef(null), busyRef = useRef(null);
-  const followRef = useRef(true), streamRef = useRef(""), cardRef = useRef(false), wasOpen = useRef(false);
-  busyRef.current = busy;
+  const listRef = useRef(null), inputRef = useRef(null), launcherRef = useRef(null);
+  const busyRef = useRef(null), infoRef = useRef(null), loadRef = useRef(null), deletingRef = useRef(false), mountedRef = useRef(true);
+  const followRef = useRef(true), streamRef = useRef(""), cardRef = useRef(false), wasOpen = useRef(false), wasConnected = useRef(false), openRef = useRef(false), lastEventRef = useRef(0);
+  infoRef.current = info; openRef.current = open;
+
+  const setTurn = useCallback(turn => { busyRef.current = turn; setBusy(turn); }, []);
+
+  const wideKey = `${WIDE_KEY}.${accountId}`;
+  useEffect(() => { try { setWide(window.localStorage.getItem(wideKey) === "1"); } catch { /* private mode */ } }, [wideKey]);
+  const toggleWide = () => setWide(old => { try { window.localStorage.setItem(wideKey, old ? "0" : "1"); } catch { /* private mode */ } return !old; });
 
   // Show the button only when the assistant is on for this person.
   useEffect(() => {
     let live = true;
-    if (session?.role !== "intern") { setAvailable(false); return undefined; }
-    assistantChannel.status().then(result => { if (live) setAvailable(Boolean(result.ok && result.data?.available)); });
+    if (!connected) return undefined;
+    assistantChannel.status().then(result => { if (live && result.ok) setAvailable(Boolean(result.data?.available)); });
     return () => { live = false; };
-  }, [assistantChannel, session?.role, session?.accountId, applicationId]);
+  }, [assistantChannel, connected]);
 
-  // Switching application starts from that application's own chat.
-  useEffect(() => {
-    setInfo(null); setMessages([]); setActions([]); setLinks({}); setBusy(null);
-  }, [applicationId]);
-
-  const load = useCallback(async (fresh = false) => {
-    setLoading(true);
-    const result = await assistantChannel.open(fresh);
+  const load = useCallback(async (fresh = false, conversationId = null, { background = false, recover = false } = {}) => {
+    if (!mountedRef.current || (background && loadRef.current)) return false;
+    const request = { background };
+    loadRef.current = request;
+    if (!background) setLoading(true);
+    const turn = busyRef.current;
+    const result = await assistantChannel.open(fresh, conversationId);
+    if (loadRef.current !== request) return false;
+    loadRef.current = null;
     setLoading(false);
-    if (!result.ok) { setInfo({ available: false, reason: result.error || "The assistant is unavailable right now." }); return; }
-    setInfo(result.data);
-    setActions(result.data.actions || []);
-    setMessages((result.data.messages || []).map((row, i) => ({ id: `${row.turnId}-${row.role}-${i}`, role: row.role, text: row.text, turnId: row.turnId, at: row.at, rating: row.rating ?? null, status: "done", steps: [] })));
+    // A live event may have already completed the turn while this history request was in flight.
+    if (turn && turn.stamp !== busyRef.current?.stamp) return false;
+    if (!result.ok) {
+      if (conversationId) {
+        if (!background || result.errorCode === "NOT_FOUND") setSendError(result.error || "That chat couldn't be opened.");
+        if (result.errorCode === "NOT_FOUND" && conversationId === infoRef.current?.conversationId) {
+          setTurn(null); setWaiting(false); setInfo(null); setMessages([]); setActions([]); setLinks({});
+        }
+      } else if (!infoRef.current) setInfo({ available: false, reason: result.error || "The assistant is unavailable right now." });
+      else setSendError(result.error || "The assistant is unavailable right now.");
+      return false;
+    }
+    const data = result.data;
+    const matchingTurn = busyRef.current && (!busyRef.current.turnId || busyRef.current.turnId === data.runningTurnId);
+    if (busyRef.current && (!recover || (data.running && matchingTurn))) {
+      // Keep the local answer and cards visible until the recovered turn is saved.
+      if (recover && data.runningTurnId && !busyRef.current.turnId) setTurn({ ...busyRef.current, turnId: data.runningTurnId });
+      return true;
+    }
+    if (busyRef.current) {
+      setTurn(null);
+      const latestQuestion = data.messages?.findLast(row => row.role === "user");
+      const matchingQuestion = latestQuestion?.text === turn?.question && latestQuestion?.turnId !== turn?.previousTurnId;
+      const recoveredTurnId = turn?.turnId || (matchingQuestion ? latestQuestion.turnId : null);
+      const answer = data.messages?.find(row => row.role === "assistant" && row.turnId === recoveredTurnId);
+      const card = data.actions?.some(row => row.turnId === recoveredTurnId);
+      if (answer || card) {
+        if (!openRef.current) setUnread(true);
+        else setAnnounce(`Assistant: ${plainText(answer?.text).slice(0, 1500)}${card ? " A change is ready for your approval below." : ""}`);
+      } else if (turn?.question) {
+        setInput(current => current || turn.question);
+        setSendError("The answer was interrupted. You can ask again.");
+      }
+    }
+    setWaiting(Boolean(data.running));
+    setInfo(data);
+    setActions(data.actions || []);
+    if (data.conversationId !== infoRef.current?.conversationId) setLinks({});
+    setMessages((data.messages || [])
+      .filter(row => row.role !== "assistant" || row.turnId !== data.runningTurnId)
+      .map((row, i) => ({ ...row, id: `${row.turnId}-${row.role}-${i}`, rating: row.rating ?? null, status: row.status ?? "done", steps: [] })));
     followRef.current = true;
-  }, [assistantChannel]);
+    return true;
+  }, [assistantChannel, setTurn]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; loadRef.current = null; };
+  }, []);
 
   const focusInput = () => setTimeout(() => inputRef.current?.focus(), 30);
 
   useEffect(() => {
-    if (open) {
-      wasOpen.current = true;
+    const reopened = open && !wasOpen.current;
+    const reconnected = connected && !wasConnected.current;
+    if (reopened) {
       try { setNotice(window.localStorage.getItem(NOTICE_KEY) !== "seen"); } catch { setNotice(true); }
-      if (!info) void load();
+      setUnread(false);
       focusInput();
-    } else if (wasOpen.current) {
+    } else if (!open && wasOpen.current) {
       // Focus goes back to the button that opened the panel; reading and dictation stop.
-      wasOpen.current = false;
       speech.stop(); dictation.stop();
       setTimeout(() => launcherRef.current?.focus(), 0);
     }
-  }, [open, info, load]);
+    wasOpen.current = open;
+    wasConnected.current = connected;
+    if (!connected || deletingRef.current) return;
+    const conversationId = infoRef.current?.conversationId;
+    if (reconnected && busyRef.current) {
+      setWaiting(true);
+      void load(false, conversationId, { background: true, recover: true });
+    } else if ((reopened || reconnected) && open && !busyRef.current) {
+      void load(false, conversationId, { background: Boolean(conversationId) }).then(loaded => { if (loaded && !conversationId && openRef.current) focusInput(); });
+    }
+  }, [open, connected, load, speech.stop, dictation.stop]);
 
   // Alt+A opens the assistant (or moves to the question box when it's open).
   useEffect(() => {
@@ -210,13 +288,14 @@ export default function AssistantPanel() {
     return () => window.removeEventListener("keydown", onKey);
   }, [available]);
 
-  // Streamed answer events for the current turn.
+  // Streamed answer events for the current turn. Kept while the panel is closed, so a closed panel doesn't lose the answer.
   useEffect(() => {
-    if (!open) return undefined;
     return assistantChannel.listen(message => {
       const data = message.data || {};
       const current = busyRef.current;
       if (!current || (current.turnId && current.turnId !== data.turnId)) return;
+      if (!current.turnId && data.turnId) setTurn({ ...current, turnId: data.turnId });
+      lastEventRef.current = Date.now();
       if (message.event === "assistant.approval" && data.action) {
         setActions(rows => rows.some(row => row.id === data.action.id) ? rows : [...rows, data.action]);
         setMessages(rows => rows.map(row => row.role === "assistant" && row.status === "streaming" ? { ...row, turnId: data.turnId } : row));
@@ -225,6 +304,7 @@ export default function AssistantPanel() {
       }
       if (message.event === "assistant.text") streamRef.current += data.delta || "";
       setMessages(rows => rows.map(row => {
+        if (message.event === "assistant.done" && row.id === `u-${current.stamp}`) return { ...row, turnId: data.turnId };
         if (row.role !== "assistant" || row.status !== "streaming") return row;
         if (message.event === "assistant.text") return { ...row, turnId: data.turnId, text: row.text + (data.delta || "") };
         if (message.event === "assistant.tool_start") return { ...row, turnId: data.turnId, steps: [...row.steps, { id: data.callId, title: data.title, ok: null }] };
@@ -233,16 +313,35 @@ export default function AssistantPanel() {
         return row;
       }));
       if (message.event === "assistant.done") {
-        setBusy(null);
+        setTurn(null); setWaiting(false);
         // The finished answer is read out once, never piece by piece while it streams.
         const said = plainText(data.status === "done" ? data.text || streamRef.current : streamRef.current);
         const card = cardRef.current ? " A change is ready for your approval below." : "";
         setAnnounce(data.status === "done" ? `Assistant: ${said.slice(0, 1500)}${card}` : data.status === "cancelled" ? `Stopped.${card}` : `The answer failed. ${data.error || ""}`);
         streamRef.current = ""; cardRef.current = false;
         setInfo(old => old ? { ...old, remainingToday: Math.max(0, (old.remainingToday ?? 1) - 1) } : old);
+        if (!openRef.current && data.status === "done") setUnread(true);
       }
     });
-  }, [open, assistantChannel]);
+  }, [assistantChannel, setTurn]);
+
+  // A running answer that stopped sending words (a lost connection): reload the chat to show what was saved.
+  useEffect(() => {
+    if (!busy || waiting || !connected || !info?.conversationId) return undefined;
+    const timer = setInterval(() => {
+      if (Date.now() - lastEventRef.current < STALL_MS) return;
+      setWaiting(true);
+      void load(false, info.conversationId, { background: true, recover: true });
+    }, 10_000);
+    return () => clearInterval(timer);
+  }, [busy, waiting, connected, load, info?.conversationId]);
+
+  // An answer from earlier is still being written: check every few seconds until it's saved.
+  useEffect(() => {
+    if (!waiting || !connected || (!open && !busy) || !info?.conversationId) return undefined;
+    const timer = setInterval(() => { void load(false, info.conversationId, { background: true, recover: true }); }, 4000);
+    return () => clearInterval(timer);
+  }, [waiting, connected, open, busy, info?.conversationId, load]);
 
   // Follow a streaming answer only while the reader is at the bottom; otherwise offer "Jump to latest".
   useEffect(() => {
@@ -261,16 +360,27 @@ export default function AssistantPanel() {
   const ask = async text => {
     const question = String(text ?? input).trim();
     // Not while a chat is loading: a question sent now would go to the chat being replaced.
-    if (!question || busy || loading || !info?.conversationId) return;
+    if (!question || busyRef.current || waiting || loadRef.current?.background === false || deletingRef.current || !connected || !info?.conversationId) return;
+    loadRef.current = null;
     setInput(""); setSendError(""); speech.stop(); dictation.stop();
     const stamp = Date.now();
+    lastEventRef.current = stamp;
     followRef.current = true; streamRef.current = ""; cardRef.current = false;
     setMessages(rows => [...rows, { id: `u-${stamp}`, role: "user", text: question, at: now(), status: "done", steps: [] }, { id: `a-${stamp}`, role: "assistant", text: "", status: "streaming", steps: [] }]);
-    setBusy({ turnId: null });
+    setTurn({ stamp, turnId: null, question, previousTurnId: messages.findLast(row => row.role === "user")?.turnId });
     const result = await assistantChannel.send(info.conversationId, question);
-    if (result.ok) { setBusy(old => old ? { turnId: result.data.turnId } : old); return; }
+    if (!mountedRef.current || busyRef.current?.stamp !== stamp) return;
+    if (result.ok) {
+      if (!busyRef.current.turnId) setTurn({ ...busyRef.current, turnId: result.data.turnId });
+      return;
+    }
+    if (result.errorCode === "SERVICE_UNAVAILABLE" && /connection interrupted|request timed out/i.test(result.error || "")) {
+      // The server may have taken the question before the acknowledgement was lost.
+      setWaiting(true);
+      return;
+    }
     // Not sent: the question goes back in the box so nothing has to be retyped.
-    setBusy(null);
+    setTurn(null); setWaiting(false);
     setMessages(rows => rows.filter(row => row.id !== `u-${stamp}` && row.id !== `a-${stamp}`));
     setInput(current => current || question);
     setSendError(result.error || "The question couldn't be sent. Please try again.");
@@ -303,19 +413,69 @@ export default function AssistantPanel() {
   const approveAction = async (action, options) => settle(await assistantChannel.approve(action.id, options), action);
   const rejectAction = async action => settle(await assistantChannel.reject(action.id), action);
 
-  const stop = async () => { if (busy?.turnId) await assistantChannel.cancel(busy.turnId); };
+  const stop = async () => {
+    if (!busy?.turnId) return;
+    const result = await assistantChannel.cancel(busy.turnId);
+    if (!result.ok) setSendError(result.error || "The answer couldn't be stopped.");
+  };
   const retry = () => { const question = lastQuestion(messages); if (question) void ask(question); };
   const edit = () => { setInput(lastQuestion(messages)); focusInput(); };
-  const fresh = async () => { if (busy || loading) return; setInfo(old => old ? { ...old, conversationId: null } : old); setMessages([]); setActions([]); setSendError(""); await load(true); focusInput(); };
-  const forget = async () => {
-    setConfirmDelete(false);
-    await assistantChannel.forget();
-    setInfo(old => old ? { ...old, conversationId: null } : old); setMessages([]); setActions([]); setSendError(""); await load(true);
-    setAnnounce("Your chats are deleted.");
-    focusInput();
+  const blocked = Boolean(busy) || waiting || loading || deleting || !connected;
+  const cannotChangeChat = () => blocked || busyRef.current || loadRef.current?.background === false || deletingRef.current;
+  const fresh = async () => {
+    if (cannotChangeChat()) return;
+    setView("chat"); setSendError("");
+    if (await load(true)) focusInput();
+  };
+  const openChat = async chat => {
+    if (cannotChangeChat()) return;
+    setView("chat");
+    if (chat.id === info?.conversationId) { focusInput(); return; }
+    setSendError("");
+    if (await load(false, chat.id)) focusInput();
+  };
+  const download = () => {
+    const text = chatTranscript(messages);
+    const url = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
+    const link = Object.assign(document.createElement("a"), { href: url, download: `olentra-assistant-chat-${new Date().toISOString().slice(0, 10)}.txt` });
+    document.body.append(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setAnnounce("Chat downloaded.");
+  };
+  const confirmRemoval = chat => {
+    if (cannotChangeChat()) return;
+    setDeleteError(""); setConfirmDelete({ chat });
+  };
+  const removeChats = async () => {
+    if (!confirmDelete || cannotChangeChat()) return;
+    const { chat } = confirmDelete;
+    deletingRef.current = true;
+    setDeleting(true); setDeleteError("");
+    // A background refresh may still hold the chat we're about to remove.
+    loadRef.current = null;
+    const result = await (chat ? assistantChannel.remove(chat.id) : assistantChannel.forget());
+    if (!mountedRef.current) return;
+    if (!result.ok) {
+      deletingRef.current = false;
+      setDeleting(false); setDeleteError(result.error || "The chat couldn't be deleted.");
+      return;
+    }
+    setConfirmDelete(null);
+    if (chat) setDeletedChats(rows => [...rows, chat.id]);
+    setAnnounce(chat ? "Chat deleted." : "Your chats are deleted.");
+    if (!chat || chat.id === infoRef.current?.conversationId) {
+      setView("chat"); setInfo(null); setMessages([]); setActions([]); setLinks({}); setInput(""); setSendError("");
+      if (await load(true)) focusInput();
+    }
+    deletingRef.current = false;
+    setDeleting(false);
   };
   const dismissNotice = () => { setNotice(false); try { window.localStorage.setItem(NOTICE_KEY, "seen"); } catch { /* private mode */ } };
-  const onPanelKey = event => { if (event.key === "Escape" && !confirmDelete) { event.stopPropagation(); setOpen(false); } };
+  const onPanelKey = event => {
+    if (event.key !== "Escape" || confirmDelete) return;
+    event.stopPropagation();
+    if (view === "history") setView("chat"); else setOpen(false);
+  };
 
   if (!available) return null;
   const empty = !messages.length;
@@ -325,13 +485,14 @@ export default function AssistantPanel() {
     <KitProvider>
       {!open && (
         <Tip content={<>Ask Olentra <Kbd>Alt</Kbd> <Kbd>A</Kbd></>}>
-          <button ref={launcherRef} type="button" className={styles.launcher} onClick={() => setOpen(true)} aria-keyshortcuts="Alt+A" data-olentra-assistant="launcher">
+          <button ref={launcherRef} type="button" className={styles.launcher} onClick={() => setOpen(true)} aria-keyshortcuts="Alt+A" aria-label={unread ? "Ask Olentra (answer ready)" : undefined} data-olentra-assistant="launcher">
             <Sparkles size={18} aria-hidden="true" /> <span>Ask Olentra</span>
+            {unread ? <span className={styles.unreadDot} aria-hidden="true" /> : busy ? <LoaderCircle size={14} className={styles.spin} aria-hidden="true" /> : null}
           </button>
         </Tip>
       )}
       {open && (
-        <section className={styles.panel} role="dialog" aria-modal="false" aria-labelledby="olentra-assistant-title" onKeyDown={onPanelKey} data-olentra-assistant="panel">
+        <section className={`${styles.panel} ${wide ? styles.panelWide : ""}`} role="dialog" aria-modal="false" aria-labelledby="olentra-assistant-title" onKeyDown={onPanelKey} data-olentra-assistant="panel" data-wide={wide ? "true" : undefined}>
           <header className={styles.header}>
             <div className={styles.title}>
               <Sparkles size={18} aria-hidden="true" />
@@ -339,27 +500,35 @@ export default function AssistantPanel() {
               <Tip content="Answers are written by AI and can be wrong. The portal is the source of truth."><span className={styles.aiBadge} tabIndex={0}>AI</span></Tip>
             </div>
             <div className={styles.headerActions}>
-              <Tip content="New chat"><button type="button" onClick={fresh} disabled={Boolean(busy) || loading} aria-label="New chat"><Plus size={17} aria-hidden="true" /></button></Tip>
-              <Tip content="Delete my chats"><button type="button" onClick={() => setConfirmDelete(true)} disabled={Boolean(busy) || loading} aria-label="Delete my chats"><Trash2 size={16} aria-hidden="true" /></button></Tip>
+              {view === "history"
+                ? <Tip content="Back to the chat"><button type="button" onClick={() => { setView("chat"); focusInput(); }} aria-label="Back to the chat"><ArrowLeft size={17} aria-hidden="true" /></button></Tip>
+                : <Tip content="Your chats"><button type="button" onClick={() => setView("history")} disabled={loading} aria-label="Your chats"><History size={16} aria-hidden="true" /></button></Tip>}
+              <Tip content="New chat"><button type="button" onClick={fresh} disabled={blocked} aria-label="New chat"><Plus size={17} aria-hidden="true" /></button></Tip>
+              <Tip content={wide ? "Make narrower" : "Make wider"}><button type="button" className={styles.wideToggle} onClick={toggleWide} aria-label={wide ? "Make the panel narrower" : "Make the panel wider"} aria-pressed={wide}>{wide ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}</button></Tip>
               <Tip content="Close (Esc)"><button type="button" onClick={() => setOpen(false)} aria-label="Close assistant"><X size={18} aria-hidden="true" /></button></Tip>
             </div>
           </header>
 
+          {view === "history" ? (
+            <ChatHistory channel={assistantChannel} currentId={info?.conversationId} deletedChats={deletedChats} canChange={!blocked} onOpen={openChat} onDownload={download} canDownload={!busy && !waiting && !loading && messages.some(row => row.text)} onDelete={confirmRemoval} />
+          ) : (
+          <>
           <div className={styles.bodyWrap}>
-            <div className={styles.body} ref={listRef} onScroll={onScroll} role="log" aria-label="Conversation with the Olentra Assistant" aria-busy={Boolean(busy)}>
+            <div className={styles.body} ref={listRef} onScroll={onScroll} role="log" aria-live="off" aria-label="Conversation with the Olentra Assistant" aria-busy={Boolean(busy) || waiting}>
               {notice && (
                 <div className={styles.notice}>
                   <p><strong>You&apos;re chatting with an AI assistant.</strong> It reads only your own portal data. It can prepare changes for you, but nothing changes until you approve the card it shows. It can make mistakes, so check important details. Chats are kept for {info?.retentionDays ?? 30} days.</p>
                   <button type="button" onClick={dismissNotice}>Got it</button>
                 </div>
               )}
+              {waiting && <div className={styles.loading} role="status"><LoaderCircle size={16} className={styles.spin} aria-hidden="true" /> An answer is still being written. It appears here when it&apos;s ready.</div>}
               {loading && <div className={styles.loading} role="status"><LoaderCircle size={18} className={styles.spin} aria-hidden="true" /> Getting your portal ready…</div>}
               {!loading && info && !info.available && <div className={styles.unavailable} role="status"><CircleAlert size={18} aria-hidden="true" /> {info.reason}</div>}
               {!loading && info?.available && empty && (
                 <div className={styles.welcome}>
                   <p>Hi {info.firstName}! I&apos;m an AI assistant. Ask me about your {info.stage === "intern" ? "tasks, deadlines, projects, handbooks and standing" : "application, interview and next steps"}.</p>
                   <div className={styles.suggestions}>
-                    {(info.suggestions || []).map(text => <button type="button" key={text} onClick={() => ask(text)}>{text}</button>)}
+                    {(info.suggestions || []).map(text => <button type="button" key={text} onClick={() => ask(text)} disabled={blocked}>{text}</button>)}
                   </div>
                 </div>
               )}
@@ -387,7 +556,7 @@ export default function AssistantPanel() {
                   {row.status === "cancelled" && <p className={styles.meta}>Stopped.</p>}
                   {row.error && <p className={styles.error}>{row.error}</p>}
                   {row.turnId && actions.filter(action => action.turnId === row.turnId).map(action => <ActionCard key={`${action.id}-${action.status}`} action={action} link={links[action.id]} onApprove={approveAction} onReject={rejectAction} />)}
-                  {row.status !== "streaming" && <AnswerActions row={row} latest={row === lastAnswer} busy={Boolean(busy) || loading} onRetry={retry} onAnnounce={setAnnounce} speech={speech} feedbackOn={info?.feedback !== false} onRate={rateAnswer} />}
+                  {row.status !== "streaming" && <AnswerActions row={row} latest={row === lastAnswer} busy={blocked} onRetry={retry} onAnnounce={setAnnounce} speech={speech} feedbackOn={info?.feedback !== false} onRate={rateAnswer} />}
                 </div>
               ))}
               {/* Cards from a turn with no text of its own. */}
@@ -425,11 +594,13 @@ export default function AssistantPanel() {
               </Tip>
             )}
             {busy ? (
-              <Tip content="Stop"><button type="button" onClick={stop} disabled={!busy.turnId} aria-label="Stop the answer"><Square size={16} aria-hidden="true" /></button></Tip>
+              <Tip content="Stop"><button type="button" onClick={stop} disabled={!busy.turnId || !connected} aria-label="Stop the answer"><Square size={16} aria-hidden="true" /></button></Tip>
             ) : (
-              <Tip content="Send (Enter)"><button type="submit" disabled={!input.trim() || !info?.available || loading} aria-label="Send"><Send size={16} aria-hidden="true" /></button></Tip>
+              <Tip content="Send (Enter)"><button type="submit" disabled={!input.trim() || !info?.available || blocked} aria-label="Send"><Send size={16} aria-hidden="true" /></button></Tip>
             )}
           </form>
+          </>
+          )}
           <p className={styles.footer}>
             {input.length > MAX_QUESTION - 200 && <span id="olentra-assistant-count" className={styles.count}>{input.length} / {MAX_QUESTION} · </span>}
             {info?.available && typeof info.remainingToday === "number" ? `${info.remainingToday} questions left today · ` : ""}AI answers can be wrong; the portal is the source of truth.
@@ -437,10 +608,11 @@ export default function AssistantPanel() {
           <div className={styles.srOnly} aria-live="polite" aria-atomic="true">{announce}</div>
         </section>
       )}
-      <Modal open={confirmDelete} onOpenChange={setConfirmDelete} title="Delete all your chats?" description="This removes all your chats with the assistant. Changes you already approved stay done. This can't be undone.">
+      <Modal open={Boolean(confirmDelete)} onOpenChange={next => { if (!next && !deletingRef.current) setConfirmDelete(null); }} title={confirmDelete?.chat ? "Delete this chat?" : "Delete all your chats?"} description={`${confirmDelete?.chat ? `This removes “${confirmDelete.chat.title}”.` : "This removes all your chats with the assistant."} Changes you already approved stay done. This can't be undone.`}>
+        {deleteError && <p className={styles.sendError} role="alert">{deleteError}</p>}
         <div className={styles.modalActions}>
-          <Button variant="secondary" onClick={() => setConfirmDelete(false)}>Cancel</Button>
-          <Button variant="danger" onClick={forget}>Delete my chats</Button>
+          <Button variant="secondary" disabled={deleting} onClick={() => setConfirmDelete(null)}>Cancel</Button>
+          <Button variant="danger" disabled={blocked} busy={deleting} onClick={removeChats}>{confirmDelete?.chat ? "Delete chat" : "Delete my chats"}</Button>
         </div>
       </Modal>
     </KitProvider>

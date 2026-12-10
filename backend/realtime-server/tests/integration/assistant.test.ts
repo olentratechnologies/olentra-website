@@ -389,3 +389,26 @@ test("lookups return what the portal really holds (real field names)", async () 
   expect(await look("list_my_handbooks")).toContain("handbooks");
   expect(await look("get_my_access")).toContain("repositories");
 });
+
+test("deleting one chat drops its text, proposed cards and feedback while retaining other chats", async () => {
+  const actor = await person("chat-history", "Applied");
+  proposeOnce("ask_staff", { subject: "Question about the portal", body: "Could you help with my application?" });
+  const first = await ask(actor, "Could you prepare a message about my application?");
+  expect(first.card.status).toBe("proposed");
+  await domain.assistant.execute("assistant.feedback", { turnId: first.turnId, rating: "down", comment: "The draft needs more detail." }, actor);
+  const other = await domain.assistant.execute("assistant.open", { fresh: true }, actor);
+
+  const { chats } = await domain.assistant.execute("assistant.list", {}, actor);
+  expect(chats).toMatchObject([{ id: first.conversationId, title: "Could you prepare a message about my application?" }]);
+  await expect(domain.assistant.execute("assistant.open", { conversationId: first.conversationId }, people.applicant!)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(domain.assistant.execute("assistant.delete", { conversationId: first.conversationId }, people.applicant!)).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+  await domain.assistant.execute("assistant.delete", { conversationId: first.conversationId }, actor);
+
+  await expect(domain.assistant.execute("assistant.open", { conversationId: first.conversationId }, actor)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(domain.assistant.execute("assistant.feedback", { turnId: first.turnId, rating: "down", comment: "From a stale tab" }, actor)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await domain.collection("assistant_messages").countDocuments({ conversationId: first.conversationId })).toBe(0);
+  expect(await domain.collection("assistant_feedback").countDocuments({ conversationId: first.conversationId })).toBe(0);
+  expect(await action(first.card.id)).toBeNull();
+  expect(await domain.assistant.execute("assistant.open", { conversationId: other.conversationId }, actor)).toMatchObject({ conversationId: other.conversationId });
+});

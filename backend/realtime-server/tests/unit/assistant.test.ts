@@ -326,8 +326,11 @@ test("the person can stop an answer, and a failed model call is reported and rec
   const model = scriptedModel([hang]);
   const env = await setup({ model });
   const opened = await env.assistant.execute("assistant.open", {}, intern);
+  const other = await env.assistant.execute("assistant.open", { fresh: true }, intern);
   const { turnId } = await env.assistant.execute("assistant.send", { conversationId: opened.conversationId, text: "Hello" }, intern, env.push);
   await new Promise(resolve => setTimeout(resolve, 5));
+  expect(await env.assistant.execute("assistant.open", { conversationId: opened.conversationId }, intern)).toMatchObject({ running: true, runningTurnId: turnId });
+  expect(await env.assistant.execute("assistant.open", { conversationId: other.conversationId }, intern)).toMatchObject({ running: false, runningTurnId: null });
   expect(await env.assistant.execute("assistant.cancel", { turnId }, candidate)).toEqual({ stopping: false });
   expect(await env.assistant.execute("assistant.cancel", { turnId }, intern)).toEqual({ stopping: true });
   await env.done();
@@ -912,4 +915,36 @@ test("a thumbs-down without a comment keeps no chat text, and admins can switch 
   await env.assistant.execute("assistant.feedback", { turnId: started.turnId, rating: "down", reason: "too_long", comment: "" }, intern);
   expect(await env.c("assistant_feedback").findOne({ _id: started.turnId })).toMatchObject({ reason: "too_long", comment: "", question: "" });
   expect(normalizeSettings({ voiceInput: "yes", feedback: 0 })).toMatchObject({ voiceInput: false, feedback: true });
+});
+
+// ---- Chat history -----------------------------------------------------------------------------
+
+test("past chats are listed by their first question, can be reopened, and can be deleted one at a time", async () => {
+  const env = await setup({ model: scriptedModel([() => reply({ text: "Sat 12 Dec." }), () => reply({ text: "No warnings." })]) });
+  const first = await env.ask(intern, "When is my next deadline, and what should I do first this week?");
+  await env.assistant.execute("assistant.feedback", { turnId: first.started.turnId, rating: "up" }, intern);
+  env.clock.now = new Date(env.clock.now.getTime() + 60_000);
+  const second = await env.assistant.execute("assistant.open", { fresh: true }, intern);
+  await env.assistant.execute("assistant.send", { conversationId: second.conversationId, text: "Do I have any warnings?" }, intern, env.push);
+  await env.done();
+  // An empty fresh chat isn't listed; titles are the first question, cut short.
+  await env.assistant.execute("assistant.open", { fresh: true }, intern);
+  const { chats } = await env.assistant.execute("assistant.list", {}, intern);
+  expect(chats.map((chat: any) => chat.title)).toEqual(["Do I have any warnings?", "When is my next deadline, and what should I do first this w…"]);
+  expect(chats[1].title.length).toBeLessThanOrEqual(60);
+  // Reopening an earlier chat shows its messages; someone else can't open or delete it.
+  const reopened = await env.assistant.execute("assistant.open", { conversationId: first.opened.conversationId }, intern);
+  expect(reopened.messages.map((m: any) => m.text)).toEqual(["When is my next deadline, and what should I do first this week?", "Sat 12 Dec."]);
+  expect(reopened.running).toBe(false);
+  await fails(env.assistant.execute("assistant.open", { conversationId: first.opened.conversationId }, candidate), "NOT_FOUND");
+  await fails(env.assistant.execute("assistant.delete", { conversationId: first.opened.conversationId }, candidate), "NOT_FOUND");
+  expect((await env.assistant.execute("assistant.list", {}, candidate)).chats).toEqual([]);
+  // Deleting one chat removes its messages and feedback, and leaves the other chat alone.
+  await env.assistant.execute("assistant.delete", { conversationId: first.opened.conversationId }, intern);
+  expect((await env.assistant.execute("assistant.list", {}, intern)).chats.map((chat: any) => chat.title)).toEqual(["Do I have any warnings?"]);
+  expect(await env.c("assistant_messages").countDocuments({ conversationId: first.opened.conversationId })).toBe(0);
+  expect(await env.c("assistant_feedback").countDocuments({})).toBe(0);
+  await fails(env.assistant.execute("assistant.feedback", { turnId: first.started.turnId, rating: "down", comment: "Stale tab" }, intern), "NOT_FOUND");
+  expect(await env.c("assistant_feedback").countDocuments({})).toBe(0);
+  expect(await env.c("assistant_messages").countDocuments({ conversationId: second.conversationId })).toBeGreaterThan(0);
 });
