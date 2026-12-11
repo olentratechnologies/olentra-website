@@ -617,3 +617,11 @@
 .feedbackList li > span { color: var(--ad-subtle, #6682ad); font-size: 12px; }
 .feedbackList q { color: var(--ad-muted, #3f598a); font-style: italic; }
 .feedbackList li > p { margin: 0; }
+
+/* Settings → Assistant: listen to a read-aloud voice before choosing it. */
+.voicePreview { display: grid; gap: 6px; margin: 4px 0 8px; }
+.voicePreview > span { color: var(--ad-muted, #3f598a); font-size: 12.5px; }
+.voiceListen { justify-self: start; padding: 7px 14px; border: 1px solid var(--ad-border, #dbe5f5); border-radius: 8px; color: var(--ad-text, #10214e); background: var(--ad-panel, #fff); font: 600 13px/1 var(--font-inter, system-ui); cursor: pointer; }
+.voiceListen:hover:not(:disabled) { border-color: var(--ad-blue, #185de8); }
+.voiceListen:disabled { opacity: 0.5; cursor: default; }
+.voiceListen:focus-visible { outline: 2px solid var(--ad-border-strong, #75a5ff); outline-offset: 2px; }

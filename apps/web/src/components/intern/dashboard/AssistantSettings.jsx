@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, Save, ShieldCheck, Sparkles, TriangleAlert } from "lucide-react";
 import { useInternQuery } from "../useInternQuery";
 import QueryStatus from "./QueryStatus";
@@ -23,6 +23,41 @@ const usd = value => `$${value > 0 && value < 0.01 ? value.toFixed(4) : value.to
 /** The Olentra Assistant in the candidate and intern portal: switch, limits and this month's use (admins only, audited). */
 const SPEECH_MODEL_LABELS = { eleven_flash_v2_5: "Flash v2.5 (fastest, lowest cost)", eleven_multilingual_v2: "Multilingual v2 (richer)", eleven_v3: "v3 (most expressive, slower)" };
 const FEEDBACK_REASONS = [["wrong", "Wrong information"], ["not_mine", "Not about their data"], ["not_done", "Didn't do what was asked"], ["too_long", "Too long or unclear"], ["other", "Something else"]];
+
+/**
+ * "Listen" for the chosen voice and model: a short sample from the server, made once per voice and
+ * model and then kept, so trying voices again costs nothing.
+ */
+function VoicePreview({ commands, voiceId, model }) {
+  const [state, setState] = useState({ busy: false, error: "", playing: false });
+  const player = useRef(null);
+  useEffect(() => () => { player.current?.pause(); }, []);
+  // A different voice or model: stop the old sample.
+  useEffect(() => { player.current?.pause(); setState({ busy: false, error: "", playing: false }); }, [voiceId, model]);
+  const listen = async () => {
+    if (state.playing) { player.current?.pause(); setState(old => ({ ...old, playing: false })); return; }
+    setState({ busy: true, error: "", playing: false });
+    const result = await commands.previewAssistantVoice({ voiceId, model });
+    if (!result.ok) { setState({ busy: false, error: result.error || "The sample couldn't be made.", playing: false }); return; }
+    const bytes = Uint8Array.from(atob(result.data.audio), char => char.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type: result.data.mime || "audio/mpeg" }));
+    player.current?.pause();
+    const audio = new Audio(url);
+    audio.onended = () => { URL.revokeObjectURL(url); setState(old => ({ ...old, playing: false })); };
+    player.current = audio;
+    try { await audio.play(); setState({ busy: false, error: "", playing: true }); }
+    catch { setState({ busy: false, error: "Your browser blocked the sound. Press Listen again.", playing: false }); }
+  };
+  return (
+    <div className={styles.voicePreview}>
+      <button type="button" className={styles.voiceListen} onClick={listen} disabled={state.busy || !/^[A-Za-z0-9]{20}$/.test(voiceId || "")}>
+        {state.busy ? "Making the sample…" : state.playing ? "Stop" : "Listen to this voice"}
+      </button>
+      <span>A short sample in the chosen voice and model. The first listen uses a few ElevenLabs credits; after that it's free.</span>
+      {state.error && <p className={styles.error} role="alert"><TriangleAlert size={15} /> {state.error}</p>}
+    </div>
+  );
+}
 
 export default function AssistantSettings({ commands, notify }) {
   const query = useInternQuery("assistant.stats", {});
@@ -90,6 +125,7 @@ export default function AssistantSettings({ commands, notify }) {
                   <label className={ui.field}>Voice ID (from the ElevenLabs voice library)
                     <input value={form.speechVoiceId || ""} maxLength={20} pattern="[A-Za-z0-9]{20}" onChange={event => set("speechVoiceId", event.target.value.trim())} />
                   </label>
+                  <VoicePreview commands={commands} voiceId={form.speechVoiceId} model={form.speechModel} />
                   <label className={ui.field}>Voice model
                     <select value={form.speechModel} onChange={event => set("speechModel", event.target.value)}>
                       {(stats?.speech?.models || []).map(model => <option key={model} value={model}>{SPEECH_MODEL_LABELS[model] || model}</option>)}

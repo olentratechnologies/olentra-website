@@ -1094,3 +1094,22 @@ test("the provider's errors become plain messages and are logged", async () => {
   expect(await fails(env.assistant.execute("assistant.speak", { turnId: started.turnId }, intern), "SERVICE_UNAVAILABLE")).toContain("out of credits");
   expect(await env.c("assistant_usage").findOne({ _id: "2026-12" })).not.toMatchObject({ speechChars: expect.any(Number) });
 });
+
+test("admins can listen to a voice before choosing it; each sample is made once", async () => {
+  const { SpeechError } = await import("../../src/modules/assistant/speech-adapter");
+  const spoken: any[] = [];
+  const speech = { provider: "fake", speak: async (input: any) => { spoken.push(input); if (input.voiceId === "ufIE5LzEQaxC6o6nZyLw") throw new SpeechError("The voice service refused the request (402). {\"detail\":{\"code\":\"paid_plan_required\"}}", 402); return new Uint8Array([9]); } };
+  const env = await setup({ speech });
+  const sample = await env.assistant.execute("assistant.voicePreview", { voiceId: "FGY2WhTYpPnrIDTdsKH5", model: "eleven_v3" }, admin);
+  expect(sample).toMatchObject({ audio: Buffer.from([9]).toString("base64"), mime: "audio/mpeg", cached: false });
+  expect((await env.assistant.execute("assistant.voicePreview", { voiceId: "FGY2WhTYpPnrIDTdsKH5", model: "eleven_v3" }, admin)).cached).toBe(true);
+  expect(spoken).toHaveLength(1);
+  // A different model is a different sample.
+  await env.assistant.execute("assistant.voicePreview", { voiceId: "FGY2WhTYpPnrIDTdsKH5", model: "eleven_flash_v2_5" }, admin);
+  expect(spoken).toHaveLength(2);
+  expect(await fails(env.assistant.execute("assistant.voicePreview", { voiceId: "ufIE5LzEQaxC6o6nZyLw", model: "eleven_v3" }, admin), "SERVICE_UNAVAILABLE")).toContain("needs a paid ElevenLabs plan");
+  await fails(env.assistant.execute("assistant.voicePreview", { voiceId: "FGY2WhTYpPnrIDTdsKH5" }, intern), "FORBIDDEN");
+  await fails(env.assistant.execute("assistant.voicePreview", { voiceId: "bad" }, admin), "INVALID_REQUEST");
+  const none = await setup({});
+  await fails(none.assistant.execute("assistant.voicePreview", { voiceId: "FGY2WhTYpPnrIDTdsKH5" }, admin), "SERVICE_UNAVAILABLE");
+});

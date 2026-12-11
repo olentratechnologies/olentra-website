@@ -81,7 +81,9 @@ const titleOf = (text: string) => { const clean = String(text || "").replace(/\s
 /** Why an answer was unhelpful, as offered on the thumbs-down form. */
 export const FEEDBACK_REASONS = ["wrong", "not_mine", "not_done", "too_long", "other"] as const;
 const MAX_FEEDBACK_COMMENT = 500;
-const ADMIN_METHODS = new Set(["assistantSettings.get", "assistantSettings.save", "assistant.stats"]);
+const ADMIN_METHODS = new Set(["assistantSettings.get", "assistantSettings.save", "assistant.stats", "assistant.voicePreview"]);
+/** What a voice sample in Settings → Assistant says. */
+const PREVIEW_TEXT = "Hi! I'm the Olentra Assistant. Your next deadline is Saturday: build the checklist. After that, verify keyboard access by Tuesday. You've got this!";
 const MAX_TEXT = 2000;
 /**
  * An answer saying a card is ready ("I've prepared a card", "approve it below"). If no card was
@@ -689,6 +691,32 @@ export function createAssistant({ collection, execute, model, speech = null, now
     return { audio: encoded, mime: "audio/mpeg" };
   }
 
+  /**
+   * A short sample of a voice for admins choosing one in Settings → Assistant. Each voice and model
+   * is generated once and kept, so listening again costs nothing. It holds no personal data.
+   */
+  async function voicePreview(params: Record<string, any>) {
+    if (!speech) throw new DomainError("SERVICE_UNAVAILABLE", "No ElevenLabs key is set on the server (ELEVENLABS_API_KEY).");
+    if (!isVoiceId(params.voiceId)) throw new DomainError("INVALID_REQUEST", "Enter a 20-character ElevenLabs voice ID.");
+    const model = (SPEECH_MODELS as readonly string[]).includes(params.model) ? String(params.model) : SPEECH_MODELS[0];
+    const _id = `preview:${params.voiceId}:${model}`;
+    const cached = await speechRows.findOne({ _id });
+    if (cached?.audio) return { audio: String(cached.audio), mime: "audio/mpeg", cached: true };
+    let audio: Uint8Array;
+    try {
+      audio = await speech.speak({ text: PREVIEW_TEXT, voiceId: params.voiceId, model });
+    } catch (error) {
+      const message = error instanceof SpeechError ? error.message : "The voice service couldn't make a sample.";
+      // ElevenLabs' free plan can't use library voices through the API: say so plainly.
+      throw new DomainError("SERVICE_UNAVAILABLE", /paid_plan_required|Free users cannot use library voices/.test(message) ? "This voice needs a paid ElevenLabs plan. Voices marked \"works on the free plan\" can be used now." : message);
+    }
+    const at = now();
+    await usage.updateOne({ _id: monthKey(at) }, { $inc: { speechChars: PREVIEW_TEXT.length, speechPreviews: 1 }, $set: { updatedAt: at } }, { upsert: true });
+    const encoded = Buffer.from(audio).toString("base64");
+    await speechRows.updateOne({ _id }, { $set: { audio: encoded, preview: true, chars: PREVIEW_TEXT.length, createdAt: at, expiresAt: new Date(at.getTime() + 180 * 86_400_000) } }, { upsert: true });
+    return { audio: encoded, mime: "audio/mpeg", cached: false };
+  }
+
   /** The person approves a card. Runs the change exactly once, as them. */
   async function approve(actor: Principal & { applicationId: string }, params: Record<string, any>) {
     const id = str(params.actionId, 80), at = now();
@@ -902,6 +930,7 @@ export function createAssistant({ collection, execute, model, speech = null, now
       if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Internship admin access is required.");
       if (method === "assistantSettings.get") return { settings: await readSettings(), configured: Boolean(model), models: Object.keys(PRICES), speech: { configured: Boolean(speech), voices: SPEECH_VOICES, models: SPEECH_MODELS } };
       if (method === "assistantSettings.save") return saveSettings(actor!, params);
+      if (method === "assistant.voicePreview") return voicePreview(params);
       return stats(params);
     }
     const me = person(actor);
