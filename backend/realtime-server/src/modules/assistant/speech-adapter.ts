@@ -13,13 +13,16 @@ export class SpeechError extends Error {
   constructor(message: string, readonly status?: number) { super(message); }
 }
 
-/** Voices offered in Settings → Assistant (ElevenLabs voice library). Any other 20-character voice id can be entered too. */
+/** Voices offered in Settings → Assistant. Library voices need a paid ElevenLabs plan; any other 20-character voice id can be entered too. */
 export const SPEECH_VOICES = [
   { id: "zmh5xhBvMzqR4ZlXgcgL", name: "Monika Sogam", note: "Indian English, calm and confident" },
   { id: "WTnybLRChAQj0OBHYZg4", name: "Avani", note: "Indian English, soft and warm" },
   { id: "O9JAdqHcVbTPSlKPKCKh", name: "Kanika", note: "Indian English, polished and sharp" },
   { id: "ufIE5LzEQaxC6o6nZyLw", name: "Veda Sky", note: "American English, bubbly and conversational" },
   { id: "JddqVF50ZSIR7SRbJE6u", name: "Valeria", note: "American English, casual and chatty" },
+  // ElevenLabs' own voices: these also work on a free ElevenLabs plan (library voices above need a paid plan).
+  { id: "cgSgspJ2msm6clMCkdW9", name: "Jessica", note: "American English, bright and playful (works on the free plan)" },
+  { id: "EXAVITQu4vr4xnSDxMaL", name: "Sarah", note: "American English, warm and confident (works on the free plan)" },
 ] as const;
 
 /** ElevenLabs models: Flash is the fastest and cheapest; v3 is the most expressive. */
