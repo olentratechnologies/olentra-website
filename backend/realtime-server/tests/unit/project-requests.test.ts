@@ -166,6 +166,12 @@ test("a refused trigger is retried with back-off, then the request fails and sta
   clock.now = new Date(clock.now.getTime() + 6 * 60_000); await requests.sendDue();
   const row = await c("project_requests").findOne({ _id: made.id });
   expect(fired).toHaveLength(3);
+  // A retry inside Paperclip's replay window is signed exactly like the first attempt, so Paperclip
+  // never starts a second run if the first one went through; a later retry is signed afresh.
+  const stamp = (n: number) => fired[n]!.headers["X-Paperclip-Timestamp"];
+  expect(stamp(1)).toBe(stamp(0));
+  expect(fired[1]!.headers["X-Paperclip-Signature"]).toBe(fired[0]!.headers["X-Paperclip-Signature"]);
+  expect(stamp(2)).not.toBe(stamp(0));
   expect(row.status).toBe("failed");
   expect(row.open).toBeUndefined();
   expect(row.lastError).toContain("Check the trigger's secret");

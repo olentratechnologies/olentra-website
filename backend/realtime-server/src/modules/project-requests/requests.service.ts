@@ -16,7 +16,7 @@ import { civilToday } from "../programs/schedule.mjs";
 import { istDate, istDayStart, normalizePolicy, workingDaysSince } from "../warnings/policy";
 import { buildBrief, daysLeftFor, lengthBounds, MIN_LENGTH, type RequestBrief } from "./brief";
 import { CATEGORY_SEED, slugOf } from "./categories";
-import { TriggerError, triggerPublicId, type PaperclipTrigger } from "./paperclip-trigger";
+import { REPLAY_REUSE_MS, TriggerError, triggerPublicId, type PaperclipTrigger } from "./paperclip-trigger";
 
 /**
  * On-demand project requests (docs/agent-portal-connection.md, "Requesting a project for one
@@ -677,7 +677,12 @@ export function createProjectRequests({ collection, transact, assignments, libra
       try {
         if (blocked) throw new TriggerError(blocked, 0);
         const secret = box!.open(String(connection!.trigger.sealed));
-        await trigger!.fire({ publicId: String(connection!.trigger.publicId), secret, requestId: claimed._id });
+        // Sign retries with the first attempt's time while Paperclip still accepts it: if that attempt
+        // reached Paperclip but its answer was lost, Paperclip treats the retry as the same delivery.
+        const firstSignedAt = claimed.signedAt instanceof Date ? claimed.signedAt : null;
+        const signedAt = firstSignedAt && at.getTime() - firstSignedAt.getTime() < REPLAY_REUSE_MS ? firstSignedAt : at;
+        if (signedAt !== firstSignedAt) await requests.updateOne({ _id: claimed._id, status: "queued" }, { $set: { signedAt } });
+        await trigger!.fire({ publicId: String(connection!.trigger.publicId), secret, requestId: claimed._id, signedAt });
         await move(claimed._id, ["queued"], "sent", { by: "Portal", note: `Sent to ${connection!.label}` }, { sentAt: now(), lastError: null });
         sent++;
       } catch (error) {

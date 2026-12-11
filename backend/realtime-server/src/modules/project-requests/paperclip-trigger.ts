@@ -14,6 +14,15 @@ import { createHmac } from "node:crypto";
 export type TriggerFetch = (url: string, init?: RequestInit) => Promise<Response>;
 export type TriggerConfig = { baseUrl: string };
 export const DEFAULT_PAPERCLIP_LOCAL_URL = "http://127.0.0.1:3100";
+/**
+ * Paperclip refuses a timestamp older than the trigger's replay window (300 s by default) and treats a
+ * delivery with the same timestamp and signature as a replay of the same run. A retry signed with the
+ * first attempt's timestamp inside this window therefore never starts a second run, even when the
+ * first attempt went through but its answer was lost. Kept below 300 s for clock skew and travel time.
+ */
+export const REPLAY_REUSE_MS = 240_000;
+/** Paperclip can take well over 15 s to answer while it creates the task and wakes the Director. */
+const FIRE_TIMEOUT_MS = 60_000;
 const PUBLIC_ID = /^[A-Za-z0-9_-]{8,128}$/;
 
 export function readTriggerConfig(env: NodeJS.ProcessEnv = process.env): TriggerConfig {
@@ -44,13 +53,14 @@ export class TriggerError extends Error {
 
 export function createPaperclipTrigger(config: TriggerConfig, fetcher: TriggerFetch = fetch, now = () => new Date()) {
   /** Fires one request's trigger; resolves on any 2xx, throws a TriggerError otherwise. */
-  async function fire({ publicId, secret, requestId }: { publicId: string; secret: string; requestId: string }) {
+  /** `signedAt`: the first attempt's signing time, reused by retries so Paperclip can recognise them. */
+  async function fire({ publicId, secret, requestId, signedAt }: { publicId: string; secret: string; requestId: string; signedAt?: Date }) {
     if (!PUBLIC_ID.test(publicId)) throw new TriggerError("The Paperclip trigger ID is invalid.", 0);
     const body = JSON.stringify({ requestId });
     let response: Response;
     try {
       response = await fetcher(`${config.baseUrl}/api/routine-triggers/public/${encodeURIComponent(publicId)}/fire`, {
-        method: "POST", headers: signedHeaders(secret, body, now()), body, signal: AbortSignal.timeout(15_000),
+        method: "POST", headers: signedHeaders(secret, body, signedAt ?? now()), body, signal: AbortSignal.timeout(FIRE_TIMEOUT_MS),
       });
     } catch (error) {
       throw new TriggerError(`Paperclip couldn't be reached (${(error as Error)?.message || error}).`, 0);
