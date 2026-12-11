@@ -30,7 +30,7 @@ export const SPEECH_VOICES = [
 export const SPEECH_MODELS = ["eleven_flash_v2_5", "eleven_multilingual_v2", "eleven_v3"] as const;
 export const isVoiceId = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9]{20}$/.test(value);
 
-export function createElevenLabs({ apiKey, fetchImpl = fetch, baseUrl = "https://api.elevenlabs.io", timeoutMs = 20_000 }: {
+export function createElevenLabs({ apiKey, fetchImpl = fetch, baseUrl = "https://api.elevenlabs.io", timeoutMs = 30_000 }: {
   apiKey: string; fetchImpl?: typeof fetch; baseUrl?: string; timeoutMs?: number;
 }): SpeechAdapter {
   return {

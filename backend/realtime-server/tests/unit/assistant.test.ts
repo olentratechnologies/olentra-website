@@ -1055,8 +1055,8 @@ test("read aloud uses the provider's voice for the person's own answers, caches 
   expect(opened.speech).toBe("cloud");
   const first = await env.assistant.execute("assistant.speak", { turnId: started.turnId }, intern);
   expect(first).toEqual({ audio: Buffer.from([1, 2, 3]).toString("base64"), mime: "audio/mpeg" });
-  // Plain text, the default voice (Veda Sky) and the default model.
-  expect(spoken[0]).toMatchObject({ text: "Your next deadline is Sat 12 Dec. See My Projects.", voiceId: "ufIE5LzEQaxC6o6nZyLw", model: "eleven_flash_v2_5" });
+  // Plain text, the default voice (Laura) and the default model (v3).
+  expect(spoken[0]).toMatchObject({ text: "Your next deadline is Sat 12 Dec. See My Projects.", voiceId: "FGY2WhTYpPnrIDTdsKH5", model: "eleven_v3" });
   // Playing it again costs nothing.
   await env.assistant.execute("assistant.speak", { turnId: started.turnId }, intern);
   expect(spoken).toHaveLength(1);
@@ -1083,7 +1083,7 @@ test("without a provider or with the browser setting, read aloud stays on the br
   await fails(env.assistant.execute("assistant.speak", { turnId: started.turnId }, intern), "FORBIDDEN");
   const off = await setup({ model: scriptedModel([() => reply({ text: "Hi." })]), speech: { provider: "fake", speak: async () => new Uint8Array() } });
   expect((await off.ask(intern, "Hello")).opened.speech).toBe("browser");
-  expect(normalizeSettings({ speechVoiceId: "not-an-id", speechModel: "x", speechProvider: "other" })).toMatchObject({ speechVoiceId: "ufIE5LzEQaxC6o6nZyLw", speechModel: "eleven_flash_v2_5", speechProvider: "browser" });
+  expect(normalizeSettings({ speechVoiceId: "not-an-id", speechModel: "x", speechProvider: "other" })).toMatchObject({ speechVoiceId: "FGY2WhTYpPnrIDTdsKH5", speechModel: "eleven_v3", speechProvider: "browser" });
 });
 
 test("the provider's errors become plain messages and are logged", async () => {

@@ -55,7 +55,7 @@ export type AssistantSettings = {
 export const DEFAULT_SETTINGS: AssistantSettings = {
   mode: "off", stages: { candidate: true, intern: true }, model: "claude-haiku-5-5", effort: "low",
   monthlyBudgetUsd: 40, dailyLimit: 30, retentionDays: 30, processingNote: "", personMonthlyUsd: 2, voiceInput: false, feedback: true,
-  speechProvider: "browser", speechVoiceId: SPEECH_VOICES[3].id, speechModel: SPEECH_MODELS[0], speechMonthlyChars: 300_000, revision: 0,
+  speechProvider: "browser", speechVoiceId: "FGY2WhTYpPnrIDTdsKH5", speechModel: "eleven_v3", speechMonthlyChars: 300_000, revision: 0,
 };
 export type PushEvent = (event: string, data: Record<string, unknown>) => void;
 export type RecordAction = (actor: Principal, method: string, params: Record<string, unknown>) => Promise<unknown>;
