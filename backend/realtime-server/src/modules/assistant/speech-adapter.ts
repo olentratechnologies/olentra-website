@@ -21,6 +21,7 @@ export const SPEECH_VOICES = [
   { id: "ufIE5LzEQaxC6o6nZyLw", name: "Veda Sky", note: "American English, bubbly and conversational" },
   { id: "JddqVF50ZSIR7SRbJE6u", name: "Valeria", note: "American English, casual and chatty" },
   // ElevenLabs' own voices: these also work on a free ElevenLabs plan (library voices above need a paid plan).
+  { id: "FGY2WhTYpPnrIDTdsKH5", name: "Laura", note: "American English, enthusiastic and sassy (works on the free plan)" },
   { id: "cgSgspJ2msm6clMCkdW9", name: "Jessica", note: "American English, bright and playful (works on the free plan)" },
   { id: "EXAVITQu4vr4xnSDxMaL", name: "Sarah", note: "American English, warm and confident (works on the free plan)" },
 ] as const;
