@@ -50,12 +50,14 @@ export type AssistantSettings = {
   speechModel: string;
   /** Most characters read aloud by the provider in a month; after that, the browser's voices are used. */
   speechMonthlyChars: number;
+  /** Each new answer starts reading aloud by itself; each person can turn it off in the chat. */
+  speechAutoPlay: boolean;
   revision: number;
 };
 export const DEFAULT_SETTINGS: AssistantSettings = {
   mode: "off", stages: { candidate: true, intern: true }, model: "claude-haiku-5-5", effort: "low",
   monthlyBudgetUsd: 40, dailyLimit: 30, retentionDays: 30, processingNote: "", personMonthlyUsd: 2, voiceInput: false, feedback: true,
-  speechProvider: "browser", speechVoiceId: "FGY2WhTYpPnrIDTdsKH5", speechModel: "eleven_v3", speechMonthlyChars: 300_000, revision: 0,
+  speechProvider: "browser", speechVoiceId: "FGY2WhTYpPnrIDTdsKH5", speechModel: "eleven_v3", speechMonthlyChars: 300_000, speechAutoPlay: false, revision: 0,
 };
 export type PushEvent = (event: string, data: Record<string, unknown>) => void;
 export type RecordAction = (actor: Principal, method: string, params: Record<string, unknown>) => Promise<unknown>;
@@ -140,6 +142,7 @@ export function normalizeSettings(row: any): AssistantSettings {
     speechVoiceId: isVoiceId(row?.speechVoiceId) ? row.speechVoiceId : base.speechVoiceId,
     speechModel: (SPEECH_MODELS as readonly string[]).includes(row?.speechModel) ? row.speechModel : base.speechModel,
     speechMonthlyChars: Math.round(n(row?.speechMonthlyChars, 1000, 10_000_000, base.speechMonthlyChars)),
+    speechAutoPlay: row?.speechAutoPlay === true,
     revision: Math.max(0, Math.floor(Number(row?.revision) || 0)),
   };
 }
@@ -426,7 +429,7 @@ export function createAssistant({ collection, execute, model, speech = null, now
     const settings = await readSettings();
     const context = await readContext(actor);
     const available = await availability(actor, context.stage, settings);
-    const base = { available: available.ok, reason: available.reason, stage: context.stage, suggestionStage: context.suggestionStage, firstName: context.firstName, suggestions: SUGGESTIONS[context.suggestionStage], retentionDays: settings.retentionDays, voiceInput: settings.voiceInput, feedback: settings.feedback, speech: await speechMode(settings) };
+    const base = { available: available.ok, reason: available.reason, stage: context.stage, suggestionStage: context.suggestionStage, firstName: context.firstName, suggestions: SUGGESTIONS[context.suggestionStage], retentionDays: settings.retentionDays, voiceInput: settings.voiceInput, feedback: settings.feedback, speech: await speechMode(settings), speechAutoPlay: settings.speechAutoPlay };
     if (!available.ok) return { ...base, conversationId: null, messages: [], actions: [], remainingToday: 0 };
     const at = now(), expiresAt = new Date(at.getTime() + settings.retentionDays * 86_400_000);
     // A chat picked from the history list, the latest one, or a fresh one.
@@ -921,7 +924,7 @@ export function createAssistant({ collection, execute, model, speech = null, now
     if (Number(params.revision) !== current.revision) throw new DomainError("CONFLICT", "Someone else changed these settings. Reload and try again.");
     const next = normalizeSettings({ ...current, ...params, revision: current.revision + 1 });
     await settingsRows.updateOne({ _id: "assistant", $or: [{ revision: current.revision }, { revision: { $exists: false } }] }, { $set: { ...next, updatedAt: now(), updatedBy: actor.id } }, { upsert: true });
-    await auditEvent(audit, actor, "assistant.settings.saved", "assistant", { mode: next.mode, stages: next.stages, model: next.model, monthlyBudgetUsd: next.monthlyBudgetUsd, dailyLimit: next.dailyLimit, retentionDays: next.retentionDays, personMonthlyUsd: next.personMonthlyUsd, voiceInput: next.voiceInput, feedback: next.feedback, speechProvider: next.speechProvider, speechVoiceId: next.speechVoiceId, speechModel: next.speechModel, speechMonthlyChars: next.speechMonthlyChars });
+    await auditEvent(audit, actor, "assistant.settings.saved", "assistant", { mode: next.mode, stages: next.stages, model: next.model, monthlyBudgetUsd: next.monthlyBudgetUsd, dailyLimit: next.dailyLimit, retentionDays: next.retentionDays, personMonthlyUsd: next.personMonthlyUsd, voiceInput: next.voiceInput, feedback: next.feedback, speechProvider: next.speechProvider, speechVoiceId: next.speechVoiceId, speechModel: next.speechModel, speechMonthlyChars: next.speechMonthlyChars, speechAutoPlay: next.speechAutoPlay });
     return next;
   }
 

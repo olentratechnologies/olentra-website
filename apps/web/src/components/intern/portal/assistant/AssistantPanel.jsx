@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowLeft, Bell, Check, CircleAlert, Copy, History, LoaderCircle, Maximize2, Mic, MicOff, Minimize2, Pause, Play, Plus, RotateCcw, Send, Sparkles, SquarePen, Square, ThumbsDown, ThumbsUp, Volume2, X } from "lucide-react";
+import { ArrowDown, ArrowLeft, Bell, Check, CircleAlert, Copy, History, LoaderCircle, Maximize2, Mic, MicOff, Minimize2, Pause, Play, Plus, RotateCcw, Send, Sparkles, SquarePen, Square, ThumbsDown, ThumbsUp, Volume2, VolumeX, X } from "lucide-react";
 import { useInternship } from "@/components/intern/InternshipProvider";
 import { KitProvider, Kbd, Tip } from "@/components/intern/dashboard/kit/primitives";
 import { Button, Modal } from "@/components/intern/portal/PortalUI";
@@ -18,6 +18,7 @@ import styles from "./assistant.module.css";
  * portal data, and changes something only when they approve the card it shows.
  */
 const NOTICE_KEY = "olentra.assistant.notice.v1";
+const AUTO_SPEAK_KEY = "olentra.assistant.autoSpeak.v1";
 const VOICE_NOTE_KEY = "olentra.assistant.voiceNote.v1";
 const WIDE_KEY = "olentra.assistant.wide.v1";
 /** No word from a running answer for this long (the server gives up after 2 minutes): reload the chat instead of waiting forever. */
@@ -178,6 +179,18 @@ function ScopedAssistantPanel({ assistantChannel, available, draft, consumeDraft
   const [waiting, setWaiting] = useState(false);
   const fetchSpeech = useCallback(turnId => assistantChannel.speak(turnId), [assistantChannel]);
   const speech = useReadAloud({ cloud: info?.speech === "cloud", fetchAudio: fetchSpeech });
+  // Speak each new answer aloud (an admin setting); each person can turn it off here, remembered in this browser.
+  const [autoSpeakOff, setAutoSpeakOff] = useState(false);
+  useEffect(() => { try { setAutoSpeakOff(window.localStorage.getItem(AUTO_SPEAK_KEY) === "off"); } catch { /* private mode */ } }, []);
+  const autoSpeak = Boolean(info?.speechAutoPlay) && speech.supported && !autoSpeakOff;
+  const toggleAutoSpeak = () => setAutoSpeakOff(old => {
+    const next = !old;
+    try { window.localStorage.setItem(AUTO_SPEAK_KEY, next ? "off" : "on"); } catch { /* private mode */ }
+    if (next) speech.stop();
+    setAnnounce(next ? "Answers won't be read aloud automatically." : "New answers will be read aloud.");
+    return next;
+  });
+  const spokenRef = useRef(new Set());
   const dictation = useDictation({ onText: text => setInput(old => (old ? `${old.trimEnd()} ${text}` : text).slice(0, MAX_QUESTION)) });
   const listRef = useRef(null), inputRef = useRef(null), launcherRef = useRef(null);
   const triggerRef = useRef(null), preparingHelpRef = useRef(false), helpCardRef = useRef(null);
@@ -250,6 +263,15 @@ function ScopedAssistantPanel({ assistantChannel, available, draft, consumeDraft
     mountedRef.current = true;
     return () => { mountedRef.current = false; loadRef.current = null; };
   }, []);
+
+  // A new answer that just finished (never one loaded from history) starts reading aloud, while the panel is open.
+  useEffect(() => {
+    if (!autoSpeak || !open) return;
+    const latest = [...messages].reverse().find(row => row.role === "assistant");
+    if (!latest?.fresh || latest.status !== "done" || !latest.text || spokenRef.current.has(latest.id)) return;
+    spokenRef.current.add(latest.id);
+    void speech.play(latest.id, latest.text, latest.turnId);
+  }, [messages, autoSpeak, open, speech.play]);
 
   const focusInput = () => setTimeout(() => inputRef.current?.focus(), 30);
 
@@ -329,7 +351,7 @@ function ScopedAssistantPanel({ assistantChannel, available, draft, consumeDraft
         if (message.event === "assistant.text") return { ...row, turnId: data.turnId, text: row.text + (data.delta || "") };
         if (message.event === "assistant.tool_start") return { ...row, turnId: data.turnId, steps: [...row.steps, { id: data.callId, title: data.title, ok: null }] };
         if (message.event === "assistant.tool_end") return { ...row, steps: row.steps.map(step => step.id === data.callId ? { ...step, ok: data.ok } : step) };
-        if (message.event === "assistant.done") return { ...row, turnId: data.turnId, at: now(), text: data.status === "done" ? data.text || row.text : row.text, status: data.status, error: data.error || null, followUps: data.followUps };
+        if (message.event === "assistant.done") return { ...row, turnId: data.turnId, at: now(), text: data.status === "done" ? data.text || row.text : row.text, status: data.status, error: data.error || null, followUps: data.followUps, fresh: data.status === "done" };
         return row;
       }));
       if (message.event === "assistant.done") {
@@ -544,6 +566,11 @@ function ScopedAssistantPanel({ assistantChannel, available, draft, consumeDraft
               {view === "history"
                 ? <Tip content="Back to the chat"><button type="button" onClick={() => { setView("chat"); focusInput(); }} aria-label="Back to the chat"><ArrowLeft size={17} aria-hidden="true" /></button></Tip>
                 : <Tip content="Your chats"><button type="button" onClick={() => setView("history")} disabled={loading} aria-label="Your chats"><History size={16} aria-hidden="true" /></button></Tip>}
+              {info?.speechAutoPlay && speech.supported && (
+                <Tip content={autoSpeakOff ? "Read answers aloud automatically" : "Stop reading answers aloud automatically"}>
+                  <button type="button" onClick={toggleAutoSpeak} aria-pressed={!autoSpeakOff} aria-label="Read new answers aloud automatically">{autoSpeakOff ? <VolumeX size={16} aria-hidden="true" /> : <Volume2 size={16} aria-hidden="true" />}</button>
+                </Tip>
+              )}
               <Tip content="New chat"><button type="button" onClick={fresh} disabled={blocked} aria-label="New chat"><Plus size={17} aria-hidden="true" /></button></Tip>
               <Tip content={wide ? "Make narrower" : "Make wider"}><button type="button" className={styles.wideToggle} onClick={toggleWide} aria-label={wide ? "Make the panel narrower" : "Make the panel wider"} aria-pressed={wide}>{wide ? <Minimize2 size={15} aria-hidden="true" /> : <Maximize2 size={15} aria-hidden="true" />}</button></Tip>
               <Tip content="Close (Esc)"><button type="button" onClick={() => setOpen(false)} aria-label="Close assistant"><X size={18} aria-hidden="true" /></button></Tip>

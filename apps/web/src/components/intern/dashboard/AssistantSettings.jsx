@@ -113,6 +113,7 @@ export default function AssistantSettings({ commands, notify }) {
               <legend>Read-aloud voice</legend>
               <label><input type="radio" name="speechProvider" checked={form.speechProvider !== "elevenlabs"} onChange={() => set("speechProvider", "browser")} /> Each person&apos;s browser voices (free; sounds different on every device)</label>
               <label><input type="radio" name="speechProvider" checked={form.speechProvider === "elevenlabs"} onChange={() => set("speechProvider", "elevenlabs")} /> ElevenLabs voice (the same natural voice for everyone; the answer text goes to ElevenLabs, billed per character)</label>
+              <label><input type="checkbox" checked={form.speechAutoPlay === true} onChange={event => set("speechAutoPlay", event.target.checked)} /> Speak each new answer aloud automatically (each person can turn this off with the speaker button in the chat; with ElevenLabs, every answer uses characters)</label>
               {form.speechProvider === "elevenlabs" && (
                 <>
                   {stats?.speech && !stats.speech.configured && <p className={styles.error} role="alert"><TriangleAlert size={15} /> No ElevenLabs key is set on the server (ELEVENLABS_API_KEY), so people still hear their browser voices.</p>}

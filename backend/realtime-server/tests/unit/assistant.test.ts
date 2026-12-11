@@ -1053,6 +1053,9 @@ test("read aloud uses the provider's voice for the person's own answers, caches 
   const env = await setup({ model, speech, settings: { speechProvider: "elevenlabs", speechMonthlyChars: 1000 } });
   const { started, opened } = await env.ask(intern, "When is my deadline?");
   expect(opened.speech).toBe("cloud");
+  expect(opened.speechAutoPlay).toBe(false);
+  expect(normalizeSettings({ speechAutoPlay: true }).speechAutoPlay).toBe(true);
+  expect(normalizeSettings({ speechAutoPlay: "yes" }).speechAutoPlay).toBe(false);
   const first = await env.assistant.execute("assistant.speak", { turnId: started.turnId }, intern);
   expect(first).toEqual({ audio: Buffer.from([1, 2, 3]).toString("base64"), mime: "audio/mpeg" });
   // Plain text, the default voice (Laura) and the default model (v3).
