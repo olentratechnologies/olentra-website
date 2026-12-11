@@ -56,7 +56,7 @@ function snapshotFor(actor: any) {
   };
 }
 
-async function setup({ mode = "on", model, test: testAccount = false, settings = {} }: { mode?: string; model?: ModelAdapter | null; test?: boolean; settings?: Record<string, unknown> } = {}) {
+async function setup({ mode = "on", model, test: testAccount = false, settings = {}, speech = null }: { mode?: string; model?: ModelAdapter | null; test?: boolean; settings?: Record<string, unknown>; speech?: any } = {}) {
   const db = memoryDb(), c = db.collection, clock = { now: new Date("2026-12-09T06:00:00Z") };
   await c("applications").insertOne({ _id: "A1", name: intern.name, email: intern.email, status: "Joined", ...(testAccount ? { test: true } : {}) });
   await c("applications").insertOne({ _id: "A2", name: candidate.name, email: candidate.email, status: "Interview" });
@@ -94,7 +94,7 @@ async function setup({ mode = "on", model, test: testAccount = false, settings =
   const done = () => new Promise<void>(resolve => { if (events.some(e => e.event === "assistant.done")) resolve(); else finish = resolve; });
   const errors: unknown[] = [];
   const recorded: { method: string; params: any }[] = [];
-  const assistant = createAssistant({ collection: c, execute, model: model === undefined ? scriptedModel([]) : model, now: () => clock.now, logError: error => errors.push(error), recordAction: async (_actor, method, params) => { recorded.push({ method, params }); } });
+  const assistant = createAssistant({ collection: c, execute, model: model === undefined ? scriptedModel([]) : model, speech, now: () => clock.now, logError: error => errors.push(error), recordAction: async (_actor, method, params) => { recorded.push({ method, params }); } });
   await assistant.initialize();
   const ask = async (actor: any, text: string) => {
     events.length = 0;
@@ -1041,4 +1041,56 @@ test("past chats are listed by their first question, can be reopened, and can be
   await fails(env.assistant.execute("assistant.feedback", { turnId: first.started.turnId, rating: "down", comment: "Stale tab" }, intern), "NOT_FOUND");
   expect(await env.c("assistant_feedback").countDocuments({})).toBe(0);
   expect(await env.c("assistant_messages").countDocuments({ conversationId: second.conversationId })).toBeGreaterThan(0);
+});
+
+// ---- Read aloud with a provider's voice ------------------------------------------------------
+
+test("read aloud uses the provider's voice for the person's own answers, caches it, and keeps to the monthly limit", async () => {
+  const { speechText } = await import("../../src/modules/assistant/assistant.service");
+  const spoken: any[] = [];
+  const speech = { provider: "fake", speak: async (input: any) => { spoken.push(input); return new Uint8Array([1, 2, 3]); } };
+  const model = scriptedModel([() => reply({ text: "Your next deadline is **Sat 12 Dec**. See [My Projects](/intern/portal/projects)." }), () => reply({ text: "Second answer, which is long enough to pass the limit." })]);
+  const env = await setup({ model, speech, settings: { speechProvider: "elevenlabs", speechMonthlyChars: 1000 } });
+  const { started, opened } = await env.ask(intern, "When is my deadline?");
+  expect(opened.speech).toBe("cloud");
+  const first = await env.assistant.execute("assistant.speak", { turnId: started.turnId }, intern);
+  expect(first).toEqual({ audio: Buffer.from([1, 2, 3]).toString("base64"), mime: "audio/mpeg" });
+  // Plain text, the default voice (Veda Sky) and the default model.
+  expect(spoken[0]).toMatchObject({ text: "Your next deadline is Sat 12 Dec. See My Projects.", voiceId: "ufIE5LzEQaxC6o6nZyLw", model: "eleven_flash_v2_5" });
+  // Playing it again costs nothing.
+  await env.assistant.execute("assistant.speak", { turnId: started.turnId }, intern);
+  expect(spoken).toHaveLength(1);
+  expect((await env.c("assistant_usage").findOne({ _id: "2026-12" })).speechChars).toBe(50);
+  // Someone else can't hear this person's answers.
+  await fails(env.assistant.execute("assistant.speak", { turnId: started.turnId }, candidate), "NOT_FOUND");
+  // Past the monthly limit, the panel goes back to the browser's voices.
+  await env.c("assistant_usage").updateOne({ _id: "2026-12" }, { $set: { speechChars: 990 } });
+  const second = await env.ask(intern, "Anything else?");
+  await fails(env.assistant.execute("assistant.speak", { turnId: second.started.turnId }, intern), "RATE_LIMITED");
+  await env.c("assistant_usage").updateOne({ _id: "2026-12" }, { $set: { speechChars: 1000 } });
+  expect((await env.assistant.execute("assistant.open", {}, intern)).speech).toBe("browser");
+  // Deleting chats removes the saved audio.
+  expect(await env.c("assistant_speech").countDocuments({})).toBe(1);
+  await env.assistant.execute("assistant.forget", {}, intern);
+  expect(await env.c("assistant_speech").countDocuments({})).toBe(0);
+  expect(speechText("- one\n- **two**\n\n| a | b |\n|---|---|\nhttps://x.test")).toBe("one\ntwo\n\na, b");
+});
+
+test("without a provider or with the browser setting, read aloud stays on the browser's voices", async () => {
+  const env = await setup({ model: scriptedModel([() => reply({ text: "Hi." })]) , settings: { speechProvider: "elevenlabs" } });
+  const { started, opened } = await env.ask(intern, "Hello");
+  expect(opened.speech).toBe("browser");
+  await fails(env.assistant.execute("assistant.speak", { turnId: started.turnId }, intern), "FORBIDDEN");
+  const off = await setup({ model: scriptedModel([() => reply({ text: "Hi." })]), speech: { provider: "fake", speak: async () => new Uint8Array() } });
+  expect((await off.ask(intern, "Hello")).opened.speech).toBe("browser");
+  expect(normalizeSettings({ speechVoiceId: "not-an-id", speechModel: "x", speechProvider: "other" })).toMatchObject({ speechVoiceId: "ufIE5LzEQaxC6o6nZyLw", speechModel: "eleven_flash_v2_5", speechProvider: "browser" });
+});
+
+test("the provider's errors become plain messages and are logged", async () => {
+  const { SpeechError } = await import("../../src/modules/assistant/speech-adapter");
+  const speech = { provider: "fake", speak: async () => { throw new SpeechError("The voice service is busy or out of credits.", 429); } };
+  const env = await setup({ model: scriptedModel([() => reply({ text: "Hi there." })]), speech, settings: { speechProvider: "elevenlabs" } });
+  const { started } = await env.ask(intern, "Hello");
+  expect(await fails(env.assistant.execute("assistant.speak", { turnId: started.turnId }, intern), "SERVICE_UNAVAILABLE")).toContain("out of credits");
+  expect(await env.c("assistant_usage").findOne({ _id: "2026-12" })).not.toMatchObject({ speechChars: expect.any(Number) });
 });

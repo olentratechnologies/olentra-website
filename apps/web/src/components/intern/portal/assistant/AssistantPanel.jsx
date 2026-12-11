@@ -110,14 +110,16 @@ function AnswerActions({ row, latest, busy, onRetry, onAnnounce, speech, feedbac
       )}
       {row.text && speech.supported && (reading ? (
         <>
-          {speech.paused
+          {speech.loading
+            ? <span className={styles.voiceLoading} role="status"><LoaderCircle size={14} className={styles.spin} aria-hidden="true" /><span className={styles.srOnly}>Getting the voice…</span></span>
+            : speech.paused
             ? <Tip content="Resume"><button type="button" onClick={speech.resume} aria-label="Resume reading"><Play size={14} aria-hidden="true" /></button></Tip>
             : <Tip content="Pause"><button type="button" onClick={speech.pause} aria-label="Pause reading"><Pause size={14} aria-hidden="true" /></button></Tip>}
           <Tip content="Stop reading"><button type="button" onClick={speech.stop} aria-label="Stop reading"><Square size={13} aria-hidden="true" /></button></Tip>
           <Tip content="Reading speed"><button type="button" className={styles.rate} onClick={speech.nextRate} aria-label={`Reading speed ${speech.rate} times. Change speed`}>{speech.rate}×</button></Tip>
         </>
       ) : (
-        <Tip content="Read aloud"><button type="button" onClick={() => speech.play(row.id, row.text)} aria-label="Read answer aloud"><Volume2 size={14} aria-hidden="true" /></button></Tip>
+        <Tip content="Read aloud"><button type="button" onClick={() => speech.play(row.id, row.text, row.status === "done" ? row.turnId : null)} aria-label="Read answer aloud"><Volume2 size={14} aria-hidden="true" /></button></Tip>
       ))}
       {feedbackOn && row.turnId && row.status === "done" && row.text && (
         <>
@@ -174,7 +176,8 @@ function ScopedAssistantPanel({ assistantChannel, available, draft, consumeDraft
   const [unread, setUnread] = useState(false);
   // An answer started earlier (another tab, or before a reload) is still being written.
   const [waiting, setWaiting] = useState(false);
-  const speech = useReadAloud();
+  const fetchSpeech = useCallback(turnId => assistantChannel.speak(turnId), [assistantChannel]);
+  const speech = useReadAloud({ cloud: info?.speech === "cloud", fetchAudio: fetchSpeech });
   const dictation = useDictation({ onText: text => setInput(old => (old ? `${old.trimEnd()} ${text}` : text).slice(0, MAX_QUESTION)) });
   const listRef = useRef(null), inputRef = useRef(null), launcherRef = useRef(null);
   const triggerRef = useRef(null), preparingHelpRef = useRef(false), helpCardRef = useRef(null);

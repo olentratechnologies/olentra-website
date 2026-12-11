@@ -21,6 +21,7 @@ const ms = value => typeof value === "number" ? `${(value / 1000).toFixed(1)} s`
 const usd = value => `$${value > 0 && value < 0.01 ? value.toFixed(4) : value.toFixed(2)}`;
 
 /** The Olentra Assistant in the candidate and intern portal: switch, limits and this month's use (admins only, audited). */
+const SPEECH_MODEL_LABELS = { eleven_flash_v2_5: "Flash v2.5 (fastest, lowest cost)", eleven_multilingual_v2: "Multilingual v2 (richer)", eleven_v3: "v3 (most expressive, slower)" };
 const FEEDBACK_REASONS = [["wrong", "Wrong information"], ["not_mine", "Not about their data"], ["not_done", "Didn't do what was asked"], ["too_long", "Too long or unclear"], ["other", "Something else"]];
 
 export default function AssistantSettings({ commands, notify }) {
@@ -73,6 +74,33 @@ export default function AssistantSettings({ commands, notify }) {
               <label><input type="checkbox" checked={form.feedback !== false} onChange={event => set("feedback", event.target.checked)} /> Thumbs up/down on answers (a comment, with its question, is shown to staff below)</label>
               <label><input type="checkbox" checked={form.voiceInput === true} onChange={event => set("voiceInput", event.target.checked)} /> Voice input (dictation by the browser&apos;s speech service: in Chrome and Edge the audio goes to Google or Microsoft)</label>
             </fieldset>
+            <fieldset className={ui.field}>
+              <legend>Read-aloud voice</legend>
+              <label><input type="radio" name="speechProvider" checked={form.speechProvider !== "elevenlabs"} onChange={() => set("speechProvider", "browser")} /> Each person&apos;s browser voices (free; sounds different on every device)</label>
+              <label><input type="radio" name="speechProvider" checked={form.speechProvider === "elevenlabs"} onChange={() => set("speechProvider", "elevenlabs")} /> ElevenLabs voice (the same natural voice for everyone; the answer text goes to ElevenLabs, billed per character)</label>
+              {form.speechProvider === "elevenlabs" && (
+                <>
+                  {stats?.speech && !stats.speech.configured && <p className={styles.error} role="alert"><TriangleAlert size={15} /> No ElevenLabs key is set on the server (ELEVENLABS_API_KEY), so people still hear their browser voices.</p>}
+                  <label className={ui.field}>Voice
+                    <select value={(stats?.speech?.voices || []).some(voice => voice.id === form.speechVoiceId) ? form.speechVoiceId : "custom"} onChange={event => { if (event.target.value !== "custom") set("speechVoiceId", event.target.value); }}>
+                      {(stats?.speech?.voices || []).map(voice => <option key={voice.id} value={voice.id}>{voice.name}: {voice.note}</option>)}
+                      <option value="custom">Another voice (enter its ID below)</option>
+                    </select>
+                  </label>
+                  <label className={ui.field}>Voice ID (from the ElevenLabs voice library)
+                    <input value={form.speechVoiceId || ""} maxLength={20} pattern="[A-Za-z0-9]{20}" onChange={event => set("speechVoiceId", event.target.value.trim())} />
+                  </label>
+                  <label className={ui.field}>Voice model
+                    <select value={form.speechModel} onChange={event => set("speechModel", event.target.value)}>
+                      {(stats?.speech?.models || []).map(model => <option key={model} value={model}>{SPEECH_MODEL_LABELS[model] || model}</option>)}
+                    </select>
+                  </label>
+                  <label className={ui.field}>Most characters read aloud a month (all people)
+                    <input type="number" min={1000} max={10000000} step={1000} value={form.speechMonthlyChars} onChange={event => set("speechMonthlyChars", Number(event.target.value))} />
+                  </label>
+                </>
+              )}
+            </fieldset>
             <label className={ui.field}>Model
               <select value={form.model} onChange={event => set("model", event.target.value)}>
                 {MODELS.map(model => <option key={model.id} value={model.id}>{model.label}</option>)}
@@ -117,6 +145,7 @@ export default function AssistantSettings({ commands, notify }) {
           <div className={ui.field}>Problems<strong>{stats.failed} failed · {stats.cancelled} stopped · {stats.deniedLookups} refused lookups</strong></div>
           <div className={ui.field}>Changes<strong>{stats.actions ? `${stats.actions.executed} done · ${stats.actions.failed} refused by the portal · ${stats.actions.rejected} declined · ${stats.actions.expired} expired · ${stats.actions.edited} edited before approval` : "—"}</strong></div>
                     <div className={ui.field}>Processed in<strong>{stats.regions.length ? stats.regions.join(", ") : "—"}</strong></div>
+          <div className={ui.field}>Read aloud<strong>{stats.speech?.provider === "elevenlabs" ? `${stats.speech.chars.toLocaleString("en-IN")} of ${stats.speech.limit.toLocaleString("en-IN")} characters (${stats.speech.requests} answers)${stats.speech.configured ? "" : " · key not set"}` : "Browser voices"}</strong></div>
           <div className={ui.field}>Answer feedback<strong>{stats.feedback ? `${stats.feedback.up} 👍 · ${stats.feedback.down} 👎${stats.feedback.down ? ` (${FEEDBACK_REASONS.filter(([key]) => stats.feedback.reasons?.[key]).map(([key, label]) => `${label.toLowerCase()} ${stats.feedback.reasons[key]}`).join(", ") || "no reason given"})` : ""}` : "—"}</strong></div>
           <div className={ui.field}>Version<strong>{stats.agent.id} {stats.agent.version} · policy {stats.policyVersion} · prompt {stats.promptHash}</strong></div>
         </div>

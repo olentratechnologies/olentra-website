@@ -4,6 +4,7 @@ import type { Principal } from "../../shared/principal";
 import { auditEvent } from "../audit/decision-audit";
 import { isAdmin } from "../access/policy";
 import { helpDraft } from "./actions";
+import { isVoiceId, SPEECH_MODELS, SPEECH_VOICES, SpeechError, type SpeechAdapter } from "./speech-adapter";
 import { createApprovalStore, type ActionRecord, type ApprovalStore } from "./approval-store";
 import { costMicros, dayKey, dollars, istDayStart, monthKey, PRICES } from "./budget";
 import { condenseSnapshot, type PersonContext, type Stage } from "./context";
@@ -43,16 +44,37 @@ export type AssistantSettings = {
   voiceInput: boolean;
   /** Thumbs up/down on answers. */
   feedback: boolean;
+  /** Read aloud: the browser's own voices (free, on the device) or a speech provider's voice (same for everyone, costs per character). */
+  speechProvider: "browser" | "elevenlabs";
+  speechVoiceId: string;
+  speechModel: string;
+  /** Most characters read aloud by the provider in a month; after that, the browser's voices are used. */
+  speechMonthlyChars: number;
   revision: number;
 };
 export const DEFAULT_SETTINGS: AssistantSettings = {
   mode: "off", stages: { candidate: true, intern: true }, model: "claude-haiku-5-5", effort: "low",
-  monthlyBudgetUsd: 40, dailyLimit: 30, retentionDays: 30, processingNote: "", personMonthlyUsd: 2, voiceInput: false, feedback: true, revision: 0,
+  monthlyBudgetUsd: 40, dailyLimit: 30, retentionDays: 30, processingNote: "", personMonthlyUsd: 2, voiceInput: false, feedback: true,
+  speechProvider: "browser", speechVoiceId: SPEECH_VOICES[3].id, speechModel: SPEECH_MODELS[0], speechMonthlyChars: 300_000, revision: 0,
 };
 export type PushEvent = (event: string, data: Record<string, unknown>) => void;
 export type RecordAction = (actor: Principal, method: string, params: Record<string, unknown>) => Promise<unknown>;
 
-const METHODS = new Set(["assistant.status", "assistant.open", "assistant.send", "assistant.cancel", "assistant.history", "assistant.forget", "assistant.approve", "assistant.reject", "assistant.feedback", "assistant.list", "assistant.delete", "assistant.help"]);
+const METHODS = new Set(["assistant.status", "assistant.open", "assistant.send", "assistant.cancel", "assistant.history", "assistant.forget", "assistant.approve", "assistant.reject", "assistant.feedback", "assistant.list", "assistant.delete", "assistant.help", "assistant.speak"]);
+/** An answer as plain text for a voice: no Markdown marks or link targets, at most 2,500 characters. */
+export function speechText(markdown: string) {
+  const text = String(markdown || "")
+    .replace(/```[^\n]*\n([\s\S]*?)```/g, "$1").replace(/`([^`]+)`/g, "$1")
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|__)(.+?)\1/g, "$2").replace(/(^|[^\w*])\*(?!\s)([^*\n]+?)\*(?!\w)/g, "$1$2")
+    .replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, "").replace(/^[ \t]{0,3}>[ \t]?/gm, "")
+    .replace(/^[ \t]*\|?[ \t]*:?-{3,}:?[ \t]*(\|[ \t]*:?-{3,}:?[ \t]*)*\|?[ \t]*$/gm, "")
+    .replace(/^[ \t]*([-*+•]|\d+[.)])[ \t]+/gm, "")
+    .replace(/^[ \t]*\|(.+)\|[ \t]*$/gm, (_, row: string) => row.split("|").map(cell => cell.trim()).filter(Boolean).join(", "))
+    .replace(/https?:\/\/\S+/g, "").replace(/\n{3,}/g, "\n\n").trim();
+  return text.length > 2500 ? `${text.slice(0, 2500).replace(/\s+\S*$/, "")}…` : text;
+}
+
 /** A chat's title: the start of its first question. */
 const TITLE_CHARS = 60;
 const titleOf = (text: string) => { const clean = String(text || "").replace(/\s+/g, " ").trim(); return clean.length > TITLE_CHARS ? `${clean.slice(0, TITLE_CHARS - 1).trimEnd()}…` : clean; };
@@ -112,6 +134,10 @@ export function normalizeSettings(row: any): AssistantSettings {
     personMonthlyUsd: n(row?.personMonthlyUsd, 0.1, 100, base.personMonthlyUsd),
     voiceInput: row?.voiceInput === true,
     feedback: row?.feedback !== false,
+    speechProvider: row?.speechProvider === "elevenlabs" ? "elevenlabs" : "browser",
+    speechVoiceId: isVoiceId(row?.speechVoiceId) ? row.speechVoiceId : base.speechVoiceId,
+    speechModel: (SPEECH_MODELS as readonly string[]).includes(row?.speechModel) ? row.speechModel : base.speechModel,
+    speechMonthlyChars: Math.round(n(row?.speechMonthlyChars, 1000, 10_000_000, base.speechMonthlyChars)),
     revision: Math.max(0, Math.floor(Number(row?.revision) || 0)),
   };
 }
@@ -149,7 +175,7 @@ export function applyEdits(tool: ActionTool, params: Record<string, unknown>, ed
   return { params: next, edited };
 }
 
-export function createAssistant({ collection, execute, model, now = () => new Date(), logError = () => {}, recordAction, approvals }: {
+export function createAssistant({ collection, execute, model, speech = null, now = () => new Date(), logError = () => {}, recordAction, approvals }: {
   collection: (name: string) => any;
   execute: Execute;
   /** Null when no API key is set: the assistant then reports itself unavailable. */
@@ -160,12 +186,16 @@ export function createAssistant({ collection, execute, model, now = () => new Da
   recordAction?: RecordAction;
   /** Where approvals are kept; the database by default. */
   approvals?: ApprovalStore;
+  /** Read-aloud voices from a provider (ELEVENLABS_API_KEY); null keeps the browser's own voices. */
+  speech?: SpeechAdapter | null;
 }) {
   const conversations = collection("assistant_conversations"), messages = collection("assistant_messages"), turns = collection("assistant_turns");
   const usage = collection("assistant_usage"), settingsRows = collection("settings"), applications = collection("applications"), interns = collection("interns"), audit = collection("staff_audit");
   const store = approvals ?? createApprovalStore(collection("assistant_actions"));
   const locks = collection("assistant_locks");
   const feedbackRows = collection("assistant_feedback");
+  // Read-aloud audio, kept with the chat so replaying an answer costs nothing.
+  const speechRows = collection("assistant_speech");
   const runner = createToolRunner({ execute, now: () => now().getTime() });
   /** Turns running on this server, so the person can stop one. */
   const running = new Map<string, { controller: AbortController; accountId: string; conversationId: string }>();
@@ -190,6 +220,10 @@ export function createAssistant({ collection, execute, model, now = () => new Da
       feedbackRows.createIndex({ applicationId: 1 }),
       feedbackRows.createIndex({ conversationId: 1 }),
       feedbackRows.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+      speechRows.createIndex({ accountId: 1 }),
+      speechRows.createIndex({ conversationId: 1 }),
+      speechRows.createIndex({ applicationId: 1 }),
+      speechRows.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     ]);
   }
 
@@ -390,7 +424,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     const settings = await readSettings();
     const context = await readContext(actor);
     const available = await availability(actor, context.stage, settings);
-    const base = { available: available.ok, reason: available.reason, stage: context.stage, suggestionStage: context.suggestionStage, firstName: context.firstName, suggestions: SUGGESTIONS[context.suggestionStage], retentionDays: settings.retentionDays, voiceInput: settings.voiceInput, feedback: settings.feedback };
+    const base = { available: available.ok, reason: available.reason, stage: context.stage, suggestionStage: context.suggestionStage, firstName: context.firstName, suggestions: SUGGESTIONS[context.suggestionStage], retentionDays: settings.retentionDays, voiceInput: settings.voiceInput, feedback: settings.feedback, speech: await speechMode(settings) };
     if (!available.ok) return { ...base, conversationId: null, messages: [], actions: [], remainingToday: 0 };
     const at = now(), expiresAt = new Date(at.getTime() + settings.retentionDays * 86_400_000);
     // A chat picked from the history list, the latest one, or a fresh one.
@@ -613,6 +647,48 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     return { action: publicAction(action) };
   }
 
+  /** Characters the provider read aloud this month (all accounts). */
+  const speechUsed = async (at: Date) => Number((await usage.findOne({ _id: monthKey(at) }))?.speechChars || 0);
+  /** "cloud" when the provider's voice is on, set up and under this month's limit; otherwise the browser's voices. */
+  async function speechMode(settings: AssistantSettings) {
+    if (settings.speechProvider !== "elevenlabs" || !speech) return "browser";
+    return await speechUsed(now()) < settings.speechMonthlyChars ? "cloud" : "browser";
+  }
+
+  /**
+   * Read aloud in the provider's voice: MP3 audio of one of the person's own finished answers, as
+   * plain text. Saved with the chat, so playing it again costs nothing.
+   */
+  async function speak(actor: Principal & { applicationId: string }, params: Record<string, any>) {
+    const settings = await readSettings();
+    if (settings.speechProvider !== "elevenlabs" || !speech) throw new DomainError("FORBIDDEN", "Read aloud uses your browser's voices.");
+    const turn = await turns.findOne({ _id: str(params.turnId, 80), accountId: actor.id, applicationId: actor.applicationId });
+    if (!turn || turn.status !== "done" || !(await conversationExists(turn.conversationId))) throw new DomainError("NOT_FOUND", "That answer can't be read aloud.");
+    const _id = `${turn._id}:${settings.speechVoiceId}:${settings.speechModel}`;
+    const cached = await speechRows.findOne({ _id, accountId: actor.id });
+    if (cached?.audio) return { audio: String(cached.audio), mime: "audio/mpeg" };
+    const rows = (await messages.find({ conversationId: turn.conversationId, turnId: turn._id, role: "assistant" }).toArray()).sort((a: any, b: any) => a.seq - b.seq);
+    const text = speechText(rows.map((row: any) => row.text || "").filter(Boolean).join("\n\n"));
+    if (!text) throw new DomainError("NOT_FOUND", "That answer has nothing to read aloud.");
+    const at = now();
+    if (await speechUsed(at) + text.length > settings.speechMonthlyChars) throw new DomainError("RATE_LIMITED", "This month's read-aloud voice allowance is used up.");
+    let audio: Uint8Array;
+    try {
+      audio = await speech.speak({ text, voiceId: settings.speechVoiceId, model: settings.speechModel });
+    } catch (error) {
+      logError(error, { turnId: turn._id, speech: true });
+      throw new DomainError("SERVICE_UNAVAILABLE", error instanceof SpeechError ? error.message : "The voice service couldn't read that.");
+    }
+    await usage.updateOne({ _id: monthKey(at) }, { $inc: { speechChars: text.length, speechRequests: 1 }, $set: { updatedAt: at } }, { upsert: true });
+    const encoded = Buffer.from(audio).toString("base64");
+    // Saved only while the chat exists; a deletion meanwhile leaves nothing behind.
+    if (await conversationExists(turn.conversationId)) {
+      await speechRows.updateOne({ _id }, { $set: { accountId: actor.id, applicationId: actor.applicationId, conversationId: turn.conversationId, turnId: turn._id, audio: encoded, chars: text.length, createdAt: at, expiresAt: turn.expiresAt ?? new Date(at.getTime() + settings.retentionDays * 86_400_000) } }, { upsert: true });
+      if (!(await conversationExists(turn.conversationId))) await speechRows.deleteMany({ _id });
+    }
+    return { audio: encoded, mime: "audio/mpeg" };
+  }
+
   /** The person approves a card. Runs the change exactly once, as them. */
   async function approve(actor: Principal & { applicationId: string }, params: Record<string, any>) {
     const id = str(params.actionId, 80), at = now();
@@ -769,6 +845,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
       store.dropUnexecuted(actor.id, conversation._id),
       store.redactRetained(actor.id, conversation._id),
       feedbackRows.deleteMany(filter),
+      speechRows.deleteMany(filter),
     ]);
     return { removed: { messages: deletedMessages.deletedCount, cards } };
   }
@@ -806,6 +883,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
       deniedLookups: rows.reduce((sum: number, row: any) => sum + (row.toolCalls || []).filter((call: any) => call.effect === "deny").length, 0),
       toolCounts, actions, regions: [...new Set(rows.map((row: any) => row.region).filter(Boolean))],
       feedback: await feedbackSummary(month),
+      speech: { provider: settings.speechProvider, configured: Boolean(speech), chars: Number(spend?.speechChars || 0), requests: Number(spend?.speechRequests || 0), limit: settings.speechMonthlyChars, voices: SPEECH_VOICES, models: SPEECH_MODELS },
       agent: AGENT, policyVersion: POLICY_VERSION, promptHash: INSTRUCTIONS_HASH, policy: POLICY_RULES,
     };
   }
@@ -815,14 +893,14 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     if (Number(params.revision) !== current.revision) throw new DomainError("CONFLICT", "Someone else changed these settings. Reload and try again.");
     const next = normalizeSettings({ ...current, ...params, revision: current.revision + 1 });
     await settingsRows.updateOne({ _id: "assistant", $or: [{ revision: current.revision }, { revision: { $exists: false } }] }, { $set: { ...next, updatedAt: now(), updatedBy: actor.id } }, { upsert: true });
-    await auditEvent(audit, actor, "assistant.settings.saved", "assistant", { mode: next.mode, stages: next.stages, model: next.model, monthlyBudgetUsd: next.monthlyBudgetUsd, dailyLimit: next.dailyLimit, retentionDays: next.retentionDays, personMonthlyUsd: next.personMonthlyUsd, voiceInput: next.voiceInput, feedback: next.feedback });
+    await auditEvent(audit, actor, "assistant.settings.saved", "assistant", { mode: next.mode, stages: next.stages, model: next.model, monthlyBudgetUsd: next.monthlyBudgetUsd, dailyLimit: next.dailyLimit, retentionDays: next.retentionDays, personMonthlyUsd: next.personMonthlyUsd, voiceInput: next.voiceInput, feedback: next.feedback, speechProvider: next.speechProvider, speechVoiceId: next.speechVoiceId, speechModel: next.speechModel, speechMonthlyChars: next.speechMonthlyChars });
     return next;
   }
 
   async function execute_(method: string, params: Record<string, any>, actor: Principal | null, push?: PushEvent): Promise<any> {
     if (ADMIN_METHODS.has(method)) {
       if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Internship admin access is required.");
-      if (method === "assistantSettings.get") return { settings: await readSettings(), configured: Boolean(model), models: Object.keys(PRICES) };
+      if (method === "assistantSettings.get") return { settings: await readSettings(), configured: Boolean(model), models: Object.keys(PRICES), speech: { configured: Boolean(speech), voices: SPEECH_VOICES, models: SPEECH_MODELS } };
       if (method === "assistantSettings.save") return saveSettings(actor!, params);
       return stats(params);
     }
@@ -849,6 +927,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     }
     if (method === "assistant.history") return history((await ownConversation(me, params.conversationId))._id);
     if (method === "assistant.feedback") return feedback(me, params);
+    if (method === "assistant.speak") return speak(me, params);
     if (method === "assistant.help") return help(me, params);
     if (method === "assistant.list") return listChats(me);
     if (method === "assistant.delete") return deleteChat(me, params);
@@ -859,7 +938,7 @@ export function createAssistant({ collection, execute, model, now = () => new Da
     const filter = { accountId: me.id };
     const deleted = await conversations.deleteMany(filter);
     const [deletedMessages, cards] = await Promise.all([
-      messages.deleteMany(filter), store.dropUnexecuted(me.id), store.redactRetained(me.id), feedbackRows.deleteMany(filter),
+      messages.deleteMany(filter), store.dropUnexecuted(me.id), store.redactRetained(me.id), feedbackRows.deleteMany(filter), speechRows.deleteMany(filter),
     ]);
     return { removed: { conversations: deleted.deletedCount, messages: deletedMessages.deletedCount, cards } };
   }

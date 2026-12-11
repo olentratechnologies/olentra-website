@@ -359,3 +359,5 @@
   .typing span { forced-color-adjust: none; background: CanvasText; }
   .panel button:focus-visible, .panel a:focus-visible, .panel [tabindex]:focus-visible, .launcher:focus-visible { outline-color: Highlight; }
 }
+
+.voiceLoading { display: inline-grid; place-items: center; width: 28px; height: 28px; }

@@ -112,6 +112,7 @@ import { FINAL_STATUSES, eraseApplicant, expiredApplicationIds } from "../module
 import { createInternActivity } from "../modules/activity/activity.service";
 import { createAssistant } from "../modules/assistant/assistant.service";
 import { createClaudeAdapter } from "../modules/assistant/claude-adapter";
+import { createElevenLabs, type SpeechAdapter } from "../modules/assistant/speech-adapter";
 import type { ModelAdapter } from "../modules/assistant/model-adapter";
 
 type Row = InternshipRow;
@@ -126,7 +127,7 @@ const publicApplication = (row: Row, staff: boolean) => {
 /** Team bookmark on an application; staff-only and never shown to the applicant. */
 const BOOKMARK_FIELDS = ["bookmarked", "bookmarkedBy", "bookmarkedByName", "bookmarkedOn"] as const;
 
-export function createInternshipDomain({ db, client, prefix = "intern_", intakeOpen = async () => true, hooks, github, quidlo, zoom, slack, assistantModel }: {
+export function createInternshipDomain({ db, client, prefix = "intern_", intakeOpen = async () => true, hooks, github, quidlo, zoom, slack, assistantModel, assistantSpeech }: {
   db: Db; client: MongoClient; prefix?: string; intakeOpen?: () => Promise<boolean>; hooks?: InternshipHooks;
   /** GitHub App client; read from GITHUB_APP_* when omitted. `null` turns automatic repository access off. */
   github?: GithubApp | null;
@@ -138,6 +139,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   slack?: SlackClient | null;
   /** The portal assistant's model; Claude from ANTHROPIC_API_KEY when omitted. `null` turns the assistant off. */
   assistantModel?: ModelAdapter | null;
+  /** Read-aloud voices; ElevenLabs from ELEVENLABS_API_KEY when omitted. `null` keeps the browser's own voices. */
+  assistantSpeech?: SpeechAdapter | null;
 }) {
   let activeHooks = recordingRecipients(hooks);
   const setHooks = (h: InternshipHooks) => { activeHooks = recordingRecipients(h); };
@@ -514,6 +517,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   const assistant = createAssistant({
     collection, execute: (method, params, actor, key) => execute(method, params, actor, key),
     model: assistantModel === undefined ? (assistantKey ? createClaudeAdapter({ apiKey: assistantKey }) : null) : assistantModel,
+    speech: assistantSpeech === undefined ? (process.env.ELEVENLABS_API_KEY?.trim() ? createElevenLabs({ apiKey: process.env.ELEVENLABS_API_KEY.trim() }) : null) : assistantSpeech,
     logError: (error, detail) => logger.error("Portal assistant failed", { ...detail, error }),
     // A change the person approved in the assistant is logged like the same click in the portal.
     recordAction: (actor, method, params) => activity.live.recordAction(actor, method, params),

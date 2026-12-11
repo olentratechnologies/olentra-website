@@ -211,6 +211,8 @@ export function InternshipProvider({ children }) {
     approve:(actionId,{typedText,edits}={})=>call("assistant.approve",{actionId,...(typedText?{typedText}:{}),...(edits&&Object.keys(edits).length?{edits}:{})},true),
     reject:actionId=>call("assistant.reject",{actionId},false),
     // Thumbs up or down on an answer; rating null takes it back.
+    // Read aloud in the voice an admin chose (MP3 from the server); the panel falls back to the browser's voices.
+    speak:turnId=>call("assistant.speak",{turnId},false),
     feedback:(turnId,{rating,reason,comment}={})=>call("assistant.feedback",{turnId,rating:rating??null,...(reason?{reason}:{}),...(comment?{comment}:{})},false),
     listen:listener=>client.current ? client.current.addAssistantListener(listener) : ()=>{},
   }),[call]);

@@ -164,6 +164,11 @@ The chat text is in `assistant_messages`, including the portal notes, and conver
 
 - **Under each answer:** its time (IST), **Copy** (plain text), **Read aloud**, thumbs up/down, and **Try again** on the latest answer. **Edit** puts the last question back in the box.
 - **Read aloud** uses the browser's own voices (`speechSynthesis`), preferring Indian English: free, and the text never leaves the device. It has pause, stop and speed (1×, 1.25×, 1.5×, 0.75×, remembered in the browser). It reads in short pieces, because some browsers stop long speech part-way, and it stops when the panel closes, a new question is asked or the tab is hidden.
+- **Read-aloud voice from ElevenLabs** (Settings → Assistant → Read-aloud voice), off by default:
+  - When on, and the server has `ELEVENLABS_API_KEY`, Read aloud asks the server (`assistant.speak`) for MP3 audio of the answer, in the chosen voice and model. The default is Veda Sky on Flash v2.5. The key never reaches a browser.
+  - The answer is sent as plain text (no Markdown or link addresses, at most 2,500 characters). The audio is saved in `assistant_speech` with the chat, so replaying it costs nothing; deleting chats and erasure remove it.
+  - A monthly character limit (default 300,000, all people together) is counted in `assistant_usage.speechChars`; past it, and whenever the service fails, people hear their browser voices instead. 20 requests a minute per person.
+  - The key goes in `/etc/olentra/assistant.env` next to the Anthropic key, then restart `olentra-realtime`.
 - **Voice input** (dictation): off until an admin turns it on (Settings → Assistant → In the chat). It uses the browser's speech service. In Chrome and Edge the audio goes to Google or Microsoft, so the first use explains that. The words go into the box and are never sent by themselves. Shown only where the browser supports it (not Firefox).
 - **Feedback:** `assistant.feedback({ turnId, rating: "up" | "down" | null, reason?, comment? })`, on the person's own finished answers only, 30 a minute.
   - Stored in `assistant_feedback`: one row per answer, expiring with the chat, and removed by "Delete my chats" and by erasure.
