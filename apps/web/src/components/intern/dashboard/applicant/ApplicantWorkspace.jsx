@@ -521,7 +521,7 @@ export default function ApplicantWorkspace({ applicationId }) {
                           <Button variant="primary" onClick={() => setEditor({ kind: "project", action: "create" })}>Create project</Button>
                         </div>}
                       </div>
-                      {canManageProjects && activeIntern && !linkedProjects.length && hasStaffPermission(account, "interns.read") && (
+                      {canManageProjects && activeIntern && !linkedProjects.some((project) => project.status !== "Completed") && hasStaffPermission(account, "interns.read") && (
                         <ProjectRequestCard applicationId={applicationId} internName={application.name} canRequest canAssign={canManageTasks} />
                       )}
                       {linkedProjects.length ? (

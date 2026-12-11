@@ -106,7 +106,7 @@ function OverviewTab({ intern, isAdmin, mentors, onAssignMentor, programColor, a
           ))}
         </ul>
       ) : <p className={styles.muted}>Not on a project yet.</p>}
-      {intern.status === "Active" && !intern.projects?.length && access?.canRequestProject && (
+      {intern.status === "Active" && !(intern.projects || []).some((project) => project.status !== "Completed") && access?.canRequestProject && (
         <ProjectRequestCard applicationId={intern.applicationId} internName={intern.name} canRequest canAssign={access.canAssignLibrary} />
       )}
     </div>
