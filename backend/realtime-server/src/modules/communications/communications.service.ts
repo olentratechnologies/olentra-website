@@ -27,7 +27,7 @@ export function createCommunications({ collection, transact, tests = createTestD
   // Choose the path before a transaction begins; never retry an ambiguous
   // bulk-write failure through a second execution path.
   let clientBulkWrite = false;
-  const methods = new Set(["message.send", "message.list", "announcement.send", "notification.list", "notification.markRead", "settings.update", "program.extendDeadline", "activity.add", "analytics.get"]);
+  const methods = new Set(["message.send", "message.list", "announcement.send", "notification.list", "notification.markRead", "settings.update", "program.extendDeadline", "program.setResultsShared", "activity.add", "analytics.get"]);
   const signedIn = (actor: Principal | null): Principal => { if (!actor) throw new DomainError("UNAUTHENTICATED", "Sign in to continue."); return actor; };
   const staff = (actor: Principal | null): Principal => { if (actor?.role !== "company") throw new DomainError("FORBIDDEN", "Company access is required."); return actor; };
   async function initialize() {
@@ -327,7 +327,7 @@ export function createCommunications({ collection, transact, tests = createTestD
         const extension = { ...plan, extendedOn, extendedBy: account.name || "Admin" };
         const history = [...(Array.isArray(config?.deadlineExtensions) ? config.deadlineExtensions : []), extension].slice(-20);
         // Reopening also switches the program back on, so the window really is open.
-        await settings.updateOne({ _id: "program" }, { $set: { applicationDeadline: plan.deadline, deadlineExtension: extension, deadlineExtensions: history, programEnabled: true } }, { session });
+        await settings.updateOne({ _id: "program" }, { $set: { applicationDeadline: plan.deadline, deadlineExtension: extension, deadlineExtensions: history, programEnabled: true, resultsSharedAt: null } }, { session });
         const label = `${plan.amount} ${plan.amount === 1 ? plan.unit.slice(0, -1) : plan.unit}`;
         const until = new Date(plan.deadline).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" }) + " IST";
         const title = plan.reopened ? `Applications reopened for ${label}` : `Applications extended by ${label}`;
@@ -336,6 +336,26 @@ export function createCommunications({ collection, transact, tests = createTestD
         await auditDecision(collection("staff_audit"), session, account, "program.deadlineExtended", "program", { from: plan.previousDeadline, to: plan.deadline, amount: plan.amount, unit: plan.unit, reopened: plan.reopened });
         await changed(session, [], true);
         return { applicationDeadline: plan.deadline, deadlineExtension: extension };
+      });
+    }
+    if (method === "program.setResultsShared") {
+      // The careers page says results have been shared only after an admin says so here,
+      // with the date they did. Turning it off goes back to "We're reviewing applications".
+      const account = staff(actor);
+      if (!isAdmin(account)) throw new DomainError("FORBIDDEN", "Only an admin can mark results as shared.");
+      if (typeof params.shared !== "boolean") throw new DomainError("INVALID_REQUEST", "Say whether results have been shared.");
+      return transact(key, account, { method, params }, async session => {
+        const config = await settings.findOne({ _id: "program" }, { session, projection: { resultsSharedAt: 1 } });
+        const before = typeof config?.resultsSharedAt === "string" ? config.resultsSharedAt : null;
+        const resultsSharedAt = params.shared ? before || new Date().toISOString() : null;
+        await settings.updateOne({ _id: "program" }, { $set: { resultsSharedAt } }, { session, upsert: true });
+        if (resultsSharedAt !== before) {
+          const title = resultsSharedAt ? "Results marked as shared" : "Results no longer marked as shared";
+          await addActivity(session, title, resultsSharedAt ? "The careers page now says results have been shared." : "The careers page is back to “We’re reviewing applications”.", null, "settings");
+          await auditDecision(collection("staff_audit"), session, account, "program.resultsShared", "program", { resultsSharedAt, before });
+        }
+        await changed(session, [], true);
+        return { resultsSharedAt };
       });
     }
     if (method === "settings.update") {
@@ -371,6 +391,8 @@ export function createCommunications({ collection, transact, tests = createTestD
         values.applicationDeadline = parseDeadlinePatch(patch.applicationDeadline);
         // A deadline set by hand is a new window, not an extension: stop showing the "extended" banner.
         values.deadlineExtension = null;
+        // A new deadline is a new intake: its results haven't been shared yet.
+        if (values.applicationDeadline && Date.parse(values.applicationDeadline) > Date.now()) values.resultsSharedAt = null;
       }
       if (patch.onboardingLeadDays !== undefined) { const days = Number(patch.onboardingLeadDays); if (!Number.isInteger(days) || days < 0 || days > 30) throw new DomainError("INVALID_REQUEST", "Set an onboarding lead time of 0 to 30 days."); values.onboardingLeadDays = days; }
       if (patch.maxStipend !== undefined) { const amount = Number(patch.maxStipend); if (!Number.isSafeInteger(amount) || amount < 0 || amount > 1000000) throw new DomainError("INVALID_REQUEST", "Enter a valid stipend."); values.maxStipend = amount; }

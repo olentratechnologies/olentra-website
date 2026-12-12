@@ -88,7 +88,7 @@ const DEFAULT_LABELS = {
  * right edge of the screen. Drag it up or down, or across to the other edge;
  * it snaps to the nearer side on release.
  */
-export default function ApplicationCountdown({ deadline, labels: custom, urgentMs = URGENT_MS }) {
+export default function ApplicationCountdown({ deadline, labels: custom, urgentMs = URGENT_MS, resultsSharedAt = null }) {
   const labels = { ...DEFAULT_LABELS, ...custom };
   const { features } = useSiteFeatures();
   const time = deadlineTime(deadline);
@@ -223,11 +223,14 @@ export default function ApplicationCountdown({ deadline, labels: custom, urgentM
   const clockLabel = deadlineDate.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", timeZoneName: "short" });
   const state = closed ? "closed" : urgent ? "urgent" : "open";
   const resultsDay = formatDay(resultsBy(time));
-  const shared = closed && now >= resultsBy(time);
+  // Results count as shared only once an admin marks them so (Settings → General → Results).
+  const sharedTime = deadlineTime(resultsSharedAt);
+  const shared = closed && sharedTime !== null;
+  const sharedDay = shared ? formatDay(sharedTime) : "";
   const spoken = closed && labels.closedSummary
     ? labels.closedSummary
     : shared
-    ? `Applications closed ${when}. Results have been shared by email.`
+    ? `Applications closed ${when}. Results were shared by email on ${sharedDay}.`
     : closed
     ? `Applications closed ${when}. We're reviewing them, and results will be shared within ${REVIEW_DAYS} days, by ${resultsDay}.`
     : `${left.days} days, ${left.hours} hours and ${left.minutes} minutes left ${labels.action}. ${labels.closesVerb} ${when}.`;
@@ -295,7 +298,7 @@ export default function ApplicationCountdown({ deadline, labels: custom, urgentM
             <div className={styles.reviewText}>
               <strong>{shared ? "Results have been shared" : "We’re reviewing applications"}</strong>
               <span>{shared ? "Check the inbox of the email you applied with." : `Thank you for applying. Results will be shared by email within ${REVIEW_DAYS} days.`}</span>
-              <span className={styles.resultsBy}><CalendarCheck size={13} strokeWidth={1.8} /> {shared ? `Shared by ${resultsDay}` : `Results by ${resultsDay}`}</span>
+              <span className={styles.resultsBy}><CalendarCheck size={13} strokeWidth={1.8} /> {shared ? `Shared on ${sharedDay}` : `Results by ${resultsDay}`}</span>
             </div>
           </div>
         )) : (

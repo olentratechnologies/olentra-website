@@ -1213,7 +1213,7 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
           : inviteMode ? featuresReady && <div className={styles.applicationClosed} id="internship-application" role="status">
             <h2>The application form isn't available right now</h2>
             <p>{!connected ? "The internship service is unavailable. Please try again shortly. Your invite link still works." : "The application form is being updated. Please try again shortly. Your invite link still works."}</p>
-          </div> : featuresReady && reviewing ? <ApplicationsUnderReview deadline={deadlineClosed ? lastDeadline : null} portal={features.portal} contactEmail={page.contactEmail} /> : featuresReady && <div className={styles.applicationClosed} id="internship-application" role="status">
+          </div> : featuresReady && reviewing ? <ApplicationsUnderReview deadline={deadlineClosed ? lastDeadline : null} resultsSharedAt={data.settings.resultsSharedAt} portal={features.portal} contactEmail={page.contactEmail} /> : featuresReady && <div className={styles.applicationClosed} id="internship-application" role="status">
             <h2>Applications are currently closed</h2>
             <p>{upcomingTrack && connected ? `Applications for ${upcomingTrack.program.name} open on ${formatDay(deadlineTime(upcomingTrack.window.opensAt))}.` : deadlineClosed && connected ? "The application deadline for this internship cycle has passed. Follow Olentra for the next intake." : !connected ? "The internship service is unavailable. Please try again shortly." : !data.opportunities ? "The application form is being updated. Please try again shortly." : "Please check back for the next internship intake."}</p>
             {features.portal && <Link href="/intern/login?role=intern" className={styles.secondaryButton}>Existing intern? Sign in <ArrowRight size={15} /></Link>}
@@ -1222,7 +1222,7 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
       </main>
       {/* The extended-window banner has its own countdown, so the floating one would only cover it. */}
       {!inviteMode && data.settings.programEnabled && features.applications && !extendedWindow && (
-        <ApplicationCountdown deadline={openDeadline !== null ? new Date(openDeadline).toISOString() : null} />
+        <ApplicationCountdown deadline={openDeadline !== null ? new Date(openDeadline).toISOString() : null} resultsSharedAt={data.settings.resultsSharedAt} />
       )}
       {canApply && launchPhase !== "idle" && (
         <ApplicationLaunch
@@ -1237,14 +1237,16 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
 }
 
 /**
- * Shown once applications close: they're being reviewed and results follow within REVIEW_DAYS.
- * With a deadline, the dates are shown and, after the review window, it says results were shared.
+ * Shown once applications close: they're being reviewed and results follow.
+ * It says results have been shared only once an admin marks them as shared (Settings → General →
+ * Results), with the date they did; the review window passing on its own changes nothing.
+ * With a deadline, the closing date and the expected results date are shown; once that date
+ * passes without results being marked, it says they're coming soon.
  * Closed by a switch there's no closing date, so no dates are shown.
  * Dates use the viewer's own time zone. The page only renders this in the browser (after the site
- * settings load), so the clock is read on the first render; reading it in an effect instead showed
- * the dateless "within N days" text for a frame before switching to "Results have been shared".
+ * settings load), so the clock is read on the first render.
  */
-export function ApplicationsUnderReview({ deadline, portal, contactEmail = "intern.support@olentratechnologies.com" }) {
+export function ApplicationsUnderReview({ deadline, resultsSharedAt = null, portal, contactEmail = "intern.support@olentratechnologies.com" }) {
   const [now, setNow] = useState(() => (typeof window === "undefined" ? null : Date.now()));
   useEffect(() => {
     setNow(Date.now());
@@ -1256,12 +1258,18 @@ export function ApplicationsUnderReview({ deadline, portal, contactEmail = "inte
   }, [deadline]);
   const dated = deadline !== null && now !== null;
   const closedOn = dated ? formatDay(deadline) : "", resultsDay = dated ? formatDay(resultsBy(deadline)) : "";
-  const shared = dated && now >= resultsBy(deadline);
+  const sharedTime = deadlineTime(resultsSharedAt);
+  const shared = sharedTime !== null;
+  const sharedOn = shared ? formatDay(sharedTime) : "";
+  // The expected date has passed but an admin hasn't marked results as shared yet.
+  const overdue = !shared && dated && now >= resultsBy(deadline);
   return <div className={`${styles.applicationClosed} ${styles.underReview}`} id="internship-application" role="status">
     <span className={styles.closedBadge}><Lock size={13} aria-hidden="true" /> Applications closed</span>
     <h2>{shared ? "Results have been shared" : "We’re reviewing applications"}</h2>
     <p>{shared
-      ? `Thank you to everyone who applied for this internship cycle. Results were shared by email. If you applied and haven’t heard from us, check your spam folder or write to ${contactEmail}.`
+      ? `Thank you to everyone who applied for this internship cycle. Results were shared by email on ${sharedOn}. If you applied and haven’t heard from us, check your spam folder or write to ${contactEmail}.`
+      : overdue
+      ? "Thank you to everyone who applied for this internship cycle. Our team is finishing the review, and results will be shared by email soon."
       : `Thank you to everyone who applied for this internship cycle. Our team is now reviewing every application, and results will be shared by email within ${REVIEW_DAYS} days.`}</p>
     <ol className={styles.reviewSteps} aria-label="What happens next">
       <li data-state="done">
@@ -1274,7 +1282,7 @@ export function ApplicationsUnderReview({ deadline, portal, contactEmail = "inte
       </li>
       <li data-state={shared ? "done" : "next"} aria-current={shared ? "step" : undefined}>
         <span className={styles.reviewMarker} aria-hidden="true">{shared && <Check size={14} />}</span>
-        <span><strong>Results shared</strong><small>{shared ? "By email" : resultsDay ? `By ${resultsDay}` : `Within ${REVIEW_DAYS} days`}</small></span>
+        <span><strong>Results shared</strong><small>{shared ? `By email on ${sharedOn}` : overdue ? "Coming soon" : resultsDay ? `By ${resultsDay}` : `Within ${REVIEW_DAYS} days`}</small></span>
       </li>
     </ol>
     {!shared && <p className={styles.reviewNote}>Applied already? Watch the inbox of the email you applied with. There’s nothing more you need to do.</p>}

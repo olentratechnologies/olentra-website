@@ -86,6 +86,8 @@ const port = Number(process.env.MOCK_PORT || 3103);
 const clampRoles = (value) => Math.min(4, Math.max(0, Math.trunc(Number(value)) || 0));
 let roleCount = clampRoles(process.env.MOCK_ROLES ?? 4);
 let open = process.env.MOCK_OPEN !== "0";
+/** When an admin marked this intake's results as shared (Settings → General → Results); null until then. */
+let resultsSharedAt = null;
 const DAY = 86_400_000;
 const SHARED_DURATION = "1 calendar month";
 
@@ -176,6 +178,7 @@ function insights() {
 const settings = () => ({
   programEnabled: true, compensationMode: "free", programName: "Olentra Internship Program", defaultBatch: "Batch 2",
   applicationDeadline: new Date(Date.now() + (open ? 14 * DAY : -DAY)).toISOString(), duration: SHARED_DURATION, deadlineExtension: null,
+  resultsSharedAt,
 });
 const catalog = () => ({
   roles: roles().map(({ durationSpec, ...role }) => ({ ...role, name: role.content.name, enabled: trackState[role.id].enabled, window: trackWindow(role) })),
@@ -1251,6 +1254,7 @@ const certificatesMock = createCertificatesMock({ sample: applicationsSample, ro
 
 let testSubmissions = 0;
 const staffRequests = {
+  "program.setResultsShared": (params) => { resultsSharedAt = params.shared ? resultsSharedAt || new Date().toISOString() : null; changedTracks(); return { resultsSharedAt }; },
   // Test application: checked like the real command's basics, then answered with a new synthetic ID (no email is sent).
   "application.submitTest": (params) => {
     if (!params.resumeAttachmentId) throw new MockError("INVALID_REQUEST", "Attach a resume.");

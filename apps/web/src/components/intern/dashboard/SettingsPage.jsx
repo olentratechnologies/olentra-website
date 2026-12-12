@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Bell, CalendarClock, Check, Layers, Save, Settings2, ShieldCheck, X, Zap } from "lucide-react";
+import { Bell, CalendarClock, Check, Layers, MailCheck, Save, Settings2, ShieldCheck, X, Zap } from "lucide-react";
 import { useUrlParam } from "./kit";
 import { useDashboard } from "./DashboardProvider";
 import { Button, PageHeader, Panel, Tabs } from "./DashboardUI";
@@ -16,7 +16,7 @@ import ActivitySettings from "./ActivitySettings";
 import AssistantSettings from "./AssistantSettings";
 import { WarningPolicySettings } from "./WorkStandards";
 import GithubAccountsPanel from "./GithubAccountsPanel";
-import { deadlineTime, formatDeadline, fromLocalInputValue, timeRemaining, toLocalInputValue } from "@/lib/intern/application-deadline.mjs";
+import { deadlineTime, formatDay, formatDeadline, fromLocalInputValue, timeRemaining, toLocalInputValue } from "@/lib/intern/application-deadline.mjs";
 import { parseDuration, durationLabel } from "@/lib/intern/schedule.mjs";
 import { normalizeLeadDays } from "@/lib/intern/offer-policy.mjs";
 import { DEFAULT_INTERNSHIP_DURATION } from "@/lib/intern/opportunities.mjs";
@@ -174,6 +174,8 @@ export default function SettingsPage() {
         {(() => { const summary = deadlineSummary(deadline, data.settings.applicationDeadline); return <p className={styles.deadlineStatus} data-tone={summary.tone} role="status">{summary.text}</p>; })()}
       </section>
       <div className={styles.divider}/>
+      <ResultsShared sharedAt={data.settings.resultsSharedAt} setShared={commands.setResultsShared} notify={notify}/>
+      <div className={styles.divider}/>
       <p className={styles.helper}><CalendarClock size={15}/> To open, schedule, extend or close individual tracks, use the <button type="button" className={styles.inlineLink} onClick={() => setTab("windows")}>Application windows</button> tab.</p>
       <div className={styles.divider}/><h3 className={styles.subheading}>Internship duration</h3>
       <p className={styles.helper}>New offers use this duration. Each student's start date is chosen when preparing their offer. Issued offers keep their confirmed dates.</p>
@@ -218,4 +220,35 @@ export default function SettingsPage() {
     </Panel></form>}
     <div className={styles.resetPanel}><div><h3>Password recovery</h3><p>After verifying an intern’s identity, staff can reset their password from their application record.</p></div></div>
   </div>;
+}
+
+/**
+ * Whether the careers page says this intake's results have been shared. It says so only
+ * once an admin marks it here, with the date they did; until then it keeps showing
+ * "We're reviewing applications". Setting a new deadline or reopening applications clears it.
+ */
+function ResultsShared({ sharedAt, setShared, notify }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const shared = typeof sharedAt === "string" && deadlineTime(sharedAt) !== null;
+  const change = async (next) => {
+    if (!next && !window.confirm("Unmark results as shared? The careers page will go back to “We’re reviewing applications”.")) return;
+    setBusy(true); setError("");
+    try {
+      const result = await setShared(next);
+      if (result !== false) notify(next ? "Results marked as shared. The careers page now shows it." : "Results unmarked. The careers page shows “We’re reviewing applications”.");
+    } catch (failure) {
+      setError(failure?.message || "Couldn’t update the results status.");
+    } finally { setBusy(false); }
+  };
+  return <section className={styles.deadlineBlock} aria-labelledby="results-heading">
+    <div className={styles.deadlineHead}><span><MailCheck size={18}/></span><div><h3 id="results-heading" className={styles.subheading}>Results</h3><p className={styles.helper}>Once applications close, the careers page shows “We’re reviewing applications”. It says results have been shared only after you mark it here, and shows the date you did.</p></div></div>
+    <p className={styles.deadlineStatus} data-tone={shared ? "ok" : undefined} role="status">{shared ? `Marked as shared on ${formatDay(deadlineTime(sharedAt))}. The careers page shows “Results have been shared”.` : "Not marked as shared. The careers page shows “We’re reviewing applications” after the deadline."}</p>
+    <div className={styles.deadlinePresets}>
+      {shared
+        ? <Button variant="secondary" disabled={busy} onClick={() => change(false)}>{busy ? "Saving…" : "Unmark results as shared"}</Button>
+        : <Button disabled={busy} onClick={() => change(true)}><MailCheck size={16}/> {busy ? "Saving…" : "Mark results as shared"}</Button>}
+    </div>
+    {error && <p className={styles.deadlineStatus} data-tone="error" role="alert">{error}</p>}
+  </section>;
 }
