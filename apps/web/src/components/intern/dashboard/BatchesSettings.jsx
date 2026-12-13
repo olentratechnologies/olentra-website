@@ -132,7 +132,7 @@ function MoveAssignment({ data, commands, notify, refresh }) {
     const result = await commands.previewBatchMove({ assignmentId, to, ...(from ? { from } : {}) });
     setBusy(false);
     if (!result?.ok) { setError(result?.error || "Couldn’t count them. Try again."); return; }
-    if (!result.data.count) { setError(`Nobody to move: they are all in ${to} already.`); return; }
+    if (!result.data.count) { setError(`Nobody to move: everyone undecided is in ${to} already.`); return; }
     setPreview(result.data);
   }
   async function move() {
@@ -147,7 +147,7 @@ function MoveAssignment({ data, commands, notify, refresh }) {
   return <section className={styles.deadlineBlock} aria-labelledby="move-batch-heading">
     <div className={styles.deadlineHead}><span><Send size={18} /></span><div>
       <h3 id="move-batch-heading" className={styles.subheading}>Public assignments by batch</h3>
-      <p className={styles.helper}>Who received each public assignment, per batch. To put an assignment’s applicants in another batch, move them here. Interns among them move too.</p>
+      <p className={styles.helper}>Who received each public assignment, per batch. To put an assignment’s applicants in another batch, move them here. Only undecided applicants move (Applied, Under Review, Shortlisted). Anyone already selected, joined, rejected or declined stays in their batch.</p>
     </div></div>
     {!data.assignments.length ? <p className={styles.helper}>No public assignment has been sent yet.</p> : <>
       <div className={ui.tableWrap}>
@@ -185,9 +185,10 @@ function MoveAssignment({ data, commands, notify, refresh }) {
       {!preview ? <div className={styles.deadlinePresets}>
         <Button variant="secondary" disabled={busy || !assignment || !to || from === to} onClick={check}><ArrowRight size={16} /> {busy ? "Checking…" : "Review the move"}</Button>
       </div> : <div className={styles.batchConfirm} role="alertdialog" aria-labelledby="move-batch-confirm">
-        <p id="move-batch-confirm"><strong>Move {count(preview.count, "applicant")} to {to}?</strong></p>
+        <p id="move-batch-confirm"><strong>Move {count(preview.count, "undecided applicant")} to {to}?</strong></p>
         <ul>
-          <li>Everyone who received “{assignment?.title}”{from ? ` and is in ${from}` : ""} moves to <strong>{to}</strong>{preview.interns ? `, including ${count(preview.interns, "intern")}` : ""}.</li>
+          <li>Undecided applicants who received “{assignment?.title}”{from ? ` and are in ${from}` : ""} move to <strong>{to}</strong>.</li>
+          {Object.keys(preview.staying || {}).length > 0 && <li>Staying where they are: {Object.entries(preview.staying).map(([status, n]) => `${n} ${status}`).join(", ")}.</li>}
           <li>Their applications, scores, assignment hand-ins and emails don’t change. Each one’s timeline notes the move.</li>
           <li>You can move them back the same way.</li>
         </ul>

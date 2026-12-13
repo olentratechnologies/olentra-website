@@ -18,6 +18,8 @@ type Transact = <T>(key: string, actor: Principal | null, input: unknown, action
 type Options = { collection: (name: string) => Collection<Row>; transact: Transact; tests?: TestDirectory };
 const str = (value: unknown) => typeof value === "string" ? value.trim() : "";
 const makeId = (prefix: string) => `${prefix}-${randomUUID()}`;
+/** Applicants who can still change batch: no decision has been made about them yet. */
+const UNDECIDED = ["Applied", "Under Review", "Shortlisted"];
 const publicRow = ({ _id, ...rest }: Row) => ({ id: _id, ...rest });
 
 /** Communication records, settings and analytics for the dedicated internship service. */
@@ -402,8 +404,9 @@ export function createCommunications({ collection, transact, tests = createTestD
       });
     }
     if (method === "application.moveBatch") {
-      // Moves applicants (and their intern records, if they joined) to another batch: either everyone
-      // who received one public assignment, or the applications picked. dryRun says how many first.
+      // Moves undecided applicants (Applied, Under Review, Shortlisted) to another batch: those who
+      // received one public assignment, or the applications picked. Anyone selected, joined, rejected,
+      // declined, withdrawn or completed stays where they are. dryRun says how many first, and who stays.
       const account = staff(actor);
       if (!isAdmin(account)) throw new DomainError("FORBIDDEN", "Only an admin can move applicants between batches.");
       const scope = dataScope(params, account);
@@ -418,17 +421,19 @@ export function createCommunications({ collection, transact, tests = createTestD
       const run = async (session?: ClientSession) => {
         const ids = picked || (await collection("applicant_assignments").find({ assignmentId }, { session, projection: { applicationId: 1 } }).limit(20_000).toArray()).map(row => String(row.applicationId));
         const filter: Document = { _id: { $in: ids }, ...applicationScope(scope), batch: from ? from : { $ne: to } };
-        if (from === to) return { ids: [] as string[], filter };
-        const rows = await applications.find(filter, { session, projection: { _id: 1 } }).limit(20_000).toArray();
-        return { ids: rows.map(row => String(row._id)), filter };
+        if (from === to) return { ids: [] as string[], staying: {} as Record<string, number> };
+        const rows = await applications.find(filter, { session, projection: { _id: 1, status: 1 } }).limit(20_000).toArray();
+        const staying: Record<string, number> = {};
+        for (const row of rows) if (!UNDECIDED.includes(String(row.status))) staying[String(row.status || "Unknown")] = (staying[String(row.status || "Unknown")] || 0) + 1;
+        return { ids: rows.filter(row => UNDECIDED.includes(String(row.status))).map(row => String(row._id)), staying };
       };
       if (params.dryRun === true) {
-        const { ids } = await run();
-        return { count: ids.length, interns: ids.length ? await interns.countDocuments({ applicationId: { $in: ids } }) : 0, to, from };
+        const { ids, staying } = await run();
+        return { count: ids.length, staying, to, from };
       }
       return transact(key, account, { method, params }, async session => {
         const { ids } = await run(session);
-        if (!ids.length) throw new DomainError("INVALID_REQUEST", `Nobody to move: they are all in ${to} already.`);
+        if (!ids.length) throw new DomainError("INVALID_REQUEST", `Nobody to move: everyone undecided is in ${to} already.`);
         const title = assignmentId ? str((await collection("public_assignments").findOne({ _id: assignmentId }, { session, projection: { title: 1 } }))?.title) : "";
         const fromNames = (await applications.distinct("batch", { _id: { $in: ids } }, { session })).map(str).filter(Boolean);
         const note = { id: makeId("HST"), title: `Moved to ${to}`, detail: `Moved${fromNames.length === 1 ? ` from ${fromNames[0]}` : ""} to ${to} by ${account.name || "an admin"}.`, date: new Date().toISOString() };

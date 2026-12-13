@@ -1273,8 +1273,10 @@ const staffRequests = {
     return { current: name, previous };
   },
   "application.moveBatch": (params) => {
-    const recipients = applicationsMock.rows.filter((_, index) => index % 2 === 0).filter((row) => (!params.from || row.batch === params.from) && row.batch !== params.to);
-    if (params.dryRun) return { count: recipients.length, interns: 0, to: params.to, from: params.from || null };
+    const group = applicationsMock.rows.filter((_, index) => index % 2 === 0).filter((row) => (!params.from || row.batch === params.from) && row.batch !== params.to);
+    const undecided = ["Applied", "Under Review", "Shortlisted"], recipients = group.filter((row) => undecided.includes(row.status)), staying = {};
+    for (const row of group) if (!undecided.includes(row.status)) staying[row.status] = (staying[row.status] || 0) + 1;
+    if (params.dryRun) return { count: recipients.length, staying, to: params.to, from: params.from || null };
     if (!recipients.length) throw new MockError("INVALID_REQUEST", `Nobody to move: they are all in ${params.to} already.`);
     for (const row of recipients) row.batch = params.to;
     batchHistory.unshift({ id: `AUD-${batchHistory.length}`, action: "application.batchMoved", actorName: "Mock Admin", at: new Date().toISOString(), detail: { to: params.to, applications: recipients.length, assignment: "Assignment: Build an Interactive 3D Real-Estate Website" } });
