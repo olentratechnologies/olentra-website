@@ -395,6 +395,7 @@ test("admins create batches, route new applications and joiners, move exactly wh
   expect(overview.roles.length).toBeGreaterThan(0);
   expect(overview.assignments.find((row: any) => row.id === "PA-batch-test")).toMatchObject({ total: 5 });
   const actions = overview.history.map((row: any) => row.action);
+  expect(actions).not.toContain("program.batchStarted");
   expect(actions).toEqual(expect.arrayContaining(["program.batchCreated", "program.batchRouting", "application.batchMoved", "application.batchMoveUndone"]));
   const movedEntry = overview.history.find((row: any) => row.detail?.moveId === moved.moveId);
   expect(movedEntry.undoable).toBe(false);

@@ -95,6 +95,8 @@ const LABELS = {
   "program.windowExtended": (detail) => `${detail?.reopened ? "Reopened" : "Extended"} ${track(detail)} by ${detail?.amount ?? "?"} ${detail?.unit || ""}, until ${istTime(detail?.to) || "?"}`.replace(/\s+,/, ","),
   "program.windowOpened": (detail) => `${track(detail)} opened on schedule`,
   "program.windowClosed": (detail) => `${track(detail)} reached its deadline and closed`,
+  // Recorded by the first Batches screen (13 Dec 2026): started a batch and sent new applications to it.
+  "program.batchStarted": (detail) => `Started ${detail?.to || "a new batch"}: new applications go to it${detail?.from ? ` (was ${detail.from})` : ""}`,
   "program.batchCreated": (detail) => `Created ${detail?.name || "a batch"}`,
   "program.batchRouting": (detail) => [
     detail?.intake ? `New applications now go to ${detail.intake.to}` : "",
