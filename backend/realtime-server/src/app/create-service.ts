@@ -29,6 +29,7 @@ import { bearerToken } from "../interfaces/http/middleware";
 import { removeOrphanedUploads } from "../modules/files/cleanup";
 import { createGroq } from "../modules/ai-review/groq";
 import { analyzeResume } from "../modules/ai-review/review";
+import { analyzeSubmission } from "../modules/ai-review/assignment-review";
 import { Readable } from "node:stream";
 import { createRateLimiter, type RateLimiter } from "../modules/auth/rate-limit";
 import { createFilesRoutes, isFileDownloadPath, isFileUploadPath } from "../interfaces/http/files.routes";
@@ -436,6 +437,14 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
       // Only the reason is logged, never resume content.
       onManual: (applicationId, reason) => logger.warn("AI resume review needs a person", { applicationId, reason }),
     }), error => logger.error("AI resume review run failed", { error })) : async () => {};
+    // AI scoring of public-assignment hand-ins: reads the GitHub repo and live site, then scores with a
+    // stronger model by default (code review). The code sample size fits Groq's per-request token limit.
+    const assignmentGroq = groqKey ? createGroq({ apiKey: groqKey, reviewModel: process.env.GROQ_ASSIGNMENT_MODEL?.trim() || "openai/gpt-oss-120b", fallbackModels: (process.env.GROQ_ASSIGNMENT_FALLBACK_MODELS ?? "openai/gpt-oss-20b").split(",").map(model => model.trim()).filter(Boolean), reasoningEffort: "low", timeoutMs: 120_000 }) : null;
+    const assignmentCodeBudget = Math.max(4_000, Math.min(200_000, Number(process.env.GROQ_ASSIGNMENT_CODE_CHARS) || 18_000));
+    const stopAssignmentAi = assignmentGroq ? runLeasedJob(jobLeases, "ai-assignment-review", 5000, () => domain.assignmentAi.process({
+      analyze: (context, progress) => analyzeSubmission(context, assignmentGroq, progress, { codeBudget: assignmentCodeBudget }),
+      onManual: (instanceId, reason) => logger.warn("AI assignment review needs a person", { instanceId, reason }),
+    }), error => logger.error("AI assignment review run failed", { error })) : async () => {};
     const limiter = createRateLimiter(mongoAttemptStore(domain.collection("rate_limits")));
     await domain.collection("rate_limits").createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
     const signinEmailTemplates = createSigninEmailTemplateSettings(domain.collection("email_template_settings"));
@@ -486,7 +495,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
         localStopped = true;
         // Each job finishes its run in progress (briefly) and hands its lease back, so the next process picks it up at once.
         domain.assistant.stopAll();
-        await Promise.all([stopProjectLibrary(), stopProjectAutomation(), stopProjectRequests(), stopAssistant(), stopDirectWorker(), stopDirectCleanup(), stopOutbox(), stopGithubAccess(), stopQuidloSync(), stopSlackSync(), stopAttendance(), stopAiReview(), stopUploadCleanup(), stopRetention(), stopReminders(), stopWarnings(), stopTrackWindows(), stopActivityRetention(), stopActivitySessions()]);
+        await Promise.all([stopProjectLibrary(), stopProjectAutomation(), stopProjectRequests(), stopAssistant(), stopDirectWorker(), stopDirectCleanup(), stopOutbox(), stopGithubAccess(), stopQuidloSync(), stopSlackSync(), stopAttendance(), stopAiReview(), stopAssignmentAi(), stopUploadCleanup(), stopRetention(), stopReminders(), stopWarnings(), stopTrackWindows(), stopActivityRetention(), stopActivitySessions()]);
         await domain.activity.stop().catch(error => logger.warn("Intern activity could not be saved on shutdown", { error }));
         broadcastInsights.cancel(); broadcastViewers.cancel();
         await changes.close().catch(() => {});

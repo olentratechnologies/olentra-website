@@ -43,10 +43,12 @@ const ids = (value: unknown) => (Array.isArray(value) ? [...new Set(value.filter
 const firstName = (name: unknown) => text(name).split(/\s+/)[0] || "";
 const hours = (n: number) => n * 3600_000;
 
-export function createPublicAssignments({ collection, transact, enqueue }: {
+export function createPublicAssignments({ collection, transact, enqueue, onSubmitted }: {
   collection: (name: string) => Collection<Row>;
   transact: Tx;
   enqueue: (payload: Record<string, string>, session: ClientSession) => Promise<unknown>;
+  /** Called in the hand-in's transaction (first hand-in and every update), e.g. to queue its AI score. */
+  onSubmitted?: (row: Row, session: ClientSession) => Promise<unknown>;
 }) {
   const definitions = collection("public_assignments"), instances = collection("applicant_assignments"), previews = collection("public_assignment_previews");
   const applications = collection("applications"), programs = collection("programs"), audit = collection("staff_audit");
@@ -191,6 +193,7 @@ export function createPublicAssignments({ collection, transact, enqueue }: {
       openedAt: iso(row.openedAt) || null, extendedAt: iso(row.extendedAt) || null, previousDueAt: iso(row.previousDueAt) || null, secondChanceAt: iso(row.secondChanceAt) || null, lastReminderAt: [iso(row.lastManualReminderAt), iso(row.reminderSentAt), iso(row.lastAutoReminderAt)].filter(Boolean).sort().pop() || null,
       status: publicAssignmentStatus(row, now), submission: row.submission || null, review: row.review || null, delivery,
       deliverables: row.deliverables || [], criteria: row.criteria || [], timer: row.timer || PUBLIC_ASSIGNMENT_DEFAULTS.timer, acceptLate: row.acceptLate !== false, allowChanges: row.allowChanges !== false,
+      aiScore: typeof row.aiScore === "number" ? row.aiScore : null, aiReadiness: String(row.aiReadiness || ""), aiReviewStatus: String(row.aiReviewStatus || ""), aiReviewedOn: String(row.aiReviewedOn || ""),
     };
   }
 
@@ -326,6 +329,7 @@ export function createPublicAssignments({ collection, transact, enqueue }: {
         const version = Number(row.submission?.version || 0) + 1;
         const submission = { ...values, submittedAt: nowIso, late, version, firstSubmittedAt: row.submission?.firstSubmittedAt || nowIso };
         await instances.updateOne({ _id: row._id }, { $set: { submission, ...(row.openedAt ? {} : { openedAt: nowIso }) } }, { session });
+        await onSubmitted?.({ ...row, submission }, session);
         const applicationId = String(row.applicationId), name = String(app.name || row.name || "An applicant");
         await enqueue({ applicationId, status: "public-assignment-received", assignmentInstanceId: row._id, version: String(version), quiet: "1" }, session);
         await collection("notifications").insertOne({ _id: `NTF-${randomUUID()}`, recipientRole: "company", applicationId, title: version > 1 ? "Assignment hand-in updated" : late ? "Assignment handed in late" : "Assignment handed in", body: `${name} handed in “${row.title}”.`, href: `/intern/dashboard/applications/${applicationId}`, createdOn: nowIso }, { session });

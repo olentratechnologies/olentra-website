@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { ExternalLink, FileText, Github, Globe, Link2, PlayCircle, Send } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
+import { useInternQuery } from "../useInternQuery";
+import AssignmentAiPanel from "./public-assignments/AssignmentAiPanel";
 import { Button, Modal } from "./DashboardUI";
 import { EXTEND_HOURS, PUBLIC_ASSIGNMENT_DECISIONS } from "@/lib/intern/public-assignment.mjs";
 import offerStyles from "./offers.module.css";
@@ -31,6 +33,8 @@ export const message = (error, fallback) => (typeof error === "string" ? error :
  */
 export default function PublicAssignmentReview({ item, canReview, canManage, onClose, onSaved }) {
   const { commands, notify } = useDashboard();
+  const ai = useInternQuery("publicAssignment.aiReview", { id: item.id }, { enabled: Boolean(item.submission) });
+  const suggestions = ai.data?.status === "done" ? ai.data.outcome?.suggestions || {} : {};
   const criteria = item.criteria || [];
   const [scores, setScores] = useState(() => ({ ...(item.review?.scores || {}) }));
   const [notes, setNotes] = useState(item.review?.notes || "");
@@ -74,12 +78,13 @@ export default function PublicAssignmentReview({ item, canReview, canManage, onC
       ) : (
         <p className={styles.nothing}>Nothing handed in yet{item.startedAt ? ` (started ${when(item.startedAt)})` : item.openedAt ? ` (opened ${when(item.openedAt)})` : " (not opened yet)"}.{canManage ? " You can give more time or resend the link." : ""}{canReview ? " You can record “Not qualified”." : ""}</p>
       )}
+      <AssignmentAiPanel item={item} review={ai.data} refresh={ai.refresh} canRescore={canReview} commands={commands} notify={notify} />
       {canReview && (
         <fieldset className={styles.scorecard} disabled={busy || reviewed}>
           <legend>Scorecard <span>{total}/{criteria.length * 5}</span></legend>
           {criteria.map((criterion) => (
             <div key={criterion.id} className={styles.criterion}>
-              <span>{criterion.label}</span>
+              <span>{criterion.label}{suggestions[criterion.id] ? <small className={styles.aiSuggests}> AI suggests {suggestions[criterion.id]}/5</small> : null}</span>
               <div role="radiogroup" aria-label={criterion.label}>
                 {[1, 2, 3, 4, 5].map((value) => (
                   <button type="button" key={value} role="radio" aria-checked={Number(scores[criterion.id]) === value} data-on={Number(scores[criterion.id]) >= value} onClick={() => setScores((current) => ({ ...current, [criterion.id]: value }))}>{value}</button>

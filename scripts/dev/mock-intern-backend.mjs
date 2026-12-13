@@ -1059,6 +1059,47 @@ const requests = {
 const roleById = (id) => { const role = roles().find((entry) => entry.id === id); if (!role) throw new MockError("NOT_FOUND", "This internship role no longer exists."); return role; };
 const checkVersion = (role, params) => { if (Number(params.expectedVersion) !== trackState[role.id].version) throw new MockError("CONFLICT", "Someone else changed this role. Reload to see their changes, then try again."); };
 const changedTracks = () => server.publish("intern", JSON.stringify({ type: "event", event: "intern.changed" }));
+// ---- AI scores of public-assignment hand-ins (sample results) ----
+const assignmentAiState = new Map();
+function sampleAssignmentOutcome(row) {
+  const seed = [...String(row._id)].reduce((total, ch) => total + ch.charCodeAt(0), 0);
+  const pick = (offset) => 4 + ((seed + offset * 7) % 6);
+  const dimensions = { requirements: pick(1), codeQuality: pick(2), engineering: pick(3), deployment: pick(4), communication: pick(5) };
+  const score = Math.round((dimensions.requirements * 0.3 + dimensions.codeQuality * 0.25 + dimensions.engineering * 0.2 + dimensions.deployment * 0.15 + dimensions.communication * 0.1) * 10) / 10;
+  const readiness = score >= 8 ? "Enterprise-ready" : score >= 6.5 ? "Ready with mentoring" : score >= 5 ? "Needs more practice" : "Not ready";
+  const criteria = Object.fromEntries((row.criteria || []).map((criterion, index) => [criterion.id, { score: pick(index + 6), reason: `Sample reason for ${criterion.label}.` }]));
+  return {
+    status: "done", readiness, score, reason: "",
+    result: { dimensions: Object.fromEntries(Object.entries(dimensions).map(([id, value]) => [id, { score: value, reason: `Sample reason (${id}).` }])), criteria, score, summary: "Sample AI assessment for the local preview: the scene and contact form are built; tests and environment documentation are missing. Could join a client project with mentoring.", strengths: ["Clear component structure in src/components", "Contact route uses Elysia with validation"], concerns: ["No tests", "README lacks setup steps"], confidence: 0.82 },
+    suggestions: Object.fromEntries(Object.entries(criteria).map(([id, value]) => [id, Math.min(5, Math.max(1, Math.round(value.score / 2)))])),
+    facts: { repo: { ok: true, url: String(row.submission?.repoUrl || ""), files: 42, sourceFiles: 18, filesRead: 9, readme: true, envCommitted: seed % 5 === 0, tests: false, bunElysia: true, three: true, email: seed % 2 === 0, typescript: true, languages: ["TypeScript (React)", "CSS"] }, site: { ok: true, url: String(row.submission?.liveUrl || ""), status: 200, ms: 420, title: "Skyline Estates", three: true, webgl: true }, video: Boolean(row.submission?.videoUrl), notChecked: ["How the 3D scene looks and feels in a browser", "Whether every button, form and route works when clicked"] },
+    model: "openai/gpt-oss-120b (sample)", promptVersion: "sample",
+  };
+}
+async function mockAssignmentAi(method, params) {
+  const copies = assignments.memory.collection("applicant_assignments");
+  const queue = async (row) => {
+    assignmentAiState.set(row._id, { status: "pending", step: "Downloading the repository", queuedAt: new Date().toISOString() });
+    await copies.updateOne({ _id: row._id }, { $set: { aiReviewStatus: "pending" } });
+    setTimeout(async () => {
+      const outcome = sampleAssignmentOutcome(row);
+      assignmentAiState.set(row._id, { status: "done", outcome, completedAt: new Date().toISOString() });
+      await copies.updateOne({ _id: row._id }, { $set: { aiReviewStatus: "done", aiScore: outcome.score, aiReadiness: outcome.readiness, aiReviewedOn: new Date().toISOString() } });
+      changedTracks();
+    }, 3000);
+  };
+  if (method === "publicAssignment.aiReview") {
+    const state = assignmentAiState.get(params.id);
+    return state ? { status: state.status, step: state.step || "", attempts: 0, error: "", queuedAt: state.queuedAt || null, completedAt: state.completedAt || null, outcome: state.outcome || null } : { status: "none" };
+  }
+  if (method === "publicAssignment.aiQueue") return { worker: "idle", queued: [...assignmentAiState.values()].filter((state) => state.status === "pending").length, done: 0, manual: 0, processing: [] };
+  const rows = (await copies.find({}).toArray()).filter((row) => row.submission?.submittedAt);
+  const chosen = method === "publicAssignment.aiBackfill" ? rows.filter((row) => !row.aiReviewStatus) : rows.filter((row) => (params.ids || []).includes(row._id));
+  for (const row of chosen) await queue(row);
+  changedTracks();
+  return method === "publicAssignment.aiBackfill" ? { queued: chosen.length } : { queued: chosen.length, skipped: (params.ids || []).length - chosen.length };
+}
+
 // ---- Public assignments (the real module, in memory) ----
 const assignments = (() => {
   const memory = createMemoryDb();
@@ -1435,6 +1476,11 @@ async function reply(socket, method, params) {
     if (Object.hasOwn(staffRequests, method) || method.startsWith("publicAssignment.") || method.startsWith("warnings.") || method.startsWith("worklog.") || method.startsWith("handbook.") || method.startsWith("attendance.") || toolMockFor(method)) {
       if (!adminOf(socket)) throw new MockError("FORBIDDEN", `Sign in as the preview admin first: open http://127.0.0.1:${port}/__mock?admin=1, then reload.`);
       // Public assignments: the real module, on the in-memory store.
+      // AI scores of hand-ins: a sample result a few seconds after queuing (the real worker reads GitHub and the site).
+      if (/^publicAssignment\.ai(Review|Rerun|Backfill|Queue)$/.test(method)) {
+        await assignments.ready;
+        return { ok: true, data: await mockAssignmentAi(method, params) };
+      }
       if (method.startsWith("publicAssignment.")) {
         await assignments.ready;
         // As the signed-in preview account, so each staff role gets the real permission checks.

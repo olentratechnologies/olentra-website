@@ -49,6 +49,7 @@ export const SORTS = [
   { id: "deadline", label: "Deadline soonest" },
   { id: "name", label: "Name A–Z" },
   { id: "score", label: "Highest score" },
+  { id: "aiScore", label: "Highest AI score" },
 ];
 export const PAGE_SIZES = [10, 25, 50, 100];
 export const CLOSED = ["Withdrawn", "Declined", "Rejected"];
@@ -120,6 +121,7 @@ export function sortItems(items = [], sort = "newest") {
   const list = [...items];
   if (sort === "deadline") return list.sort((a, b) => (time(deadlineOf(a)) ?? Infinity) - (time(deadlineOf(b)) ?? Infinity) || String(a.name).localeCompare(String(b.name)));
   if (sort === "name") return list.sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  if (sort === "aiScore") return list.sort((a, b) => (typeof b.aiScore === "number" ? b.aiScore : -1) - (typeof a.aiScore === "number" ? a.aiScore : -1) || String(a.name).localeCompare(String(b.name)));
   if (sort === "score") return list.sort((a, b) => (b.review ? b.review.total / (b.review.max || 1) : -1) - (a.review ? a.review.total / (a.review.max || 1) : -1) || String(a.name).localeCompare(String(b.name)));
   return list;
 }

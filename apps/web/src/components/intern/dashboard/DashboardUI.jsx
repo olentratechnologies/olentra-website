@@ -163,7 +163,8 @@ export function TrackBadge({ programId, label }) {
   );
 }
 export const AI_RECOMMENDATIONS = ["Strongly recommended", "Recommended", "Maybe", "Not recommended", "Needs manual review"];
-const aiTone = (recommendation) => ({ "Strongly recommended": "strong", Recommended: "good", Maybe: "maybe", "Not recommended": "low", "Needs manual review": "manual" })[recommendation] || "none";
+// Resume recommendations, and the assignment readiness levels on the same scale.
+const aiTone = (recommendation) => ({ "Strongly recommended": "strong", Recommended: "good", Maybe: "maybe", "Not recommended": "low", "Needs manual review": "manual", "Enterprise-ready": "strong", "Ready with mentoring": "good", "Needs more practice": "maybe", "Not ready": "low" })[recommendation] || "none";
 
 /** The AI's recommendation for an application, or its progress while the review runs. */
 export function AiRecommendationBadge({ application }) {

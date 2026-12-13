@@ -41,6 +41,8 @@ export function authorizeStaff(method: string, params: Record<string, any>, acto
     "media.list": ["programs.view"], "media.update": ["programs.view", "media.manage"], "media.delete": ["programs.view", "media.manage"],
     // Public assignments: reviewers see and score hand-ins; setting up, sending, reminding and extending stay admin-only (not listed).
     "publicAssignment.submissions": ["applications.read"], "publicAssignment.forApplication": ["applications.read"],
+    // AI scores of hand-ins: reading needs applications.read; re-scoring needs review rights. "Score all" (aiBackfill) is admin-only.
+    "publicAssignment.aiReview": ["applications.read"], "publicAssignment.aiQueue": ["applications.read"], "publicAssignment.aiRerun": ["applications.read", "applications.review"],
     "publicAssignment.review": ["applications.read", "applications.review"], "publicAssignment.reopen": ["applications.read", "applications.review"],
     // Intern portal activity. Changing how long it is kept (activity.settings.save) stays admin-only.
     // Work standards: staff who see interns see their standing and daily updates; acting on it needs warnings.manage.

@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowUpDown, ArrowUpRight, BellRing, Check, ClipboardCheck, Copy, Download, ExternalLink, FileSpreadsheet, FileText, Github, Globe, Info, Link2, MoreHorizontal, PlayCircle, Rows3, Rows4, SearchX, Send, UserPlus, UserRound, X } from "lucide-react";
+import { Sparkles, ArrowUpDown, ArrowUpRight, BellRing, Check, ClipboardCheck, Copy, Download, ExternalLink, FileSpreadsheet, FileText, Github, Globe, Info, Link2, MoreHorizontal, PlayCircle, Rows3, Rows4, SearchX, Send, UserPlus, UserRound, X } from "lucide-react";
 import { ScheduleSwitch, useScheduleSwitch, useScope } from "../ScheduleSplit";
 import { useDashboard } from "../DashboardProvider";
 import { useInternQuery, useInternSearch } from "../../useInternQuery";
 import { DeliveryBadge } from "../DeliveryStatus";
-import { Modal, exportCsv } from "../DashboardUI";
+import { AiRecommendationBadge, AiScore, Modal, exportCsv } from "../DashboardUI";
 import QueryStatus from "../QueryStatus";
 import PublicAssignmentSetup from "../PublicAssignmentEditor";
 import AutomatedEmailSettings from "../AutomatedEmailSettings";
@@ -208,6 +208,7 @@ function Submissions({ state, update, admin, onSettled }) {
     <div className={styles.submissions}>
       <div className={styles.sectionActions}>
         {admin && <Button variant="primary" icon={UserPlus} disabled={!canSendEarlier} onClick={() => setSending(true)}>Send to earlier applicants</Button>}
+        {admin && <ScoreAllButton items={data?.items || []} commands={commands} notify={notify} refresh={query.refresh} />}
         <Menu label="Export submissions" trigger={<Button icon={Download} disabled={stale || !filtered.length}>Export</Button>} items={[
           { heading: "Download CSV" },
           { label: `Everything matching (${formatNumber(filtered.length)})`, icon: FileSpreadsheet, onSelect: () => exportRows(filtered, filtered.length === 1 ? "submission" : "submissions") },
@@ -302,12 +303,13 @@ function Submissions({ state, update, admin, onSettled }) {
                   <th scope="col">Deadline</th>
                   <th scope="col">Hand-in</th>
                   <th scope="col">Score</th>
+                  <th scope="col">AI score</th>
                   <th scope="col" className={cx(base.actionsCell, base.stickyEnd)}><SrOnly>Actions</SrOnly></th>
                 </tr>
               </thead>
               <tbody>
                 {loadingFirst ? Array.from({ length: 6 }, (_, index) => (
-                  <tr key={`loading-${index}`} aria-hidden="true">{Array.from({ length: 7 }, (__, cell) => <td key={cell}><Skeleton height={cell === 1 ? 32 : 14} width={cell === 0 ? 16 : `${76 - (cell % 3) * 14}%`} /></td>)}</tr>
+                  <tr key={`loading-${index}`} aria-hidden="true">{Array.from({ length: 8 }, (__, cell) => <td key={cell}><Skeleton height={cell === 1 ? 32 : 14} width={cell === 0 ? 16 : `${76 - (cell % 3) * 14}%`} /></td>)}</tr>
                 )) : rows.map((row) => {
                   const deadline = deadlineState(row, now);
                   const toReview = canReview && Boolean(row.submission) && !row.review;
@@ -362,6 +364,9 @@ function Submissions({ state, update, admin, onSettled }) {
                             <Meter value={row.review.total} max={row.review.max || 1} tone={DECISION_TONES[row.review.decision] || "blue"} label={`${row.name}: ${row.review.total} of ${row.review.max}`} />
                           </>
                         ) : <span className={base.muted}>—</span>}
+                      </td>
+                      <td className={base.nowrap} data-label="AI score">
+                        {!row.submission ? <span className={base.muted}>—</span> : row.aiReviewStatus === "pending" ? <span className={base.muted}>Scoring…</span> : <span className={styles.aiCell}><AiScore application={row} />{row.aiReadiness && <AiRecommendationBadge application={{ aiRecommendation: row.aiReadiness }} />}</span>}
                       </td>
                       <td className={cx(base.actionsCell, base.stickyEnd)}>
                         <div className={base.rowActions}>
@@ -455,4 +460,28 @@ function SendToEarlier({ assignments, scoped = {}, onClose, onSent }) {
       </div>
     </Modal>
   );
+}
+
+/** Admins: queue an AI score for every hand-in that doesn't have one, and show how many are waiting. */
+function ScoreAllButton({ items, commands, notify, refresh }) {
+  const [busy, setBusy] = useState(false);
+  const unscored = items.filter((row) => row.submission && !row.aiReviewStatus).length;
+  const waiting = items.filter((row) => row.aiReviewStatus === "pending").length;
+  useEffect(() => {
+    if (!waiting) return undefined;
+    const timer = setInterval(() => { void refresh(); }, 15000);
+    return () => clearInterval(timer);
+  }, [waiting, refresh]);
+  async function run() {
+    setBusy(true);
+    try {
+      const result = await commands.publicAssignmentCommand("publicAssignment.aiBackfill", {});
+      if (!result.ok) { notify(message(result.error, "Couldn’t queue the AI scores.")); return; }
+      notify(result.data?.queued ? `${result.data.queued} hand-ins queued for AI scoring. Scores appear as each one finishes (about a minute each).` : "Every hand-in already has an AI score.");
+      await refresh();
+    } finally { setBusy(false); }
+  }
+  return <Button icon={Sparkles} disabled={busy || !unscored} onClick={() => void run()} title={waiting ? `${waiting} being scored` : undefined}>
+    {busy ? "Queuing…" : unscored ? `Score ${unscored} with AI` : waiting ? `AI scoring: ${waiting} left` : "All scored by AI"}
+  </Button>;
 }

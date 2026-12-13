@@ -4,6 +4,8 @@ import { useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, ChevronDown, ChevronUp, ExternalLink, FileText, Github, Globe, Link2, PlayCircle, RotateCcw, Save, Send, SkipForward } from "lucide-react";
 import { useDashboard } from "../DashboardProvider";
+import { useInternQuery } from "../../useInternQuery";
+import AssignmentAiPanel from "./AssignmentAiPanel";
 import { EXTEND_HOURS } from "@/lib/intern/public-assignment.mjs";
 import { CLOSED, DECISIONS, STATUS_HELP, deadlineOf, deadlineState, decisionAllowed, handedIn, isWebLink, rowActions, scorecard } from "@/lib/intern/public-assignments-model.mjs";
 import { Avatar, Button, ConfirmDialog, Drawer, IconButton, Meter, Pill, SkeletonRows, StatusPill, cx, formatExact, kitStyles, useHotkeys } from "../kit";
@@ -66,6 +68,8 @@ function ReviewForm({ item, now, nextId, dirty, canReview, canManage, onSaved, o
   const can = rowActions(item, { canReview, canManage }, now);
   const closed = CLOSED.includes(item.applicationStatus);
   const change = (apply) => { dirty.current = true; apply(); };
+  const ai = useInternQuery("publicAssignment.aiReview", { id: item.id }, { enabled: Boolean(item.submission) });
+  const suggestions = ai.data?.status === "done" ? ai.data.outcome?.suggestions || {} : {};
 
   async function run(method, params, success, after) {
     setBusy(true);
@@ -119,13 +123,15 @@ function ReviewForm({ item, now, nextId, dirty, canReview, canManage, onSaved, o
         )}
       </section>
 
+      <AssignmentAiPanel item={item} review={ai.data} refresh={ai.refresh} canRescore={canReview} commands={commands} notify={notify} />
+
       {canReview ? (
         <fieldset className={styles.scorecard} disabled={busy || reviewed}>
           <legend><span>Scorecard</span><span className={styles.total}>{card.total}<small>/{card.max}</small></span></legend>
           <Meter value={card.total} max={card.max || 1} tone={card.total / (card.max || 1) >= 0.7 ? "green" : card.total / (card.max || 1) >= 0.5 ? "blue" : "warning"} label={`Score ${card.total} of ${card.max}`} />
           {criteria.map((criterion) => (
             <div key={criterion.id} className={styles.criterion}>
-              <span id={`pcrit-${criterion.id}`}>{criterion.label}</span>
+              <span id={`pcrit-${criterion.id}`}>{criterion.label}{suggestions[criterion.id] ? <small className={styles.aiSuggests} title="The AI's suggestion. You choose the score."> AI suggests {suggestions[criterion.id]}/5</small> : null}</span>
               <div role="radiogroup" aria-labelledby={`pcrit-${criterion.id}`} className={styles.scale}>
                 {[1, 2, 3, 4, 5].map((value) => (
                   <button type="button" key={value} role="radio" aria-checked={Number(scores[criterion.id]) === value} aria-label={`${value} of 5`}

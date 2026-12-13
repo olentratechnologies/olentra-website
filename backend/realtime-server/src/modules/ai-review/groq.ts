@@ -35,6 +35,8 @@ const retryAfter = (response: Response) => {
   return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, 10 * 60_000) : undefined;
 };
 
+/** Which structured output to ask for (its schema name) and how long the answer may be. */
+export type ReviewOptions = { name?: string; maxTokens?: number };
 export function createGroq({ apiKey, reviewModel = DEFAULT_REVIEW_MODEL, fallbackModels = DEFAULT_FALLBACK_MODELS, visionModel = DEFAULT_VISION_MODEL, reasoningEffort = "low", fetchImpl = fetch, timeoutMs = 90_000, now = Date.now }: GroqConfig) {
   const reviewModels = [reviewModel, ...fallbackModels.filter(model => model && model !== reviewModel)];
   /** Model → time its rate limit lifts. Skipped until then. */
@@ -86,13 +88,13 @@ export function createGroq({ apiKey, reviewModel = DEFAULT_REVIEW_MODEL, fallbac
    * A rate-limited model is skipped until its limit lifts and the next one is tried;
    * only when every model is limited does the caller see a rate limit.
    */
-  async function review(messages: ChatMessage[], schema: Record<string, unknown>) {
+  async function review(messages: ChatMessage[], schema: Record<string, unknown>, options: ReviewOptions = {}) {
     let soonest = Number.POSITIVE_INFINITY;
     for (const model of reviewModels) {
       const until = coolingDown.get(model) || 0;
       if (until > now()) { soonest = Math.min(soonest, until); continue; }
       try {
-        return await reviewWith(model, messages, schema);
+        return await reviewWith(model, messages, schema, options);
       } catch (error) {
         if (!(error instanceof TransientAiError && error.rateLimited)) throw error;
         const lifts = now() + (error.retryAfterMs ?? 60_000);
@@ -105,17 +107,17 @@ export function createGroq({ apiKey, reviewModel = DEFAULT_REVIEW_MODEL, fallbac
     throw new TransientAiError("Every review model is rate-limited by Groq.", Math.max(1_000, Math.ceil((soonest - now()) / 1000) * 1000), true);
   }
 
-  async function reviewWith(model: string, messages: ChatMessage[], schema: Record<string, unknown>) {
+  async function reviewWith(model: string, messages: ChatMessage[], schema: Record<string, unknown>, { name = "resume_review", maxTokens = 3000 }: ReviewOptions) {
     const request = {
       model,
       temperature: 0,
       // Reasoning tokens count against the per-minute limit; "low" is plenty for a scored rubric.
       reasoning_effort: reasoningEffort,
-      max_completion_tokens: 3000,
+      max_completion_tokens: maxTokens,
     };
     let reply: { content: string; model: string };
     try {
-      reply = await chat({ ...request, response_format: { type: "json_schema", json_schema: { name: "resume_review", strict: true, schema } }, messages });
+      reply = await chat({ ...request, response_format: { type: "json_schema", json_schema: { name, strict: true, schema } }, messages });
     } catch (error) {
       if (!(error instanceof SchemaMismatchError)) throw error;
       // Smaller models sometimes drop a field under strict mode. Ask again in plain JSON mode with the

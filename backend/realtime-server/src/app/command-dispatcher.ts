@@ -89,6 +89,7 @@ import { createOutbox, OUTBOX_MAX_ATTEMPTS, PermanentOutboxError, type OutboxRow
 import { emailProgress } from "../modules/outbox/email-progress";
 import { createRejections } from "../modules/applications/rejections";
 import { createPublicAssignments } from "../modules/public-assignments/public-assignments";
+import { createAssignmentAi } from "../modules/ai-review/assignment-ai.service";
 import { createHandbooks, HANDBOOK_GATED_METHODS } from "../modules/handbooks/handbooks";
 import { createAttendanceSetup } from "../modules/attendance/attendance-setup";
 import { applicationScope, createTestDirectory, dataScope } from "../shared/test-scope";
@@ -178,6 +179,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       invites.initialize(),
       views.initialize(),
       aiReviews.initialize(),
+      assignmentAi.initialize(),
       resources.initialize(),
       checkins.initialize(),
       warnings.initialize(),
@@ -548,7 +550,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     enqueue: (payload, session) => outbox.enqueue("applicantStatus", payload, session),
     update: (params, actor, key) => execute("application.update", params, actor, key),
   });
-  const publicAssignments = createPublicAssignments({ collection, transact, enqueue: (payload, session) => outbox.enqueue("applicantStatus", payload, session) });
+  const assignmentAi = createAssignmentAi({ collection, transact });
+  const publicAssignments = createPublicAssignments({ collection, transact, enqueue: (payload, session) => outbox.enqueue("applicantStatus", payload, session), onSubmitted: (row, session) => assignmentAi.enqueue(row, session) });
   const handbooks = createHandbooks({ collection, transact, enqueue: (payload, session) => outbox.enqueue("applicantStatus", payload, session) });
   const zoomConfig = zoom === undefined ? readZoomConfig() : null;
   const zoomSetup = zoom ?? { client: zoomConfig ? createZoomClient(zoomConfig) : null, webhookSecret: zoomConfig?.webhookSecret ?? null, linkKey: zoomConfig?.linkKey ?? null };
@@ -584,6 +587,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     if (rejections.supports(method)) return rejections.execute(method, params, actor, key);
     // Work waits until the intern has acknowledged every locking handbook aimed at them.
     if (actor?.role === "intern" && actor.applicationId && HANDBOOK_GATED_METHODS.has(method)) await handbooks.assertClear(actor.applicationId);
+    if (assignmentAi.supports(method)) return assignmentAi.execute(method, params, actor, key);
     if (publicAssignments.supports(method)) return publicAssignments.execute(method, params, actor, key);
     if (handbooks.supports(method)) return handbooks.execute(method, params, actor, key);
     if (attendance.supports(method)) return attendance.execute(method, params, actor, key);
@@ -1463,5 +1467,5 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     const passwordHash = await Bun.password.hash(nextPassword, { algorithm: "argon2id" });
     return savePassword(user, passwordHash, user.sessionVersion ?? 1, "account.passwordChanged");
   }
-  return { recordEmail: (entry: Parameters<typeof emailLog.recordDirect>[0]) => emailLog.recordDirect(entry), resolveAgentKey: agentKeys.resolve, agentApi, runProjectLibrary: () => assignments.maintain(), runProjectAutomation: () => automation.tick(), runProjectRequests: () => projectRequests.maintain(), assistant, runAssistant: () => assistant.maintain(), readAutomatedEmailTemplate: templates.readAutomated, aiReviews, db, client, prefix, initialize, login, account, createTestStaff, bootstrapFirstAdmin: staffManagement.bootstrapFirstAdmin, execute, publicData, anonymousData, collection, invalidateAnalytics: communications.invalidateAnalytics, invalidatePublicData, roleCatalog: internshipRoles.catalog, runTrackWindows: (at?: number) => internshipRoles.tickWindows(at), rolePreview: internshipRoles.preview, configureMedia: media.configure, mediaIngest: media.ingest, mediaRead: media.read, mediaPurgePending: media.purgePending, resolveRole: staffManagement.resolveRole, resolveRoleSync: staffManagement.resolveRoleSync, setHooks, processOutbox, runGithubAccess: githubAccess.reconcile, githubAccessEnabled: githubAccess.enabled, runQuidloSync: quidloInvites.reconcile, quidloEnabled: quidloInvites.enabled, runSlackSync: () => slackAccess.reconcile(), slackEnabled: slackAccess.enabled, ingestSlackEvent: slackAccess.ingest, slackSigningSecret: slackConfig?.signingSecret ?? null, slackTeamId: slackConfig?.teamId ?? null,ingestZoomEvent: attendance.ingest, zoomWebhookSecret: zoomSetup.client ? zoomSetup.webhookSecret : null, runAttendanceSync: attendance.syncAll, runAttendanceTick: (at?: Date) => attendance.tick(at), zoomEnabled: attendance.enabled, runRetention, runReminders: remind, runWarnings: (at?: Date) => warnings.run(at), activity: activity.live, runActivityRetention: activity.runRetention, closeStaleActivitySessions: activity.closeStaleSessions, autoProvisionAccount, findApplicationByEmail, findUserByEmail, selfResetPassword, changePassword };
+  return { recordEmail: (entry: Parameters<typeof emailLog.recordDirect>[0]) => emailLog.recordDirect(entry), resolveAgentKey: agentKeys.resolve, agentApi, runProjectLibrary: () => assignments.maintain(), runProjectAutomation: () => automation.tick(), runProjectRequests: () => projectRequests.maintain(), assistant, runAssistant: () => assistant.maintain(), readAutomatedEmailTemplate: templates.readAutomated, aiReviews, assignmentAi, db, client, prefix, initialize, login, account, createTestStaff, bootstrapFirstAdmin: staffManagement.bootstrapFirstAdmin, execute, publicData, anonymousData, collection, invalidateAnalytics: communications.invalidateAnalytics, invalidatePublicData, roleCatalog: internshipRoles.catalog, runTrackWindows: (at?: number) => internshipRoles.tickWindows(at), rolePreview: internshipRoles.preview, configureMedia: media.configure, mediaIngest: media.ingest, mediaRead: media.read, mediaPurgePending: media.purgePending, resolveRole: staffManagement.resolveRole, resolveRoleSync: staffManagement.resolveRoleSync, setHooks, processOutbox, runGithubAccess: githubAccess.reconcile, githubAccessEnabled: githubAccess.enabled, runQuidloSync: quidloInvites.reconcile, quidloEnabled: quidloInvites.enabled, runSlackSync: () => slackAccess.reconcile(), slackEnabled: slackAccess.enabled, ingestSlackEvent: slackAccess.ingest, slackSigningSecret: slackConfig?.signingSecret ?? null, slackTeamId: slackConfig?.teamId ?? null,ingestZoomEvent: attendance.ingest, zoomWebhookSecret: zoomSetup.client ? zoomSetup.webhookSecret : null, runAttendanceSync: attendance.syncAll, runAttendanceTick: (at?: Date) => attendance.tick(at), zoomEnabled: attendance.enabled, runRetention, runReminders: remind, runWarnings: (at?: Date) => warnings.run(at), activity: activity.live, runActivityRetention: activity.runRetention, closeStaleActivitySessions: activity.closeStaleSessions, autoProvisionAccount, findApplicationByEmail, findUserByEmail, selfResetPassword, changePassword };
 }
