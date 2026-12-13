@@ -5,8 +5,11 @@ import { applicationScope, type DataScope } from "../../shared/test-scope";
 /**
  * Batches are the top level of the staff dashboard: Batch → Full-time / Part-time → role.
  * A batch is just a name on each application (the intake it applied in) and each intern
- * (copied on joining; an admin can move an intern later). The current batch is
- * `settings.program.defaultBatch`, which new applications are recorded in.
+ * (copied on joining; an admin can move an intern later). Two settings route people:
+ * `settings.program.defaultBatch` is where new applications are recorded (the intake), and
+ * `settings.program.joiningBatch`, when set, is where people go when they join (the cohort);
+ * when it is not set they keep the batch they applied in. `settings.program.batches` lists
+ * batches an admin created, so an empty batch can be chosen before anyone is in it.
  */
 
 const name = (value: unknown) => (typeof value === "string" ? value.trim().slice(0, 120) : "");
@@ -33,7 +36,19 @@ export function inBatch(wanted: string | null, application?: WithBatch, intern?:
 /** Orders batch names the way people read them: "Batch 2" before "Batch 10". */
 export const compareBatches = (a: string, b: string) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
 
-export type BatchSummary = { name: string; current: boolean; applicants: number; interns: number };
+export type BatchSummary = { name: string; current: boolean; joining: boolean; applicants: number; interns: number };
+
+type ProgramConfig = Document | null | undefined;
+
+/** Batches an admin created (Settings → Batches), in the order they were created. */
+export function createdBatches(config: ProgramConfig): string[] {
+  return Array.isArray(config?.batches) ? config!.batches.map((row: any) => name(row?.name)).filter(Boolean) : [];
+}
+
+/** Where someone goes when they join: the joining batch if one is set, else the batch they applied in. */
+export function joiningBatchFor(config: ProgramConfig, application?: WithBatch): string {
+  return name(config?.joiningBatch) || name(application?.batch) || name(config?.defaultBatch) || "";
+}
 
 /**
  * Every batch staff can pick, with how many applicants and interns each has in the scope
@@ -42,19 +57,22 @@ export type BatchSummary = { name: string; current: boolean; applicants: number;
  */
 export async function listBatches({ applications, interns, settings }: { applications: Collection<any>; interns: Collection<any>; settings: Collection<any> }, scope: DataScope) {
   const [config, apps, internRows] = await Promise.all([
-    settings.findOne({ _id: "program" }, { projection: { defaultBatch: 1 } }),
+    settings.findOne({ _id: "program" }, { projection: { defaultBatch: 1, joiningBatch: 1, batches: 1 } }),
     applications.find(applicationScope(scope), { projection: { batch: 1 } }).limit(200_000).toArray(),
     interns.find({}, { projection: { batch: 1, applicationId: 1 } }).limit(200_000).toArray(),
   ]);
   const current = name(config?.defaultBatch) || INITIAL_BATCH;
+  const joining = name(config?.joiningBatch) || null;
   const inScope = new Set(apps.map((row: Document) => String(row._id)));
   const rows = new Map<string, BatchSummary>();
   const entry = (batch: string) => {
-    if (!rows.has(batch)) rows.set(batch, { name: batch, current: batch === current, applicants: 0, interns: 0 });
+    if (!rows.has(batch)) rows.set(batch, { name: batch, current: batch === current, joining: batch === joining, applicants: 0, interns: 0 });
     return rows.get(batch)!;
   };
   entry(current);
+  if (joining) entry(joining);
+  for (const batch of createdBatches(config)) entry(batch);
   for (const row of apps) { const batch = name(row.batch); if (batch) entry(batch).applicants++; }
   for (const row of internRows) { const batch = name(row.batch); if (batch && inScope.has(String(row.applicationId))) entry(batch).interns++; }
-  return { current, batches: [...rows.values()].sort((a, b) => compareBatches(a.name, b.name)) };
+  return { current, joining, batches: [...rows.values()].sort((a, b) => compareBatches(a.name, b.name)) };
 }

@@ -89,7 +89,10 @@ let open = process.env.MOCK_OPEN !== "0";
 /** When an admin marked this intake's results as shared (Settings → General → Results); null until then. */
 let resultsSharedAt = null;
 let defaultBatch = "Batch 2";
+let joiningBatch = null;
+const createdBatches = [];
 const batchHistory = [];
+const batchMoves = new Map();
 const DAY = 86_400_000;
 const SHARED_DURATION = "1 calendar month";
 
@@ -1262,25 +1265,53 @@ const staffRequests = {
     const byBatch = {};
     const recipients = applicationsMock.rows.filter((_, index) => index % 2 === 0);
     for (const row of recipients) byBatch[row.batch || summary.current] = (byBatch[row.batch || summary.current] || 0) + 1;
-    return { ...summary, assignments: [{ id: "PA-mock", title: "Assignment: Build an Interactive 3D Real-Estate Website", total: recipients.length, byBatch }], history: batchHistory };
+    const order = ["Applied", "Under Review", "Shortlisted", "Selected", "Joined", "Completed", "Rejected", "Declined", "Withdrawn"];
+    const present = [...new Set(applicationsMock.rows.map((row) => row.status))];
+    return { ...summary, intake: summary.current, assignments: [{ id: "PA-mock", title: "Assignment: Build an Interactive 3D Real-Estate Website", total: recipients.length, byBatch }],
+      statuses: [...order.filter((status) => present.includes(status)), ...present.filter((status) => !order.includes(status))],
+      roles: roles().map((role) => ({ id: role.id, name: role.content.name })),
+      history: batchHistory.map((entry) => ({ ...entry, undoable: entry.action === "application.batchMoved" && !batchMoves.get(entry.detail.moveId)?.undoneAt })) };
   },
-  "program.startBatch": (params) => {
+  "program.createBatch": (params) => {
     const name = String(params.name || "").trim();
     if (!name) throw new MockError("INVALID_REQUEST", "Enter a batch name.");
-    if (name.toLowerCase() === defaultBatch.toLowerCase()) throw new MockError("INVALID_REQUEST", `${defaultBatch} is already the current batch.`);
-    batchHistory.unshift({ id: `AUD-${batchHistory.length}`, action: "program.batchStarted", actorName: "Mock Admin", at: new Date().toISOString(), detail: { from: defaultBatch, to: name } });
-    const previous = defaultBatch; defaultBatch = name; resultsSharedAt = null; changedTracks();
-    return { current: name, previous };
+    if (staffRequests["program.batches"]().batches.some((row) => row.name.toLowerCase() === name.toLowerCase())) throw new MockError("INVALID_REQUEST", `There is already a batch called “${name}”.`);
+    createdBatches.push(name);
+    batchHistory.unshift({ id: `AUD-${batchHistory.length}`, action: "program.batchCreated", actorName: "Mock Admin", at: new Date().toISOString(), detail: { name } });
+    return { name };
+  },
+  "program.setBatchRouting": (params) => {
+    const detail = {};
+    if (params.intake !== undefined && params.intake !== defaultBatch) { detail.intake = { from: defaultBatch, to: params.intake }; defaultBatch = params.intake; }
+    if (params.joining !== undefined && (params.joining || null) !== joiningBatch) { detail.joining = { from: joiningBatch, to: params.joining || null }; joiningBatch = params.joining || null; }
+    if (!Object.keys(detail).length) throw new MockError("INVALID_REQUEST", "Nothing changed.");
+    batchHistory.unshift({ id: `AUD-${batchHistory.length}`, action: "program.batchRouting", actorName: "Mock Admin", at: new Date().toISOString(), detail });
+    changedTracks();
+    return { intake: defaultBatch, joining: joiningBatch };
   },
   "application.moveBatch": (params) => {
-    const group = applicationsMock.rows.filter((_, index) => index % 2 === 0).filter((row) => (!params.from || row.batch === params.from) && row.batch !== params.to);
-    const undecided = ["Applied", "Under Review", "Shortlisted"], recipients = group.filter((row) => undecided.includes(row.status)), staying = {};
-    for (const row of group) if (!undecided.includes(row.status)) staying[row.status] = (staying[row.status] || 0) + 1;
-    if (params.dryRun) return { count: recipients.length, staying, to: params.to, from: params.from || null };
-    if (!recipients.length) throw new MockError("INVALID_REQUEST", `Nobody to move: they are all in ${params.to} already.`);
-    for (const row of recipients) row.batch = params.to;
-    batchHistory.unshift({ id: `AUD-${batchHistory.length}`, action: "application.batchMoved", actorName: "Mock Admin", at: new Date().toISOString(), detail: { to: params.to, applications: recipients.length, assignment: "Assignment: Build an Interactive 3D Real-Estate Website" } });
-    return { moved: recipients.length, interns: 0, to: params.to };
+    const source = params.source || {};
+    const base = source.type === "assignment" ? applicationsMock.rows.filter((_, index) => index % 2 === 0) : applicationsMock.rows.filter((row) => row.batch === source.batch);
+    const group = base.filter((row) => (!params.programIds?.length || params.programIds.includes(row.programId)) && (!params.schedule || row.schedule === params.schedule));
+    const tally = (rows) => rows.reduce((map, row) => ({ ...map, [row.status]: (map[row.status] || 0) + 1 }), {});
+    const chosen = group.filter((row) => (params.statuses || []).includes(row.status) && row.batch !== params.to);
+    if (params.dryRun) return { total: group.length, byStatus: tally(group), count: chosen.length, chosenByStatus: tally(chosen), interns: chosen.filter((row) => row.status === "Joined").length, to: params.to || null };
+    if (!chosen.length) throw new MockError("INVALID_REQUEST", "Nobody to move.");
+    const moveId = `BMV-${batchMoves.size + 1}`;
+    batchMoves.set(moveId, { to: params.to, items: chosen.map((row) => ({ row, from: row.batch })) });
+    for (const row of chosen) row.batch = params.to;
+    batchHistory.unshift({ id: `AUD-${batchHistory.length}`, action: "application.batchMoved", actorName: "Mock Admin", at: new Date().toISOString(), detail: { moveId, to: params.to, applications: chosen.length, byStatus: tally(chosen), ...(source.type === "assignment" ? { assignment: "Assignment: Build an Interactive 3D Real-Estate Website" } : { from: source.batch }) } });
+    return { moveId, moved: chosen.length, interns: 0, byStatus: tally(chosen), to: params.to };
+  },
+  "program.undoBatchMove": (params) => {
+    const move = batchMoves.get(params.moveId);
+    if (!move) throw new MockError("NOT_FOUND", "That move was not found.");
+    if (move.undoneAt) throw new MockError("CONFLICT", "That move has already been undone.");
+    let restored = 0, skipped = 0;
+    for (const item of move.items) { if (item.row.batch !== move.to) { skipped++; continue; } item.row.batch = item.from; restored++; }
+    move.undoneAt = new Date().toISOString();
+    batchHistory.unshift({ id: `AUD-${batchHistory.length}`, action: "application.batchMoveUndone", actorName: "Mock Admin", at: move.undoneAt, detail: { moveId: params.moveId, to: move.to, restored, skipped } });
+    return { restored, skipped };
   },
   "program.setResultsShared": (params) => { resultsSharedAt = params.shared ? resultsSharedAt || new Date().toISOString() : null; changedTracks(); return { resultsSharedAt }; },
   // Test application: checked like the real command's basics, then answered with a new synthetic ID (no email is sent).
@@ -1337,11 +1368,13 @@ const staffRequests = {
   },
   // Batch → Full-time / Part-time: the top-bar picker's list, and the Overview/Analytics totals for one slice.
   "program.batches": () => {
-    const current = settings().defaultBatch, rows = new Map([[current, { name: current, current: true, applicants: 0, interns: 0 }]]);
-    const entry = (name) => { if (!rows.has(name)) rows.set(name, { name, current: name === current, applicants: 0, interns: 0 }); return rows.get(name); };
+    const current = settings().defaultBatch, rows = new Map([[current, { name: current, current: true, joining: current === joiningBatch, applicants: 0, interns: 0 }]]);
+    const entry = (name) => { if (!rows.has(name)) rows.set(name, { name, current: name === current, joining: name === joiningBatch, applicants: 0, interns: 0 }); return rows.get(name); };
+    if (joiningBatch) entry(joiningBatch);
+    for (const name of createdBatches) entry(name);
     for (const row of applicationsMock.rows) if (row.batch) entry(row.batch).applicants++;
     for (const intern of applicationsSample.interns || []) if (intern.batch) entry(intern.batch).interns++;
-    return { current, batches: [...rows.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })) };
+    return { current, joining: joiningBatch, batches: [...rows.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })) };
   },
   "insights.staff": (params = {}) => {
     const base = applicationsSample.analytics, all = applicationsMock.rows;

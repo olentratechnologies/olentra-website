@@ -707,3 +707,76 @@
   color: var(--ad-subtle, #6a80a8);
   font-size: 12px;
 }
+.batchJoining {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  margin-left: 6px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  background: color-mix(in srgb, #7a5af8 14%, transparent);
+  color: #5925dc;
+}
+.routingCard {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid var(--ad-border, #d8e2fb);
+}
+.routingCard > button { justify-self: start; }
+.batchTableScroll { overflow-x: auto; }
+.batchNone { color: var(--ad-subtle, #6a80a8); font-size: 12.5px; }
+.batchChips { white-space: normal; }
+.statusPicker {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--ad-border, #d8e2fb);
+  display: grid;
+  gap: 10px;
+}
+.statusPicker legend {
+  padding: 0 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ad-text, #263e73);
+}
+.statusChecks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.statusCheck {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--ad-border, #c2d3f6);
+  background: var(--ad-panel, #f9fcff);
+  color: var(--ad-text, #263e73);
+  font-size: 13px;
+  cursor: pointer;
+}
+.statusCheck[data-checked] {
+  border-color: var(--ad-blue, #2876ff);
+  background: var(--ad-blue-soft, #e5eeff);
+}
+.statusCheck b {
+  font-variant-numeric: tabular-nums;
+  color: var(--ad-muted, #294478);
+}
+.statusCheck input { margin: 0; }
+.batchHistoryRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.batchMoveGrid { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.batchTableScroll table { min-width: 0; }

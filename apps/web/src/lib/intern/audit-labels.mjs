@@ -95,8 +95,17 @@ const LABELS = {
   "program.windowExtended": (detail) => `${detail?.reopened ? "Reopened" : "Extended"} ${track(detail)} by ${detail?.amount ?? "?"} ${detail?.unit || ""}, until ${istTime(detail?.to) || "?"}`.replace(/\s+,/, ","),
   "program.windowOpened": (detail) => `${track(detail)} opened on schedule`,
   "program.windowClosed": (detail) => `${track(detail)} reached its deadline and closed`,
-  "program.batchStarted": (detail) => `Started ${detail?.to || "a new batch"}${detail?.from ? ` (was ${detail.from})` : ""}`,
-  "application.batchMoved": (detail) => `Moved ${detail?.applications ?? "some"} applicant${detail?.applications === 1 ? "" : "s"} to ${detail?.to || "another batch"}${detail?.assignment ? ` (received “${detail.assignment}”)` : ""}`,
+  "program.batchCreated": (detail) => `Created ${detail?.name || "a batch"}`,
+  "program.batchRouting": (detail) => [
+    detail?.intake ? `New applications now go to ${detail.intake.to}` : "",
+    detail?.joining ? (detail.joining.to ? `People who join now go to ${detail.joining.to}` : "People who join now stay in the batch they applied in") : "",
+  ].filter(Boolean).join("; ") || "Changed batch routing",
+  "application.batchMoved": (detail) => {
+    const parts = detail?.byStatus ? Object.entries(detail.byStatus).map(([status, n]) => `${n} ${status}`).join(", ") : `${detail?.applications ?? "some"} ${detail?.applications === 1 ? "person" : "people"}`;
+    const from = detail?.assignment ? ` who received “${detail.assignment}”` : detail?.from ? ` from ${detail.from}` : "";
+    return `Moved ${parts}${from} to ${detail?.to || "another batch"}`;
+  },
+  "application.batchMoveUndone": (detail) => `Undid a move to ${detail?.to || "a batch"} (${detail?.restored ?? 0} put back${detail?.skipped ? `, ${detail.skipped} left as moved again since` : ""})`,
   "program.resultsShared": (detail) => detail?.resultsSharedAt ? `Marked results as shared (${istTime(detail.resultsSharedAt)})` : "Unmarked results as shared",
   "program.defaultsSet": (detail) => [detail?.programEnabled !== undefined && (detail.programEnabled ? "Switched the internship program on" : "Switched the internship program off"), detail?.applicationDeadline !== undefined && (detail.applicationDeadline ? `Set the program deadline to ${istTime(detail.applicationDeadline)}` : "Removed the program deadline")].filter(Boolean).join("; ") || "Changed program settings",
   "application.status": (detail) => `Moved an application from ${detail?.from || "?"} to ${detail?.to || "?"}`,

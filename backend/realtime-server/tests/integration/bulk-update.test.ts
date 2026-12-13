@@ -313,53 +313,92 @@ test("withoutOffer lists selected applicants who still need an offer", async () 
   expect(waiting.counts.statuses.Selected).toBe(2);
 });
 
-test("admins start a new batch and move a public assignment's applicants into it, with a record of each", async () => {
-  await domain.collection("settings").updateOne({ _id: "program" }, { $set: { defaultBatch: "Batch 1", resultsSharedAt: new Date().toISOString() } }, { upsert: true });
-  const rows = Array.from({ length: 4 }, (_, index) => ({ _id: `OL-batch-${index}`, name: `Batch ${index}`, email: `batch-${index}@example.test`, programId: "software-engineer", program: "Software Engineer Intern", status: index === 0 ? "Joined" : index === 1 ? "Shortlisted" : "Applied", appliedOn: "2026-12-01", batch: "Batch 1", version: 1, history: [] }));
-  await domain.collection("applications").insertMany(rows as any);
+test("admins create batches, route new applications and joiners, move exactly who they pick, and undo it", async () => {
+  await domain.collection("settings").updateOne({ _id: "program" }, { $set: { defaultBatch: "Batch 1" }, $unset: { joiningBatch: "", batches: "" } }, { upsert: true });
+  const people = [
+    ["OL-batch-0", "Joined", "software-engineer", "full_time"],
+    ["OL-batch-1", "Joined", "business-development", "part_time"],
+    ["OL-batch-2", "Shortlisted", "software-engineer", "full_time"],
+    ["OL-batch-3", "Applied", "software-engineer", "part_time"],
+    ["OL-batch-4", "Rejected", "software-engineer", "full_time"],
+    ["OL-batch-5", "Joined", "software-engineer", "full_time"],
+  ] as const;
+  await domain.collection("applications").insertMany(people.map(([_id, status, programId, schedule]) => ({ _id, name: _id, email: `${_id.toLowerCase()}@example.test`, programId, program: programId, schedule, status, appliedOn: "2026-12-01", batch: "Batch 1", version: 1, history: [] })) as any);
   await domain.collection("public_assignments").insertOne({ _id: "PA-batch-test", title: "Batch test assignment" } as any);
-  await domain.collection("applicant_assignments").insertMany(rows.slice(0, 3).map(row => ({ _id: `PAS-${row._id}`, applicationId: row._id, assignmentId: "PA-batch-test" })) as any);
-  await domain.collection("interns").insertOne({ _id: "INT-batch-0", applicationId: "OL-batch-0", batch: "Batch 1" } as any);
+  // OL-batch-5 joined but never received the assignment.
+  await domain.collection("applicant_assignments").insertMany(people.slice(0, 5).map(([id]) => ({ _id: `PAS-${id}`, applicationId: id, assignmentId: "PA-batch-test" })) as any);
+  await domain.collection("interns").insertMany([{ _id: "INT-batch-0", applicationId: "OL-batch-0", batch: "Batch 1" }, { _id: "INT-batch-1", applicationId: "OL-batch-1", batch: "Batch 1" }, { _id: "INT-batch-5", applicationId: "OL-batch-5", batch: "Batch 1" }] as any);
+  const run = (method: string, params: any, actor = admin) => domain.execute(method, params, actor, `batch-${randomUUID()}`) as Promise<any>;
+  const batchOfApp = async (id: string) => (await domain.collection("applications").findOne({ _id: id }))?.batch;
+  const batchOfIntern = async (id: string) => (await domain.collection("interns").findOne({ _id: id }))?.batch;
 
-  // Only admins, and the batch must exist before anyone moves into it.
-  await expect(domain.execute("program.startBatch", { name: "Batch 2" }, recruiter, `batch-${randomUUID()}`)).rejects.toMatchObject({ code: "FORBIDDEN" });
-  await expect(domain.execute("application.moveBatch", { to: "Batch 2", assignmentId: "PA-batch-test" }, admin, `batch-${randomUUID()}`)).rejects.toMatchObject({ code: "INVALID_REQUEST" });
-  await expect(domain.execute("program.startBatch", { name: "Batch 1" }, admin, `batch-${randomUUID()}`)).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  // Only admins; names are checked; a batch must exist before anyone is routed or moved into it.
+  await expect(run("program.createBatch", { name: "Batch 2" }, recruiter)).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(run("program.createBatch", { name: "batch 1" })).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  await expect(run("program.createBatch", { name: "All" })).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  await expect(run("program.setBatchRouting", { joining: "Batch 2" })).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  expect(await run("program.createBatch", { name: "Batch 2" })).toEqual({ name: "Batch 2" });
+  // Created and empty, it is listed and nothing else changed.
+  const empty = await run("program.batchOverview", {});
+  expect(empty).toMatchObject({ current: "Batch 1", intake: "Batch 1", joining: null });
+  expect(empty.batches.find((row: any) => row.name === "Batch 2")).toMatchObject({ applicants: 0, interns: 0, current: false, joining: false });
 
-  const started = await domain.execute("program.startBatch", { name: "Batch 2" }, admin, `batch-${randomUUID()}`) as any;
-  expect(started).toEqual({ current: "Batch 2", previous: "Batch 1" });
-  const config = await domain.collection("settings").findOne({ _id: "program" });
-  expect(config?.defaultBatch).toBe("Batch 2");
-  expect(config?.resultsSharedAt).toBeNull();
-  // Starting a batch moves nobody.
-  expect(await domain.collection("applications").countDocuments({ _id: { $regex: /^OL-batch-/ }, batch: "Batch 1" })).toBe(4);
+  // People who join go to Batch 2; new applications still go to Batch 1.
+  expect(await run("program.setBatchRouting", { joining: "Batch 2" })).toEqual({ intake: "Batch 1", joining: "Batch 2" });
+  expect((await domain.collection("settings").findOne({ _id: "program" }))).toMatchObject({ defaultBatch: "Batch 1", joiningBatch: "Batch 2" });
+  await expect(run("program.setBatchRouting", { joining: "Batch 2" })).rejects.toMatchObject({ code: "INVALID_REQUEST" });
 
-  // A preview says how many first and who stays (anyone already decided), and changes nothing.
-  const preview = await domain.execute("application.moveBatch", { to: "Batch 2", assignmentId: "PA-batch-test", dryRun: true }, admin, "") as any;
-  expect(preview).toMatchObject({ count: 2, staying: { Joined: 1 } });
-  expect(await domain.collection("applications").countDocuments({ _id: { $regex: /^OL-batch-/ }, batch: "Batch 2" })).toBe(0);
+  // A preview counts the whole group by status, narrowed by role and schedule, and changes nothing.
+  const source = { type: "assignment", assignmentId: "PA-batch-test" };
+  const all = await run("application.moveBatch", { source, to: "Batch 2", statuses: ["Joined"], dryRun: true });
+  expect(all).toMatchObject({ total: 5, byStatus: { Joined: 2, Shortlisted: 1, Applied: 1, Rejected: 1 }, count: 2, chosenByStatus: { Joined: 2 }, interns: 2 });
+  const narrowed = await run("application.moveBatch", { source, to: "Batch 2", statuses: ["Joined"], programIds: ["software-engineer"], schedule: "full_time", dryRun: true });
+  expect(narrowed).toMatchObject({ total: 3, byStatus: { Joined: 1, Shortlisted: 1, Rejected: 1 }, count: 1 });
+  expect(await batchOfApp("OL-batch-0")).toBe("Batch 1");
+  await expect(run("application.moveBatch", { source, to: "Batch 2", statuses: [] })).rejects.toMatchObject({ code: "INVALID_REQUEST" });
 
-  const moved = await domain.execute("application.moveBatch", { to: "Batch 2", assignmentId: "PA-batch-test" }, admin, `batch-${randomUUID()}`) as any;
-  expect(moved).toMatchObject({ moved: 2, to: "Batch 2" });
-  expect(await domain.collection("applications").countDocuments({ _id: { $regex: /^OL-batch-/ }, batch: "Batch 2" })).toBe(2);
-  expect((await domain.collection("applications").findOne({ _id: "OL-batch-3" }))?.batch).toBe("Batch 1");
-  // The intern who joined stays in Batch 1, application and intern record alike.
-  expect((await domain.collection("applications").findOne({ _id: "OL-batch-0" }))?.batch).toBe("Batch 1");
-  expect((await domain.collection("interns").findOne({ _id: "INT-batch-0" }))?.batch).toBe("Batch 1");
-  await expect(domain.execute("application.moveBatch", { to: "Batch 2", applicationIds: ["OL-batch-0"] }, admin, `batch-${randomUUID()}`)).rejects.toMatchObject({ code: "INVALID_REQUEST" });
-  const one = await domain.collection("applications").findOne({ _id: "OL-batch-1" });
-  expect(one?.version).toBe(2);
-  expect(one?.history.at(-1)).toMatchObject({ title: "Moved to Batch 2" });
-  // Nothing left to move; and they can be moved back.
-  await expect(domain.execute("application.moveBatch", { to: "Batch 2", assignmentId: "PA-batch-test" }, admin, `batch-${randomUUID()}`)).rejects.toMatchObject({ code: "INVALID_REQUEST" });
-  const back = await domain.execute("application.moveBatch", { to: "Batch 1", applicationIds: ["OL-batch-2"] }, admin, `batch-${randomUUID()}`) as any;
-  expect(back.moved).toBe(1);
+  // Only the Joined recipients move, application and intern record alike.
+  const moved = await run("application.moveBatch", { source, to: "Batch 2", statuses: ["Joined"] });
+  expect(moved).toMatchObject({ moved: 2, interns: 2, byStatus: { Joined: 2 }, to: "Batch 2" });
+  for (const id of ["OL-batch-0", "OL-batch-1"]) expect(await batchOfApp(id)).toBe("Batch 2");
+  for (const id of ["INT-batch-0", "INT-batch-1"]) expect(await batchOfIntern(id)).toBe("Batch 2");
+  for (const id of ["OL-batch-2", "OL-batch-3", "OL-batch-4", "OL-batch-5"]) expect(await batchOfApp(id)).toBe("Batch 1");
+  const zero = await domain.collection("applications").findOne({ _id: "OL-batch-0" });
+  expect(zero?.version).toBe(2);
+  expect(zero?.history.at(-1)).toMatchObject({ title: "Moved to Batch 2" });
+  await expect(run("application.moveBatch", { source, to: "Batch 2", statuses: ["Joined"] })).rejects.toMatchObject({ code: "INVALID_REQUEST" });
 
-  // The overview shows it all: the current batch, counts, the assignment per batch, and the history.
-  const overview = await domain.execute("program.batchOverview", {}, admin, "") as any;
-  expect(overview.current).toBe("Batch 2");
-  expect(overview.batches.map((row: any) => row.name)).toEqual(expect.arrayContaining(["Batch 1", "Batch 2"]));
-  expect(overview.assignments.find((row: any) => row.id === "PA-batch-test")).toMatchObject({ total: 3, byBatch: { "Batch 1": 2, "Batch 2": 1 } });
-  expect(overview.history.map((row: any) => row.action)).toEqual(["application.batchMoved", "application.batchMoved", "program.batchStarted"]);
-  await expect(domain.execute("program.batchOverview", {}, recruiter, "")).rejects.toMatchObject({ code: "FORBIDDEN" });
+  // From a batch: everyone Joined still in Batch 1 (OL-batch-5, not an assignment recipient) moves too.
+  const fromBatch = await run("application.moveBatch", { source: { type: "batch", batch: "Batch 1" }, to: "Batch 2", statuses: ["Joined"] });
+  expect(fromBatch).toMatchObject({ moved: 1, interns: 1 });
+  expect(await batchOfIntern("INT-batch-5")).toBe("Batch 2");
+
+  // Undo puts exactly those people back; anyone moved again since is left alone; a move is undone once.
+  await run("application.moveBatch", { source: { type: "batch", batch: "Batch 2" }, to: "Batch 1", statuses: ["Joined"], programIds: ["business-development"] });
+  expect(await batchOfApp("OL-batch-1")).toBe("Batch 1");
+  await domain.execute("program.createBatch", { name: "Batch 3" }, admin, `batch-${randomUUID()}`);
+  await run("application.moveBatch", { source: { type: "batch", batch: "Batch 1" }, to: "Batch 3", statuses: ["Joined"], programIds: ["business-development"] });
+  const undone = await run("program.undoBatchMove", { moveId: moved.moveId });
+  expect(undone).toEqual({ restored: 1, skipped: 1 });
+  expect(await batchOfApp("OL-batch-0")).toBe("Batch 1");
+  expect(await batchOfIntern("INT-batch-0")).toBe("Batch 1");
+  expect(await batchOfApp("OL-batch-1")).toBe("Batch 3");
+  await expect(run("program.undoBatchMove", { moveId: moved.moveId })).rejects.toMatchObject({ code: "CONFLICT" });
+  await expect(run("program.undoBatchMove", { moveId: moved.moveId }, recruiter)).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+  // The overview shows routing, counts, statuses, roles and the full history, with undo offered only where it still applies.
+  const overview = await run("program.batchOverview", {});
+  expect(overview).toMatchObject({ intake: "Batch 1", joining: "Batch 2" });
+  expect(overview.statuses).toEqual(expect.arrayContaining(["Applied", "Shortlisted", "Joined", "Rejected"]));
+  expect(overview.statuses.indexOf("Applied")).toBeLessThan(overview.statuses.indexOf("Joined"));
+  expect(overview.statuses.indexOf("Joined")).toBeLessThan(overview.statuses.indexOf("Rejected"));
+  expect(overview.roles.length).toBeGreaterThan(0);
+  expect(overview.assignments.find((row: any) => row.id === "PA-batch-test")).toMatchObject({ total: 5 });
+  const actions = overview.history.map((row: any) => row.action);
+  expect(actions).toEqual(expect.arrayContaining(["program.batchCreated", "program.batchRouting", "application.batchMoved", "application.batchMoveUndone"]));
+  const movedEntry = overview.history.find((row: any) => row.detail?.moveId === moved.moveId);
+  expect(movedEntry.undoable).toBe(false);
+  expect(overview.history.filter((row: any) => row.action === "application.batchMoved" && row.undoable).length).toBeGreaterThanOrEqual(1);
+  await expect(run("program.batchOverview", {}, recruiter)).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await domain.collection("settings").updateOne({ _id: "program" }, { $unset: { joiningBatch: "" } });
 });

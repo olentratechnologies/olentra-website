@@ -20,7 +20,7 @@ import { civilToday } from "../programs/schedule.mjs";
 import { decisionDeadline, extendedDeadline, formatDeadline, normalizeLeadDays, offerWindowProblem } from "../programs/offer-policy.mjs";
 import { mentorScope } from "../access/mentor-scope";
 import { missingDocuments, type ChecklistItem } from "../onboarding/documents";
-import { batchOf, batchParam, inBatch } from "../programs/batches";
+import { batchOf, batchParam, inBatch, joiningBatchFor } from "../programs/batches";
 /** The moment an offer stops accepting answers: 11:59 PM IST, `days` calendar days after `fromIso`. */
 export const offerDeadline = (fromIso: string, days: number) => decisionDeadline(fromIso, days);
 /** Offers without a deadline (sent before expiry existed) never expire. */
@@ -640,7 +640,10 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         const updated = await onboarding.findOneAndUpdate({ applicationId, status: "Submitted" }, { $set: { status: "Approved", approvedOn: now } }, { ...opts, returnDocument: "after" }); if (!updated) throw new DomainError("CONFLICT", "The applicant must submit onboarding before approval.");
         await applications.updateOne({ _id: applicationId, status: "Selected" }, { $set: { status: "Joined", statusChangedOn: now }, $inc: { version: 1 }, $push: { history: { id: newId("HST"), title: "Intern onboarded", detail: "Onboarding approved. Your internship workspace is ready.", date: now } } as any }, opts);
         const config = await settings.findOne({ _id: "program" }, opts);
-        const intern: Row = { _id: newId("INT"), applicationId, batch: app.batch || config?.defaultBatch || "", joinedOn: day(), startOn: offer.startOn, endOn: offer.endOn, offerVersion: offer.currentVersion || 1, duration: offer.duration, durationLabel: offer.durationLabel, status: "Active", projectIds: [], revision: 1 };
+        // People who join go to the joining batch when one is set (Settings → Batches); the application follows.
+        const batch = joiningBatchFor(config, app);
+        if (config?.joiningBatch && batch !== app.batch) await applications.updateOne({ _id: applicationId }, { $set: { batch }, $push: { history: { id: newId("HST"), title: `Joined ${batch}`, detail: `Placed in ${batch}, the batch new joiners go to.`, date: now } } } as any, opts);
+        const intern: Row = { _id: newId("INT"), applicationId, batch, joinedOn: day(), startOn: offer.startOn, endOn: offer.endOn, offerVersion: offer.currentVersion || 1, duration: offer.duration, durationLabel: offer.durationLabel, status: "Active", projectIds: [], revision: 1 };
         await interns.insertOne(intern, opts); return plain(intern);
       }
       if (method === "profile.update") {

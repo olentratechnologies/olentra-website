@@ -7,6 +7,7 @@ import { parseDuration, durationLabel, completionDate, civilToday, legacyDuratio
 import { internScheduleLabel } from '../programs/opportunities.mjs';
 import { decisionDeadline, endOfDayIst, maxOpenDays, normalizeLeadDays, offerWindowProblem, MAX_OPEN_DAYS } from '../programs/offer-policy.mjs';
 import { auditDecision } from '../audit/decision-audit';
+import { joiningBatchFor } from '../programs/batches';
 const fail=(message:string):never=>{throw new DomainError('CONFLICT',message);};
 const key=(id:string,version:number)=>`${id}:v${version}`;
 const validStart=(value:unknown)=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value);
@@ -27,8 +28,11 @@ export function createOfferSchedules(collection:any) {
     const staffEmail=async()=>Boolean(await collection('accounts').findOne({email:String(app.email||'').toLowerCase(),role:'company'},opts));
     // Make an applicant an active intern at once; onboarding documents are collected afterwards.
     async function joinAsIntern(schedule:any,version:number,route:string,entries:{title:string,detail:string}[]) {
-      await apps.updateOne({_id:applicationId},{$set:{status:'Joined',statusChangedOn:now},$inc:{version:1},$push:{history:{$each:entries.map(entry=>({id:`HST-${randomUUID()}`,...entry,date:now}))}}} as any,opts);
-      const intern={_id:`INT-${randomUUID()}`,applicationId,batch:app.batch||config?.defaultBatch||'',joinedOn:civilToday(),startOn:schedule.startOn,endOn:schedule.endOn,offerVersion:version,duration:schedule.duration,durationLabel:schedule.durationLabel,status:'Active',projectIds:[],revision:1,route};
+      // People who join go to the joining batch when one is set (Settings → Batches); the application follows.
+      const batch=joiningBatchFor(config,app);
+      const moved=config?.joiningBatch&&batch!==app.batch?[{title:`Joined ${batch}`,detail:`Placed in ${batch}, the batch new joiners go to.`}]:[];
+      await apps.updateOne({_id:applicationId},{$set:{status:'Joined',statusChangedOn:now,...(moved.length?{batch}:{})},$inc:{version:1},$push:{history:{$each:[...entries,...moved].map(entry=>({id:`HST-${randomUUID()}`,...entry,date:now}))}}} as any,opts);
+      const intern={_id:`INT-${randomUUID()}`,applicationId,batch,joinedOn:civilToday(),startOn:schedule.startOn,endOn:schedule.endOn,offerVersion:version,duration:schedule.duration,durationLabel:schedule.durationLabel,status:'Active',projectIds:[],revision:1,route};
       await collection('interns').insertOne(intern,opts);
       await collection('onboarding').updateOne({applicationId},{$setOnInsert:{_id:`ONB-${randomUUID()}`,applicationId,status:'Draft',acknowledged:false,documents:{}}},{...opts,upsert:true});
       return {...intern,id:intern._id};

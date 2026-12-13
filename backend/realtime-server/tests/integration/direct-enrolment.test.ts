@@ -80,3 +80,21 @@ test("a direct intern uploads documents after joining and staff mark onboarding 
   expect(completed.status).toBe("Approved");
   expect(await domain.collection("interns").countDocuments({ applicationId: "OL-DIRECT-5" })).toBe(1);
 }, 30000);
+
+test("people who join go to the joining batch when one is set, and keep their batch when it isn't", async () => {
+  await domain.collection("settings").updateOne({ _id: "program" }, { $set: { defaultBatch: "Batch 1", joiningBatch: "Batch 2" } });
+  await applicant("OL-DIRECT-JOIN-1", "Shortlisted");
+  await domain.collection("applications").updateOne({ _id: "OL-DIRECT-JOIN-1" }, { $set: { batch: "Batch 1" } });
+  await enrol("OL-DIRECT-JOIN-1");
+  const joined = await domain.collection("applications").findOne({ _id: "OL-DIRECT-JOIN-1" });
+  expect(joined).toMatchObject({ status: "Joined", batch: "Batch 2" });
+  expect(joined.history.some((entry: any) => entry.title === "Joined Batch 2")).toBe(true);
+  expect((await domain.collection("interns").findOne({ applicationId: "OL-DIRECT-JOIN-1" }))?.batch).toBe("Batch 2");
+
+  await domain.collection("settings").updateOne({ _id: "program" }, { $unset: { joiningBatch: "" } });
+  await applicant("OL-DIRECT-JOIN-2", "Shortlisted");
+  await domain.collection("applications").updateOne({ _id: "OL-DIRECT-JOIN-2" }, { $set: { batch: "Batch 1" } });
+  await enrol("OL-DIRECT-JOIN-2");
+  expect((await domain.collection("applications").findOne({ _id: "OL-DIRECT-JOIN-2" }))?.batch).toBe("Batch 1");
+  expect((await domain.collection("interns").findOne({ applicationId: "OL-DIRECT-JOIN-2" }))?.batch).toBe("Batch 1");
+});

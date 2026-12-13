@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { batchOf, batchParam, compareBatches, inBatch, listBatches } from "../../src/modules/programs/batches";
+import { batchOf, batchParam, compareBatches, inBatch, joiningBatchFor, listBatches } from "../../src/modules/programs/batches";
 import { createInternshipDomain, type Principal } from "./domain";
 import { createMemoryDb } from "./memory-mongo";
 
@@ -47,13 +47,27 @@ test("every batch is listed with its applicants and interns, the current one eve
   const collections = { applications: store.db.collection("test_applications") as any, interns: store.db.collection("test_interns") as any, settings: store.db.collection("test_settings") as any };
   expect(await listBatches(collections, "real")).toEqual({
     current: "Batch 3",
+    joining: null,
     batches: [
-      { name: "Batch 1", current: false, applicants: 2, interns: 1 },
-      { name: "Batch 2", current: false, applicants: 1, interns: 1 },
-      { name: "Batch 3", current: true, applicants: 0, interns: 0 },
+      { name: "Batch 1", current: false, joining: false, applicants: 2, interns: 1 },
+      { name: "Batch 2", current: false, joining: false, applicants: 1, interns: 1 },
+      { name: "Batch 3", current: true, joining: false, applicants: 0, interns: 0 },
     ],
   });
-  expect((await listBatches(collections, "test")).batches.find(row => row.name === "Batch 2")).toEqual({ name: "Batch 2", current: false, applicants: 1, interns: 1 });
+  expect((await listBatches(collections, "test")).batches.find(row => row.name === "Batch 2")).toEqual({ name: "Batch 2", current: false, joining: false, applicants: 1, interns: 1 });
+});
+
+test("created batches and the joining batch are listed even when empty; joiners go to the joining batch", async () => {
+  const store = seeded();
+  await store.db.collection("test_settings").updateOne({ _id: "program" } as any, { $set: { joiningBatch: "Batch 5", batches: [{ name: "Batch 4" }, { name: "Batch 5" }] } });
+  const collections = { applications: store.db.collection("test_applications") as any, interns: store.db.collection("test_interns") as any, settings: store.db.collection("test_settings") as any };
+  const result = await listBatches(collections, "real");
+  expect(result.joining).toBe("Batch 5");
+  expect(result.batches.map(row => row.name)).toEqual(["Batch 1", "Batch 2", "Batch 3", "Batch 4", "Batch 5"]);
+  expect(result.batches.find(row => row.name === "Batch 5")).toMatchObject({ joining: true, current: false, applicants: 0 });
+  expect(joiningBatchFor({ joiningBatch: "Batch 5", defaultBatch: "Batch 3" }, { batch: "Batch 1" })).toBe("Batch 5");
+  expect(joiningBatchFor({ joiningBatch: null, defaultBatch: "Batch 3" }, { batch: "Batch 1" })).toBe("Batch 1");
+  expect(joiningBatchFor({ defaultBatch: "Batch 3" }, { batch: "" })).toBe("Batch 3");
 });
 
 test("program.batches is open to any staff member, not to interns or the public", async () => {

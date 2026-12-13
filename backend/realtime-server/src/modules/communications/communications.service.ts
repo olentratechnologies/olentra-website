@@ -18,8 +18,15 @@ type Transact = <T>(key: string, actor: Principal | null, input: unknown, action
 type Options = { collection: (name: string) => Collection<Row>; transact: Transact; tests?: TestDirectory };
 const str = (value: unknown) => typeof value === "string" ? value.trim() : "";
 const makeId = (prefix: string) => `${prefix}-${randomUUID()}`;
-/** Applicants who can still change batch: no decision has been made about them yet. */
-const UNDECIDED = ["Applied", "Under Review", "Shortlisted"];
+/** Application statuses in the order people read them (Settings → Batches lists them this way). */
+const STATUS_ORDER = ["Applied", "Under Review", "Shortlisted", "Selected", "Joined", "Completed", "Rejected", "Declined", "Withdrawn"];
+/** A batch name an admin typed: trimmed, single-spaced, 1–60 characters, never the reserved "All". */
+function batchName(value: unknown) {
+  const name = str(value).replace(/\s+/g, " ");
+  if (!name || name.length > 60) throw new DomainError("INVALID_REQUEST", "Enter a batch name of up to 60 characters, for example “Batch 2”.");
+  if (name.toLowerCase() === "all") throw new DomainError("INVALID_REQUEST", "Choose another name: “All” is reserved.");
+  return name;
+}
 const publicRow = ({ _id, ...rest }: Row) => ({ id: _id, ...rest });
 
 /** Communication records, settings and analytics for the dedicated internship service. */
@@ -29,7 +36,7 @@ export function createCommunications({ collection, transact, tests = createTestD
   // Choose the path before a transaction begins; never retry an ambiguous
   // bulk-write failure through a second execution path.
   let clientBulkWrite = false;
-  const methods = new Set(["message.send", "message.list", "announcement.send", "notification.list", "notification.markRead", "settings.update", "program.extendDeadline", "program.setResultsShared", "program.batchOverview", "program.startBatch", "application.moveBatch", "activity.add", "analytics.get"]);
+  const methods = new Set(["message.send", "message.list", "announcement.send", "notification.list", "notification.markRead", "settings.update", "program.extendDeadline", "program.setResultsShared", "program.batchOverview", "program.createBatch", "program.setBatchRouting", "application.moveBatch", "program.undoBatchMove", "activity.add", "analytics.get"]);
   const signedIn = (actor: Principal | null): Principal => { if (!actor) throw new DomainError("UNAUTHENTICATED", "Sign in to continue."); return actor; };
   const staff = (actor: Principal | null): Principal => { if (actor?.role !== "company") throw new DomainError("FORBIDDEN", "Company access is required."); return actor; };
   async function initialize() {
@@ -77,6 +84,20 @@ export function createCommunications({ collection, transact, tests = createTestD
   }
   async function addNotice(session: ClientSession, record: Document) {
     await notifications.insertOne({ _id: makeId("NTF"), createdOn: new Date().toISOString(), ...record } as Row, { session });
+  }
+  const batchMoves = collection("batch_moves");
+  type BatchPerson = { applicationId: string; status: string; programId: string; schedule: string; appBatch: string; internId: string | null; internBatch: string | null; batch: string };
+  /** Applicants in a scope (all of them, or the ids given) with their batch: the intern's once they joined, else the application's. */
+  async function batchPeople(scope: DataScope, ids: string[] | null, session?: ClientSession) {
+    const rows = await applications.find({ ...applicationScope(scope), ...(ids ? { _id: { $in: ids } } : {}) }, { session, projection: { status: 1, programId: 1, schedule: 1, batch: 1 } }).limit(200_000).toArray();
+    const internRows = await interns.find({ applicationId: { $in: rows.map(row => String(row._id)) } }, { session, projection: { applicationId: 1, batch: 1 } }).toArray();
+    const internOf = new Map(internRows.map(row => [String(row.applicationId), row]));
+    const people = new Map<string, BatchPerson>();
+    for (const row of rows) {
+      const intern = internOf.get(String(row._id));
+      people.set(String(row._id), { applicationId: String(row._id), status: str(row.status) || "Applied", programId: str(row.programId), schedule: str(row.schedule), appBatch: str(row.batch), internId: intern ? String(intern._id) : null, internBatch: intern ? str(intern.batch) : null, batch: batchOf(row, intern) });
+    }
+    return people;
   }
   async function addActivity(session: ClientSession, title: string, detail: string, applicationId: string | null, icon = "application", tone = "blue") {
     await activity.insertOne({ _id: makeId("ACT"), title, detail, applicationId, icon, tone, occurredOn: new Date().toISOString() }, { session });
@@ -361,89 +382,173 @@ export function createCommunications({ collection, transact, tests = createTestD
       });
     }
     if (method === "program.batchOverview") {
-      // Settings → Batches: where new applications go, what each batch holds, each public
-      // assignment's recipients per batch, and every batch change (who, when, what).
+      // Settings → Batches: where new applications and new joiners go, what each batch holds, each
+      // public assignment's recipients per batch, the roles and statuses to filter by, and every batch change.
       const account = staff(actor);
       if (!isAdmin(account)) throw new DomainError("FORBIDDEN", "Only an admin can manage batches.");
       const scope = dataScope(params, account);
       const summary = await listBatches({ applications, interns, settings }, scope);
       const definitions = await collection("public_assignments").find({}, { projection: { title: 1 } }).limit(200).toArray();
       const copies = await collection("applicant_assignments").find({}, { projection: { applicationId: 1, assignmentId: 1 } }).limit(100_000).toArray();
-      const apps = new Map((await applications.find({ _id: { $in: [...new Set(copies.map(row => String(row.applicationId)))] }, ...applicationScope(scope) }, { projection: { batch: 1 } }).toArray()).map(row => [String(row._id), str(row.batch)]));
+      const people = await batchPeople(scope, [...new Set(copies.map(row => String(row.applicationId)))]);
       const assignments = definitions.map(definition => {
         const byBatch: Record<string, number> = {};
         let total = 0;
         for (const copy of copies) {
-          if (String(copy.assignmentId) !== String(definition._id) || !apps.has(String(copy.applicationId))) continue;
-          const batch = apps.get(String(copy.applicationId)) || summary.current;
+          const person = String(copy.assignmentId) === String(definition._id) ? people.get(String(copy.applicationId)) : undefined;
+          if (!person) continue;
+          const batch = person.batch || summary.current;
           byBatch[batch] = (byBatch[batch] || 0) + 1; total++;
         }
         return { id: String(definition._id), title: str(definition.title) || "Untitled assignment", total, byBatch };
       }).filter(row => row.total > 0);
-      const history = (await collection("staff_audit").find({ action: { $in: ["program.batchStarted", "application.batchMoved"] } }, { projection: { action: 1, actorName: 1, detail: 1, createdAt: 1 } }).sort({ createdAt: -1 }).limit(30).toArray())
-        .map(row => ({ id: String(row._id), action: String(row.action), actorName: str(row.actorName) || "An admin", at: row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt || ""), detail: row.detail || {} }));
-      return { ...summary, assignments, history };
+      const present = (await applications.distinct("status", applicationScope(scope))).map(value => str(value)).filter(Boolean);
+      const statuses = [...STATUS_ORDER.filter(status => present.includes(status)), ...present.filter(status => !STATUS_ORDER.includes(status)).sort()];
+      const roles = (await programs.find({ status: { $ne: "archived" } }, { projection: { name: 1, "content.name": 1, order: 1 } }).sort({ order: 1 }).limit(100).toArray())
+        .map(row => ({ id: String(row._id), name: str(row.content?.name) || str(row.name) || String(row._id) }));
+      const audits = await collection("staff_audit").find({ action: { $in: ["program.batchCreated", "program.batchRouting", "application.batchMoved", "application.batchMoveUndone"] } }, { projection: { action: 1, actorName: 1, detail: 1, createdAt: 1 } }).sort({ createdAt: -1 }).limit(50).toArray();
+      const moveIds = audits.map(row => str(row.detail?.moveId)).filter(Boolean);
+      const undone = new Set((await batchMoves.find({ _id: { $in: moveIds }, undoneAt: { $exists: true } }, { projection: { _id: 1 } }).toArray()).map(row => String(row._id)));
+      const history = audits.map(row => ({
+        id: String(row._id), action: String(row.action), actorName: str(row.actorName) || "An admin",
+        at: row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt || ""), detail: row.detail || {},
+        undoable: row.action === "application.batchMoved" && !!row.detail?.moveId && !undone.has(String(row.detail.moveId)),
+      }));
+      return { ...summary, intake: summary.current, assignments, statuses, roles, history };
     }
-    if (method === "program.startBatch") {
-      // From now on new applications are recorded in this batch. Nothing already recorded moves.
+    if (method === "program.createBatch") {
+      // A batch exists before anyone is in it, so it can be chosen for new applications, new joiners or a move.
       const account = staff(actor);
-      if (!isAdmin(account)) throw new DomainError("FORBIDDEN", "Only an admin can start a batch.");
-      const name = str(params.name).replace(/\s+/g, " ");
-      if (!name || name.length > 60) throw new DomainError("INVALID_REQUEST", "Enter a batch name of up to 60 characters, for example “Batch 2”.");
-      if (name.toLowerCase() === "all") throw new DomainError("INVALID_REQUEST", "Choose another name: “All” is reserved.");
+      if (!isAdmin(account)) throw new DomainError("FORBIDDEN", "Only an admin can create a batch.");
+      const name = batchName(params.name);
       return transact(key, account, { method, params }, async session => {
-        const config = await settings.findOne({ _id: "program" }, { session, projection: { defaultBatch: 1 } });
-        const before = str(config?.defaultBatch) || "Batch 1";
-        if (before.toLowerCase() === name.toLowerCase()) throw new DomainError("INVALID_REQUEST", `${before} is already the current batch.`);
-        // A new intake: its results haven't been shared yet.
-        await settings.updateOne({ _id: "program" }, { $set: { defaultBatch: name, resultsSharedAt: null } }, { session, upsert: true });
-        await addActivity(session, `${name} started`, `New applications are now recorded in ${name}. ${before} keeps its applicants and interns.`, null, "settings");
-        await auditDecision(collection("staff_audit"), session, account, "program.batchStarted", "program", { from: before, to: name });
+        const known = (await listBatches({ applications, interns, settings }, "real")).batches.map(row => row.name.toLowerCase());
+        if (known.includes(name.toLowerCase())) throw new DomainError("INVALID_REQUEST", `There is already a batch called “${name}”.`);
+        await settings.updateOne({ _id: "program" }, { $push: { batches: { name, createdAt: new Date().toISOString(), createdBy: account.name || "Admin" } } } as any, { session, upsert: true });
+        await addActivity(session, `${name} created`, `${name} can now be chosen for new applications, new joiners and moves.`, null, "settings");
+        await auditDecision(collection("staff_audit"), session, account, "program.batchCreated", "program", { name });
+        await changed(session, [], false);
+        return { name };
+      });
+    }
+    if (method === "program.setBatchRouting") {
+      // Where new applications are recorded (intake) and where people go when they join (null: the batch they applied in).
+      const account = staff(actor);
+      if (!isAdmin(account)) throw new DomainError("FORBIDDEN", "Only an admin can change where people go.");
+      const wantsIntake = params.intake !== undefined, wantsJoining = params.joining !== undefined;
+      if (!wantsIntake && !wantsJoining) throw new DomainError("INVALID_REQUEST", "Choose what to change.");
+      return transact(key, account, { method, params }, async session => {
+        const known = (await listBatches({ applications, interns, settings }, "real")).batches.map(row => row.name);
+        const config = await settings.findOne({ _id: "program" }, { session, projection: { defaultBatch: 1, joiningBatch: 1 } });
+        const values: Document = {}, detail: Document = {};
+        if (wantsIntake) {
+          const intake = str(params.intake);
+          if (!known.includes(intake)) throw new DomainError("INVALID_REQUEST", "Choose an existing batch for new applications.");
+          const before = str(config?.defaultBatch) || "Batch 1";
+          if (intake !== before) { values.defaultBatch = intake; detail.intake = { from: before, to: intake }; }
+        }
+        if (wantsJoining) {
+          const joining = params.joining === null || params.joining === "" ? null : str(params.joining);
+          if (joining !== null && !known.includes(joining)) throw new DomainError("INVALID_REQUEST", "Choose an existing batch for new joiners.");
+          const before = str(config?.joiningBatch) || null;
+          if (joining !== before) { values.joiningBatch = joining; detail.joining = { from: before, to: joining }; }
+        }
+        if (!Object.keys(values).length) throw new DomainError("INVALID_REQUEST", "Nothing changed.");
+        await settings.updateOne({ _id: "program" }, { $set: values }, { session, upsert: true });
+        const parts = [
+          detail.intake ? `New applications now go to ${detail.intake.to}.` : "",
+          detail.joining ? (detail.joining.to ? `People who join now go to ${detail.joining.to}.` : "People who join now stay in the batch they applied in.") : "",
+        ].filter(Boolean);
+        await addActivity(session, "Batch routing changed", parts.join(" "), null, "settings");
+        await auditDecision(collection("staff_audit"), session, account, "program.batchRouting", "program", detail);
         await changed(session, [], true);
-        return { current: name, previous: before };
+        return { intake: values.defaultBatch ?? (str(config?.defaultBatch) || "Batch 1"), joining: values.joiningBatch !== undefined ? values.joiningBatch : (str(config?.joiningBatch) || null) };
       });
     }
     if (method === "application.moveBatch") {
-      // Moves undecided applicants (Applied, Under Review, Shortlisted) to another batch: those who
-      // received one public assignment, or the applications picked. Anyone selected, joined, rejected,
-      // declined, withdrawn or completed stays where they are. dryRun says how many first, and who stays.
+      // Moves the people an admin picks to another batch: from a public assignment's recipients or a batch,
+      // narrowed by role and schedule, and only the statuses ticked. Interns move with their application.
+      // dryRun returns the whole group's status counts and how many would move; a real move can be undone.
       const account = staff(actor);
-      if (!isAdmin(account)) throw new DomainError("FORBIDDEN", "Only an admin can move applicants between batches.");
+      if (!isAdmin(account)) throw new DomainError("FORBIDDEN", "Only an admin can move people between batches.");
       const scope = dataScope(params, account);
-      const to = batchParam(params.to), from = batchParam(params.from);
-      if (!to) throw new DomainError("INVALID_REQUEST", "Choose the batch to move them to.");
-      const assignmentId = str(params.assignmentId);
-      const picked = Array.isArray(params.applicationIds) ? [...new Set(params.applicationIds.map(str).filter(Boolean))] : null;
-      if (!assignmentId === !picked) throw new DomainError("INVALID_REQUEST", "Choose a public assignment or the applicants to move.");
-      if (picked && (!picked.length || picked.length > 5000)) throw new DomainError("INVALID_REQUEST", "Pick between 1 and 5,000 applicants.");
+      const to = batchParam(params.to);
+      const source = params.source && typeof params.source === "object" ? params.source : {};
+      const sourceType = source.type === "assignment" || source.type === "batch" ? source.type : null;
+      if (!sourceType) throw new DomainError("INVALID_REQUEST", "Choose who to move: a public assignment's recipients or a batch.");
+      const assignmentId = sourceType === "assignment" ? str(source.assignmentId) : "", fromBatch = sourceType === "batch" ? batchParam(source.batch) : null;
+      if (sourceType === "assignment" && !assignmentId) throw new DomainError("INVALID_REQUEST", "Choose a public assignment.");
+      if (sourceType === "batch" && !fromBatch) throw new DomainError("INVALID_REQUEST", "Choose the batch to move people from.");
+      const statuses = Array.isArray(params.statuses) ? [...new Set(params.statuses.map(str).filter(Boolean))] : [];
+      const programIds = Array.isArray(params.programIds) ? params.programIds.map(str).filter(Boolean) : [];
+      const schedule = params.schedule === "full_time" || params.schedule === "part_time" ? params.schedule : null;
       const known = (await listBatches({ applications, interns, settings }, scope)).batches.map(row => row.name);
-      if (!known.includes(to)) throw new DomainError("INVALID_REQUEST", `There is no batch called “${to}”. Start it first.`);
-      const run = async (session?: ClientSession) => {
-        const ids = picked || (await collection("applicant_assignments").find({ assignmentId }, { session, projection: { applicationId: 1 } }).limit(20_000).toArray()).map(row => String(row.applicationId));
-        const filter: Document = { _id: { $in: ids }, ...applicationScope(scope), batch: from ? from : { $ne: to } };
-        if (from === to) return { ids: [] as string[], staying: {} as Record<string, number> };
-        const rows = await applications.find(filter, { session, projection: { _id: 1, status: 1 } }).limit(20_000).toArray();
-        const staying: Record<string, number> = {};
-        for (const row of rows) if (!UNDECIDED.includes(String(row.status))) staying[String(row.status || "Unknown")] = (staying[String(row.status || "Unknown")] || 0) + 1;
-        return { ids: rows.filter(row => UNDECIDED.includes(String(row.status))).map(row => String(row._id)), staying };
+      if (params.dryRun !== true) {
+        if (!to) throw new DomainError("INVALID_REQUEST", "Choose the batch to move them to.");
+        if (!statuses.length) throw new DomainError("INVALID_REQUEST", "Tick at least one status to move.");
+      }
+      if (to && !known.includes(to)) throw new DomainError("INVALID_REQUEST", `There is no batch called “${to}”. Create it first.`);
+      const pick = async (session?: ClientSession) => {
+        const ids = sourceType === "assignment" ? (await collection("applicant_assignments").find({ assignmentId }, { session, projection: { applicationId: 1 } }).limit(20_000).toArray()).map(row => String(row.applicationId)) : null;
+        const people = await batchPeople(scope, ids, session);
+        const group = [...people.values()].filter(person => (!fromBatch || person.batch === fromBatch) && (!programIds.length || programIds.includes(person.programId)) && (!schedule || person.schedule === schedule));
+        const byStatus: Record<string, number> = {};
+        for (const person of group) byStatus[person.status] = (byStatus[person.status] || 0) + 1;
+        const chosen = group.filter(person => statuses.includes(person.status) && person.batch !== to);
+        const chosenByStatus: Record<string, number> = {};
+        for (const person of chosen) chosenByStatus[person.status] = (chosenByStatus[person.status] || 0) + 1;
+        return { group, byStatus, chosen, chosenByStatus };
       };
       if (params.dryRun === true) {
-        const { ids, staying } = await run();
-        return { count: ids.length, staying, to, from };
+        const { group, byStatus, chosen, chosenByStatus } = await pick();
+        return { total: group.length, byStatus, count: chosen.length, chosenByStatus, interns: chosen.filter(person => person.internId).length, to };
       }
       return transact(key, account, { method, params }, async session => {
-        const { ids } = await run(session);
-        if (!ids.length) throw new DomainError("INVALID_REQUEST", `Nobody to move: everyone undecided is in ${to} already.`);
+        const { chosen, chosenByStatus } = await pick(session);
+        if (!chosen.length) throw new DomainError("INVALID_REQUEST", `Nobody to move: no one with those statuses is outside ${to}.`);
+        if (chosen.length > 5000) throw new DomainError("INVALID_REQUEST", "Move up to 5,000 people at a time. Narrow it by role, schedule or status.");
         const title = assignmentId ? str((await collection("public_assignments").findOne({ _id: assignmentId }, { session, projection: { title: 1 } }))?.title) : "";
-        const fromNames = (await applications.distinct("batch", { _id: { $in: ids } }, { session })).map(str).filter(Boolean);
-        const note = { id: makeId("HST"), title: `Moved to ${to}`, detail: `Moved${fromNames.length === 1 ? ` from ${fromNames[0]}` : ""} to ${to} by ${account.name || "an admin"}.`, date: new Date().toISOString() };
+        const moveId = makeId("BMV"), at = new Date().toISOString(), ids = chosen.map(person => person.applicationId);
+        const note = { id: makeId("HST"), title: `Moved to ${to}`, detail: `Moved to ${to} by ${account.name || "an admin"}.`, date: at };
         await applications.updateMany({ _id: { $in: ids } }, { $set: { batch: to }, $inc: { version: 1 }, $push: { history: note } } as any, { session });
-        const moved = await interns.updateMany({ applicationId: { $in: ids } }, { $set: { batch: to } }, { session });
-        const detail = `${ids.length} ${ids.length === 1 ? "applicant" : "applicants"}${title ? ` who received “${title}”` : ""} moved${fromNames.length === 1 ? ` from ${fromNames[0]}` : ""} to ${to}.`;
-        await addActivity(session, `Applicants moved to ${to}`, detail, null, "settings");
-        await auditDecision(collection("staff_audit"), session, account, "application.batchMoved", "batch", { from: fromNames, to, applications: ids.length, interns: moved.modifiedCount, ...(assignmentId ? { assignmentId, assignment: title } : {}) });
+        const internIds = chosen.map(person => person.internId).filter(Boolean) as string[];
+        if (internIds.length) await interns.updateMany({ _id: { $in: internIds } }, { $set: { batch: to } }, { session });
+        const filters = { source: sourceType, ...(assignmentId ? { assignmentId, assignment: title } : {}), ...(fromBatch ? { from: fromBatch } : {}), statuses, ...(programIds.length ? { programIds } : {}), ...(schedule ? { schedule } : {}) };
+        await batchMoves.insertOne({ _id: moveId, at, actorId: account.id, actorName: account.name || "Admin", to, filters, items: chosen.map(person => ({ applicationId: person.applicationId, fromApp: person.appBatch, internId: person.internId, fromIntern: person.internBatch })) } as Row, { session });
+        const summaryText = Object.entries(chosenByStatus).map(([status, n]) => `${n} ${status}`).join(", ");
+        await addActivity(session, `People moved to ${to}`, `${summaryText}${title ? ` who received “${title}”` : fromBatch ? ` from ${fromBatch}` : ""} moved to ${to}.`, null, "settings");
+        await auditDecision(collection("staff_audit"), session, account, "application.batchMoved", "batch", { moveId, to, applications: ids.length, interns: internIds.length, byStatus: chosenByStatus, ...filters });
         await changed(session, ids.length <= 500 ? ids : [], false);
-        return { moved: ids.length, interns: moved.modifiedCount, to };
+        return { moveId, moved: ids.length, interns: internIds.length, byStatus: chosenByStatus, to };
+      });
+    }
+    if (method === "program.undoBatchMove") {
+      // Puts exactly the people one move touched back where they were. Anyone moved again since is left alone.
+      const account = staff(actor);
+      if (!isAdmin(account)) throw new DomainError("FORBIDDEN", "Only an admin can undo a batch move.");
+      const moveId = str(params.moveId);
+      if (!moveId) throw new DomainError("INVALID_REQUEST", "Choose the move to undo.");
+      return transact(key, account, { method, params }, async session => {
+        const move = await batchMoves.findOne({ _id: moveId }, { session });
+        if (!move) throw new DomainError("NOT_FOUND", "That move was not found.");
+        if (move.undoneAt) throw new DomainError("CONFLICT", "That move has already been undone.");
+        const items = Array.isArray(move.items) ? move.items : [];
+        const apps = new Map((await applications.find({ _id: { $in: items.map((item: any) => String(item.applicationId)) } }, { session, projection: { batch: 1 } }).toArray()).map(row => [String(row._id), str(row.batch)]));
+        const internRows = new Map((await interns.find({ _id: { $in: items.map((item: any) => item.internId).filter(Boolean) } }, { session, projection: { batch: 1 } }).toArray()).map(row => [String(row._id), str(row.batch)]));
+        let restored = 0, skipped = 0;
+        const at = new Date().toISOString();
+        for (const item of items) {
+          if (apps.get(String(item.applicationId)) !== move.to) { skipped++; continue; }
+          const back = str(item.fromApp);
+          await applications.updateOne({ _id: String(item.applicationId) }, { $set: { batch: back }, $inc: { version: 1 }, $push: { history: { id: makeId("HST"), title: `Moved back to ${back || "no batch"}`, detail: `A move to ${move.to} was undone by ${account.name || "an admin"}.`, date: at } } } as any, { session });
+          if (item.internId && internRows.get(String(item.internId)) === move.to) await interns.updateOne({ _id: String(item.internId) }, { $set: { batch: str(item.fromIntern) || back } }, { session });
+          restored++;
+        }
+        await batchMoves.updateOne({ _id: moveId }, { $set: { undoneAt: at, undoneBy: account.name || "Admin", restored, skipped } }, { session });
+        await addActivity(session, `Move to ${move.to} undone`, `${restored} put back where they were${skipped ? `; ${skipped} moved again since, left as they are` : ""}.`, null, "settings");
+        await auditDecision(collection("staff_audit"), session, account, "application.batchMoveUndone", "batch", { moveId, to: move.to, restored, skipped });
+        await changed(session, [], false);
+        return { restored, skipped };
       });
     }
     if (method === "settings.update") {
