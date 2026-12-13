@@ -11,7 +11,7 @@ import type { Principal } from "../../shared/principal";
 import { can, isAdmin } from "../access/policy";
 import { isCompensationMode } from "../programs/compensation";
 import { applicationScope, createTestDirectory, dataScope, type DataScope, type TestDirectory } from "../../shared/test-scope";
-import { batchOf } from "../programs/batches";
+import { batchOf, batchParam, listBatches } from "../programs/batches";
 
 type Row = Document & { _id: string };
 type Transact = <T>(key: string, actor: Principal | null, input: unknown, action: (session: ClientSession) => Promise<T>) => Promise<T>;
@@ -27,7 +27,7 @@ export function createCommunications({ collection, transact, tests = createTestD
   // Choose the path before a transaction begins; never retry an ambiguous
   // bulk-write failure through a second execution path.
   let clientBulkWrite = false;
-  const methods = new Set(["message.send", "message.list", "announcement.send", "notification.list", "notification.markRead", "settings.update", "program.extendDeadline", "program.setResultsShared", "activity.add", "analytics.get"]);
+  const methods = new Set(["message.send", "message.list", "announcement.send", "notification.list", "notification.markRead", "settings.update", "program.extendDeadline", "program.setResultsShared", "program.batchOverview", "program.startBatch", "application.moveBatch", "activity.add", "analytics.get"]);
   const signedIn = (actor: Principal | null): Principal => { if (!actor) throw new DomainError("UNAUTHENTICATED", "Sign in to continue."); return actor; };
   const staff = (actor: Principal | null): Principal => { if (actor?.role !== "company") throw new DomainError("FORBIDDEN", "Company access is required."); return actor; };
   async function initialize() {
@@ -356,6 +356,89 @@ export function createCommunications({ collection, transact, tests = createTestD
         }
         await changed(session, [], true);
         return { resultsSharedAt };
+      });
+    }
+    if (method === "program.batchOverview") {
+      // Settings → Batches: where new applications go, what each batch holds, each public
+      // assignment's recipients per batch, and every batch change (who, when, what).
+      const account = staff(actor);
+      if (!isAdmin(account)) throw new DomainError("FORBIDDEN", "Only an admin can manage batches.");
+      const scope = dataScope(params, account);
+      const summary = await listBatches({ applications, interns, settings }, scope);
+      const definitions = await collection("public_assignments").find({}, { projection: { title: 1 } }).limit(200).toArray();
+      const copies = await collection("applicant_assignments").find({}, { projection: { applicationId: 1, assignmentId: 1 } }).limit(100_000).toArray();
+      const apps = new Map((await applications.find({ _id: { $in: [...new Set(copies.map(row => String(row.applicationId)))] }, ...applicationScope(scope) }, { projection: { batch: 1 } }).toArray()).map(row => [String(row._id), str(row.batch)]));
+      const assignments = definitions.map(definition => {
+        const byBatch: Record<string, number> = {};
+        let total = 0;
+        for (const copy of copies) {
+          if (String(copy.assignmentId) !== String(definition._id) || !apps.has(String(copy.applicationId))) continue;
+          const batch = apps.get(String(copy.applicationId)) || summary.current;
+          byBatch[batch] = (byBatch[batch] || 0) + 1; total++;
+        }
+        return { id: String(definition._id), title: str(definition.title) || "Untitled assignment", total, byBatch };
+      }).filter(row => row.total > 0);
+      const history = (await collection("staff_audit").find({ action: { $in: ["program.batchStarted", "application.batchMoved"] } }, { projection: { action: 1, actorName: 1, detail: 1, createdAt: 1 } }).sort({ createdAt: -1 }).limit(30).toArray())
+        .map(row => ({ id: String(row._id), action: String(row.action), actorName: str(row.actorName) || "An admin", at: row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt || ""), detail: row.detail || {} }));
+      return { ...summary, assignments, history };
+    }
+    if (method === "program.startBatch") {
+      // From now on new applications are recorded in this batch. Nothing already recorded moves.
+      const account = staff(actor);
+      if (!isAdmin(account)) throw new DomainError("FORBIDDEN", "Only an admin can start a batch.");
+      const name = str(params.name).replace(/\s+/g, " ");
+      if (!name || name.length > 60) throw new DomainError("INVALID_REQUEST", "Enter a batch name of up to 60 characters, for example “Batch 2”.");
+      if (name.toLowerCase() === "all") throw new DomainError("INVALID_REQUEST", "Choose another name: “All” is reserved.");
+      return transact(key, account, { method, params }, async session => {
+        const config = await settings.findOne({ _id: "program" }, { session, projection: { defaultBatch: 1 } });
+        const before = str(config?.defaultBatch) || "Batch 1";
+        if (before.toLowerCase() === name.toLowerCase()) throw new DomainError("INVALID_REQUEST", `${before} is already the current batch.`);
+        // A new intake: its results haven't been shared yet.
+        await settings.updateOne({ _id: "program" }, { $set: { defaultBatch: name, resultsSharedAt: null } }, { session, upsert: true });
+        await addActivity(session, `${name} started`, `New applications are now recorded in ${name}. ${before} keeps its applicants and interns.`, null, "settings");
+        await auditDecision(collection("staff_audit"), session, account, "program.batchStarted", "program", { from: before, to: name });
+        await changed(session, [], true);
+        return { current: name, previous: before };
+      });
+    }
+    if (method === "application.moveBatch") {
+      // Moves applicants (and their intern records, if they joined) to another batch: either everyone
+      // who received one public assignment, or the applications picked. dryRun says how many first.
+      const account = staff(actor);
+      if (!isAdmin(account)) throw new DomainError("FORBIDDEN", "Only an admin can move applicants between batches.");
+      const scope = dataScope(params, account);
+      const to = batchParam(params.to), from = batchParam(params.from);
+      if (!to) throw new DomainError("INVALID_REQUEST", "Choose the batch to move them to.");
+      const assignmentId = str(params.assignmentId);
+      const picked = Array.isArray(params.applicationIds) ? [...new Set(params.applicationIds.map(str).filter(Boolean))] : null;
+      if (!assignmentId === !picked) throw new DomainError("INVALID_REQUEST", "Choose a public assignment or the applicants to move.");
+      if (picked && (!picked.length || picked.length > 5000)) throw new DomainError("INVALID_REQUEST", "Pick between 1 and 5,000 applicants.");
+      const known = (await listBatches({ applications, interns, settings }, scope)).batches.map(row => row.name);
+      if (!known.includes(to)) throw new DomainError("INVALID_REQUEST", `There is no batch called “${to}”. Start it first.`);
+      const run = async (session?: ClientSession) => {
+        const ids = picked || (await collection("applicant_assignments").find({ assignmentId }, { session, projection: { applicationId: 1 } }).limit(20_000).toArray()).map(row => String(row.applicationId));
+        const filter: Document = { _id: { $in: ids }, ...applicationScope(scope), batch: from ? from : { $ne: to } };
+        if (from === to) return { ids: [] as string[], filter };
+        const rows = await applications.find(filter, { session, projection: { _id: 1 } }).limit(20_000).toArray();
+        return { ids: rows.map(row => String(row._id)), filter };
+      };
+      if (params.dryRun === true) {
+        const { ids } = await run();
+        return { count: ids.length, interns: ids.length ? await interns.countDocuments({ applicationId: { $in: ids } }) : 0, to, from };
+      }
+      return transact(key, account, { method, params }, async session => {
+        const { ids } = await run(session);
+        if (!ids.length) throw new DomainError("INVALID_REQUEST", `Nobody to move: they are all in ${to} already.`);
+        const title = assignmentId ? str((await collection("public_assignments").findOne({ _id: assignmentId }, { session, projection: { title: 1 } }))?.title) : "";
+        const fromNames = (await applications.distinct("batch", { _id: { $in: ids } }, { session })).map(str).filter(Boolean);
+        const note = { id: makeId("HST"), title: `Moved to ${to}`, detail: `Moved${fromNames.length === 1 ? ` from ${fromNames[0]}` : ""} to ${to} by ${account.name || "an admin"}.`, date: new Date().toISOString() };
+        await applications.updateMany({ _id: { $in: ids } }, { $set: { batch: to }, $inc: { version: 1 }, $push: { history: note } } as any, { session });
+        const moved = await interns.updateMany({ applicationId: { $in: ids } }, { $set: { batch: to } }, { session });
+        const detail = `${ids.length} ${ids.length === 1 ? "applicant" : "applicants"}${title ? ` who received “${title}”` : ""} moved${fromNames.length === 1 ? ` from ${fromNames[0]}` : ""} to ${to}.`;
+        await addActivity(session, `Applicants moved to ${to}`, detail, null, "settings");
+        await auditDecision(collection("staff_audit"), session, account, "application.batchMoved", "batch", { from: fromNames, to, applications: ids.length, interns: moved.modifiedCount, ...(assignmentId ? { assignmentId, assignment: title } : {}) });
+        await changed(session, ids.length <= 500 ? ids : [], false);
+        return { moved: ids.length, interns: moved.modifiedCount, to };
       });
     }
     if (method === "settings.update") {

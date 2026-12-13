@@ -1196,7 +1196,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     }
     if (communications.supports(method)) {
       const res = await communications.execute(method, params, actor, key);
-      if (method === "settings.update" || method === "program.extendDeadline" || method === "program.setResultsShared") invalidatePublicData();
+      if (method === "settings.update" || method === "program.extendDeadline" || method === "program.setResultsShared" || method === "program.startBatch") invalidatePublicData();
       return res;
     }
     throw new DomainError("NOT_IMPLEMENTED", "This internship action is not available yet.");

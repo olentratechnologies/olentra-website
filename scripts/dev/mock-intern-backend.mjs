@@ -88,6 +88,8 @@ let roleCount = clampRoles(process.env.MOCK_ROLES ?? 4);
 let open = process.env.MOCK_OPEN !== "0";
 /** When an admin marked this intake's results as shared (Settings → General → Results); null until then. */
 let resultsSharedAt = null;
+let defaultBatch = "Batch 2";
+const batchHistory = [];
 const DAY = 86_400_000;
 const SHARED_DURATION = "1 calendar month";
 
@@ -176,7 +178,7 @@ function insights() {
 
 /** What the page shows a visitor: the program is on, everything is unpaid, and the deadline is two weeks away (or just passed). */
 const settings = () => ({
-  programEnabled: true, compensationMode: "free", programName: "Olentra Internship Program", defaultBatch: "Batch 2",
+  programEnabled: true, compensationMode: "free", programName: "Olentra Internship Program", defaultBatch,
   applicationDeadline: new Date(Date.now() + (open ? 14 * DAY : -DAY)).toISOString(), duration: SHARED_DURATION, deadlineExtension: null,
   resultsSharedAt,
 });
@@ -1254,6 +1256,30 @@ const certificatesMock = createCertificatesMock({ sample: applicationsSample, ro
 
 let testSubmissions = 0;
 const staffRequests = {
+  // Settings → Batches: the sample treats every other application as having received one public assignment.
+  "program.batchOverview": () => {
+    const summary = staffRequests["program.batches"]();
+    const byBatch = {};
+    const recipients = applicationsMock.rows.filter((_, index) => index % 2 === 0);
+    for (const row of recipients) byBatch[row.batch || summary.current] = (byBatch[row.batch || summary.current] || 0) + 1;
+    return { ...summary, assignments: [{ id: "PA-mock", title: "Assignment: Build an Interactive 3D Real-Estate Website", total: recipients.length, byBatch }], history: batchHistory };
+  },
+  "program.startBatch": (params) => {
+    const name = String(params.name || "").trim();
+    if (!name) throw new MockError("INVALID_REQUEST", "Enter a batch name.");
+    if (name.toLowerCase() === defaultBatch.toLowerCase()) throw new MockError("INVALID_REQUEST", `${defaultBatch} is already the current batch.`);
+    batchHistory.unshift({ id: `AUD-${batchHistory.length}`, action: "program.batchStarted", actorName: "Mock Admin", at: new Date().toISOString(), detail: { from: defaultBatch, to: name } });
+    const previous = defaultBatch; defaultBatch = name; resultsSharedAt = null; changedTracks();
+    return { current: name, previous };
+  },
+  "application.moveBatch": (params) => {
+    const recipients = applicationsMock.rows.filter((_, index) => index % 2 === 0).filter((row) => (!params.from || row.batch === params.from) && row.batch !== params.to);
+    if (params.dryRun) return { count: recipients.length, interns: 0, to: params.to, from: params.from || null };
+    if (!recipients.length) throw new MockError("INVALID_REQUEST", `Nobody to move: they are all in ${params.to} already.`);
+    for (const row of recipients) row.batch = params.to;
+    batchHistory.unshift({ id: `AUD-${batchHistory.length}`, action: "application.batchMoved", actorName: "Mock Admin", at: new Date().toISOString(), detail: { to: params.to, applications: recipients.length, assignment: "Assignment: Build an Interactive 3D Real-Estate Website" } });
+    return { moved: recipients.length, interns: 0, to: params.to };
+  },
   "program.setResultsShared": (params) => { resultsSharedAt = params.shared ? resultsSharedAt || new Date().toISOString() : null; changedTracks(); return { resultsSharedAt }; },
   // Test application: checked like the real command's basics, then answered with a new synthetic ID (no email is sent).
   "application.submitTest": (params) => {
