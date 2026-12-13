@@ -11,7 +11,7 @@ type Row = Document & { _id: string };
 type Tx = <T>(key: string, actor: Principal | null, input: unknown, fn: (session: ClientSession) => Promise<T>) => Promise<T>;
 
 const LEASE_MS = 10 * 60_000;
-const RATE_LIMIT_WAIT_MS = 15_000;
+const RATE_LIMIT_WAIT_MS = 65_000;
 /** More than this share of identical source files with another hand-in is flagged as a likely copy. */
 export const COPY_THRESHOLD = 0.6;
 /** Fields the submissions list reads; never shown to the applicant. */
@@ -121,7 +121,9 @@ export function createAssignmentAi({ collection, transact, now = Date.now }: { c
         if (outcome.status === "manual") deps.onManual?.(row._id, outcome.reason);
       } catch (error) {
         if (error instanceof TransientAiError && error.rateLimited) {
-          pausedUntil = now() + Math.max(2_000, error.retryAfterMs ?? RATE_LIMIT_WAIT_MS);
+          // A hand-in's request uses most of a minute's token budget, so wait for the whole budget to refill
+          // (Groq's retry-after only says when *some* tokens are free, and a retry then fails again).
+          pausedUntil = now() + Math.max(RATE_LIMIT_WAIT_MS, error.retryAfterMs ?? 0);
           await release({ $set: { error: "Waiting for Groq's rate limit.", nextAttemptAt: new Date(pausedUntil) } });
           break;
         }
