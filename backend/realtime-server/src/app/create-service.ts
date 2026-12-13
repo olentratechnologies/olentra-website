@@ -440,7 +440,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
     // AI scoring of public-assignment hand-ins: reads the GitHub repo and live site, then scores with a
     // stronger model by default (code review). The code sample size fits Groq's per-request token limit.
     const assignmentGroq = groqKey ? createGroq({ apiKey: groqKey, reviewModel: process.env.GROQ_ASSIGNMENT_MODEL?.trim() || "openai/gpt-oss-120b", fallbackModels: (process.env.GROQ_ASSIGNMENT_FALLBACK_MODELS ?? "openai/gpt-oss-20b").split(",").map(model => model.trim()).filter(Boolean), reasoningEffort: "low", timeoutMs: 120_000 }) : null;
-    const assignmentCodeBudget = Math.max(4_000, Math.min(200_000, Number(process.env.GROQ_ASSIGNMENT_CODE_CHARS) || 18_000));
+    const assignmentCodeBudget = Math.max(4_000, Math.min(200_000, Number(process.env.GROQ_ASSIGNMENT_CODE_CHARS) || 16_000));
     const stopAssignmentAi = assignmentGroq ? runLeasedJob(jobLeases, "ai-assignment-review", 5000, () => domain.assignmentAi.process({
       analyze: (context, progress) => analyzeSubmission(context, assignmentGroq, progress, { codeBudget: assignmentCodeBudget }),
       onManual: (instanceId, reason) => logger.warn("AI assignment review needs a person", { instanceId, reason }),
