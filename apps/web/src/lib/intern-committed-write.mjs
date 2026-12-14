@@ -17,7 +17,7 @@ const backgroundWrites = new Set(["program.configure", "settings.update", "appli
   "program.create", "program.saveDraft", "program.discardDraft", "program.restore", "program.reorder", "program.publish", "program.archive", "program.unarchive", "program.delete",
   "program.careers.saveDraft", "program.careers.discardDraft", "program.careers.restore", "program.careers.publish",
   // Public assignments refresh their own lists and panels.
-  "publicAssignment.save", "publicAssignment.archive", "publicAssignment.previewToken", "publicAssignment.send", "publicAssignment.remind", "publicAssignment.extend", "publicAssignment.resend", "publicAssignment.review", "publicAssignment.qualifyMany", "publicAssignment.reopen",
+  "publicAssignment.save", "publicAssignment.archive", "publicAssignment.previewToken", "publicAssignment.send", "publicAssignment.remind", "publicAssignment.extend", "publicAssignment.resend", "publicAssignment.review", "publicAssignment.qualifyMany", "email.retry", "publicAssignment.reopen",
   // Opening a test account's portal changes nothing; deleting one refreshes its own page.
   "testAccount.portalLink", "testAccount.delete",
   // The project library, its assignments, skills and agent keys refresh their own page; assigned projects follow in the background.

@@ -125,6 +125,8 @@ export function createAuthRoutes({ auth, domain, mailer, siteOrigin, workspaceOr
         const workspace = input.app === "workspace" && user.role === "company";
         const resetUrl = workspace ? `${workspaceOrigin}/dashboard/reset-password?token=${token}` : `${siteOrigin}/intern/reset-password?token=${token}`;
         const delivery = await mailer.sendPasswordResetLink({ to: user.email, name: user.name, resetUrl });
+        // Shows in the admins' Email log (never the link itself); a logging problem never blocks the reset.
+        await domain.recordEmail?.({ applicationId: user.role === "intern" && typeof user.applicationId === "string" ? user.applicationId : "", to: user.email, label: workspace ? "Password reset link (workspace)" : "Password reset link", kind: "Password reset", status: delivery?.ok ? "sent" : "failed", ...(delivery?.ok ? {} : { error: "Email delivery is temporarily unavailable." }) }).catch(() => undefined);
         if (!delivery?.ok) throw new DomainError("SERVICE_UNAVAILABLE", "Email delivery is temporarily unavailable. Please try again.");
       }
       return sendJson({ ok: true, data: { message: "If an account exists with this email, password reset instructions have been sent to your inbox." } }, origin);

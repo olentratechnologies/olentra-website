@@ -214,6 +214,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       backfillDuplicates().catch(error => logger.warn("Duplicate backfill failed", { error })),
       // The outbox keeps sent emails for a week; copy those into applicants' email timelines once.
       emailLog.backfill(db.collection<OutboxRow>(prefix + "outbox")).catch(error => logger.warn("Email log backfill failed", { error })),
+      emailLog.backfillKinds().catch(error => logger.warn("Email log type backfill failed", { error })),
       applications.createIndex({ assignedTo: 1, appliedOn: -1 }),
       applications.createIndex({ linkedinKey: 1 }, { partialFilterExpression: { linkedinKey: { $type: "string" } } }),
       applications.createIndex({ batch: 1, appliedOn: -1 }),
@@ -1029,6 +1030,21 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       invalidatePublicData(); communications.invalidateAnalytics();
       await events.insertOne({ _id: id("EVT"), type: "application.updated", applicationIds: [], createdAt: new Date() });
       return { erased: true, removed };
+    }
+    if (method === "email.log") {
+      // Admins only: every email the system has sent or failed to send, newest first.
+      if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Only an admin can see the email log.");
+      return emailLog.search({ status: str(params.status), kind: str(params.kind), q: str(params.q), from: str(params.from), to: str(params.to), page: Number(params.page), pageSize: Number(params.pageSize) });
+    }
+    if (method === "email.retry") {
+      if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Only an admin can resend emails.");
+      const ids = Array.isArray(params.ids) ? [...new Set(params.ids.map((value: unknown) => str(value)).filter(Boolean))] as string[] : [];
+      if (!ids.length || ids.length > 100) throw new DomainError("INVALID_REQUEST", "Choose 1 to 100 failed emails to resend.");
+      return transact(key, actor, { method, params }, async session => {
+        const result = await emailLog.retry(ids, session);
+        for (const entry of result.retried) await auditDecision(collection("staff_audit"), session, actor, "email.retried", entry.applicationId || entry.to, { label: entry.label, to: entry.to });
+        return { retried: result.retried.map(entry => entry.id), skipped: result.skipped };
+      });
     }
     if (method === "application.emails") {
       // Staff-only: every email sent to this applicant, newest first.

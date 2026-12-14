@@ -26,7 +26,7 @@ export function canOpenInternSection(account, section) {
     case "certificates": return can("certificates.read");
     case "roles": return can("programs.view");
     case "activity": return can("activity.read");
-    case "settings": case "staff": case "custom-email": case "offers": case "handbook": case "attendance": case "test-accounts": case "quidlo": case "slack": return account?.staffRole === "admin";
+    case "settings": case "staff": case "custom-email": case "email-log": case "offers": case "handbook": case "attendance": case "test-accounts": case "quidlo": case "slack": return account?.staffRole === "admin";
     default: return false;
   }
 }

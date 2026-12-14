@@ -64,6 +64,7 @@ import { parseWindowPatch, resolveRoleWindow, storedWindow } from "../../backend
 import { planDeadlineExtension } from "../../backend/realtime-server/src/modules/programs/deadline.ts";
 import { createPublicAssignments, SEEDED_ASSIGNMENT_ID } from "../../backend/realtime-server/src/modules/public-assignments/public-assignments.ts";
 import { createMemoryDb } from "../../backend/realtime-server/tests/unit/memory-mongo.ts";
+import { createEmailLog } from "../../backend/realtime-server/src/modules/email-log/email-log.ts";
 import { createWarnings } from "../../backend/realtime-server/src/modules/warnings/warnings.service.ts";
 import { AUTOMATED_EMAILS } from "../../backend/realtime-server/src/modules/email-templates/automated-templates.ts";
 import { createInternshipMailer } from "../../backend/realtime-server/src/infrastructure/email/mailer.ts";
@@ -1312,6 +1313,40 @@ const toolMockFor = (method) => Object.entries(toolMocks).find(([prefix]) => met
 const certificatesMock = createCertificatesMock({ sample: applicationsSample, roles: allRoles.map((role) => ({ id: role.id, name: role.content.name })) });
 
 let testSubmissions = 0;
+// ---- Email log (the real module, in memory): a mix of sent and failed sample emails ----
+const emailLogMock = (() => {
+  const memory = createMemoryDb();
+  const log = createEmailLog({ collection: (name) => memory.collection(name) });
+  const hoursAgo = (hours) => new Date(Date.now() - hours * 3600_000);
+  const people = [["OL-MOCK-OV-001", "Aarav Sharma", "aarav@example.com"], ["OL-MOCK-OV-002", "Diya Patel", "diya@example.com"], ["OL-MOCK-OV-003", "Rohan Iyer", "rohan@example.com"]];
+  memory.seed("applications", people.map(([id, name, email]) => ({ _id: id, name, email })));
+  const samples = [
+    ["Shortlisted", "Shortlisted", 0, "sent"], ["Selected", "Selected", 1, "sent"], ["Internship offer", "Offer", 2, "failed", "Mailbox unavailable (550)"],
+    ["Public assignment", "Public assignment", 0, "sent"], ["Public assignment reminder", "Public assignment reminder", 1, "failed", "Connection timed out"],
+    ["Custom email: Welcome to Batch 2", "Custom email", 2, "sent"], ["Sign-in link (requested by applicant)", "Sign-in link", 0, "sent"],
+    ["Application received", "Application received", 1, "sent"], ["Onboarding reminder", "Onboarding reminder", 2, "sent"],
+  ];
+  const rows = samples.map(([label, kind, who, status, error], index) => ({
+    _id: `MAIL-MOCK-${index}`, applicationId: people[who][0], to: people[who][2], label, kind, status, ...(error ? { error } : {}),
+    source: kind === "Sign-in link" ? "direct" : "outbox", at: hoursAgo(index * 5 + 1),
+  }));
+  rows.push({ _id: "MAIL-MOCK-STAFF", applicationId: "", to: "staff@example.com", label: "Password reset link (workspace)", kind: "Password reset", status: "sent", source: "direct", at: hoursAgo(3) });
+  memory.seed("email_log", rows);
+  // The failed ones are still in the sending queue, so they can be sent again.
+  memory.seed("outbox", rows.filter((row) => row.status === "failed").map((row) => ({ _id: row._id, type: "applicantStatus", payload: { applicationId: row.applicationId, status: "offer" }, status: "failed", attempts: 6, nextAttemptAt: row.at, lastError: row.error, createdAt: row.at })));
+  return {
+    search: (params) => log.search(params),
+    async retry(params) {
+      const result = await log.retry(Array.isArray(params.ids) ? params.ids : []);
+      // The preview "sends" a retried email straight away.
+      for (const { id, applicationId, to, label } of result.retried) {
+        await memory.collection("email_log").insertOne({ _id: id, applicationId, to, label, kind: label.split(/:\s| \(/)[0], status: "sent", source: "outbox", at: new Date() });
+      }
+      return { retried: result.retried.map((entry) => entry.id), skipped: result.skipped };
+    },
+  };
+})();
+
 const staffRequests = {
   // Settings → Batches: the sample treats every other application as having received one public assignment.
   "program.batchOverview": () => {
@@ -1452,6 +1487,8 @@ const staffRequests = {
   "message.send": () => ({ ok: true }),
   "staff.mentors": () => workStandards.mentors(),
   "email.progress": () => ({ active: false, since: null, total: 0, sent: 0, failed: 0, skipped: 0, groups: [] }),
+  "email.log": (params) => emailLogMock.search(params),
+  "email.retry": (params) => emailLogMock.retry(params),
   "slack.overview": slackOverview,
   "slack.list": slackList,
   "slack.unmatched": slackUnmatched,
