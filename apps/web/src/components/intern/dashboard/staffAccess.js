@@ -30,3 +30,12 @@ export function canOpenInternSection(account, section) {
     default: return false;
   }
 }
+
+export function internDashboardHref(section) {
+  return !section || section === "dashboard" ? "/intern/dashboard" : `/intern/dashboard/${section}`;
+}
+
+/** First sidebar page this staff account can open (login and forbidden URLs land here). */
+export function firstOpenInternSection(account, navigation = []) {
+  return navigation.find((item) => canOpenInternSection(account, item.id))?.id || null;
+}

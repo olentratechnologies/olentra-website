@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { SOFTWARE_ENGINEER_CONTENT, emptyRoleContent, fetchRoleCatalog, normalizeRoleContent, rolesForPrograms } from "../src/lib/intern/roles.mjs";
-import { canOpenInternSection } from "../src/components/intern/dashboard/staffAccess.js";
+import { canOpenInternSection, firstOpenInternSection, internDashboardHref } from "../src/components/intern/dashboard/staffAccess.js";
 import { canRefreshInternWriteInBackground } from "../src/lib/intern-committed-write.mjs";
 import { workspacePageTitle } from "../src/lib/intern/workspace-navigation.mjs";
 
@@ -45,6 +45,17 @@ test("the roles section needs programs.view, and role writes refresh in the back
   for (const method of ["program.saveDraft", "program.publish", "program.create"]) assert.equal(canRefreshInternWriteInBackground(method), true);
   assert.equal(workspacePageTitle("/intern/dashboard/roles"), "Internship roles");
   assert.equal(workspacePageTitle("/intern/dashboard/roles/sales"), "Role editor");
+});
+
+test("assignment reviewers skip dashboard and staff pages they cannot open", () => {
+  const reviewer = { role: "company", staffRole: "ROLE-reviewer", permissions: ["applications.read", "assignments.qualify"] };
+  const navigation = [{ id: "dashboard" }, { id: "applications" }, { id: "public-assignments" }, { id: "staff" }];
+  assert.equal(canOpenInternSection(reviewer, "dashboard"), false);
+  assert.equal(canOpenInternSection(reviewer, "staff"), false);
+  assert.equal(canOpenInternSection(reviewer, "applications"), true);
+  assert.equal(firstOpenInternSection(reviewer, navigation), "applications");
+  assert.equal(internDashboardHref("applications"), "/intern/dashboard/applications");
+  assert.equal(internDashboardHref("dashboard"), "/intern/dashboard");
 });
 
 test("images are made at standard widths, never enlarged", async () => {

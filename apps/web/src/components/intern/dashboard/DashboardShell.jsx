@@ -19,7 +19,7 @@ import styles from "./dashboard.module.css";
 import { useSiteFeatures } from "@olentra/site-features/react";
 import WorkspaceLoading from "@/components/intern/WorkspaceLoading";
 import useWorkspaceNavigation from "@/components/intern/useWorkspaceNavigation";
-import { canOpenInternSection, hasStaffPermission } from "./staffAccess";
+import { canOpenInternSection, firstOpenInternSection, hasStaffPermission, internDashboardHref } from "./staffAccess";
 import ProjectSummary from "./ProjectSummary";
 import { BatchPicker, BatchScopeProvider, useBatchScope } from "./BatchScope";
 
@@ -156,6 +156,13 @@ function Shell({ children }) {
   const contentState = workspaceState || (!ready ? "loading" : null);
   const workspaceReady = !contentState;
   const allowed = canOpenInternSection(account, section);
+  const fallbackSection = workspaceReady && account?.role === "company" && !allowed
+    ? firstOpenInternSection(account, data.navigation)
+    : null;
+  const fallbackHref = fallbackSection && fallbackSection !== section ? internDashboardHref(fallbackSection) : null;
+  useEffect(() => {
+    if (fallbackHref) router.replace(fallbackHref);
+  }, [fallbackHref, router]);
   const can = permission => hasStaffPermission(account, permission);
   const noticeHistory = useInternHistory("notifications", { enabled: can("notifications.read"), revision: my.notifications });
   const activities = noticeHistory.items.map((notification) => ({
@@ -393,7 +400,7 @@ function Shell({ children }) {
                   </span>
                   <span className={styles.profileText}>
                     <strong>{data.user.name}</strong>
-                    <span>{account?.staffRole || data.user.role}</span>
+                    <span>{account?.staffRoleName || (account?.staffRole === "admin" ? "Admin" : /^ROLE-/i.test(account?.staffRole || "") ? "Staff" : account?.staffRole || data.user.role)}</span>
                   </span>
                   <ChevronDown size={16} />
                 </button>
@@ -450,7 +457,7 @@ function Shell({ children }) {
         )}
 
         <div key={`${account?.id || "none"}:${account?.staffRole || ""}:${(account?.permissions || []).join(",")}:${testMode ? "test" : "real"}:${batchScope.scoped ? batchScope.batch : ""}`}>
-          {!allowed ? <section role="alert" className={styles.popover}><h2>Access unavailable</h2><p>Your internship role does not have permission to open this page. Contact an internship admin if access is needed.</p></section> : pendingPathname || contentState ? <WorkspaceLoading pathname={pendingPathname || pathname} state={pendingPathname ? "loading" : contentState} onRetry={retryWorkspace} /> : section === "projects" && !can("projects.read") ? <ProjectSummary /> : children}
+          {pendingPathname || contentState ? <WorkspaceLoading pathname={pendingPathname || pathname} state={pendingPathname ? "loading" : contentState} onRetry={retryWorkspace} /> : !allowed ? (fallbackHref ? <WorkspaceLoading pathname={fallbackHref} state="loading" onRetry={retryWorkspace} /> : <section role="alert" className={styles.popover}><h2>Access unavailable</h2><p>Your internship role does not have permission to open this page. Contact an internship admin if access is needed.</p></section>) : section === "projects" && !can("projects.read") ? <ProjectSummary /> : children}
         </div>
       </main>
       <Dialog.Root
