@@ -54,6 +54,21 @@ export function createEmailLog({ collection }: { collection: (name: string) => C
   const log = collection("email_log") as Collection<EmailLogEntry>;
   const applications = collection("applications");
   const outbox = collection("outbox") as Collection<OutboxRow>;
+  const campaigns = collection("custom_email_campaigns");
+
+  /**
+   * Which of these failed outbox emails can really be sent again. A custom email needs its
+   * campaign's text, which is removed once the campaign has finished sending; an invite is
+   * rebuilt from the invite itself, and every other email from its own record.
+   */
+  async function resendable(rows: Pick<OutboxRow, "_id" | "type" | "payload">[], session?: ClientSession) {
+    const plain = rows.filter(row => row.type === "customEmail" && !row.payload?.inviteId);
+    const campaignIds = [...new Set(plain.map(row => String(row.payload?.campaignId || "")).filter(Boolean))];
+    const withText = new Set(campaignIds.length
+      ? (await campaigns.find({ _id: { $in: campaignIds as any[] } }, { projection: { body: 1 }, ...(session ? { session } : {}) }).toArray()).filter(row => typeof row.body === "string" && row.body.trim()).map(row => String(row._id))
+      : []);
+    return new Set(rows.filter(row => row.type !== "customEmail" || row.payload?.inviteId || withText.has(String(row.payload?.campaignId || ""))).map(row => row._id));
+  }
 
   /** Works out who an outbox email was for and what to call it; null only when it has no recipient at all. */
   async function describe(row: OutboxRow): Promise<{ applicationId: string; to: string; label: string; kind: string } | null> {
@@ -85,7 +100,7 @@ export function createEmailLog({ collection }: { collection: (name: string) => C
       }
       case "customEmail": {
         const campaign = await collection("custom_email_campaigns").findOne({ _id: p.campaignId }, { projection: { subject: 1 } });
-        label = `Custom email${campaign?.subject ? `: ${campaign.subject}` : ""}`;
+        label = `${p.inviteId ? "Application invite" : "Custom email"}${campaign?.subject ? `: ${campaign.subject}` : ""}`;
         break;
       }
       case "notice": label = String(p.subject || "Notice"); break;
@@ -171,7 +186,7 @@ export function createEmailLog({ collection }: { collection: (name: string) => C
       const appIds = [...new Set(rows.map(row => row.applicationId).filter(Boolean))];
       const names = new Map((appIds.length ? await applications.find({ _id: { $in: appIds as any[] } }, { projection: { name: 1 } }).toArray() : []).map(row => [String(row._id), String(row.name || "")]));
       const failedIds = rows.filter(row => row.status === "failed" && row.source !== "direct" && now.getTime() - row.at.getTime() < RETRY_WINDOW_MS).map(row => row._id);
-      const retryable = new Set(failedIds.length ? (await outbox.find({ _id: { $in: failedIds }, status: "failed" }, { projection: { _id: 1 } }).toArray()).map(row => row._id) : []);
+      const retryable = failedIds.length ? await resendable(await outbox.find({ _id: { $in: failedIds }, status: "failed" }, { projection: { _id: 1, type: 1, payload: 1 } }).toArray()) : new Set<string>();
       return {
         items: rows.map(row => ({
           id: row._id, at: row.at.toISOString(), kind: row.kind || kindOf(row.label), label: row.label, to: row.to, status: row.status,
@@ -197,6 +212,9 @@ export function createEmailLog({ collection }: { collection: (name: string) => C
         if (!entry) { skipped.push({ id, reason: "This email is no longer in the log." }); continue; }
         if (entry.status !== "failed") { skipped.push({ id, reason: "This email was sent." }); continue; }
         if (entry.source === "direct") { skipped.push({ id, reason: "Sign-in and password links can't be resent from here. Ask them to request a new one." }); continue; }
+        const row = await outbox.findOne({ _id: id, status: "failed" }, opts);
+        if (!row) { skipped.push({ id, reason: "Failed more than 7 days ago. Redo the action that sent it." }); continue; }
+        if (!(await resendable([row], session)).has(id)) { skipped.push({ id, reason: "This custom email’s text is no longer kept. Send it again from Custom email." }); continue; }
         const reset = await outbox.updateOne(
           { _id: id, status: "failed" },
           { $set: { status: "pending", attempts: 0, nextAttemptAt: new Date(), leaseUntil: null }, $unset: { lastError: "", expiresAt: "", sentAt: "" } },

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { createEmailLog, kindOf } from "../../src/modules/email-log/email-log";
 import { createInternshipDomain, DomainError, type Principal } from "./domain";
+import { PermanentOutboxError } from "../../src/modules/outbox/outbox";
 import { createMemoryDb } from "./memory-mongo";
 
 const admin: Principal = { id: "admin", role: "company", staffRole: "admin", name: "Admin", email: "admin@example.test", applicationId: null, sessionVersion: 1 };
@@ -48,7 +49,9 @@ test("search filters by status, type, text and dates, a page at a time, newest f
     { _id: "B", applicationId: "", to: "bob@x.test", label: "Custom email: Hello (team)", kind: "Custom email", status: "failed", error: "Bounced", at: ago(2), source: "outbox" },
     { _id: "C", applicationId: "OL-1", to: "ana@x.test", label: "Offer", status: "sent", at: ago(10) },
   ]);
-  store.seed("outbox", [outboxRow("B", "customEmail", { to: "bob@x.test" })]);
+  // A custom email whose campaign still has its text can be sent again.
+  store.seed("custom_email_campaigns", [{ _id: "C1", subject: "Hello (team)", body: "Hi team", format: "text" }]);
+  store.seed("outbox", [outboxRow("B", "customEmail", { to: "bob@x.test", campaignId: "C1" })]);
   const log = createEmailLog({ collection: name => store.collection(name) as any });
   await log.backfillKinds();
   expect((store.collection("email_log").rows as any[]).find(row => row._id === "C").kind).toBe("Offer");
@@ -119,4 +122,60 @@ test("a retried email goes back in the queue, and its new outcome is logged", as
   for (let i = 0; i < 3; i++) await domain.processOutbox();
   expect(sent.some(notice => notice.status === "shortlisted")).toBe(true);
   expect((store.collection("test_email_log").rows as any[]).find(item => item._id === "FAILED")).toMatchObject({ status: "sent", kind: "Shortlisted" });
+});
+
+function campaignSetup() {
+  const store = createMemoryDb({ test_applications: ["email"] });
+  store.seed("test_programs", [{ _id: "software-engineer", name: "Software Engineer Intern", enabled: true, fee: 0, stipend: 0 }]);
+  store.seed("test_settings", [{ _id: "program", programEnabled: true, compensationMode: "both", applicationAlerts: false }]);
+  store.seed("test_accounts", [{ _id: "admin", role: "company", staffRole: "admin", sessionVersion: 1, email: "admin@example.test", name: "Admin" }]);
+  const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", intakeOpen: async () => true, github: null, quidlo: null, slack: null });
+  const invites: any[] = [], customs: any[] = [];
+  let failing = true;
+  domain.setHooks({
+    sendApplicationInvite: async (notice: any) => { if (failing) throw new PermanentOutboxError("Mailbox unavailable"); invites.push(notice); },
+    sendCustomEmail: async (notice: any) => { if (failing) throw new PermanentOutboxError("Mailbox unavailable"); customs.push(notice); },
+  });
+  const log = () => store.collection("test_email_log").rows as any[];
+  return { store, domain, invites, customs, log, succeed: () => { failing = false; } };
+}
+
+test("invite emails are logged as invites and can be resent as invites after their campaign has finished", async () => {
+  const { domain, invites, customs, log, succeed, store } = campaignSetup();
+  await domain.execute("customEmail.send", { recipients: [{ email: "invitee@example.test", name: "Ira Invitee" }], format: "invite", inviteDays: 7 }, admin, key());
+  await domain.processOutbox();
+  const failed = log()[0];
+  expect(failed).toMatchObject({ applicationId: "", to: "invitee@example.test", kind: "Application invite", status: "failed" });
+  expect(failed.label).toMatch(/^Application invite/);
+  // The campaign is finished, so its format and text are gone.
+  expect((store.collection("test_custom_email_campaigns").rows as any[])[0].format).toBeUndefined();
+  expect((await domain.execute("email.log", { status: "failed" }, admin, "")).items[0]).toMatchObject({ kind: "Application invite", retryable: true });
+
+  expect((await domain.execute("email.retry", { ids: [failed._id] }, admin, key())).retried).toEqual([failed._id]);
+  succeed();
+  await domain.processOutbox();
+  expect(invites).toHaveLength(1);
+  expect(invites[0]).toMatchObject({ to: "invitee@example.test" });
+  expect(customs).toHaveLength(0);
+  expect(log().find(row => row._id === failed._id)).toMatchObject({ kind: "Application invite", status: "sent" });
+});
+
+test("a finished custom email can't be resent blank: it isn't offered, is skipped, and never goes out empty", async () => {
+  const { domain, customs, log, succeed, store } = campaignSetup();
+  await domain.execute("customEmail.send", { recipients: [{ email: "someone@example.test", name: "Some One" }], subject: "Hello", body: "Hi there", format: "text" }, admin, key());
+  await domain.processOutbox();
+  const failed = log()[0];
+  expect(failed).toMatchObject({ kind: "Custom email", label: "Custom email: Hello", status: "failed" });
+  expect((await domain.execute("email.log", {}, admin, "")).items[0].retryable).toBe(false);
+  const result = await domain.execute("email.retry", { ids: [failed._id] }, admin, key());
+  expect(result.retried).toEqual([]);
+  expect(result.skipped[0].reason).toMatch(/text is no longer kept/);
+
+  // Even if the row were queued again some other way, delivery refuses rather than sending a blank email.
+  const row = (store.collection("test_outbox").rows as any[]).find(item => item._id === failed._id);
+  Object.assign(row, { status: "pending", attempts: 0, nextAttemptAt: new Date(0), leaseUntil: null });
+  succeed();
+  await domain.processOutbox();
+  expect(customs).toHaveLength(0);
+  expect(row).toMatchObject({ status: "failed", lastError: expect.stringMatching(/no longer kept/) });
 });

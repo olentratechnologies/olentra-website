@@ -1385,7 +1385,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
           }
         };
         try {
-          if (campaign.format === "invite") {
+          // A finished campaign no longer keeps its format and text, so an invite is known by its invite ID.
+          if (campaign.format === "invite" || str(row.payload.inviteId)) {
             if (!activeHooks?.sendApplicationInvite) throw new PermanentOutboxError("No invite email sender is configured.");
             // Each attempt gets a fresh link; null means the invite was revoked or used, expired, or they already applied.
             const issued = await invites.issueToken(str(row.payload.inviteId));
@@ -1400,6 +1401,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
           if (!activeHooks?.sendCustomEmail) throw new PermanentOutboxError("No custom email sender is configured.");
           const format = campaign.format === "html" ? "html" : "text";
           const body = str(campaign.body);
+          // Never send a blank email: a finished campaign's text is removed after it's sent.
+          if (!body) throw new PermanentOutboxError("This custom email’s text is no longer kept. Send it again from Custom email.");
           await activeHooks.sendCustomEmail({
             to,
             subject: str(campaign.subject),

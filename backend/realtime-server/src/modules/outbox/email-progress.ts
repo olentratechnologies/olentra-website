@@ -27,7 +27,8 @@ export function emailLabel(row: Pick<OutboxRow, "type" | "payload">) {
     case "interviewReminder": return "Interview reminder";
     case "taskReminder": return "Task reminder";
     case "taskAssigned": return "New task assigned";
-    case "customEmail": return "Custom email";
+    // An invite campaign's emails carry the invite they're for.
+    case "customEmail": return p.inviteId ? "Application invite" : "Custom email";
     case "notice": return "Notice";
     default: return String(row.type);
   }
