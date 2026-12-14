@@ -256,7 +256,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     if (account.role !== "company") return account;
     if (typeof row.staffRole !== "string") return null;
     const role = await staffManagement.resolveRole(row.staffRole);
-    return role ? { ...account, staffRole: role.id, permissions: role.permissions || [] } : null;
+    return role ? { ...account, staffRole: role.id, ...(role.name ? { staffRoleName: role.name } : {}), permissions: role.permissions || [] } : null;
   }
   async function account(userId: string): Promise<Principal | null> {
     const row = await users.findOne({ _id: userId, disabled: { $ne: true } });

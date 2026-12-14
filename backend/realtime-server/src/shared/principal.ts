@@ -10,6 +10,7 @@ export type Principal = {
   applicationIds?: string[];
   sessionVersion: number;
   staffRole?: string | null;
+  staffRoleName?: string | null;
   permissions?: string[];
 };
 
