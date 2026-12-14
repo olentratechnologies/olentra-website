@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import ResumeViewer from "../ResumeViewer";
+import { hasStaffPermission } from "../staffAccess";
+import { ProfileLinks } from "./CandidateProfile";
 import AssignmentFilters from "./AssignmentFilters";
 import { RotateCcw, Sparkles, ArrowUpDown, ArrowUpRight, BellRing, Check, ClipboardCheck, Copy, Download, ExternalLink, FileSpreadsheet, FileText, Github, Globe, Info, Link2, MoreHorizontal, PlayCircle, Rows3, Rows4, SearchX, Send, UserPlus, UserRound, X } from "lucide-react";
 import { ScheduleBadge, ScheduleBanner, ScheduleEntry, useScope } from "../ScheduleSplit";
@@ -124,6 +127,8 @@ function Submissions({ state, update, admin, onSettled, chooseSchedule }) {
   const scope = `${internQueryScope(account, testMode)}|${JSON.stringify(scoped)}`;
   const searchRef = useRef(null);
   const [notice, setNotice] = useState(null);
+  const [resume, setResume] = useState(null);
+  const canResume = hasStaffPermission(account, "resumes.read");
   const [sending, setSending] = useState(false);
   const shownReview = useRef(state.review);
   if (state.review) shownReview.current = state.review;
@@ -363,18 +368,19 @@ function Submissions({ state, update, admin, onSettled, chooseSchedule }) {
                       onChange={() => setSelected(allSelected ? new Set() : new Set(rows.map((row) => row.id)))} />
                   </th>
                   <th scope="col" className={base.stickyStart}>Applicant</th>
-                  <th scope="col">Status</th>
-                  <th scope="col">Deadline</th>
+                  <th scope="col">Profile</th>
+                  <th scope="col">Status &amp; deadline</th>
                   <th scope="col">Hand-in</th>
                   <th scope="col">Manual score</th>
                   <th scope="col">Résumé AI score</th>
                   <th scope="col">Assignment AI score</th>
+                  <th scope="col">Decision</th>
                   <th scope="col" className={cx(base.actionsCell, base.stickyEnd)}><SrOnly>Actions</SrOnly></th>
                 </tr>
               </thead>
               <tbody>
                 {loadingFirst ? Array.from({ length: 6 }, (_, index) => (
-                  <tr key={`loading-${index}`} aria-hidden="true">{Array.from({ length: 9 }, (__, cell) => <td key={cell}><Skeleton height={cell === 1 ? 32 : 14} width={cell === 0 ? 16 : `${76 - (cell % 3) * 14}%`} /></td>)}</tr>
+                  <tr key={`loading-${index}`} aria-hidden="true">{Array.from({ length: 10 }, (__, cell) => <td key={cell}><Skeleton height={cell === 1 ? 32 : 14} width={cell === 0 ? 16 : `${76 - (cell % 3) * 14}%`} /></td>)}</tr>
                 )) : rows.map((row) => {
                   const deadline = deadlineState(row, now);
                   const toReview = canReview && Boolean(row.submission) && !row.review;
@@ -395,20 +401,21 @@ function Submissions({ state, update, admin, onSettled, chooseSchedule }) {
                               {row.test && <Pill tone="warning" dot={false}>Test</Pill>}
                             </span>
                             <small>{row.email}</small>
+                            {row.college && <small title={row.college}>{row.college}</small>}
                             <small className={base.role}>{row.program}{!state.assignment && assignments.length !== 1 ? ` · ${row.title}` : ""}</small>
                           </div>
                         </div>
                       </td>
+                      <td><ProfileLinks item={row} onResume={canResume ? setResume : null} disabled={stale} /></td>
                       <td>
                         <span className={base.statusCell}>
                           <span title={STATUS_HELP[row.status]}><StatusPill status={row.status} /></span>
-                          {row.review?.decision && <Pill tone={DECISION_TONES[row.review.decision]} dot={false}>{row.review.decision}</Pill>}
                         </span>
                         {!row.openedAt && row.delivery && row.delivery.status !== "sent" && <span className={base.delivery}><DeliveryBadge delivery={row.delivery} empty="" /></span>}
                         {closed && <small className={base.secondary}>Application {row.applicationStatus.toLowerCase()}</small>}
-                      </td>
-                      <td className={base.nowrap} data-label={row.dueAt ? "Due" : "Start by"}>
+                        <div className={base.secondary}>{row.dueAt ? "Due " : "Start by "}
                         {deadlineOf(row) ? <Tip content={formatExact(deadlineOf(row))}><span className={base.dateText}>{shortWhen(deadlineOf(row))}</span></Tip> : <span className={base.muted}>—</span>}
+                        </div>
                         {deadline && <span className={cx(kitStyles.toned, base.countdown)} data-tone={deadline.tone}>{deadline.label}</span>}
                         {row.extendedAt && <small className={base.secondary}>{row.secondChanceAt ? "Second chance given" : "Extended"}</small>}
                       </td>
@@ -448,6 +455,9 @@ function Submissions({ state, update, admin, onSettled, chooseSchedule }) {
                           </span>
                         )}
                       </td>
+                      <td data-label="Decision">{row.review?.decision
+                        ? <Pill tone={DECISION_TONES[row.review.decision]} dot={false}>{row.review.decision}</Pill>
+                        : <span className={base.muted}>{row.submission ? "Pending" : "—"}</span>}</td>
                       <td className={cx(base.actionsCell, base.stickyEnd)}>
                         <div className={base.rowActions}>
                           {toReview
@@ -469,9 +479,13 @@ function Submissions({ state, update, admin, onSettled, chooseSchedule }) {
         )}
       </section>
 
-      <PublicReviewDrawer qualifyOnly={qualifyOnly} open={Boolean(state.review) && !outside} item={reviewItem} loading={!query.data} rows={stale ? [] : rows} canReview={canReview} canManage={canManage}
+      {canResume && resume && <ResumeViewer application={{ id: resume.applicationId, name: resume.name }} open onOpenChange={open => { if (!open) setResume(null); }} />}
+      <PublicReviewDrawer canResume={canResume} qualifyOnly={qualifyOnly} open={Boolean(state.review) && !outside} item={reviewItem} loading={!query.data} rows={stale ? [] : filtered} canReview={canReview} canManage={canManage}
         nextId={reviewItem && canReview ? nextToReview(filtered, reviewItem.id)?.id || null : null} now={now}
-        onSelect={(id) => update({ review: id }, true)} onClose={() => update({ review: "" }, true)} onSaved={() => query.refresh()} returnFocus={focusRow} />
+        onSelect={(id) => {
+          const index = filtered.findIndex(row => row.id === id);
+          update({ review: id, page: index < 0 ? page : Math.floor(index / state.size) + 1 }, true);
+        }} onClose={() => update({ review: "" }, true)} onSaved={() => query.refresh()} returnFocus={focusRow} />
       {sending && <SendToEarlier assignments={assignments.filter((entry) => !entry.archived)} scoped={scoped} onClose={() => setSending(false)} onSent={() => query.refresh()} />}
     </div>
   );

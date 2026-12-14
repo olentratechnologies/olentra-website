@@ -1,6 +1,7 @@
 import * as Popover from "@radix-ui/react-popover";
 import { Filter } from "lucide-react";
-import { ADVANCED, AI_STATES, READINESS, clearAdvanced } from "@/lib/intern/public-assignments-model.mjs";
+import { AI_RECOMMENDATIONS } from "@/lib/intern/applications-model.mjs";
+import { AVAILABILITY, ADVANCED, AI_STATES, READINESS, clearAdvanced } from "@/lib/intern/public-assignments-model.mjs";
 import { Button, cx, kitStyles } from "../kit";
 import styles from "../applications/applications.module.css";
 
@@ -16,6 +17,39 @@ export default function AssignmentFilters({ state, update }) {
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content aria-label="Submission filters" className={cx(kitStyles.menu, styles.filterPanel)} side="bottom" align="end" sideOffset={6} collisionPadding={12}>
+          <section>
+            <h3>Candidate profile</h3>
+            <div className={styles.filterGrid}>
+              {["college", "skill"].map(key => (
+                <label key={key} className={styles.field}><span>{ADVANCED[key]}</span>
+                  <input type="search" maxLength={120} {...bind(key)} />
+                </label>
+              ))}
+              {Object.entries(AVAILABILITY).map(([key, label]) => (
+                <label key={key} className={styles.field}><span>{label}</span>
+                  <select {...bind(key)}>
+                    <option value="">Any</option>
+                    <option value="yes">{key === "reviewed" ? "Completed" : "Available"}</option>
+                    <option value="no">{key === "reviewed" ? "Not reviewed" : "Missing"}</option>
+                  </select>
+                </label>
+              ))}
+              <label className={styles.field}><span>Résumé recommendation</span>
+                <select {...bind("resumeRecommendation")}>
+                  <option value="">All recommendations</option>
+                  {AI_RECOMMENDATIONS.map(value => <option key={value}>{value}</option>)}
+                </select>
+              </label>
+              {["minResume", "maxResume"].map(key => (
+                <label key={key} className={styles.field}><span>{ADVANCED[key]}</span>
+                  <input type="number" min="0" max="10" step="0.1" {...bind(key)} />
+                </label>
+              ))}
+            </div>
+            {[state.minResume, state.maxResume].some(value => Number(value) < 0 || Number(value) > 10)
+              ? <p role="alert">Enter a résumé score between 0 and 10.</p>
+              : state.minResume && state.maxResume && Number(state.minResume) > Number(state.maxResume) && <p role="alert">Minimum résumé score must be at most the maximum.</p>}
+          </section>
           <section>
             <h3>Assignment AI review</h3>
             <div className={styles.filterGrid}>

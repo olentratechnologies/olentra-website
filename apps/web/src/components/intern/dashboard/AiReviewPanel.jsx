@@ -69,8 +69,9 @@ export default function AiReviewPanel({ application, commands, notify, canReview
         )}
       </div>
 
+      {query.error && <Button onClick={() => void refresh()}>Retry loading résumé analysis</Button>}
       {!review && query.loading && <p className={styles.muted}>Loading the AI review…</p>}
-      {review?.status === "none" && <p className={styles.muted}>{application.resumeAttachmentId ? "No AI review yet. New applications are reviewed automatically; use Get AI score for this one." : "This application has no resume to review."}</p>}
+      {review?.status === "none" && <p className={styles.muted}>{application.resumeAttachmentId ? "No AI review yet. New applications are reviewed automatically." : "This application has no resume to review."}</p>}
       {pending && <p className={styles.muted} role="status">Reading and reviewing the resume… this usually takes under a minute.</p>}
 
       {outcome && !pending && (

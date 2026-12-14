@@ -6,6 +6,8 @@
  * every row at once, so filtering, sorting and paging happen here. The scorecard rules match the
  * service's.
  */
+import { isGithub, safeUrl } from "./applicant-model.mjs";
+import { AI_RECOMMENDATIONS } from "./applications-model.mjs";
 import { PUBLIC_ASSIGNMENT_DECISIONS, PUBLIC_ASSIGNMENT_STATUSES } from "./public-assignment.mjs";
 
 /** One page of rows, with the page clamped to what exists. */
@@ -49,6 +51,7 @@ export const SORTS = [
   { id: "deadline", label: "Deadline soonest" },
   { id: "name", label: "Name A–Z" },
   { id: "score", label: "Highest score" },
+  { id: "resumeAiScore", label: "Highest résumé AI score" },
   { id: "aiScore", label: "Highest assignment AI score" },
 ];
 export const PAGE_SIZES = [10, 25, 50, 100];
@@ -65,7 +68,11 @@ export const STATUS_HELP = {
 
 export const AI_STATES = { scored: "Scored", pending: "Pending", failed: "Failed", manual: "Manual review", unscored: "Unscored" };
 export const READINESS = ["Enterprise-ready", "Ready with mentoring", "Needs more practice", "Not ready", "Needs manual review"];
-export const ADVANCED = { aiStatus: "AI status", readiness: "AI readiness", minAi: "Min AI score", maxAi: "Max AI score", submittedFrom: "Submitted from", submittedTo: "Submitted through" };
+export const AVAILABILITY = { resume: "Résumé", github: "GitHub", linkedin: "LinkedIn", videoUrl: "Intro video", reviewed: "Manual review" };
+export const ADVANCED = {
+  ...AVAILABILITY, college: "College", skill: "Skill", resumeRecommendation: "Résumé recommendation",
+  minResume: "Min résumé AI score", maxResume: "Max résumé AI score",
+  aiStatus: "AI status", readiness: "AI readiness", minAi: "Min assignment AI score", maxAi: "Max assignment AI score", submittedFrom: "Submitted from", submittedTo: "Submitted through" };
 export const clearAdvanced = () => Object.fromEntries(Object.keys(ADVANCED).map(key => [key, ""]));
 
 export function aiState(item) {
@@ -75,6 +82,12 @@ export function aiState(item) {
 }
 
 const FIELDS = {
+  ...Object.fromEntries(Object.keys(AVAILABILITY).map(key => [key, { param: key, fallback: "", values: ["yes", "no"] }])),
+  college: { param: "college", fallback: "" },
+  skill: { param: "skill", fallback: "" },
+  resumeRecommendation: { param: "resumeRecommendation", fallback: "", values: AI_RECOMMENDATIONS },
+  minResume: { param: "minResume", fallback: "", type: "score" },
+  maxResume: { param: "maxResume", fallback: "", type: "score" },
   schedule: { param: "schedule", fallback: "", values: ["full_time", "part_time", "all"] },
   aiStatus: { param: "aiStatus", fallback: "", values: Object.keys(AI_STATES) },
   readiness: { param: "readiness", fallback: "", values: READINESS },
@@ -134,12 +147,24 @@ export const listParams = (state, admin) => (admin && state.assignment ? { assig
 
 const statusMatches = (filter, value) => filter === "all" || (STATUS_GROUPS[filter] ? STATUS_GROUPS[filter].includes(value) : value === filter);
 export const statusLabel = (status) => ({ waiting: "Waiting for hand-in", review: "To review" })[status] || status;
-export function filterItems(items = [], { status = "all", decision = "all", aiStatus, readiness, minAi, maxAi, submittedFrom, submittedTo } = {}, term = "") {
+export function filterItems(items = [], { status = "all", decision = "all", aiStatus, readiness, minAi, maxAi, submittedFrom, submittedTo, minResume, maxResume, resumeRecommendation, skill, college, ...profile } = {}, term = "") {
   const query = String(term || "").trim().toLowerCase();
   const from = submittedFrom && Date.parse(submittedFrom + "T00:00:00");
   const to = submittedTo && Date.parse(submittedTo + "T23:59:59.999");
+  const matches = (filter, present) => !filter || Boolean(present) === (filter === "yes");
+  const contains = (value, needle) => String(value || "").toLowerCase().includes(needle.trim().toLowerCase());
   return items.filter((item) => statusMatches(status, item.status)
     && (decision === "all" || item.review?.decision === decision)
+    && (!college || contains(item.college, college))
+    && (!skill || item.skills?.some(value => contains(value, skill)))
+    && matches(profile.reviewed, item.review)
+    && matches(profile.resume, item.hasResume)
+    && (!profile.github || matches(profile.github, safeUrl(item.github) && isGithub(item.github)))
+    && (!profile.linkedin || matches(profile.linkedin, safeUrl(item.linkedin)))
+    && (!profile.videoUrl || matches(profile.videoUrl, safeUrl(item.videoUrl)))
+    && (!resumeRecommendation || item.resumeRecommendation === resumeRecommendation)
+    && (!minResume || (typeof item.resumeAiScore === "number" && item.resumeAiScore >= Number(minResume)))
+    && (!maxResume || (typeof item.resumeAiScore === "number" && item.resumeAiScore <= Number(maxResume)))
     && (!aiStatus || aiState(item) === aiStatus)
     && (!readiness || item.aiReadiness === readiness)
     && (!minAi || (typeof item.aiScore === "number" && item.aiScore >= Number(minAi)))
@@ -156,7 +181,7 @@ export function sortItems(items = [], sort = "newest") {
   const list = [...items];
   if (sort === "deadline") return list.sort((a, b) => (time(deadlineOf(a)) ?? Infinity) - (time(deadlineOf(b)) ?? Infinity) || String(a.name).localeCompare(String(b.name)));
   if (sort === "name") return list.sort((a, b) => String(a.name).localeCompare(String(b.name)));
-  if (sort === "aiScore") return list.sort((a, b) => (typeof b.aiScore === "number" ? b.aiScore : -1) - (typeof a.aiScore === "number" ? a.aiScore : -1) || String(a.name).localeCompare(String(b.name)));
+  if (sort === "aiScore" || sort === "resumeAiScore") return list.sort((a, b) => (b[sort] ?? -1) - (a[sort] ?? -1) || String(a.name).localeCompare(String(b.name)));
   if (sort === "score") return list.sort((a, b) => (b.review ? b.review.total / (b.review.max || 1) : -1) - (a.review ? a.review.total / (a.review.max || 1) : -1) || String(a.name).localeCompare(String(b.name)));
   return list;
 }

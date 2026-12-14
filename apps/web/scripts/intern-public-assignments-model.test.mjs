@@ -119,3 +119,20 @@ test("schedule choices preserve filtered links and stay selected when filters cl
     assert.equal(initialSchedule(readListState(writeListState(state))), schedule);
   }
 });
+
+test("candidate evidence filters combine with assignment scores and preserve independent sorts", () => {
+  const rows = [
+    { id: "a", hasResume: true, college: "City College", skills: ["React", "TypeScript"], github: "https://github.com/example", linkedin: "https://linkedin.com/in/example", videoUrl: "https://example.org/video", resumeRecommendation: "Recommended", resumeAiScore: 8, aiScore: 6, submission: {} },
+    { id: "b", github: "https://example.org/work", linkedin: "javascript:alert(1)", review: {}, resumeAiScore: 4, aiScore: 9, submission: {} },
+    { id: "c" },
+  ];
+  const filters = { ...DEFAULT_STATE, resume: "yes", videoUrl: "yes", linkedin: "yes", github: "yes", reviewed: "no", college: "city", skill: "script", resumeRecommendation: "Recommended", minResume: "8", maxResume: "8", minAi: "6", maxAi: "6", sort: "resumeAiScore" };
+  assert.deepEqual(readListState(writeListState(filters)), filters);
+  assert.deepEqual(filterItems(rows, filters), [rows[0]]);
+  assert.deepEqual(filterItems(rows, { reviewed: "yes", github: "no", linkedin: "no" }), [rows[1]]);
+  assert.deepEqual(filterItems(rows, { resume: "no", videoUrl: "no" }), rows.slice(1));
+  assert.deepEqual(filterItems(rows, { minResume: "0" }), rows.slice(0, 2));
+  assert.deepEqual(sortItems(rows, "resumeAiScore").map(row => row.id), ["a", "b", "c"]);
+  assert.deepEqual(sortItems(rows, "aiScore").map(row => row.id), ["b", "a", "c"]);
+  assert.deepEqual(filterChips({ ...filters, ...clearedFilters() }), []);
+});

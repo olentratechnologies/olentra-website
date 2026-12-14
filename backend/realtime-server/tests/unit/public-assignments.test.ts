@@ -556,3 +556,22 @@ test("submission rows keep résumé scores separate and match by application ID"
   expect(list.items.find((row: any) => row.id === first._id)).toMatchObject({ resumeAiScore: 7.1, aiScore: 8.4 });
   expect(list.items.find((row: any) => row.id === second._id)).toMatchObject({ resumeAiScore: null, resumeAiReviewStatus: "pending" });
 });
+
+test("staff get lightweight profile fields and only fetch the original brief on demand", async () => {
+  const { apply, domain, copies, ready } = setup();
+  await ready;
+  await apply();
+  const copy = copies()[0];
+  const profile = { college: "City College", skills: ["TypeScript"], github: "https://github.com/example", linkedin: "https://linkedin.com/in/example", videoUrl: "https://example.org/video" };
+  await domain.collection("applications").updateOne({ _id: copy.applicationId }, { $set: {
+    ...profile, notes: [{ text: "Internal note" }], aiRecommendation: "Recommended",
+  } });
+  for (const actor of [admin, qualifier]) {
+    const list = await domain.execute("publicAssignment.submissions", {}, actor, "");
+    expect(list.items[0]).toMatchObject({ ...profile, hasResume: true, resumeRecommendation: "Recommended" });
+    for (const field of ["brief", "notes", "resumeAttachmentId"]) expect(list.items[0][field]).toBeUndefined();
+    const detail = await domain.execute("publicAssignment.forApplication", { applicationId: copy.applicationId }, actor, "");
+    expect(detail.items[0]).toMatchObject({ id: copy._id, brief: copy.brief, checklist: copy.checklist });
+  }
+  await rejects(domain.execute("application.resume", { id: copy.applicationId }, reader, ""), "FORBIDDEN");
+});

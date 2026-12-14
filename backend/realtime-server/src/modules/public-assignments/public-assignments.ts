@@ -185,6 +185,12 @@ export function createPublicAssignments({ collection, transact, enqueue, onSubmi
     return latest;
   }
 
+  const profileProjection = {
+    name: 1, email: 1, program: 1, programId: 1, status: 1, test: 1, batch: 1, schedule: 1,
+    aiScore: 1, aiReviewStatus: 1, aiRecommendation: 1, resumeAttachmentId: 1,
+    skills: 1, college: 1, github: 1, linkedin: 1, videoUrl: 1,
+  } as const;
+
   function staffRow(row: Row, app: Row | null | undefined, delivery: Delivery | null, now = Date.now()) {
     return {
       id: row._id, assignmentId: String(row.assignmentId), title: String(row.title || ""), applicationId: String(row.applicationId),
@@ -194,6 +200,9 @@ export function createPublicAssignments({ collection, transact, enqueue, onSubmi
       openedAt: iso(row.openedAt) || null, extendedAt: iso(row.extendedAt) || null, previousDueAt: iso(row.previousDueAt) || null, secondChanceAt: iso(row.secondChanceAt) || null, lastReminderAt: [iso(row.lastManualReminderAt), iso(row.reminderSentAt), iso(row.lastAutoReminderAt)].filter(Boolean).sort().pop() || null,
       status: publicAssignmentStatus(row, now), submission: row.submission || null, review: row.review || null, delivery,
       deliverables: row.deliverables || [], criteria: row.criteria || [], timer: row.timer || PUBLIC_ASSIGNMENT_DEFAULTS.timer, acceptLate: row.acceptLate !== false, allowChanges: row.allowChanges !== false,
+      college: String(app?.college || ""), skills: Array.isArray(app?.skills) ? app.skills : [],
+      github: String(app?.github || ""), linkedin: String(app?.linkedin || ""), videoUrl: String(app?.videoUrl || ""),
+      hasResume: Boolean(app?.resumeAttachmentId), resumeRecommendation: String(app?.aiRecommendation || ""),
       resumeAiScore: typeof app?.aiScore === "number" ? app.aiScore : null,
       resumeAiReviewStatus: String(app?.aiReviewStatus || ""),
       aiScore: typeof row.aiScore === "number" ? row.aiScore : null, aiReadiness: String(row.aiReadiness || ""), aiReviewStatus: String(row.aiReviewStatus || ""), aiReviewedOn: String(row.aiReviewedOn || ""),
@@ -354,20 +363,20 @@ export function createPublicAssignments({ collection, transact, enqueue, onSubmi
       if (!admin && !can(actor, "applications.read")) throw new DomainError("FORBIDDEN", "Your staff role can't see applications.");
       if (method === "publicAssignment.forApplication") {
         const applicationId = text(p.applicationId);
-        const app = await applications.findOne({ _id: applicationId }, { projection: { name: 1, email: 1, program: 1, programId: 1, status: 1, test: 1, batch: 1, schedule: 1, aiScore: 1, aiReviewStatus: 1 } });
+        const app = await applications.findOne({ _id: applicationId }, { projection: profileProjection });
         if (!app) throw new DomainError("NOT_FOUND", "Application not found.");
         const rows = await instances.find({ applicationId }).sort({ sentAt: -1 }).toArray();
         const delivery = await deliveries([applicationId]);
         const sentIds = new Set(rows.map(row => String(row.assignmentId)));
         const open = !CLOSED_APPLICATION_STATUSES.includes(String(app.status));
         const available = open && admin ? (await definitions.find({ archived: { $ne: true }, programIds: String(app.programId || "") }, { projection: { title: 1 } }).toArray()).filter(row => !sentIds.has(row._id)).map(row => ({ assignmentId: row._id, title: String(row.title) })) : [];
-        return { items: rows.map(row => staffRow(row, app, delivery.get(applicationId) ?? null, now.getTime())), available, canManage: admin, canReview: admin || can(actor, "applications.review") };
+        return { items: rows.map(row => ({ ...staffRow(row, app, delivery.get(applicationId) ?? null, now.getTime()), brief: row.brief || "", checklist: row.checklist || [] })), available, canManage: admin, canReview: admin || can(actor, "applications.review") };
       }
       const assignmentId = text(p.assignmentId);
       const rows = await instances.find(assignmentId ? { assignmentId } : {}).sort({ sentAt: -1 }).limit(20_000).toArray();
       const appIds = rows.map(row => String(row.applicationId));
       const [apps, delivery] = await Promise.all([
-        applications.find({ _id: { $in: appIds } }, { projection: { name: 1, email: 1, program: 1, status: 1, test: 1, batch: 1, schedule: 1, aiScore: 1, aiReviewStatus: 1 } }).toArray(),
+        applications.find({ _id: { $in: appIds } }, { projection: profileProjection }).toArray(),
         deliveries(appIds),
       ]);
       const appBy = new Map(apps.map(row => [String(row._id), row]));
