@@ -1109,7 +1109,7 @@ const assignments = (() => {
     memory.seed("programs", allRoles.map((role, order) => ({ _id: role.id, name: role.content.name, status: "published", enabled: true, fee: 0, stipend: 0, order })));
     const day = (offset) => new Date(Date.now() + offset * DAY).toISOString().slice(0, 10);
     const people = [["aarav", "Aarav Sharma"], ["diya", "Diya Patel"], ["rohan", "Rohan Iyer"], ["meera", "Meera Nair"], ["kabir", "Kabir Singh"], ["sara", "Sara Khan"], ["ishaan", "Ishaan Gupta"], ["anaya", "Anaya Reddy"]];
-    memory.seed("applications", people.map(([id, name], index) => ({ _id: `OL-MOCK-${id.toUpperCase()}`, name, email: `${id}@example.com`, program: "Software Engineer Intern", programId: "software-engineer", status: index === 1 ? "Under Review" : "Applied", appliedOn: day(-index) })));
+    memory.seed("applications", people.map(([id, name], index) => ({ _id: `OL-MOCK-${id.toUpperCase()}`, name, email: `${id}@example.com`, program: "Software Engineer Intern", programId: "software-engineer", status: index === 1 ? "Under Review" : "Applied", appliedOn: day(-index), version: 1, aiScore: [9.4, 9.1, 8.6, 8.2, 7.5, 6.8, 9.6, 5.9][index], aiReviewStatus: "done" })));
     memory.seed("applications", [{ _id: "OL-MOCK-NEHA", name: "Neha Joshi", email: "neha@example.com", program: "Business Development Intern", programId: "business-development", status: "Applied", appliedOn: day(0) }]);
     await module.seed();
     // The sample video the live assignment uses, so the page's "Sample only" section can be previewed.
@@ -1156,7 +1156,20 @@ const assignments = (() => {
     const minted = check?.token ? check : await module.deliveryCheck({ status: "public-assignment-sent", assignmentInstanceId: row._id }, app);
     return minted?.token ? `http://localhost:3000/careers/intern/assignment?token=${minted.token}` : null;
   }
-  return { module, ready, link, memory };
+  // Bulk status changes from Public assignments: the sample applicants live here, not in the Applications mock.
+  const setStatuses = async ({ items = [], status, path }) => {
+    await ready;
+    const rows = memory.collection("applications").rows;
+    return items.map(({ id, expectedVersion }) => {
+      const row = rows.find((item) => item._id === id);
+      if (!row) return { id, ok: false, error: "Application not found." };
+      if (Number(row.version || 1) !== Number(expectedVersion)) return { id, ok: false, error: "Changed by someone else." };
+      if (path && !["Applied", "Under Review", "Shortlisted"].includes(row.status)) return { id, ok: false, error: "Already decided." };
+      Object.assign(row, { status, version: Number(row.version || 1) + 1 });
+      return { id, ok: true, version: row.version };
+    });
+  };
+  return { module, ready, link, memory, setStatuses };
 })();
 const mailer = createInternshipMailer("");
 
@@ -1480,6 +1493,11 @@ async function reply(socket, method, params) {
       if (/^publicAssignment\.ai(Review|Rerun|Backfill|Queue)$/.test(method)) {
         await assignments.ready;
         return { ok: true, data: await mockAssignmentAi(method, params) };
+      }
+      if (method === "application.bulkUpdate" && (params.items || []).some((item) => String(item?.id || "").startsWith("OL-MOCK-"))) {
+        const data = await assignments.setStatuses(params);
+        changedTracks();
+        return { ok: true, data };
       }
       if (method.startsWith("publicAssignment.")) {
         await assignments.ready;

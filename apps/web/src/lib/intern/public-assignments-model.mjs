@@ -35,6 +35,37 @@ export function scorecard(criteria = [], scores = {}, decision = "") {
 /** Only "Not qualified" can be recorded without a hand-in (the server enforces the same rule). */
 export const decisionAllowed = (item, decision) => Boolean(item?.submission) || decision === "Not qualified";
 
+/** A hand-in nobody has reviewed yet can be qualified in bulk (the server enforces the same rule). */
+export const canBulkQualify = (item) => Boolean(item?.submission) && !item?.review;
+
+/** How many of these rows bulk qualify would mark, and why the others would be skipped. */
+export function bulkQualifyPlan(items = []) {
+  const ready = items.filter(canBulkQualify);
+  return { ready, notHandedIn: items.filter((item) => !item?.submission).length, reviewed: items.filter((item) => item?.submission && item?.review).length };
+}
+
+/** "Qualified in bulk (résumé ≥ 9)" for a bulk review, or "" for a review made on the scorecard. */
+export function bulkReviewLabel(review) {
+  if (!review?.bulk) return "";
+  return typeof review.minResume === "number" ? `${review.decision} in bulk (résumé ≥ ${review.minResume})` : `${review.decision} in bulk`;
+}
+
+/**
+ * The applications behind these submission rows, once each, in the shape the
+ * bulk status and offer tools use (id is the application ID).
+ */
+export function applicationsOf(items = []) {
+  const seen = new Map();
+  for (const item of items) {
+    if (!item?.applicationId || seen.has(item.applicationId)) continue;
+    seen.set(item.applicationId, {
+      id: item.applicationId, version: item.applicationVersion, status: item.applicationStatus, name: item.name, email: item.email,
+      program: item.program, programId: item.programId, schedule: item.schedule, college: item.college, aiScore: item.resumeAiScore,
+    });
+  }
+  return [...seen.values()];
+}
+
 /** The next row after `id` (wrapping) that is handed in and not reviewed yet, or null. */
 export function nextToReview(items = [], id = "") {
   const waiting = (item) => item.id !== id && Boolean(item.submission) && !item.review;

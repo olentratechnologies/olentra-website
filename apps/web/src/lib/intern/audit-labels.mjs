@@ -88,7 +88,9 @@ const LABELS = {
   "publicAssignment.resent": (detail) => `Resent the link to ${assignmentName(detail)}`,
   "publicAssignment.reminded": (detail) => `Reminded an applicant about ${assignmentName(detail)}`,
   "publicAssignment.extended": (detail) => `Gave ${detail?.hours ?? "more"} more hours on ${assignmentName(detail)}`,
-  "publicAssignment.reviewed": (detail) => `Reviewed ${assignmentName(detail)}: ${detail?.decision || "?"}${Number.isFinite(Number(detail?.total)) && detail?.max ? ` (${detail.total}/${detail.max})` : ""}`,
+  "publicAssignment.reviewed": (detail) => detail?.bulk
+    ? `Qualified ${assignmentName(detail)} in bulk${Number.isFinite(Number(detail?.minResume)) && detail?.minResume !== null && detail?.minResume !== undefined ? ` (résumé AI score ≥ ${detail.minResume})` : ""}`
+    : `Reviewed ${assignmentName(detail)}: ${detail?.decision || "?"}${Number.isFinite(Number(detail?.total)) && detail?.max ? ` (${detail.total}/${detail.max})` : ""}`,
   "publicAssignment.reopened": (detail) => `Reopened the review of ${assignmentName(detail)}`,
   "program.launched": (detail) => `Opened ${track(detail)} for applications, ${windowText({ mode: "custom", ...detail })}`,
   "program.windowSet": (detail) => detail?.enabled === false ? `Closed applications for ${track(detail)}` : `Set the application window for ${track(detail)}: ${windowText(detail)}`,

@@ -6,7 +6,7 @@ import ResumeViewer from "../ResumeViewer";
 import { hasStaffPermission } from "../staffAccess";
 import { ProfileLinks } from "./CandidateProfile";
 import AssignmentFilters from "./AssignmentFilters";
-import { RotateCcw, Sparkles, ArrowUpDown, ArrowUpRight, BellRing, Check, ClipboardCheck, Copy, Download, ExternalLink, FileSpreadsheet, FileText, Github, Globe, Info, Link2, MoreHorizontal, PlayCircle, Rows3, Rows4, SearchX, Send, UserPlus, UserRound, X } from "lucide-react";
+import { RotateCcw, Sparkles, ArrowUpDown, ArrowUpRight, BadgeCheck, BellRing, Check, ClipboardCheck, ListChecks, Star, UserCheck, Copy, Download, ExternalLink, FileSpreadsheet, FileText, Github, Globe, Info, Link2, MoreHorizontal, PlayCircle, Rows3, Rows4, SearchX, Send, UserPlus, UserRound, X } from "lucide-react";
 import { ScheduleBadge, ScheduleBanner, ScheduleEntry, useScope } from "../ScheduleSplit";
 import { useDashboard } from "../DashboardProvider";
 import { useInternQuery, useInternSearch } from "../../useInternQuery";
@@ -19,12 +19,16 @@ import { hoursLabel } from "@/lib/intern/public-assignment.mjs";
 import { pageSummary } from "@/lib/intern/applications-model.mjs";
 import { pickListing } from "@/lib/intern/offers-model.mjs";
 import { internQueryScope } from "@/lib/intern-query-scope.mjs";
+import { SELECTABLE_FROM, bulkActionsFor, canBulkUpdate, runBulkRequests } from "@/lib/intern/bulk.mjs";
+import { describeApplicants } from "@/lib/intern/schedule-split.mjs";
+import BulkOfferForm from "../BulkOfferForm";
+import selectByScoreStyles from "../SelectByScoreDialog.module.css";
 import {
-  ADVANCED, DEFAULT_STATE, initialSchedule, aiState, CLOSED, DECISIONS, PAGE_SIZES, SORTS, STATUSES, STATUS_HELP, clearedFilters, deadlineOf, deadlineState, exportTable, filterChips, filterItems, handedIn, isWebLink,
+  ADVANCED, DEFAULT_STATE, applicationsOf, bulkQualifyPlan, bulkReviewLabel, initialSchedule, aiState, CLOSED, DECISIONS, PAGE_SIZES, SORTS, STATUSES, STATUS_HELP, clearedFilters, deadlineOf, deadlineState, exportTable, filterChips, filterItems, handedIn, isWebLink,
   listParams, missingNotice, nextToReview, pageOf, readListState, rowActions, sectionOf, sortItems, tileSelected, tiles as tileList, writeListState,
 } from "@/lib/intern/public-assignments-model.mjs";
 import {
-  Avatar, Button, EmptyState, ErrorState, FilterChip, IconButton, KitProvider, KpiTile, LockedState, Menu, Meter, Pager, Pill, SearchField, Segmented, Skeleton, SrOnly, StatusPill,
+  Avatar, Button, ConfirmDialog, EmptyState, ErrorState, FilterChip, IconButton, KitProvider, KpiTile, LockedState, Menu, Meter, Pager, Pill, SearchField, Segmented, Skeleton, SrOnly, StatusPill,
   TabSet, Tip, cx, formatExact, formatNumber, kitStyles, useHotkeys, useNow, useStoredState,
 } from "../kit";
 import PublicReviewDrawer, { DECISION_TONES } from "./PublicReviewDrawer";
@@ -43,6 +47,12 @@ const TILE_HINTS = {
   qualified: "Reviewed and marked Qualified.",
 };
 const NO_IDS = new Set();
+/** Quick résumé-score thresholds for the "Résumé ≥" picker (the full range is in Filters). */
+const RESUME_PICKS = ["9", "8.5", "8", "7"];
+const STATUS_COPY = {
+  Shortlisted: ["Shortlist", "Each applicant gets the “You’ve been shortlisted” email.", "Shortlist and email", "shortlisted"],
+  Selected: ["Select", "Each applicant moves through Under review and Shortlisted to Selected and gets one “You’re selected” email. Applicants with a final decision are skipped. Send offers afterwards.", "Select and email", "selected"],
+};
 const NoIcon = () => <span className={base.noIcon} aria-hidden="true" />;
 const shortWhen = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" }) : "—");
 const message = (error, fallback) => (typeof error === "string" ? error : error?.message || fallback);
@@ -118,7 +128,7 @@ export default function PublicAssignmentsWorkspace({ reset = null, onSettled, on
 }
 
 function Submissions({ state, update, admin, onSettled, chooseSchedule }) {
-  const { account, commands, notify, testMode } = useDashboard();
+  const { account, commands, notify, testMode, data: dashboardData } = useDashboard();
   const router = useRouter();
   const now = useNow(30_000);
   // The top-bar batch, then Full-time / Part-time: only those applicants' hand-ins.
@@ -197,14 +207,23 @@ function Submissions({ state, update, admin, onSettled, chooseSchedule }) {
   useEffect(() => { if (query.data && !settled.current) { settled.current = true; onSettled?.(); } }, [query.data, onSettled]);
 
   // ---- Selection: one exact list and never while rows are stale ----
-  const listKey = JSON.stringify({ queryKey, rowIds: rows.map(row => row.id), filters: Object.keys(ADVANCED).map(key => state[key]), status: state.status, decision: state.decision, term, sort: state.sort, page, size: state.size });
+  // Ticks follow the filtered list across pages, so "Select all matching" can cover every page.
+  const matching = `${filtered.length}:${filtered[0]?.id || ""}:${filtered.at(-1)?.id || ""}`;
+  const listKey = JSON.stringify({ queryKey, matching, filters: Object.keys(ADVANCED).map(key => state[key]), status: state.status, decision: state.decision, term, sort: state.sort });
   const [selection, setSelection] = useState({ key: "", ids: NO_IDS });
   const selected = !stale && selection.key === listKey ? selection.ids : NO_IDS;
   const setSelected = (ids) => setSelection({ key: listKey, ids });
   // Any change of list drops the selection for good, so going back never brings old ticks back.
   useEffect(() => { setSelection({ key: listKey, ids: NO_IDS }); }, [listKey]);
-  const selectedRows = rows.filter((row) => selected.has(row.id));
-  const allSelected = rows.length > 0 && selectedRows.length === rows.length;
+  const selectedRows = filtered.filter((row) => selected.has(row.id));
+  const pageSelected = rows.filter((row) => selected.has(row.id)).length;
+  const allSelected = rows.length > 0 && pageSelected === rows.length;
+  const togglePage = () => {
+    if (stale) return;
+    const next = new Set(selected);
+    for (const row of rows) { if (allSelected) next.delete(row.id); else next.add(row.id); }
+    setSelected(next);
+  };
   const toggleRow = (id) => { if (stale) return; const next = new Set(selected); if (next.has(id)) next.delete(id); else next.add(id); setSelected(next); };
   const remindable = selectedRows.filter((row) => rowActions(row, { canManage }, now).remind);
 
@@ -241,6 +260,60 @@ function Submissions({ state, update, admin, onSettled, chooseSchedule }) {
       setSelected(new Set());
       await query.refresh();
     } finally { setReminding(false); }
+  }
+
+  // ---- Bulk decisions on the selected hand-ins ----
+  const canDecide = Boolean(query.data?.canReview);
+  const qualifyPlan = bulkQualifyPlan(selectedRows);
+  const selectedApps = applicationsOf(selectedRows);
+  const statusActions = canDecide ? bulkActionsFor({ isAdmin: admin }).filter((action) => STATUS_COPY[action.status]) : [];
+  const movable = (action) => selectedApps.filter((app) => typeof app.version === "number" && canBulkUpdate(app, { isAdmin: admin }) && app.status !== action.status && (!action.path || SELECTABLE_FROM.includes(app.status)));
+  const offerable = admin ? selectedApps.filter((app) => app.status === "Selected") : [];
+  const [confirm, setConfirm] = useState(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [offerRows, setOfferRows] = useState(null);
+  async function qualifySelected() {
+    const ready = qualifyPlan.ready;
+    if (stale || bulkBusy || !ready.length) return;
+    setBulkBusy(true);
+    const minResume = state.minResume === "" ? undefined : Number(state.minResume);
+    let qualified = 0;
+    const skipped = [];
+    try {
+      // Up to 100 per request keeps each one well inside the request timeout.
+      for (let start = 0; start < ready.length; start += 100) {
+        const result = await commands.publicAssignmentCommand("publicAssignment.qualifyMany", { ids: ready.slice(start, start + 100).map((row) => row.id), ...(Number.isFinite(minResume) ? { minResume } : {}) });
+        if (!result.ok) throw new Error(message(result.error, "Couldn’t qualify these hand-ins."));
+        qualified += result.data.qualified.length;
+        skipped.push(...result.data.skipped);
+      }
+      const left = qualifyPlan.notHandedIn + qualifyPlan.reviewed + skipped.length;
+      notify(`${qualified} ${qualified === 1 ? "hand-in" : "hand-ins"} qualified.${left ? ` ${left} skipped${skipped[0] ? `: ${skipped[0].reason}` : " (not handed in or already reviewed)"}` : ""}`);
+      setSelected(new Set());
+    } catch (error) {
+      notify(`${qualified} qualified. ${message(error, "Couldn’t qualify these hand-ins.")}`);
+    } finally {
+      setBulkBusy(false); setConfirm(null);
+      await query.refresh();
+    }
+  }
+  async function moveSelected(action) {
+    const targets = movable(action);
+    if (stale || bulkBusy || !targets.length) return;
+    setBulkBusy(true);
+    try {
+      // The same command as the Applications page: each application is changed with the normal rules and emails.
+      const { succeeded, failed } = await runBulkRequests(targets, (chunk) => commands.bulkSetApplicationStatus(chunk.map((app) => ({ id: app.id, expectedVersion: app.version })), action.status, { path: action.path }));
+      const unchanged = selectedApps.length - targets.length;
+      const parts = [`${succeeded.length} ${succeeded.length === 1 ? "applicant" : "applicants"} ${STATUS_COPY[action.status][3]}`];
+      if (unchanged) parts.push(`${unchanged} skipped — already ${action.status.toLowerCase()} or decided`);
+      if (failed.length) parts.push(`${failed.length} not changed — changed by someone else or not allowed`);
+      notify(parts.join(" · ") + ".");
+      setSelected(new Set());
+    } finally {
+      setBulkBusy(false); setConfirm(null);
+      await query.refresh();
+    }
   }
 
   useHotkeys({ "/": () => searchRef.current?.focus() });
@@ -319,6 +392,11 @@ function Submissions({ state, update, admin, onSettled, chooseSchedule }) {
             <Segmented label="Decision" value={state.decision} onChange={(decision) => update({ decision })} items={decisionItems} />
           </div>
           <div className={base.toolbarRight}>
+            <Menu label="Minimum résumé AI score" trigger={<Button icon={Star}>{state.minResume ? `Résumé ≥ ${state.minResume}` : "Résumé score"}</Button>} items={[
+              { heading: "Résumé AI score at least" },
+              { label: "Any score", icon: !state.minResume ? Check : NoIcon, onSelect: () => update({ minResume: "" }) },
+              ...RESUME_PICKS.map((pick) => ({ label: `${pick} or more`, icon: state.minResume === pick ? Check : NoIcon, onSelect: () => update({ minResume: pick }) })),
+            ]} />
             <AssignmentFilters state={state} update={update} />
             <Menu label="Sort submissions" trigger={<Button icon={ArrowUpDown}>{sortLabel}</Button>} items={[
               { heading: "Sort by" },
@@ -336,7 +414,31 @@ function Submissions({ state, update, admin, onSettled, chooseSchedule }) {
         {selectedRows.length > 0 && (
           <div className={base.bulkBar} role="toolbar" aria-label="Selected submissions">
             <strong>{selectedRows.length} selected</strong>
+            {allSelected && selectedRows.length < filtered.length && (
+              <button type="button" className={kitStyles.linkButton} disabled={stale} onClick={() => setSelected(new Set(filtered.map((row) => row.id)))}>
+                <ListChecks size={14} aria-hidden="true" /> Select all {formatNumber(filtered.length)} matching
+              </button>
+            )}
+            {selectedRows.length === filtered.length && filtered.length > rows.length && <small className={base.secondary}>All {formatNumber(filtered.length)} matching are selected.</small>}
             <div className={base.bulkActions}>
+              {canReview && (
+                <Button variant="primary" icon={BadgeCheck} disabled={bulkBusy || !qualifyPlan.ready.length} onClick={() => setConfirm({ kind: "qualify" })}
+                  title={qualifyPlan.ready.length ? "Mark the selected hand-ins Qualified without opening each one" : "Choose hand-ins that haven’t been reviewed yet"}>
+                  Qualify ({qualifyPlan.ready.length})
+                </Button>
+              )}
+              {statusActions.map((action) => (
+                <Button key={action.status} icon={UserCheck} disabled={bulkBusy || !movable(action).length} onClick={() => setConfirm({ kind: "status", action })}
+                  title={`${STATUS_COPY[action.status][0]} the applications behind the selected hand-ins`}>
+                  {STATUS_COPY[action.status][0]} ({movable(action).length})
+                </Button>
+              ))}
+              {admin && (
+                <Button icon={Send} disabled={bulkBusy || !offerable.length} onClick={() => setOfferRows(offerable)}
+                  title={offerable.length ? "Send offers to the selected applicants who are Selected" : "Select applicants first, then send offers"}>
+                  Send offers ({offerable.length})
+                </Button>
+              )}
               {canManage && (
                 <Button icon={BellRing} disabled={reminding || !remindable.length} onClick={() => void remindSelected()}
                   title={remindable.length ? "Email a reminder with their link to the chosen applicants who haven’t handed in" : "Choose applicants who haven’t handed in yet"}>
@@ -364,8 +466,8 @@ function Submissions({ state, update, admin, onSettled, chooseSchedule }) {
                 <tr>
                   <th className={cx(base.checkCell, base.stickyCheck)}>
                     <input type="checkbox" aria-label="Select all submissions on this page" checked={allSelected} disabled={!rows.length || stale}
-                      ref={(element) => { if (element) element.indeterminate = selectedRows.length > 0 && !allSelected; }}
-                      onChange={() => setSelected(allSelected ? new Set() : new Set(rows.map((row) => row.id)))} />
+                      ref={(element) => { if (element) element.indeterminate = pageSelected > 0 && !allSelected; }}
+                      onChange={togglePage} />
                   </th>
                   <th scope="col" className={base.stickyStart}>Applicant</th>
                   <th scope="col">Profile</th>
@@ -431,7 +533,7 @@ function Submissions({ state, update, admin, onSettled, chooseSchedule }) {
                         ) : <span className={base.muted}>{row.startedAt ? `Started ${shortWhen(row.startedAt)}` : row.openedAt ? `Opened ${shortWhen(row.openedAt)}` : "Not opened yet"}</span>}
                       </td>
                       <td className={base.scoreCell} data-label="Manual score">
-                        {row.review ? (
+                        {row.review?.bulk ? <small className={base.secondary}>{bulkReviewLabel(row.review)}</small> : row.review ? (
                           <>
                             <strong>{row.review.total}<small>/{row.review.max}</small></strong>
                             <Meter value={row.review.total} max={row.review.max || 1} tone={DECISION_TONES[row.review.decision] || "blue"} label={`${row.name}: ${row.review.total} of ${row.review.max}`} />
@@ -479,6 +581,27 @@ function Submissions({ state, update, admin, onSettled, chooseSchedule }) {
         )}
       </section>
 
+      <ConfirmDialog open={confirm?.kind === "qualify"} onOpenChange={(next) => { if (!next && !bulkBusy) setConfirm(null); }}
+        confirmLabel={bulkBusy ? "Qualifying…" : `Qualify ${qualifyPlan.ready.length}`} onConfirm={() => void qualifySelected()}
+        title={`Qualify ${qualifyPlan.ready.length} ${qualifyPlan.ready.length === 1 ? "hand-in" : "hand-ins"}?`}>
+        {`They’re marked Qualified without a scorecard${state.minResume ? `, noted as résumé AI score ≥ ${state.minResume}` : ""}. No email is sent.`}
+        {qualifyPlan.notHandedIn + qualifyPlan.reviewed > 0 ? ` Skipped: ${[qualifyPlan.notHandedIn && `${qualifyPlan.notHandedIn} not handed in`, qualifyPlan.reviewed && `${qualifyPlan.reviewed} already reviewed`].filter(Boolean).join(", ")}.` : ""}
+      </ConfirmDialog>
+      <ConfirmDialog open={confirm?.kind === "status"} onOpenChange={(next) => { if (!next && !bulkBusy) setConfirm(null); }}
+        confirmLabel={bulkBusy ? "Saving…" : STATUS_COPY[confirm?.action?.status]?.[2] || "Confirm"} onConfirm={() => { if (confirm?.action) void moveSelected(confirm.action); }}
+        title={confirm?.action ? `${STATUS_COPY[confirm.action.status][0]} ${describeApplicants(movable(confirm.action))}?` : ""}>
+        {STATUS_COPY[confirm?.action?.status]?.[1] || ""}
+      </ConfirmDialog>
+      {admin && (
+        <Modal open={Boolean(offerRows)} className={selectByScoreStyles.wide} onOpenChange={(next) => { if (!next) setOfferRows(null); }}
+          title={offerRows ? `Send offers to ${describeApplicants(offerRows)}` : "Send offers"}
+          description="Choose the offer type (formal, instant or direct enrolment) and the terms, preview the letter, then send. Nothing is sent until the last step.">
+          {offerRows && (
+            <BulkOfferForm rows={offerRows} commands={commands} data={dashboardData} notify={notify} schedule={schedule} onClose={() => setOfferRows(null)}
+              onDone={() => { setSelected(new Set()); void query.refresh(); }} />
+          )}
+        </Modal>
+      )}
       {canResume && resume && <ResumeViewer application={{ id: resume.applicationId, name: resume.name }} open onOpenChange={open => { if (!open) setResume(null); }} />}
       <PublicReviewDrawer canResume={canResume} qualifyOnly={qualifyOnly} open={Boolean(state.review) && !outside} item={reviewItem} loading={!query.data} rows={stale ? [] : filtered} canReview={canReview} canManage={canManage}
         nextId={reviewItem && canReview ? nextToReview(filtered, reviewItem.id)?.id || null : null} now={now}

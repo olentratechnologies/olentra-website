@@ -187,7 +187,7 @@ export function createPublicAssignments({ collection, transact, enqueue, onSubmi
 
   const profileProjection = {
     name: 1, email: 1, program: 1, programId: 1, status: 1, test: 1, batch: 1, schedule: 1,
-    aiScore: 1, aiReviewStatus: 1, aiRecommendation: 1, resumeAttachmentId: 1,
+    aiScore: 1, aiReviewStatus: 1, aiRecommendation: 1, resumeAttachmentId: 1, version: 1,
     skills: 1, college: 1, github: 1, linkedin: 1, videoUrl: 1,
   } as const;
 
@@ -195,7 +195,7 @@ export function createPublicAssignments({ collection, transact, enqueue, onSubmi
     return {
       id: row._id, assignmentId: String(row.assignmentId), title: String(row.title || ""), applicationId: String(row.applicationId),
       name: String(app?.name || row.name || ""), email: String(app?.email || row.email || ""), program: String(app?.program || row.program || ""), programId: String(row.programId || ""),
-      applicationStatus: String(app?.status || ""), test: row.test === true, batch: String(app?.batch || ""), schedule: String(app?.schedule || ""),
+      applicationStatus: String(app?.status || ""), applicationVersion: typeof app?.version === "number" ? app.version : null, test: row.test === true, batch: String(app?.batch || ""), schedule: String(app?.schedule || ""),
       sentAt: iso(row.sentAt), sentBy: String(row.sentBy || ""), dueAt: iso(row.dueAt) || null, startBy: iso(row.startBy) || null, startedAt: iso(row.startedAt) || null,
       openedAt: iso(row.openedAt) || null, extendedAt: iso(row.extendedAt) || null, previousDueAt: iso(row.previousDueAt) || null, secondChanceAt: iso(row.secondChanceAt) || null, lastReminderAt: [iso(row.lastManualReminderAt), iso(row.reminderSentAt), iso(row.lastAutoReminderAt)].filter(Boolean).sort().pop() || null,
       status: publicAssignmentStatus(row, now), submission: row.submission || null, review: row.review || null, delivery,
@@ -426,6 +426,43 @@ export function createPublicAssignments({ collection, transact, enqueue, onSubmi
         await auditDecision(audit, session, actor, "publicAssignment.reviewed", String(row.applicationId), { title: row.title, decision, total, max: review.max });
         return staffRow({ ...row, review }, null, null, now.getTime());
       });
+    }
+
+    if (method === "publicAssignment.qualifyMany") {
+      // Marks many hand-ins Qualified at once (e.g. everyone with a résumé AI score of 9 or more).
+      // Only hand-ins that nobody has reviewed yet: a manual review is never overwritten.
+      if (!admin && !can(actor, "applications.review") && !(can(actor, "applications.read") && can(actor, "assignments.qualify"))) {
+        throw new DomainError("FORBIDDEN", "Your staff role can't qualify submissions.");
+      }
+      const chosen = ids(p.ids);
+      if (!chosen.length || chosen.length > MAX_SENDS) throw new DomainError("INVALID_REQUEST", `Choose 1 to ${MAX_SENDS} submissions.`);
+      const threshold = p.minResume === undefined || p.minResume === null || p.minResume === "" ? null : Number(p.minResume);
+      if (threshold !== null && !(Number.isFinite(threshold) && threshold >= 0 && threshold <= 10)) throw new DomainError("INVALID_REQUEST", "Enter a résumé score between 0 and 10.");
+      const notes = threshold === null ? "Qualified in bulk." : `Qualified in bulk (résumé AI score ≥ ${threshold}).`;
+      const qualified: string[] = [], skipped: { id: string; reason: string }[] = [];
+      // One transaction per hand-in, so one that can't be qualified never holds back the rest.
+      for (const [index, id] of chosen.entries()) {
+        try {
+          const reason = await transact(`${key}-${index}`, actor, { method, params: { id, minResume: threshold } }, async session => {
+            const row = await instances.findOne({ _id: id }, { session });
+            if (!row) return "This submission no longer exists.";
+            const app = await applications.findOne({ _id: String(row.applicationId) }, { session, projection: { test: 1 } });
+            if (!rowInScope(app || row, scope)) return scope === "test" ? "Only test accounts can be changed in Test mode." : "Test accounts are changed in Test mode.";
+            if (!row.submission?.submittedAt) return "Nothing handed in yet.";
+            if (row.review) return "Already reviewed.";
+            const review = { scores: {}, total: 0, max: 0, notes, decision: "Qualified", bulk: true, ...(threshold === null ? {} : { minResume: threshold }), reviewerId: actor.id, reviewerName: actor.name, reviewedAt: nowIso };
+            const saved = await instances.updateOne({ _id: row._id, review: { $exists: false } }, { $set: { review } }, { session });
+            if (!saved.modifiedCount) return "Already reviewed.";
+            await auditDecision(audit, session, actor, "publicAssignment.reviewed", String(row.applicationId), { title: row.title, decision: "Qualified", total: 0, max: 0, bulk: true, ...(threshold === null ? {} : { minResume: threshold }) });
+            return "";
+          });
+          if (reason) skipped.push({ id, reason }); else qualified.push(id);
+        } catch (error) {
+          if (!(error instanceof DomainError)) throw error;
+          skipped.push({ id, reason: error.message });
+        }
+      }
+      return { qualified, skipped };
     }
 
     // Everything below is admin-only.

@@ -575,3 +575,41 @@ test("staff get lightweight profile fields and only fetch the original brief on 
   }
   await rejects(domain.execute("application.resume", { id: copy.applicationId }, reader, ""), "FORBIDDEN");
 });
+
+test("bulk qualify marks only unreviewed hand-ins, skips the rest with reasons, and is audited", async () => {
+  const { apply, domain, copies, ready, store } = setup();
+  await ready;
+  for (let i = 0; i < 4; i++) await apply();
+  const [handedIn, reviewed, notHandedIn, testCopy] = copies();
+  const handIn = { repoUrl: links.repoUrl, liveUrl: links.liveUrl, submittedAt: new Date().toISOString(), late: false, version: 1 };
+  for (const row of [handedIn, reviewed, testCopy]) row.submission = { ...handIn };
+  reviewed.review = { decision: "On hold", scores: {}, total: 0, max: 0, reviewerId: "admin", reviewedAt: new Date().toISOString() };
+  (store.collection("test_applications").rows as any[]).find(row => row._id === testCopy.applicationId).test = true;
+
+  const result = await domain.execute("publicAssignment.qualifyMany", { ids: [handedIn._id, reviewed._id, notHandedIn._id, testCopy._id, "missing"], minResume: 9 }, qualifier, key());
+  expect(result.qualified).toEqual([handedIn._id]);
+  expect(Object.fromEntries(result.skipped.map((item: any) => [item.id, item.reason]))).toEqual({
+    [reviewed._id]: "Already reviewed.",
+    [notHandedIn._id]: "Nothing handed in yet.",
+    [testCopy._id]: "Test accounts are changed in Test mode.",
+    missing: "This submission no longer exists.",
+  });
+  expect(copies().find(row => row._id === handedIn._id).review).toMatchObject({ decision: "Qualified", bulk: true, minResume: 9, reviewerName: "qualifier", notes: "Qualified in bulk (résumé AI score ≥ 9)." });
+  // The manual review is untouched.
+  expect(copies().find(row => row._id === reviewed._id).review.decision).toBe("On hold");
+  const audit = (store.collection("test_staff_audit").rows as any[]).filter(row => row.action === "publicAssignment.reviewed");
+  expect(audit).toHaveLength(1);
+  expect(audit[0]).toMatchObject({ targetId: handedIn.applicationId, detail: { decision: "Qualified", bulk: true, minResume: 9 } });
+  // Submission rows carry the application's version for bulk status changes.
+  const list = await domain.execute("publicAssignment.submissions", {}, admin, "");
+  expect(typeof list.items.find((row: any) => row.id === handedIn._id).applicationVersion).toBe("number");
+});
+
+test("bulk qualify needs a role that may qualify, and a sensible request", async () => {
+  const { domain, ready } = setup();
+  await ready;
+  await rejects(domain.execute("publicAssignment.qualifyMany", { ids: ["x"] }, reader, key()), "FORBIDDEN");
+  await rejects(domain.execute("publicAssignment.qualifyMany", { ids: [] }, admin, key()), "INVALID_REQUEST");
+  await rejects(domain.execute("publicAssignment.qualifyMany", { ids: ["x"], minResume: 11 }, admin, key()), "INVALID_REQUEST");
+  expect(await domain.execute("publicAssignment.qualifyMany", { ids: ["x"] }, reviewer, key())).toMatchObject({ qualified: [], skipped: [{ id: "x" }] });
+});

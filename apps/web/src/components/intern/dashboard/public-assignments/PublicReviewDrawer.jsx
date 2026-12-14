@@ -10,7 +10,7 @@ import { useDashboard } from "../DashboardProvider";
 import { useInternQuery } from "../../useInternQuery";
 import AssignmentAiPanel from "./AssignmentAiPanel";
 import { EXTEND_HOURS } from "@/lib/intern/public-assignment.mjs";
-import { CLOSED, DECISIONS, STATUS_HELP, deadlineOf, deadlineState, decisionAllowed, handedIn, isWebLink, rowActions, scorecard } from "@/lib/intern/public-assignments-model.mjs";
+import { CLOSED, DECISIONS, STATUS_HELP, deadlineOf, deadlineState, decisionAllowed, handedIn, isWebLink, rowActions, scorecard, bulkReviewLabel } from "@/lib/intern/public-assignments-model.mjs";
 import { Avatar, Button, ConfirmDialog, Drawer, IconButton, Meter, Pill, SkeletonRows, StatusPill, cx, formatExact, kitStyles, useHotkeys } from "../kit";
 import styles from "../workspace-page.module.css";
 
@@ -189,7 +189,7 @@ function ReviewForm({ busy, setSaving, onResume, qualifyOnly, item, now, nextId,
       ) : (
         <p className={styles.nothing}>{qualifyOnly ? "Scoring opens after the applicant submits their work." : "Your staff role can see hand-ins but not score them."}</p>
       )}
-      {reviewed && <p className={styles.muted}>Reviewed by {item.review.reviewerName || "staff"} on {formatExact(item.review.reviewedAt)}: {item.review.decision} ({item.review.total}/{item.review.max}).{canReview ? " Reopen to change it." : ""}</p>}
+      {reviewed && <p className={styles.muted}>Reviewed by {item.review.reviewerName || "staff"} on {formatExact(item.review.reviewedAt)}: {item.review.bulk ? bulkReviewLabel(item.review) : `${item.review.decision} (${item.review.total}/${item.review.max})`}.{canReview ? " Reopen to change it." : ""}</p>}
 
       <div className={cx(styles.reviewActions, own.stickyActions)}>
         {(can.extend || can.resend) && (

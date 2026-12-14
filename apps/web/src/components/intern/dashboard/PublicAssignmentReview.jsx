@@ -1,5 +1,6 @@
 "use client";
 
+import { bulkReviewLabel } from "@/lib/intern/public-assignments-model.mjs";
 import { useState } from "react";
 import { ExternalLink, FileText, Github, Globe, Link2, PlayCircle, Send } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
@@ -102,7 +103,7 @@ export default function PublicAssignmentReview({ item, canReview, canManage, onC
           </div>
         </fieldset>
       )}
-      {reviewed && <p className={styles.muted}>Reviewed by {item.review.reviewerName || "staff"} on {when(item.review.reviewedAt)}: {item.review.decision} ({item.review.total}/{item.review.max}).{canReview ? " Reopen to change it." : ""}</p>}
+      {reviewed && <p className={styles.muted}>Reviewed by {item.review.reviewerName || "staff"} on {when(item.review.reviewedAt)}: {item.review.bulk ? bulkReviewLabel(item.review) : `${item.review.decision} (${item.review.total}/${item.review.max})`}.{canReview ? " Reopen to change it." : ""}</p>}
       <div className={offerStyles.reminderActions}>
         {canManage && !reviewed && !closed && (
           <span className={styles.extend}>

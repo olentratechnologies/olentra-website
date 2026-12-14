@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  applicationsOf, bulkQualifyPlan, bulkReviewLabel, canBulkQualify,
   DEFAULT_STATE, initialSchedule, clearedFilters, deadlineOf, deadlineState, decisionAllowed, exportTable, filterChips, filterItems, listParams, missingNotice, nextToReview,
   pageOf, readListState, rowActions, scorecard, sectionOf, sortItems, tileSelected, tiles, timeLeft, writeListState,
 } from "../src/lib/intern/public-assignments-model.mjs";
@@ -135,4 +136,33 @@ test("candidate evidence filters combine with assignment scores and preserve ind
   assert.deepEqual(sortItems(rows, "resumeAiScore").map(row => row.id), ["a", "b", "c"]);
   assert.deepEqual(sortItems(rows, "aiScore").map(row => row.id), ["b", "a", "c"]);
   assert.deepEqual(filterChips({ ...filters, ...clearedFilters() }), []);
+});
+
+test("bulk qualify: only unreviewed hand-ins, with counts of who would be skipped", () => {
+  assert.equal(canBulkQualify(ITEMS[0]), true);
+  assert.equal(canBulkQualify(ITEMS[1]), false);
+  assert.equal(canBulkQualify(ITEMS[4]), false);
+  const plan = bulkQualifyPlan(ITEMS);
+  assert.deepEqual(plan.ready.map((item) => item.id), ["a"]);
+  assert.equal(plan.notHandedIn, 3);
+  assert.equal(plan.reviewed, 1);
+});
+
+test("a bulk review reads as bulk, a scorecard review keeps its total", () => {
+  assert.equal(bulkReviewLabel({ decision: "Qualified", bulk: true, minResume: 9 }), "Qualified in bulk (résumé ≥ 9)");
+  assert.equal(bulkReviewLabel({ decision: "Qualified", bulk: true }), "Qualified in bulk");
+  assert.equal(bulkReviewLabel({ decision: "Qualified", total: 27, max: 30 }), "");
+  assert.equal(bulkReviewLabel(null), "");
+});
+
+test("bulk status changes act once per application, with its version and résumé score", () => {
+  const rows = [
+    { id: "s1", applicationId: "OL-1", applicationVersion: 3, applicationStatus: "Under Review", name: "Aarav", resumeAiScore: 9.2 },
+    { id: "s2", applicationId: "OL-1", applicationVersion: 3, applicationStatus: "Under Review", name: "Aarav" },
+    { id: "s3", applicationId: "OL-2", applicationVersion: 1, applicationStatus: "Shortlisted", name: "Neha", resumeAiScore: 8.5 },
+  ];
+  assert.deepEqual(applicationsOf(rows).map(({ id, version, status, aiScore }) => ({ id, version, status, aiScore })), [
+    { id: "OL-1", version: 3, status: "Under Review", aiScore: 9.2 },
+    { id: "OL-2", version: 1, status: "Shortlisted", aiScore: 8.5 },
+  ]);
 });

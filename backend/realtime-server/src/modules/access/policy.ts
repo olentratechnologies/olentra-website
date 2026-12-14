@@ -15,7 +15,7 @@ export function requireAdmin(actor: Principal | null) {
 export function authorizeStaff(method: string, params: Record<string, any>, actor: Principal) {
   if (!actor.staffRole) throw new DomainError("FORBIDDEN", "Your staff account has no role assigned.");
   if (isAdmin(actor)) return;
-  if (method === "publicAssignment.review" && params.decision === "Qualified" && can(actor, "assignments.qualify")) {
+  if (((method === "publicAssignment.review" && params.decision === "Qualified") || method === "publicAssignment.qualifyMany") && can(actor, "assignments.qualify")) {
     return requirePermission(actor, "applications.read");
   }
   const basic: Record<string, string[]> = {
@@ -46,7 +46,7 @@ export function authorizeStaff(method: string, params: Record<string, any>, acto
     "publicAssignment.submissions": ["applications.read"], "publicAssignment.forApplication": ["applications.read"],
     // AI scores of hand-ins: reading needs applications.read; re-scoring needs review rights. "Score all" (aiBackfill) is admin-only.
     "publicAssignment.aiReview": ["applications.read"], "publicAssignment.aiQueue": ["applications.read"], "publicAssignment.aiRerun": ["applications.read", "applications.review"],
-    "publicAssignment.review": ["applications.read", "applications.review"], "publicAssignment.reopen": ["applications.read", "applications.review"],
+    "publicAssignment.review": ["applications.read", "applications.review"], "publicAssignment.qualifyMany": ["applications.read", "applications.review"], "publicAssignment.reopen": ["applications.read", "applications.review"],
     // Intern portal activity. Changing how long it is kept (activity.settings.save) stays admin-only.
     // Work standards: staff who see interns see their standing and daily updates; acting on it needs warnings.manage.
     // Changing the policy (warnings.policy.save) stays admin-only.
