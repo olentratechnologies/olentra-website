@@ -374,10 +374,11 @@ export function createPublicAssignments({ collection, transact, enqueue, onSubmi
         counts[item.status] = (counts[item.status] || 0) + 1;
         if (item.review?.decision) decisions[item.review.decision] = (decisions[item.review.decision] || 0) + 1;
       }
-      return { total: items.length, counts, decisions, items, canManage: admin, canReview: admin || can(actor, "applications.review") };
+      return { total: items.length, counts, decisions, items, canManage: admin, canQualify: can(actor, "assignments.qualify"), canReview: admin || can(actor, "applications.review") };
     }
     if (method === "publicAssignment.review" || method === "publicAssignment.reopen") {
-      if (!admin && !(can(actor, "applications.read") && can(actor, "applications.review"))) throw new DomainError("FORBIDDEN", "Your staff role can't review applications.");
+      const qualifyOnly = !admin && !can(actor, "applications.review");
+      if (qualifyOnly && !(method === "publicAssignment.review" && p.decision === "Qualified" && can(actor, "applications.read") && can(actor, "assignments.qualify"))) throw new DomainError("FORBIDDEN", "Your staff role can't review applications.");
       if (method === "publicAssignment.reopen") {
         return transact(key, actor, { method, params: p }, async session => {
           const row = await instances.findOneAndUpdate({ _id: text(p.id), review: { $exists: true } }, { $unset: { review: "" } }, { session, returnDocument: "after" });
@@ -393,6 +394,7 @@ export function createPublicAssignments({ collection, transact, enqueue, onSubmi
       return transact(key, actor, { method, params: p }, async session => {
         const row = await instances.findOne({ _id: text(p.id) }, { session });
         if (!row) throw new DomainError("NOT_FOUND", "Assignment not found.");
+        if (qualifyOnly && row.review) throw new DomainError("FORBIDDEN", "This submission has already been reviewed.");
         const criteria = Array.isArray(row.criteria) ? row.criteria : [];
         const scores: Record<string, number> = {};
         for (const criterion of criteria) {

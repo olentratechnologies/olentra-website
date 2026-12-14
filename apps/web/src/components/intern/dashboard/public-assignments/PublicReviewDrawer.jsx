@@ -22,7 +22,7 @@ const message = (error, fallback) => (typeof error === "string" ? error : error?
  * (admins) more time or a fresh link. Same calls and rules as the review dialog on the applicant
  * page. What shows depends on the staff member's rights (`canReview`, `canManage`, from the service).
  */
-export default function PublicReviewDrawer({ item, open, loading, rows, nextId, now, canReview, canManage, onSelect, onClose, onSaved, returnFocus }) {
+export default function PublicReviewDrawer({ qualifyOnly, item, open, loading, rows, nextId, now, canReview, canManage, onSelect, onClose, onSaved, returnFocus }) {
   const dirty = useRef(false);
   const [leaving, setLeaving] = useState(null);
   const index = item ? rows.findIndex((row) => row.id === item.id) : -1;
@@ -43,7 +43,7 @@ export default function PublicReviewDrawer({ item, open, loading, rows, nextId, 
         ) : null}>
         {!item ? (loading ? <SkeletonRows rows={6} /> : null) : (
           <ReviewForm key={`${item.id}|${item.review?.reviewedAt || ""}|${deadlineOf(item) || ""}`} item={item} now={now} nextId={nextId} dirty={dirty}
-            canReview={canReview} canManage={canManage} onSaved={onSaved} onClose={onClose} onNext={onSelect} />
+            qualifyOnly={qualifyOnly} canReview={canReview && (!qualifyOnly || (!!item.submission && !item.review))} canManage={canManage} onSaved={onSaved} onClose={onClose} onNext={onSelect} />
         )}
       </Drawer>
       <ConfirmDialog open={Boolean(leaving)} onOpenChange={(value) => { if (!value) setLeaving(null); }} danger confirmLabel="Discard scores"
@@ -54,7 +54,7 @@ export default function PublicReviewDrawer({ item, open, loading, rows, nextId, 
   );
 }
 
-function ReviewForm({ item, now, nextId, dirty, canReview, canManage, onSaved, onClose, onNext }) {
+function ReviewForm({ qualifyOnly, item, now, nextId, dirty, canReview, canManage, onSaved, onClose, onNext }) {
   const { commands, notify } = useDashboard();
   const criteria = item.criteria || [];
   const [scores, setScores] = useState(() => ({ ...(item.review?.scores || {}) }));
@@ -123,7 +123,7 @@ function ReviewForm({ item, now, nextId, dirty, canReview, canManage, onSaved, o
         )}
       </section>
 
-      <AssignmentAiPanel item={item} review={ai.data} refresh={ai.refresh} canRescore={canReview} commands={commands} notify={notify} />
+      <AssignmentAiPanel item={item} review={ai.data} refresh={ai.refresh} canRescore={canReview && !qualifyOnly} commands={commands} notify={notify} />
 
       {canReview ? (
         <fieldset className={styles.scorecard} disabled={busy || reviewed}>
@@ -144,7 +144,7 @@ function ReviewForm({ item, now, nextId, dirty, canReview, canManage, onSaved, o
             <textarea value={notes} onChange={(event) => change(() => setNotes(event.target.value))} rows={3} maxLength={5000} placeholder="Strengths, gaps, what to ask in an interview…" />
           </label>
           <div className={styles.decisions} role="radiogroup" aria-label="Decision">
-            {DECISIONS.map((value) => {
+            {(qualifyOnly ? ["Qualified"] : DECISIONS).map((value) => {
               const allowed = decisionAllowed(item, value);
               return (
                 <button type="button" key={value} role="radio" aria-checked={decision === value} data-decision={value} data-on={decision === value || undefined}

@@ -15,6 +15,9 @@ export function requireAdmin(actor: Principal | null) {
 export function authorizeStaff(method: string, params: Record<string, any>, actor: Principal) {
   if (!actor.staffRole) throw new DomainError("FORBIDDEN", "Your staff account has no role assigned.");
   if (isAdmin(actor)) return;
+  if (method === "publicAssignment.review" && params.decision === "Qualified" && can(actor, "assignments.qualify")) {
+    return requirePermission(actor, "applications.read");
+  }
   const basic: Record<string, string[]> = {
     "intern.public": [], "intern.snapshot": [], "program.batches": [],
     "application.list": ["applications.read"], "application.get": ["applications.read"], "application.emails": ["applications.read"], "application.workflow": ["applications.read"], "application.resume": ["applications.read", "resumes.read"],

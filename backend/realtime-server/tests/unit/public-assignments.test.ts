@@ -15,6 +15,7 @@ const admin: Principal = { id: "admin", role: "company", staffRole: "admin", nam
 const staff = (id: string, permissions: string[]): Principal => ({ id, role: "company", staffRole: `ROLE-${id}`, permissions, name: id, email: `${id}@example.test`, applicationId: null, sessionVersion: 1 } as any);
 const reviewer = staff("reviewer", ["applications.read", "applications.review"]);
 const reader = staff("reader", ["applications.read"]);
+const qualifier = staff("qualifier", ["applications.read", "assignments.qualify"]);
 const HOUR = 3600_000;
 let seq = 0;
 const key = () => `public-assignment-${String(++seq).padStart(6, "0")}`;
@@ -26,7 +27,7 @@ function setup({ seed = true, assignment = {} as Record<string, unknown> } = {})
   store.seed("test_programs", [role("software-engineer", "Software Engineer Intern", 0), role("business-development", "Business Development Intern", 1)]);
   store.seed("test_settings", [{ _id: "program", programEnabled: true, compensationMode: "both", applicationAlerts: false }, { _id: LAUNCHPAD_SEED_ID }]);
   store.seed("test_files", Array.from({ length: 8 }, (_, n) => ({ _id: `resume-${n}`, kind: "resume", status: "ready", accessTokenHash: digest(`token-${n}`) })));
-  store.seed("test_accounts", [admin, reviewer, reader].map(p => ({ _id: p.id, role: "company", staffRole: p.staffRole, sessionVersion: 1, email: p.email, name: p.name })));
+  store.seed("test_accounts", [admin, reviewer, reader, qualifier].map(p => ({ _id: p.id, role: "company", staffRole: p.staffRole, sessionVersion: 1, email: p.email, name: p.name })));
   const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", intakeOpen: async () => true, github: null, quidlo: null, slack: null });
   const emails: any[] = [];
   domain.setHooks({ sendApplicantStatus: async (notice: any) => { emails.push(notice); }, sendApplicationConfirmation: async () => {} });
@@ -277,6 +278,12 @@ test("sending to earlier applicants, reminding, extending and reviewing", async 
   expect(copies().find(row => row._id === first._id).review).toBeUndefined();
   const list = await domain.execute("publicAssignment.submissions", { assignmentId: SEEDED_ASSIGNMENT_ID }, admin, "");
   expect(list.counts).toMatchObject({ Submitted: 2 });
+  const review = (decision: string) => domain.execute("publicAssignment.review", { id: first._id, decision, scores }, qualifier, key());
+  for (const decision of ["Not qualified", "On hold"]) await rejects(review(decision), "FORBIDDEN");
+  expect(await review("Qualified")).toMatchObject({ review: { decision: "Qualified" } });
+  await rejects(review("Qualified"), "FORBIDDEN");
+  await rejects(domain.execute("publicAssignment.reopen", { id: first._id }, qualifier, key()), "FORBIDDEN");
+  await rejects(domain.execute("application.update", { status: "Shortlisted" }, qualifier, key()), "FORBIDDEN");
 });
 async function setupApply(domain: any, n: number) {
   return domain.execute("application.submit", { name: `Earlier ${n}`, email: `earlier${n}@example.test`, programId: "software-engineer", schedule: "part_time", linkedin: "https://www.linkedin.com/in/e", resumeAttachmentId: `resume-${n}`, resumeAccessToken: `token-${n}` }, null, key());

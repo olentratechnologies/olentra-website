@@ -131,7 +131,8 @@ function Submissions({ state, update, admin, onSettled }) {
   const data = shown.data;
   const term = useInternSearch(state.search);
   const stale = shown.stale || (Boolean(data) && state.search.trim() !== term.trim());
-  const canReview = Boolean(query.data?.canReview), canManage = Boolean(query.data?.canManage);
+  const qualifyOnly = Boolean(query.data?.canQualify && !query.data?.canReview);
+  const canReview = qualifyOnly || Boolean(query.data?.canReview), canManage = Boolean(query.data?.canManage);
   const filtered = useMemo(() => sortItems(filterItems(data?.items, state, term), state.sort), [data, state, term]);
   const { rows, page } = pageOf(filtered, state.page, state.size);
   useEffect(() => { if (data && page !== state.page) update({ page }, true); }, [data, page, state.page, update]);
@@ -389,7 +390,7 @@ function Submissions({ state, update, admin, onSettled }) {
         )}
       </section>
 
-      <PublicReviewDrawer open={Boolean(state.review) && !outside} item={reviewItem} loading={!query.data} rows={stale ? [] : rows} canReview={canReview} canManage={canManage}
+      <PublicReviewDrawer qualifyOnly={qualifyOnly} open={Boolean(state.review) && !outside} item={reviewItem} loading={!query.data} rows={stale ? [] : rows} canReview={canReview} canManage={canManage}
         nextId={reviewItem && canReview ? nextToReview(filtered, reviewItem.id)?.id || null : null} now={now}
         onSelect={(id) => update({ review: id }, true)} onClose={() => update({ review: "" }, true)} onSaved={() => query.refresh()} returnFocus={focusRow} />
       {sending && <SendToEarlier assignments={assignments.filter((entry) => !entry.archived)} scoped={scoped} onClose={() => setSending(false)} onSent={() => query.refresh()} />}
