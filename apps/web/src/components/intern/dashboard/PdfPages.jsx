@@ -33,7 +33,7 @@ export default function PdfPages({ blob, title, onFailed }) {
   useEffect(() => {
     const element = holder.current;
     if (!blob || !element || !width) return undefined;
-    let cancelled = false, documentRef = null;
+    let cancelled = false, documentRef = null, task = null;
     setState({ phase: "loading", pages: 0, total: 0 });
     (async () => {
       try {
@@ -42,7 +42,8 @@ export default function PdfPages({ blob, title, onFailed }) {
         pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/legacy/build/pdf.worker.min.mjs", import.meta.url).toString();
         const data = new Uint8Array(await blob.arrayBuffer());
         if (cancelled) return;
-        documentRef = await pdfjs.getDocument({ data, isEvalSupported: false, enableXfa: false }).promise;
+        task = pdfjs.getDocument({ data, isEvalSupported: false, enableXfa: false });
+        documentRef = await task.promise;
         if (cancelled) return;
         const total = documentRef.numPages, count = Math.min(total, MAX_PREVIEW_PAGES);
         const ratio = Math.min(globalThis.devicePixelRatio || 1, 2);
@@ -70,7 +71,12 @@ export default function PdfPages({ blob, title, onFailed }) {
         if (!cancelled) { setState({ phase: "failed", pages: 0, total: 0 }); onFailed?.(error); }
       }
     })();
-    return () => { cancelled = true; void documentRef?.destroy(); };
+    // Closing the viewer frees the file through its loading task (which also stops a page mid-draw).
+    // Cleanup must never throw: an error here would take the whole page down.
+    return () => {
+      cancelled = true;
+      try { Promise.resolve(task?.destroy?.()).catch(() => {}); } catch { /* already released */ }
+    };
   }, [blob, width, title, onFailed]);
 
   return (
