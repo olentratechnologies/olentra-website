@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowDownToLine, ExternalLink, FileText } from "lucide-react";
 import { useInternship } from "@/components/intern/InternshipProvider";
 import { fetchAttachment, saveBlob } from "@/lib/intern-attachments.mjs";
 import LoadingIndicator from "@olentra/ui/LoadingIndicator";
 import { Button, Modal, formatDate } from "./DashboardUI";
+import PdfPages, { canEmbedPdf } from "./PdfPages";
 import styles from "./applicant.module.css";
 
 export function formatFileSize(bytes) {
@@ -68,7 +69,8 @@ export default function ResumeViewer({ application, open, onOpenChange }) {
           return;
         }
         url = URL.createObjectURL(new Blob([file.blob], { type: "application/pdf" }));
-        setState({ phase: "preview", resume, url });
+        // Phones can't show a PDF inside the page, so its pages are drawn in place instead.
+        setState({ phase: "preview", resume, url, blob: file.blob, drawn: !canEmbedPdf() });
       } catch (error) {
         if (!abort.signal.aborted) setState({ phase: "error", resume, message: messageOf(error, "This resume could not be loaded.") });
       }
@@ -90,6 +92,8 @@ export default function ResumeViewer({ application, open, onOpenChange }) {
     }
   }
 
+  // If drawing fails, fall back to the browser's own viewer (and Download).
+  const drawFailed = useCallback(() => setState((current) => (current.phase === "preview" ? { ...current, drawn: false } : current)), []);
   const resume = state.resume;
   const details = resume ? [formatFileSize(resume.size), resume.uploadedAt ? `Uploaded ${formatDate(resume.uploadedAt)}` : ""].filter(Boolean).join(" · ") : "";
 
@@ -108,7 +112,7 @@ export default function ResumeViewer({ application, open, onOpenChange }) {
             <strong title={resume.name}>{resume.name}</strong>
             {details && <span>{details}</span>}
           </div>
-          {state.phase === "preview" && (
+          {state.phase === "preview" && !state.drawn && (
             <Button variant="ghost" onClick={() => window.open(state.url, "_blank", "noopener")}>
               <ExternalLink size={15} />
               Open in new tab
@@ -124,7 +128,9 @@ export default function ResumeViewer({ application, open, onOpenChange }) {
       )}
       <div className={styles.resumeStage} aria-live="polite">
         {state.phase === "loading" && <LoadingIndicator label="Loading resume" />}
-        {state.phase === "preview" && <iframe className={styles.resumeFrame} src={state.url} title={`${application.name}’s resume`} />}
+        {state.phase === "preview" && (state.drawn
+          ? <PdfPages blob={state.blob} title={`${application.name}’s resume`} onFailed={drawFailed} />
+          : <iframe className={styles.resumeFrame} src={state.url} title={`${application.name}’s resume`} />)}
         {state.phase === "word-preview" && <iframe sandbox="" className={styles.resumeFrame} srcDoc={state.html} title={`${application.name}’s resume`} />}
         {state.phase === "download-only" && <p>A preview is unavailable for this file. Download it to open the original.</p>}
         {state.phase === "processing" && <p>This resume is still being checked for safety. Try again in a minute.</p>}

@@ -1476,8 +1476,34 @@ const staffRequests = {
   "slack.message.status": slackMessageStatus,
 };
 
+/** A small two-page PDF built at start, so the résumé viewer can be previewed (including on phones). */
+const SAMPLE_RESUME_PDF = (() => {
+  const pages = [
+    ["Aarav Sharma", "Software Engineer Intern applicant", "Skills: React, Node.js, MongoDB, TypeScript", "Projects: 3D real-estate site, chat app, portfolio", "Education: B.Tech Computer Science, 2027"],
+    ["Experience", "Frontend intern, Example Labs (3 months)", "Built dashboards with React and charts", "Open source: 12 merged pull requests", "Page 2 of 2"],
+  ];
+  const objects = ["<< /Type /Catalog /Pages 2 0 R >>", `<< /Type /Pages /Kids [${pages.map((_, i) => `${4 + i * 2} 0 R`).join(" ")}] /Count ${pages.length} >>`, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"];
+  pages.forEach((lines, i) => {
+    const text = lines.map((line, n) => `BT /F1 ${n === 0 ? 22 : 13} Tf 60 ${740 - n * 34} Td (${line}) Tj ET`).join("\n");
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + i * 2} 0 R >>`);
+    objects.push(`<< /Length ${text.length} >>\nstream\n${text}\nendstream`);
+  });
+  let body = "%PDF-1.4\n";
+  const offsets = objects.map((object, i) => { const at = body.length; body += `${i + 1} 0 obj\n${object}\nendobj\n`; return at; });
+  const xref = body.length;
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((at) => `${String(at).padStart(10, "0")} 00000 n \n`).join("")}`;
+  body += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return new TextEncoder().encode(body);
+})();
+
 async function reply(socket, method, params) {
   try {
+    // Résumés: every sample applicant with one gets the same two-page sample PDF.
+    if (method === "application.resume") {
+      if (!adminOf(socket)) throw new MockError("FORBIDDEN", "Sign in as the preview admin first.");
+      const id = `FILE-${String(params.applicationId || params.id || "sample")}`;
+      return { ok: true, data: { resume: { id, name: "Sample_Resume.pdf", type: "application/pdf", size: SAMPLE_RESUME_PDF.length, status: "ready", previewable: true, uploadedAt: new Date().toISOString() } } };
+    }
     if (Object.hasOwn(requests, method)) return { ok: true, data: await requests[method](params, socket) };
     // The preview candidate's portal: an in-memory made-up intern (see mock-candidate.mjs).
     if (candidateStage && socket.data.account?.role === "intern") {
@@ -1568,6 +1594,12 @@ const server = Bun.serve({
     if (pathname === "/ws/intern" || pathname === "/ws" || (pathname === "/" && request.headers.get("upgrade"))) return server.upgrade(request, { data: { intern: pathname === "/ws/intern" } }) ? undefined : new Response("Expected a WebSocket.", { status: 426 });
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors(request) });
     // Uploads (the test-application resume): accepted and thrown away; nothing is stored or scanned.
+    if (request.method === "GET" && pathname.startsWith("/intern/files/FILE-")) {
+      const headers = new Headers({ "Content-Type": "application/pdf", "Content-Disposition": "inline; filename=\"Sample_Resume.pdf\"" });
+      const origin = request.headers.get("origin");
+      if (origin) { headers.set("Access-Control-Allow-Origin", origin); headers.set("Vary", "Origin"); }
+      return new Response(SAMPLE_RESUME_PDF, { headers });
+    }
     if (request.method === "GET" && pathname === "/intern/files/config") return json(request, { ok: true, data: { directUploads: false } });
     if (request.method === "POST" && pathname === "/intern/files") {
       return request.arrayBuffer().then((body) => body.byteLength > 5 * 1024 * 1024

@@ -518,6 +518,34 @@
   max-width: 420px;
   margin: 0;
 }
+/* A PDF's pages drawn in place (phones can't show PDFs inside a page). */
+.pdfPages {
+  width: 100%;
+  height: min(72dvh, 900px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--ad-border, #d8e4fe);
+  border-radius: 10px;
+  background: #eef2f8;
+  padding: 8px;
+  box-sizing: border-box;
+}
+.pdfPageList {
+  display: grid;
+  gap: 8px;
+}
+.pdfPage {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #fff;
+  border-radius: 4px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
+}
+.pdfMore {
+  margin: 10px auto 2px;
+  max-width: 420px;
+}
 .resumeFrame {
   width: 100%;
   height: min(72dvh, 900px);
@@ -531,7 +559,8 @@
     width: calc(100vw - 24px);
     max-width: calc(100vw - 24px);
   }
-  .resumeFrame {
+  .resumeFrame,
+  .pdfPages {
     height: 62dvh;
   }
   .resumeBar > button {
