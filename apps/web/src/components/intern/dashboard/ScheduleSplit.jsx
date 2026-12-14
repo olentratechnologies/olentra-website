@@ -62,7 +62,7 @@ export function ScheduleEntry({ title, description, noun, method, params = {}, t
     <div className={styles.entry}>
       <header className={styles.entryHead}>
         <span className={styles.entryBatch} data-all={batch === ALL_BATCHES}>{batchLabel(batch)}</span>
-        <h1>{title}</h1>
+        {title && <h1>{title}</h1>}
         <p>{description}</p>
       </header>
       <div className={styles.cards}>
@@ -90,7 +90,7 @@ export function ScheduleEntry({ title, description, noun, method, params = {}, t
 }
 
 /** The strip at the top of a list showing which schedule you're working in, with quick switches. */
-export function ScheduleBanner({ view, noun, onChoose }) {
+export function ScheduleBanner({ view, noun, onChoose, scopeText = "Everything on this page, including selections and offers" }) {
   const { batch } = useBatchScope();
   const other = view === "full_time" ? "part_time" : "full_time";
   const everyBatch = batch === ALL_BATCHES;
@@ -110,7 +110,7 @@ export function ScheduleBanner({ view, noun, onChoose }) {
   const Icon = ICONS[view];
   return (
     <div className={styles.banner} data-schedule={view} role="status">
-      <p>{trail} <Icon size={17} aria-hidden="true" /> <strong>{scheduleLabel(view)} {noun}</strong> · Everything on this page, including selections and offers, is {everyBatch ? `${scheduleLabel(view).toLowerCase()} only, from every batch` : `${batch} ${scheduleLabel(view).toLowerCase()} only`}.</p>
+      <p>{trail} <Icon size={17} aria-hidden="true" /> <strong>{scheduleLabel(view)} {noun}</strong> · {scopeText} is {everyBatch ? `${scheduleLabel(view).toLowerCase()} only, from every batch` : `${batch} ${scheduleLabel(view).toLowerCase()} only`}.</p>
       <span className={styles.switches}>
         <button type="button" onClick={() => onChoose(other)}>Switch to {scheduleLabel(other).toLowerCase()}</button>
         <button type="button" onClick={() => onChoose("all")}>All</button>

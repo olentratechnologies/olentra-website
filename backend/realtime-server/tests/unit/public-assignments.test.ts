@@ -542,3 +542,17 @@ test("failed-only retries skip manual decisions and jobs that have already been 
   expect(await retry(reviewer)).toEqual({ queued: 1, skipped: 1 });
   expect(await retry(reviewer)).toEqual({ queued: 0, skipped: 2 });
 });
+
+test("submission rows keep résumé scores separate and match by application ID", async () => {
+  const { apply, domain, copies, ready } = setup();
+  await ready;
+  await apply();
+  await apply();
+  const [first, second] = copies();
+  await domain.collection("applications").updateOne({ _id: first.applicationId }, { $set: { aiScore: 7.1, aiReviewStatus: "done" } });
+  await domain.collection("applicant_assignments").updateOne({ _id: first._id }, { $set: { aiScore: 8.4, aiReviewStatus: "done" } });
+  await domain.collection("applications").updateOne({ _id: second.applicationId }, { $set: { aiReviewStatus: "pending" } });
+  const list = await domain.execute("publicAssignment.submissions", {}, reader, "");
+  expect(list.items.find((row: any) => row.id === first._id)).toMatchObject({ resumeAiScore: 7.1, aiScore: 8.4 });
+  expect(list.items.find((row: any) => row.id === second._id)).toMatchObject({ resumeAiScore: null, resumeAiReviewStatus: "pending" });
+});

@@ -49,7 +49,7 @@ export const SORTS = [
   { id: "deadline", label: "Deadline soonest" },
   { id: "name", label: "Name A–Z" },
   { id: "score", label: "Highest score" },
-  { id: "aiScore", label: "Highest AI score" },
+  { id: "aiScore", label: "Highest assignment AI score" },
 ];
 export const PAGE_SIZES = [10, 25, 50, 100];
 export const CLOSED = ["Withdrawn", "Declined", "Rejected"];
@@ -75,6 +75,7 @@ export function aiState(item) {
 }
 
 const FIELDS = {
+  schedule: { param: "schedule", fallback: "", values: ["full_time", "part_time", "all"] },
   aiStatus: { param: "aiStatus", fallback: "", values: Object.keys(AI_STATES) },
   readiness: { param: "readiness", fallback: "", values: READINESS },
   minAi: { param: "minAi", fallback: "", type: "score" },
@@ -107,6 +108,13 @@ export function readListState(search = "") {
   const params = new URLSearchParams(search);
   return Object.fromEntries(Object.entries(FIELDS).map(([key, field]) => [key, parse(field, params.get(field.param))]));
 }
+// Preserve old links to a specific hand-in or filtered list without skipping
+// the schedule choices for a plain page or a batch-only link.
+export function initialSchedule(state) {
+  if (state.schedule) return state.schedule;
+  return Object.keys(DEFAULT_STATE).some(key => key !== "section" && state[key] !== DEFAULT_STATE[key]) ? "all" : "";
+}
+
 export function writeListState(state, current = "") {
   const params = new URLSearchParams(current);
   for (const [key, field] of Object.entries(FIELDS)) {

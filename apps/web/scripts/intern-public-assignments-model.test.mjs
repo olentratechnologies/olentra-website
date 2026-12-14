@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  DEFAULT_STATE, clearedFilters, deadlineOf, deadlineState, decisionAllowed, exportTable, filterChips, filterItems, listParams, missingNotice, nextToReview,
+  DEFAULT_STATE, initialSchedule, clearedFilters, deadlineOf, deadlineState, decisionAllowed, exportTable, filterChips, filterItems, listParams, missingNotice, nextToReview,
   pageOf, readListState, rowActions, scorecard, sectionOf, sortItems, tileSelected, tiles, timeLeft, writeListState,
 } from "../src/lib/intern/public-assignments-model.mjs";
 
@@ -105,4 +105,17 @@ test("assignment AI filters, inclusive local dates and chips round-trip", () => 
   assert.deepEqual(filterItems(rows, { minAi: "0" }), rows.slice(0, 2));
   assert.deepEqual(filterItems(rows, { maxAi: "0" }), []);
   assert.deepEqual(readListState("?minAi=-1&maxAi=11&aiStatus=x&submittedTo=2026-02-30"), DEFAULT_STATE);
+});
+
+test("schedule choices preserve filtered links and stay selected when filters clear", () => {
+  for (const search of ["", "?batch=2", "?schedule=unknown", "?section=setup"]) {
+    assert.equal(initialSchedule(readListState(search)), "");
+  }
+  for (const search of ["?review=PAS-1", "?decision=Qualified", "?status=Submitted", "?aiStatus=failed"]) {
+    assert.equal(initialSchedule(readListState(search)), "all");
+  }
+  for (const schedule of ["full_time", "part_time", "all"]) {
+    const state = { ...DEFAULT_STATE, schedule, ...clearedFilters() };
+    assert.equal(initialSchedule(readListState(writeListState(state))), schedule);
+  }
 });

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import AssignmentFilters from "./AssignmentFilters";
 import { RotateCcw, Sparkles, ArrowUpDown, ArrowUpRight, BellRing, Check, ClipboardCheck, Copy, Download, ExternalLink, FileSpreadsheet, FileText, Github, Globe, Info, Link2, MoreHorizontal, PlayCircle, Rows3, Rows4, SearchX, Send, UserPlus, UserRound, X } from "lucide-react";
-import { ScheduleSwitch, useScheduleSwitch, useScope } from "../ScheduleSplit";
+import { ScheduleBadge, ScheduleBanner, ScheduleEntry, useScope } from "../ScheduleSplit";
 import { useDashboard } from "../DashboardProvider";
 import { useInternQuery, useInternSearch } from "../../useInternQuery";
 import { DeliveryBadge } from "../DeliveryStatus";
@@ -17,7 +17,7 @@ import { pageSummary } from "@/lib/intern/applications-model.mjs";
 import { pickListing } from "@/lib/intern/offers-model.mjs";
 import { internQueryScope } from "@/lib/intern-query-scope.mjs";
 import {
-  ADVANCED, aiState, CLOSED, DECISIONS, PAGE_SIZES, SORTS, STATUSES, STATUS_HELP, clearedFilters, deadlineOf, deadlineState, exportTable, filterChips, filterItems, handedIn, isWebLink,
+  ADVANCED, DEFAULT_STATE, initialSchedule, aiState, CLOSED, DECISIONS, PAGE_SIZES, SORTS, STATUSES, STATUS_HELP, clearedFilters, deadlineOf, deadlineState, exportTable, filterChips, filterItems, handedIn, isWebLink,
   listParams, missingNotice, nextToReview, pageOf, readListState, rowActions, sectionOf, sortItems, tileSelected, tiles as tileList, writeListState,
 } from "@/lib/intern/public-assignments-model.mjs";
 import {
@@ -56,6 +56,7 @@ export default function PublicAssignmentsWorkspace({ reset = null, onSettled, on
   const searchParams = useSearchParams();
   const [state, setState] = useState(() => {
     const read = readListState(searchParams.toString());
+    read.schedule = initialSchedule(read);
     return reset ? { ...read, page: 1, review: read.review && read.review !== reset.drop ? read.review : "" } : read;
   });
   const update = useCallback((patch, keepPage = false) => setState((current) => ({ ...current, ...patch, page: keepPage ? (patch.page ?? current.page) : 1 })), []);
@@ -67,8 +68,24 @@ export default function PublicAssignmentsWorkspace({ reset = null, onSettled, on
   const section = sectionOf(state, admin);
   // A link to an admin-only section opens Submissions for everyone else, and the address says so.
   useEffect(() => { if (account && state.section !== section) update({ section }, true); }, [account, state.section, section, update]);
+  const chooseSchedule = (schedule) => update(schedule ? { schedule, review: "" } : DEFAULT_STATE);
+  const submissions = state.schedule ? (
+    <Submissions key={state.schedule} state={state} update={update} admin={admin} onSettled={onSettled} chooseSchedule={chooseSchedule} />
+  ) : (
+    <ScheduleEntry
+      description="Choose a schedule to review hand-ins. Totals include every assignment sent in this batch."
+      noun="assignments"
+      method="publicAssignment.submissions"
+      details={({ counts, decisions }) => [
+        ["awaiting review", (counts?.Submitted || 0) + (counts?.["Submitted late"] || 0)],
+        ["reviewed", counts?.Reviewed],
+        ["qualified", decisions?.Qualified],
+      ]}
+      onChoose={chooseSchedule}
+    />
+  );
   const sections = [
-    { value: "submissions", label: "Submissions", content: <Submissions state={state} update={update} admin={admin} onSettled={onSettled} /> },
+    { value: "submissions", label: "Submissions", content: submissions },
     ...(admin ? [
       { value: "setup", label: "Assignments", content: <section aria-label="Assignment setup"><PublicAssignmentSetup /></section> },
       { value: "emails", label: "Emails", content: (
@@ -97,12 +114,12 @@ export default function PublicAssignmentsWorkspace({ reset = null, onSettled, on
   );
 }
 
-function Submissions({ state, update, admin, onSettled }) {
+function Submissions({ state, update, admin, onSettled, chooseSchedule }) {
   const { account, commands, notify, testMode } = useDashboard();
   const router = useRouter();
   const now = useNow(30_000);
   // The top-bar batch, then Full-time / Part-time: only those applicants' hand-ins.
-  const [schedule, setSchedule] = useScheduleSwitch();
+  const { schedule } = state;
   const { params: scoped } = useScope(schedule);
   const scope = `${internQueryScope(account, testMode)}|${JSON.stringify(scoped)}`;
   const searchRef = useRef(null);
@@ -136,9 +153,11 @@ function Submissions({ state, update, admin, onSettled }) {
   const canReview = qualifyOnly || Boolean(query.data?.canReview), canManage = Boolean(query.data?.canManage);
   const filtered = useMemo(() => sortItems(filterItems(data?.items, state, term), state.sort), [data, state, term]);
   const canRescore = Boolean(query.data?.canReview);
+  const unscored = filtered.filter(row => aiState(row) === "unscored");
   const failed = filtered.filter(row => aiState(row) === "failed");
   const [queuing, setQueuing] = useState(null);
-  const waiting = data?.items?.some(row => row.aiReviewStatus === "pending");
+  const assignmentPending = data?.items?.some(row => row.aiReviewStatus === "pending");
+  const waiting = assignmentPending || data?.items?.some(row => row.resumeAiReviewStatus === "pending");
   const refresh = query.refresh;
   useEffect(() => {
     if (!waiting) return undefined;
@@ -240,6 +259,7 @@ function Submissions({ state, update, admin, onSettled }) {
 
   return (
     <div className={styles.submissions}>
+      <ScheduleBanner view={schedule} noun="assignments" scopeText="This submission list" onChoose={chooseSchedule} />
       <div className={styles.sectionActions}>
         {admin && <Button variant="primary" icon={UserPlus} disabled={!canSendEarlier} onClick={() => setSending(true)}>Send to earlier applicants</Button>}
         {canRescore && failed.length > 0 && (
@@ -247,7 +267,12 @@ function Submissions({ state, update, admin, onSettled }) {
             Retry all failed ({failed.length})
           </Button>
         )}
-        {admin && <ScoreAllButton items={data?.items || []} commands={commands} notify={notify} refresh={query.refresh} />}
+        {admin && (
+          <Button icon={Sparkles} disabled={stale || Boolean(queuing) || !unscored.length}
+            title="Score unscored submissions matching this schedule and filters" onClick={() => void queueScores(unscored, false)}>
+            {unscored.length ? `Score ${unscored.length} with AI` : assignmentPending ? "AI scoring in progress" : "No new hand-ins to score"}
+          </Button>
+        )}
         <Menu label="Export submissions" trigger={<Button icon={Download} disabled={stale || !filtered.length}>Export</Button>} items={[
           { heading: "Download CSV" },
           { label: `Everything matching (${formatNumber(filtered.length)})`, icon: FileSpreadsheet, onSelect: () => exportRows(filtered, filtered.length === 1 ? "submission" : "submissions") },
@@ -285,7 +310,6 @@ function Submissions({ state, update, admin, onSettled }) {
         </div>
         <div className={base.toolbar}>
           <SearchField ref={searchRef} className={base.search} value={state.search} onChange={(value) => update({ search: value })} placeholder="Search name, email, role or assignment…" label="Search submissions" shortcut="/" />
-          <ScheduleSwitch view={schedule} onChoose={(next) => { setSchedule(next); update({ page: 1, review: "" }, true); }} />
           <div className={base.scrollTabs}>
             <Segmented label="Decision" value={state.decision} onChange={(decision) => update({ decision })} items={decisionItems} />
           </div>
@@ -342,14 +366,15 @@ function Submissions({ state, update, admin, onSettled }) {
                   <th scope="col">Status</th>
                   <th scope="col">Deadline</th>
                   <th scope="col">Hand-in</th>
-                  <th scope="col">Score</th>
-                  <th scope="col">AI score</th>
+                  <th scope="col">Manual score</th>
+                  <th scope="col">Résumé AI score</th>
+                  <th scope="col">Assignment AI score</th>
                   <th scope="col" className={cx(base.actionsCell, base.stickyEnd)}><SrOnly>Actions</SrOnly></th>
                 </tr>
               </thead>
               <tbody>
                 {loadingFirst ? Array.from({ length: 6 }, (_, index) => (
-                  <tr key={`loading-${index}`} aria-hidden="true">{Array.from({ length: 8 }, (__, cell) => <td key={cell}><Skeleton height={cell === 1 ? 32 : 14} width={cell === 0 ? 16 : `${76 - (cell % 3) * 14}%`} /></td>)}</tr>
+                  <tr key={`loading-${index}`} aria-hidden="true">{Array.from({ length: 9 }, (__, cell) => <td key={cell}><Skeleton height={cell === 1 ? 32 : 14} width={cell === 0 ? 16 : `${76 - (cell % 3) * 14}%`} /></td>)}</tr>
                 )) : rows.map((row) => {
                   const deadline = deadlineState(row, now);
                   const toReview = canReview && Boolean(row.submission) && !row.review;
@@ -366,6 +391,7 @@ function Submissions({ state, update, admin, onSettled }) {
                           <div className={base.personText}>
                             <span className={base.nameLine}>
                               <button type="button" className={base.name} data-submission-id={row.id} disabled={stale} aria-label={`${row.name || "Applicant"}: ${toReview ? "review" : "open"} ${row.title}`} onClick={() => openReview(row.id)}>{row.name || "Applicant"}</button>
+                              <ScheduleBadge schedule={row.schedule} />
                               {row.test && <Pill tone="warning" dot={false}>Test</Pill>}
                             </span>
                             <small>{row.email}</small>
@@ -397,7 +423,7 @@ function Submissions({ state, update, admin, onSettled }) {
                           </div>
                         ) : <span className={base.muted}>{row.startedAt ? `Started ${shortWhen(row.startedAt)}` : row.openedAt ? `Opened ${shortWhen(row.openedAt)}` : "Not opened yet"}</span>}
                       </td>
-                      <td className={base.scoreCell}>
+                      <td className={base.scoreCell} data-label="Manual score">
                         {row.review ? (
                           <>
                             <strong>{row.review.total}<small>/{row.review.max}</small></strong>
@@ -405,7 +431,10 @@ function Submissions({ state, update, admin, onSettled }) {
                           </>
                         ) : <span className={base.muted}>—</span>}
                       </td>
-                      <td className={base.nowrap} data-label="AI score">
+                      <td className={base.nowrap} data-label="Résumé AI score">
+                        <AiScore application={{ aiScore: row.resumeAiScore, aiReviewStatus: row.resumeAiReviewStatus }} />
+                      </td>
+                      <td className={base.nowrap} data-label="Assignment AI score">
                         {!row.submission ? <span className={base.muted}>—</span> : row.aiReviewStatus === "pending" ? <span className={base.muted}>Scoring…</span> : (
                           <span className={styles.aiCell}>
                             {aiState(row) === "failed" ? <span className={base.muted}>Failed</span> : <AiScore application={row} />}
@@ -511,23 +540,4 @@ function SendToEarlier({ assignments, scoped = {}, onClose, onSent }) {
       </div>
     </Modal>
   );
-}
-
-/** Admins: queue an AI score for every hand-in that doesn't have one, and show how many are waiting. */
-function ScoreAllButton({ items, commands, notify, refresh }) {
-  const [busy, setBusy] = useState(false);
-  const unscored = items.filter((row) => row.submission && !row.aiReviewStatus).length;
-  const waiting = items.filter((row) => row.aiReviewStatus === "pending").length;
-  async function run() {
-    setBusy(true);
-    try {
-      const result = await commands.publicAssignmentCommand("publicAssignment.aiBackfill", {});
-      if (!result.ok) { notify(message(result.error, "Couldn’t queue the AI scores.")); return; }
-      notify(result.data?.queued ? `${result.data.queued} hand-ins queued for AI scoring. Scores appear as each one finishes (about a minute each).` : "Every hand-in already has an AI score.");
-      await refresh();
-    } finally { setBusy(false); }
-  }
-  return <Button icon={Sparkles} disabled={busy || !unscored} onClick={() => void run()} title={waiting ? `${waiting} being scored` : undefined}>
-    {busy ? "Queuing…" : unscored ? `Score ${unscored} with AI` : waiting ? `AI scoring: ${waiting} left` : items.some(row => ["failed", "manual"].includes(aiState(row))) ? "No new hand-ins to score" : "All scored by AI"}
-  </Button>;
 }

@@ -17,7 +17,7 @@ export default function AssignmentFilters({ state, update }) {
       <Popover.Portal>
         <Popover.Content aria-label="Submission filters" className={cx(kitStyles.menu, styles.filterPanel)} side="bottom" align="end" sideOffset={6} collisionPadding={12}>
           <section>
-            <h3>AI review</h3>
+            <h3>Assignment AI review</h3>
             <div className={styles.filterGrid}>
               <label className={styles.field}><span>AI status</span>
                 <select {...bind("aiStatus")}>
