@@ -46,7 +46,7 @@ export function createInternshipAuth(domain: ReturnType<typeof createInternshipD
     let staffRole: { id: string; permissions?: readonly string[] } | null = null;
     if (user.role === "company") {
       if (typeof user.staffRole !== "string") return { row, account: null };
-      staffRole = (domain as any).resolveRoleSync?.(user.staffRole) || await (domain as any).resolveRole(user.staffRole);
+      staffRole = await domain.resolveRole(user.staffRole);
       if (!staffRole || staffRole.id !== user.staffRole) return { row, account: null };
     }
     // An intern's sign-in works on one of their applications: the session's choice, else the account's main one.

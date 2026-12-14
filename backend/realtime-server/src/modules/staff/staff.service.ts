@@ -69,30 +69,16 @@ const validatePermissions = (value: unknown): string[] => {
 export function createStaffManagement({ collection, transact, client }: Options) {
   const accounts = collection("accounts"), credentials = collection("test_credentials"), roles = collection("staff_roles"), guard = collection("settings"), audit = collection("staff_audit"), events = collection("events");
   const methods = new Set(["staff.list", "staff.create", "staff.update", "staff.resetPassword", "role.list", "role.create", "role.update", "audit.list"]);
-  const rolesCache = new Map<string, ReturnType<typeof safeRole>>();
-
-  async function refreshRolesCache() {
-    const all = await roles.find({}).toArray();
-    rolesCache.clear();
-    for (const r of all) rolesCache.set(r._id, safeRole(r));
-  }
-
   async function initialize() {
     await Promise.all([roles.createIndex({ nameKey: 1 }, { unique: true }), audit.createIndex({ createdAt: -1, _id: -1 }), accounts.createIndex({ role: 1, staffRole: 1, disabled: 1 })]);
     for (const role of defaults) await roles.updateOne({ _id: role.id }, { $setOnInsert: { name: role.name, nameKey: role.name.toLowerCase(), permissions: role.permissions, builtin: true, version: 1, createdAt: new Date() } }, { upsert: true });
     await guard.updateOne({ _id: "staff_admin_guard" }, { $setOnInsert: { revision: 0 } }, { upsert: true });
-    await refreshRolesCache();
   }
+  // Other server instances can edit the same role. Always read the committed
+  // permissions when resolving an account, including after a session change.
   async function resolveRole(roleId: string) {
-    if (rolesCache.has(roleId)) return rolesCache.get(roleId)!;
     const role = await roles.findOne({ _id: roleId });
-    if (!role) return null;
-    const parsed = safeRole(role);
-    rolesCache.set(roleId, parsed);
-    return parsed;
-  }
-  function resolveRoleSync(roleId: string) {
-    return rolesCache.get(roleId) || null;
+    return role ? safeRole(role) : null;
   }
   function requireAdmin(actor: Principal | null) {
     if (!actor) throw new DomainError("UNAUTHENTICATED", "Sign in to continue.");
@@ -162,13 +148,11 @@ export function createStaffManagement({ collection, transact, client }: Options)
         if (method === "role.create") {
           const role: Row = { _id: roleId, name, nameKey: name.toLowerCase(), permissions, builtin: false, version: 1, createdAt: new Date() };
           await roles.insertOne(role, { session });
-          rolesCache.set(roleId, safeRole(role));
           await record(session, admin, "role.created", roleId, { name, permissions });
           return safeRole(role);
         }
         const updated = await roles.findOneAndUpdate({ _id: roleId, version: expectedVersion }, { $set: { name, nameKey: name.toLowerCase(), permissions, updatedAt: new Date() }, $inc: { version: 1 } }, { session, returnDocument: "after" });
         if (!updated) throw new DomainError("CONFLICT", "The role changed or no longer exists. Refresh and try again.");
-        rolesCache.set(roleId, safeRole(updated));
         const members = await accounts.find({ role: "company", staffRole: roleId }, { session }).project({ _id: 1 }).toArray();
         await accounts.updateMany({ role: "company", staffRole: roleId }, [{ $set: { sessionVersion: { $add: [{ $ifNull: ["$sessionVersion", 1] }, 1] } } }], { session });
         await record(session, admin, "role.updated", roleId, { name, permissions }, members.map(row => row._id));
@@ -225,5 +209,5 @@ export function createStaffManagement({ collection, transact, client }: Options)
     }
     throw new DomainError("NOT_IMPLEMENTED", "This internship action is not available yet.");
   }
-  return { initialize, supports: (method: string) => methods.has(method), execute, resolveRole, resolveRoleSync, bootstrapFirstAdmin };
+  return { initialize, supports: (method: string) => methods.has(method), execute, resolveRole, bootstrapFirstAdmin };
 }
