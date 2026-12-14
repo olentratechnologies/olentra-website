@@ -1,5 +1,7 @@
 // Shared transport for the dedicated internship service. Tokens stay in memory;
-// the refresh credential is an HttpOnly cookie scoped to a tab-specific context.
+// the refresh credential is an HttpOnly cookie scoped to a browser-wide context,
+// so every tab of this site shares one sign-in. Tabs take turns renewing it (the
+// cookie rotates on each use) and tell each other when someone signs in or out.
 const endpoint = () => {
   const configured = process.env.NEXT_PUBLIC_INTERNSHIP_BACKEND_URL;
   const legacy = process.env.NEXT_PUBLIC_INTERN_BACKEND_URL;
@@ -22,13 +24,41 @@ const uncertainError = error => !error?.code || ["SERVICE_UNAVAILABLE", "INTERNA
 const apiError = (error) => Object.assign(new Error(error?.message || "The internship service is unavailable. Please try again."), { code: error?.code });
 // Keep the message compatible with existing views while retaining the RPC code.
 export const internCommandFailure = error => ({ ok: false, error: error?.message || "The internship service is unavailable. Please try again.", errorCode: error?.code || "SERVICE_UNAVAILABLE" });
+const CONTEXT_KEY = "olentra_intern_context_v1";
+const SESSION_CHANNEL = "olentra-intern-session";
+const validId = value => typeof value === "string" && /^[A-Za-z0-9_-]{16,64}$/.test(value);
+const randomId = () => crypto.randomUUID().replaceAll("-", "");
+// localStorage is shared by every tab; fall back to this tab's storage, then memory.
+const sharedStorage = () => { try { return globalThis.localStorage || globalThis.sessionStorage || null; } catch { return null; } };
+function readShared(key) { try { return sharedStorage()?.getItem(key) ?? null; } catch { return undefined; } }
+function writeShared(key, value) { try { const store = sharedStorage(); if (!store) return false; if (value == null) store.removeItem(key); else store.setItem(key, value); return true; } catch { return false; } }
 function sessionContext() {
   if (context) return context;
-  try {
-    context = sessionStorage.getItem("olentra_intern_context_v1");
-    if (!context) { context = crypto.randomUUID().replaceAll("-", ""); sessionStorage.setItem("olentra_intern_context_v1", context); }
-  } catch { context = crypto.randomUUID().replaceAll("-", ""); }
+  const stored = readShared(CONTEXT_KEY);
+  if (validId(stored)) return (context = stored);
+  // A tab signed in before sign-in was shared keeps its session: its own context becomes the browser's.
+  let tabContext = null;
+  try { tabContext = globalThis.sessionStorage?.getItem(CONTEXT_KEY) ?? null; } catch {}
+  context = validId(tabContext) ? tabContext : randomId();
+  writeShared(CONTEXT_KEY, context);
   return context;
+}
+/** Runs a step that uses or replaces the rotating refresh cookie while no other tab does. */
+function withSessionLock(run) {
+  try { const locks = globalThis.navigator?.locks; if (locks?.request) return locks.request("olentra-intern-session", run); } catch {}
+  return run();
+}
+// Messages reach every channel object, this tab's own included, so each carries its sender.
+const TAB_ID = randomId();
+function announceSession(kind) {
+  try { const channel = new globalThis.BroadcastChannel(SESSION_CHANNEL); channel.postMessage({ kind, from: TAB_ID }); channel.close(); } catch { /* older browser: other tabs notice on their next request */ }
+}
+/** Calls listener(kind) when another tab signs in, signs out or switches application. Returns an unsubscribe function. */
+export function onInternSessionElsewhere(listener) {
+  let channel;
+  try { channel = new globalThis.BroadcastChannel(SESSION_CHANNEL); } catch { return () => {}; }
+  channel.onmessage = event => { if (event?.data?.from !== TAB_ID) listener(event?.data?.kind); };
+  return () => channel.close();
 }
 export function internEndpoint() { return endpoint(); }
 export function realtimeWebSocketEndpoint() {
@@ -42,24 +72,39 @@ export function realtimeWebSocketEndpoint() {
   return url.toString().replace(/\/$/, "");
 }
 export function internToken() { return accessToken; }
-function clearRefreshAttempt() { refreshAttempt = null; try { sessionStorage.removeItem(REFRESH_ATTEMPT_KEY); } catch {} }
+function clearRefreshAttempt() { refreshAttempt = null; writeShared(REFRESH_ATTEMPT_KEY, null); }
+// Shared too: after a lost refresh response, whichever tab renews next must
+// repeat the same request so the server can hand back the same successor.
 function currentRefreshAttempt() {
-  if (refreshAttempt) return refreshAttempt;
-  try { refreshAttempt = sessionStorage.getItem(REFRESH_ATTEMPT_KEY); } catch {}
-  if (!refreshAttempt || !/^[A-Za-z0-9_-]{16,128}$/.test(refreshAttempt)) {
-    refreshAttempt = crypto.randomUUID().replaceAll("-", "");
-    try { sessionStorage.setItem(REFRESH_ATTEMPT_KEY, refreshAttempt); } catch {}
-  }
-  return refreshAttempt;
+  const stored = readShared(REFRESH_ATTEMPT_KEY);
+  const id = validId(stored) ? stored : stored === undefined && validId(refreshAttempt) ? refreshAttempt : randomId();
+  refreshAttempt = id; writeShared(REFRESH_ATTEMPT_KEY, id);
+  return id;
 }
-function hasPendingLogout() { try { return logoutPending || sessionStorage.getItem(LOGOUT_PENDING_KEY) === "1"; } catch { return logoutPending; } }
+function hasPendingLogout() { return logoutPending || readShared(LOGOUT_PENDING_KEY) === "1"; }
 export const internLogoutPending = () => hasPendingLogout();
-function setPendingLogout(value) { logoutPending = value; try { if (value) sessionStorage.setItem(LOGOUT_PENDING_KEY, "1"); else sessionStorage.removeItem(LOGOUT_PENDING_KEY); } catch {} }
+function setPendingLogout(value) { logoutPending = value; writeShared(LOGOUT_PENDING_KEY, value ? "1" : null); }
+// Actions that read or replace the refresh cookie run one browser tab at a time.
+const COOKIE_ACTIONS = new Set(["login", "logout", "refresh", "verify-magic-link"]);
 export async function internAuth(action, input, options = {}) {
-  // Do not restore an old HttpOnly cookie after the user asked to sign out.
-  // Before an explicit new login, finish any pending server-side revocation.
-  if (action === "login" && hasPendingLogout()) await internAuth("logout");
+  if (!COOKIE_ACTIONS.has(action)) return authRequest(action, input, options);
   if (action === "logout") { setPendingLogout(true); if (refreshing) { try { await refreshing; } catch {} } }
+  const data = await withSessionLock(async () => {
+    // Do not restore an old HttpOnly cookie after the user asked to sign out.
+    // Before an explicit new login, finish any pending server-side revocation.
+    if (action === "login" && hasPendingLogout()) await authRequest("logout");
+    if (action !== "refresh") return authRequest(action, input, options);
+    // Another tab may have renewed while this one waited: send the attempt ID current now,
+    // and settle it before the next tab takes its turn.
+    try { const value = await authRequest(action, input, { refreshRequestId: currentRefreshAttempt() }); clearRefreshAttempt(); return value; }
+    catch (error) { if (error.code === "UNAUTHENTICATED") clearRefreshAttempt(); throw error; }
+  });
+  if (action === "login" || action === "verify-magic-link") announceSession("signed-in");
+  if (action === "logout") announceSession("signed-out");
+  return data;
+}
+async function authRequest(action, input, options = {}) {
+  if (action === "logout") setPendingLogout(true);
   const abort = new AbortController(), timer = setTimeout(() => abort.abort(), 15000);
   try {
     const response = await fetch(`${endpoint()}/intern/auth/${action}`, { method: "POST", credentials: "include", signal: abort.signal, headers: { "Content-Type": "application/json", "X-Intern-Context": sessionContext(), ...(options.refreshRequestId ? { "X-Intern-Refresh-Request": options.refreshRequestId } : {}), ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) }, ...(input ? { body: JSON.stringify(input) } : {}) });
@@ -79,14 +124,16 @@ export async function switchInternApplication(applicationId) {
   const response = await fetch(`${endpoint()}/intern/auth/switch-application`, { method: "POST", credentials: "omit", headers: { "Content-Type": "application/json", Authorization: `Bearer ${accessToken || ""}` }, body: JSON.stringify({ applicationId }) });
   const result = await response.json().catch(() => null);
   if (!response.ok || !result?.ok) throw apiError(result?.error);
+  announceSession("application-switched");
   return result.data;
 }
 export async function refreshInternSession() {
   if (hasPendingLogout()) throw apiError({ code: "UNAUTHENTICATED", message: "You are signed out." });
-  if (!refreshing) refreshing = internAuth("refresh", undefined, { refreshRequestId: currentRefreshAttempt() }).then(value => { clearRefreshAttempt(); return value; }).catch(error => { if (error.code === "UNAUTHENTICATED") clearRefreshAttempt(); throw error; }).finally(() => { refreshing = null; });
+  if (!refreshing) refreshing = internAuth("refresh").finally(() => { refreshing = null; });
   return refreshing;
 }
-export function forgetInternToken() { accessToken = null; clearRefreshAttempt(); }
+// Only this tab's copy: the shared attempt ID may belong to another tab's renewal in flight.
+export function forgetInternToken() { accessToken = null; refreshAttempt = null; }
 
 /**
  * Whether a personal invite link from Custom email can still be used.

@@ -8,7 +8,7 @@ import { can as checkPermission,selectOverview } from "@/lib/admin/selectors.mjs
 import { useSiteFeatures } from "@olentra/site-features/react";
 import { updateSiteFeature } from "@olentra/site-features/client";
 import { effectiveSiteFeatures } from "@olentra/site-features/rules";
-import { restoreWorkspaceSession, signInToWorkspace, signOutOfWorkspace, withWorkspaceToken } from "@/lib/workspace-auth.mjs";
+import { onWorkspaceSessionElsewhere, restoreWorkspaceSession, signInToWorkspace, signOutOfWorkspace, withWorkspaceToken } from "@/lib/workspace-auth.mjs";
 import { canControlWebsite, workspaceRole } from "@/lib/workspace-access.mjs";
 import { switchLabel } from "@olentra/site-features/rules";
 
@@ -62,6 +62,13 @@ export function AdminProvider({children}){
     const timer=setInterval(()=>{if(authRef.current.status==="authenticated")void restore();},REFRESH_INTERVAL);
     return()=>{live=false;clearTimeout(retry);clearInterval(timer);};
   },[ready,establish]);
+
+  // Sign-in is shared by every workspace tab. When another tab signs in or out, a
+  // signed-in tab (or one on the sign-in page) reloads to follow it.
+  useEffect(()=>onWorkspaceSessionElsewhere(kind=>{
+    const onSignInPage=window.location.pathname.startsWith("/dashboard/login");
+    if(authRef.current.status==="authenticated" || (kind==="signed-in" && onSignInPage)) window.location.reload();
+  }),[]);
 
   const signIn=useCallback(async(email,password)=>{
     ++authRevision.current;

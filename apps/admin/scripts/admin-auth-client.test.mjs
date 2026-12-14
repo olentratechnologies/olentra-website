@@ -120,3 +120,13 @@ test("recovery requests target the workspace and never attach access tokens", as
   assert.equal(auth.calls[1].headers.Authorization, undefined);
   assert.equal(auth.calls[2].headers.Authorization, undefined);
 });
+
+test("a second workspace tab restores the sign-in made in the first", async () => {
+  const saved = new Map();
+  const first = client(() => success({ token: "staff-token", account }), { saved });
+  await first.signInToWorkspace("staff@example.test", "long password");
+  const second = client(() => success({ token: "second-tab-token", account }), { saved });
+  assert.deepEqual(await second.restoreWorkspaceSession(), account);
+  assert.equal(second.calls[0].headers["X-Intern-Context"], first.calls[0].headers["X-Intern-Context"]);
+  assert.equal(second.workspaceAccessToken(), "second-tab-token");
+});

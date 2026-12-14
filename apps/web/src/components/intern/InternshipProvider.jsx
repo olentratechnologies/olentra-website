@@ -1,7 +1,7 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { InternClient, internAuth, refreshInternSession, forgetInternToken, internLogoutPending, internCommandFailure, submitApplication, switchInternApplication } from "@/lib/intern-client.mjs";
+import { InternClient, internAuth, onInternSessionElsewhere, refreshInternSession, forgetInternToken, internLogoutPending, internCommandFailure, submitApplication, switchInternApplication } from "@/lib/intern-client.mjs";
 import { createSnapshotRefresh } from "@/lib/intern-snapshot-refresh.mjs";
 import { prepareInternSession } from "@/lib/intern-session-startup.mjs";
 import { createInternQueryCache } from "@/lib/intern-query-cache.mjs";
@@ -107,6 +107,13 @@ export function InternshipProvider({ children }) {
     refreshTimer.current=setInterval(refreshSession,12*60*1000);
     return ()=>{live=false;mounted.current=false;snapshotVersion.current++;clearInterval(refreshTimer.current);clearTimeout(startupTimer);clearTimeout(refreshRetryTimer);instance.close();if(client.current===instance)client.current=null;void invalidateSnapshot();};
   },[reload,invalidateSnapshot]);
+  // Sign-in is shared by every tab. When another tab signs in, signs out or switches
+  // application, a signed-in tab (or one on the sign-in page) reloads to follow it.
+  // Signed-out visitors elsewhere, such as someone filling in the apply form, are left alone.
+  useEffect(()=>onInternSessionElsewhere(kind=>{
+    const onSignInPage=window.location.pathname.startsWith("/intern/login");
+    if(snapshotRef.current.account || (kind==="signed-in" && onSignInPage)) window.location.reload();
+  }),[]);
   useEffect(()=>{if(!toast)return;const timer=setTimeout(()=>setToast(""),4500);return()=>clearTimeout(timer)},[toast]);
   const call=useCallback(async(method,params={},write=true)=>{
     try {
