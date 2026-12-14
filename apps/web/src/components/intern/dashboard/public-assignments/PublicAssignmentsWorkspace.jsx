@@ -369,11 +369,11 @@ function Submissions({ state, update, admin, onSettled, chooseSchedule }) {
                   </th>
                   <th scope="col" className={base.stickyStart}>Applicant</th>
                   <th scope="col">Profile</th>
-                  <th scope="col">Status &amp; deadline</th>
+                  <th scope="col">Status</th>
                   <th scope="col">Hand-in</th>
-                  <th scope="col">Manual score</th>
-                  <th scope="col">Résumé AI score</th>
-                  <th scope="col">Assignment AI score</th>
+                  <th scope="col">Manual</th>
+                  <th scope="col">Résumé AI</th>
+                  <th scope="col">Assignment AI</th>
                   <th scope="col">Decision</th>
                   <th scope="col" className={cx(base.actionsCell, base.stickyEnd)}><SrOnly>Actions</SrOnly></th>
                 </tr>

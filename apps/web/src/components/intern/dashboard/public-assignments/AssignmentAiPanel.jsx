@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { CheckCircle2, CircleSlash, EyeOff, RotateCcw, Sparkles, TriangleAlert } from "lucide-react";
-import { AiRecommendationBadge, Button } from "../DashboardUI";
+import { AiRecommendationBadge, Button, Panel } from "../DashboardUI";
+import applicant from "../applicant.module.css";
 import styles from "../ai-review.module.css";
 
 export const READINESS_DIMENSIONS = [
@@ -57,9 +58,9 @@ export default function AssignmentAiPanel({ item, review, refresh, canRescore, c
   const facts = outcome?.facts;
   if (!item.submission) return null;
   return (
-    <section className={styles.panel} aria-labelledby={`ai-${item.id}`} aria-busy={pending}>
+    <Panel className={styles.panel} aria-labelledby={`ai-${item.id}`} aria-busy={pending}>
       <div className={styles.heading}>
-        <h3 id={`ai-${item.id}`} className={styles.panelTitle}><Sparkles size={16} /> AI enterprise-readiness score</h3>
+        <h2 id={`ai-${item.id}`} className={applicant.panelHeading}><Sparkles size={17} /> AI enterprise-readiness score</h2>
         {canRescore && review && (
           <Button variant={review.status === "none" ? "primary" : "ghost"} onClick={() => void rescore()} disabled={busy || pending}>
             {review.status === "none" ? <Sparkles size={14} /> : <RotateCcw size={14} />}
@@ -119,6 +120,6 @@ export default function AssignmentAiPanel({ item, review, refresh, canRescore, c
         </p>
         <p className={styles.disclaimer}>AI suggestion: open the site and repository, then score and decide yourself.</p>
       </>}
-    </section>
+    </Panel>
   );
 }

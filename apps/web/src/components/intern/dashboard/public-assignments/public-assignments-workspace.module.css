@@ -19,6 +19,7 @@
   gap: 6px;
 }
 .profileLinks { min-width: 106px; }
+.profileLinksCompact { flex-wrap: nowrap; min-width: 0; gap: 3px; }
 .profileLinks a, .profileLinks button {
   display: inline-flex;
   align-items: center;
@@ -35,6 +36,12 @@
   font-size: var(--ws-text-xs);
   text-decoration: none;
   cursor: pointer;
+}
+.profileLinksCompact a, .profileLinksCompact button {
+  min-width: 26px;
+  min-height: 26px;
+  padding: 2px 5px;
+  white-space: nowrap;
 }
 .profileLinks :is(a,button):hover { background: var(--ad-blue-soft); }
 .profileLinks button:disabled { opacity: .6; cursor: default; }
@@ -54,27 +61,34 @@
 .profile p { white-space: pre-wrap; color: var(--ad-muted); }
 .profile summary { cursor: pointer; font-weight: var(--ws-weight-semibold); }
 .skills span { border-radius: var(--ws-radius-pill); padding: 3px 10px; font-size: var(--ws-text-xs); background: var(--ad-blue-soft); }
-.reports { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ws-space-4); align-items: start; }
-.reports > * { min-width: 0; }
+.reports { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ws-space-4); align-items: stretch; }
+.reports > * { min-width: 0; margin-top: 0 !important; }
 .evaluation .stickyActions { position: sticky; bottom: calc(-1 * var(--ws-space-5)); z-index: 2; background: var(--ad-panel); padding-block: var(--ws-space-3); }
 @media (max-width: 940px) {
   .reports { grid-template-columns: minmax(0, 1fr); }
 }
+@media (max-width: 760px) {
+  .sectionActions { justify-content: flex-start; }
+}
 @media (max-width: 600px) {
-  .profileLinks a, .profileLinks button { min-height: 40px; min-width: 40px; }
+  .profileLinks a, .profileLinks button { min-height: 36px; min-width: 36px; }
+  .evaluation .stickyActions { padding-block: var(--ws-space-2); gap: var(--ws-space-2); }
 }
 .jumps {
   position: sticky;
   top: calc(-1 * var(--ws-space-4));
-  z-index: 2;
+  z-index: 3;
   display: flex;
   flex-wrap: wrap;
+  gap: 4px;
+  padding-block: 4px;
   background: var(--ad-panel);
   border-bottom: 1px solid var(--ad-border);
 }
 .jumps button {
-  padding: 10px 8px;
+  padding: 8px 10px;
   border: none;
+  border-radius: var(--ws-radius-sm);
   background: transparent;
   font: inherit;
   font-size: var(--ws-text-xs);
@@ -83,4 +97,44 @@
   color: var(--ad-link);
 }
 .jumps button:hover { background: var(--ad-blue-soft); }
-.evaluation > [tabindex] { scroll-margin-top: 68px; min-width: 0; }
+.evaluation > [tabindex] { scroll-margin-top: 84px; min-width: 0; }
+
+/* ---- Filters popover ------------------------------------------------------------------------ */
+.assignmentFilterPanel.assignmentFilterPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  width: min(720px, calc(100vw - 24px));
+  max-height: min(560px, var(--radix-popover-content-available-height, 76dvh));
+  overflow: hidden;
+  padding: 0;
+}
+.assignmentFilterBody {
+  display: grid;
+  gap: var(--ws-space-4);
+  overflow-y: auto;
+  padding: var(--ws-space-4);
+  min-height: 0;
+}
+.assignmentFilterGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--ws-space-3);
+}
+.assignmentFilterActions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--ws-space-2);
+  padding: var(--ws-space-3) var(--ws-space-4);
+  border-top: 1px solid var(--ad-border);
+  background: var(--ad-panel);
+  flex: none;
+}
+@media (max-width: 680px) {
+  .assignmentFilterGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 480px) {
+  .assignmentFilterPanel.assignmentFilterPanel { width: calc(100vw - 24px); max-height: min(75dvh, calc(var(--radix-popover-content-available-height, 75dvh) - 12px)); }
+  .assignmentFilterGrid { grid-template-columns: 1fr; }
+}

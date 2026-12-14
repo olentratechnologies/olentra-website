@@ -15,17 +15,17 @@ export function ProfileLinks({ item, onResume, disabled = false, expanded = fals
     [item.videoUrl, "Intro video", PlayCircle],
   ].filter(([url]) => safeUrl(url));
   return (
-    <div className={styles.profileLinks}>
+    <div className={`${styles.profileLinks}${expanded ? "" : ` ${styles.profileLinksCompact}`}`}>
       {onResume && (
         <button type="button" disabled={disabled || !item.hasResume} onClick={() => onResume(item)}
           title={item.hasResume ? "View résumé" : "No résumé on file"} aria-label={item.hasResume ? "View résumé for " + item.name : "No résumé on file"}>
-          <FileText size={15} /> {item.hasResume ? "Résumé" : "No résumé"}
+          <FileText size={14} /> {expanded ? (item.hasResume ? "Résumé" : "No résumé") : (item.hasResume ? "CV" : "—")}
         </button>
       )}
       {links.map(([url, label, Icon]) => (
         <Tip key={label} content={label}>
           <a href={disabled ? undefined : safeUrl(url)} target="_blank" rel="noopener noreferrer" aria-label={label + " for " + item.name}>
-            <Icon size={16} />{expanded && label}
+            <Icon size={15} />{expanded && label}
           </a>
         </Tip>
       ))}

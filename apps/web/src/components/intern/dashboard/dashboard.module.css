@@ -940,9 +940,11 @@
     padding: 18px 16px 28px;
   }
   .topbar {
-    height: 42px;
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 42px;
     gap: 10px;
-    margin-bottom: 26px;
+    margin-bottom: 20px;
   }
   .menuButton {
     display: flex;
@@ -957,6 +959,7 @@
     border: none;
   }
   .searchField {
+    min-width: 140px;
     height: 42px;
     gap: 7px;
     padding: 0 10px;
@@ -975,7 +978,9 @@
     right: 4px;
   }
   .topbarActions {
+    flex-wrap: wrap;
     gap: 7px;
+    margin-left: auto;
   }
   .bellButton {
     height: 36px;
