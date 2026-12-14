@@ -460,6 +460,12 @@ function Submissions({ state, update, admin, onSettled, chooseSchedule }) {
           )
         ) : (
           <div className={base.tableWrap}>
+            <label className={base.cardSelectAll}>
+              <input type="checkbox" checked={allSelected} disabled={!rows.length || stale}
+                ref={(element) => { if (element) element.indeterminate = pageSelected > 0 && !allSelected; }}
+                onChange={togglePage} />
+              {allSelected ? "Deselect this page" : `Select all on this page (${rows.length})`}
+            </label>
             <table className={base.table} data-density={density} data-stale={stale || undefined}>
               <caption className={kitStyles.srOnly}>Public assignment submissions. {pageSummary({ page, size: state.size, total: filtered.length })}. Sorted by {sortLabel.toLowerCase()}.</caption>
               <thead>

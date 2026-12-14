@@ -70,6 +70,9 @@
 .table[data-stale] tbody { opacity: 0.55; transition: opacity var(--ws-duration-fast); }
 .table[data-stale] tbody tr { cursor: progress; }
 .checkCell { width: 34px; min-width: 34px; padding-right: 0 !important; }
+/* "Select all" above the cards; the table header has it on wide screens. */
+.cardSelectAll { display: none; align-items: center; gap: var(--ws-space-2); padding: var(--ws-space-2) 0; color: var(--ad-muted); font-size: var(--ws-text-sm); cursor: pointer; }
+.cardSelectAll input { width: 20px; height: 20px; accent-color: var(--ad-blue); }
 .checkCell input { width: 16px; height: 16px; accent-color: var(--ad-blue); cursor: pointer; }
 .actionsCell { width: 68px; text-align: right; }
 .rowActions { display: inline-flex; align-items: center; gap: 2px; }
@@ -104,8 +107,11 @@
   .table tbody tr { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--ws-space-2) var(--ws-space-3); padding: var(--ws-space-3) 0; border-bottom: 1px solid var(--ad-border); }
   .table td { width: auto; max-width: 100%; padding: 0 !important; border: 0; }
   .table td.nowrap { white-space: normal; }
-  .table td.checkCell { display: none; }
-  .table td:has(.person) { flex: 1 1 100%; padding-right: 84px !important; }
+  /* Each card keeps its tick box beside the name, so rows can still be chosen for bulk actions. */
+  .table td.checkCell { display: flex; align-items: center; flex: 0 0 auto; width: 28px; min-width: 28px; align-self: flex-start; padding-top: 8px !important; }
+  .table td.checkCell input { width: 20px; height: 20px; }
+  .table td:has(.person) { flex: 1 1 calc(100% - 40px); min-width: 0; padding-right: 84px !important; }
+  .cardSelectAll { display: flex; }
   .table td.actionsCell { position: absolute; top: var(--ws-space-3); right: 0; width: auto; }
   .person { min-width: 0; }
   .secondary { display: inline; margin: 0 0 0 6px; }
