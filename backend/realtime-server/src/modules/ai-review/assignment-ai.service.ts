@@ -1,3 +1,4 @@
+import { failedAssignmentIds, failurePrefix } from "./assignment-failures";
 import { randomUUID } from "node:crypto";
 import type { ClientSession, Collection, Document } from "mongodb";
 import { DomainError } from "../../shared/errors";
@@ -130,7 +131,7 @@ export function createAssignmentAi({ collection, transact, now = Date.now }: { c
         const attempts = Number(row.attempts || 0) + 1;
         const message = String((error as Error)?.message || error).slice(0, 300);
         if (attempts >= AI_MAX_ATTEMPTS || !(error instanceof TransientAiError)) {
-          await finish(row, leaseId, manualOutcome(`The AI review failed: ${message}`));
+          await finish(row, leaseId, manualOutcome(`${failurePrefix}${message}`));
           deps.onManual?.(row._id, message);
         } else {
           await release({ $set: { attempts, error: message, nextAttemptAt: new Date(now() + Math.max(aiBackoff(attempts), error.retryAfterMs || 0)) } });
@@ -187,7 +188,8 @@ export function createAssignmentAi({ collection, transact, now = Date.now }: { c
     const ids = (Array.isArray(params.ids) ? params.ids : [params.id]).map(id).filter(Boolean);
     if (!ids.length || ids.length > 100 || new Set(ids).size !== ids.length) throw new DomainError("INVALID_REQUEST", "Choose up to 100 hand-ins.");
     return transact(key, actor, { method, params }, async session => {
-      const rows = await instances.find({ _id: { $in: ids }, "submission.submittedAt": { $exists: true } }, { session, projection: { assignmentId: 1, applicationId: 1, "submission.version": 1 } }).toArray();
+      const eligible = params.failedOnly === true ? [...await failedAssignmentIds(queue, ids, session)] : ids;
+      const rows = await instances.find({ _id: { $in: eligible }, "submission.submittedAt": { $exists: true } }, { session, projection: { assignmentId: 1, applicationId: 1, "submission.version": 1 } }).toArray();
       for (const row of rows) await enqueue(row, session);
       return { queued: rows.length, skipped: ids.length - rows.length };
     });

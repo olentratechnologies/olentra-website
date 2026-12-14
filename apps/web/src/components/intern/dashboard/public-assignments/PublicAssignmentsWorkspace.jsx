@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Sparkles, ArrowUpDown, ArrowUpRight, BellRing, Check, ClipboardCheck, Copy, Download, ExternalLink, FileSpreadsheet, FileText, Github, Globe, Info, Link2, MoreHorizontal, PlayCircle, Rows3, Rows4, SearchX, Send, UserPlus, UserRound, X } from "lucide-react";
+import AssignmentFilters from "./AssignmentFilters";
+import { RotateCcw, Sparkles, ArrowUpDown, ArrowUpRight, BellRing, Check, ClipboardCheck, Copy, Download, ExternalLink, FileSpreadsheet, FileText, Github, Globe, Info, Link2, MoreHorizontal, PlayCircle, Rows3, Rows4, SearchX, Send, UserPlus, UserRound, X } from "lucide-react";
 import { ScheduleSwitch, useScheduleSwitch, useScope } from "../ScheduleSplit";
 import { useDashboard } from "../DashboardProvider";
 import { useInternQuery, useInternSearch } from "../../useInternQuery";
@@ -16,7 +17,7 @@ import { pageSummary } from "@/lib/intern/applications-model.mjs";
 import { pickListing } from "@/lib/intern/offers-model.mjs";
 import { internQueryScope } from "@/lib/intern-query-scope.mjs";
 import {
-  CLOSED, DECISIONS, PAGE_SIZES, SORTS, STATUSES, STATUS_HELP, clearedFilters, deadlineOf, deadlineState, exportTable, filterChips, filterItems, handedIn, isWebLink,
+  ADVANCED, aiState, CLOSED, DECISIONS, PAGE_SIZES, SORTS, STATUSES, STATUS_HELP, clearedFilters, deadlineOf, deadlineState, exportTable, filterChips, filterItems, handedIn, isWebLink,
   listParams, missingNotice, nextToReview, pageOf, readListState, rowActions, sectionOf, sortItems, tileSelected, tiles as tileList, writeListState,
 } from "@/lib/intern/public-assignments-model.mjs";
 import {
@@ -134,13 +135,45 @@ function Submissions({ state, update, admin, onSettled }) {
   const qualifyOnly = Boolean(query.data?.canQualify && !query.data?.canReview);
   const canReview = qualifyOnly || Boolean(query.data?.canReview), canManage = Boolean(query.data?.canManage);
   const filtered = useMemo(() => sortItems(filterItems(data?.items, state, term), state.sort), [data, state, term]);
+  const canRescore = Boolean(query.data?.canReview);
+  const failed = filtered.filter(row => aiState(row) === "failed");
+  const [queuing, setQueuing] = useState(null);
+  const waiting = data?.items?.some(row => row.aiReviewStatus === "pending");
+  const refresh = query.refresh;
+  useEffect(() => {
+    if (!waiting) return undefined;
+    const timer = setInterval(() => { void refresh(); }, 15000);
+    return () => clearInterval(timer);
+  }, [waiting, refresh]);
+
+  async function queueScores(targets, failedOnly) {
+    if (!canRescore || stale || queuing || !targets.length) return;
+    const ids = targets.map(row => row.id);
+    setQueuing(new Set(ids));
+    let queued = 0;
+    try {
+      // The service accepts up to 100 IDs per transaction.
+      for (let i = 0; i < ids.length; i += 100) {
+        const result = await commands.publicAssignmentCommand("publicAssignment.aiRerun", { ids: ids.slice(i, i + 100), failedOnly });
+        if (!result.ok) throw new Error(message(result.error, "Couldn’t queue AI scoring."));
+        queued += result.data.queued;
+      }
+      notify(`Queued ${queued} of ${ids.length} submissions for AI scoring.`);
+    } catch (error) {
+      notify(`${queued} of ${ids.length} queued. ${message(error, "Couldn’t queue AI scoring.")}`);
+    } finally {
+      setQueuing(null);
+      await refresh();
+    }
+  }
+
   const { rows, page } = pageOf(filtered, state.page, state.size);
   useEffect(() => { if (data && page !== state.page) update({ page }, true); }, [data, page, state.page, update]);
   const settled = useRef(false);
   useEffect(() => { if (query.data && !settled.current) { settled.current = true; onSettled?.(); } }, [query.data, onSettled]);
 
   // ---- Selection: one exact list and never while rows are stale ----
-  const listKey = JSON.stringify({ queryKey, status: state.status, decision: state.decision, term, sort: state.sort, page, size: state.size });
+  const listKey = JSON.stringify({ queryKey, rowIds: rows.map(row => row.id), filters: Object.keys(ADVANCED).map(key => state[key]), status: state.status, decision: state.decision, term, sort: state.sort, page, size: state.size });
   const [selection, setSelection] = useState({ key: "", ids: NO_IDS });
   const selected = !stale && selection.key === listKey ? selection.ids : NO_IDS;
   const setSelected = (ids) => setSelection({ key: listKey, ids });
@@ -209,6 +242,11 @@ function Submissions({ state, update, admin, onSettled }) {
     <div className={styles.submissions}>
       <div className={styles.sectionActions}>
         {admin && <Button variant="primary" icon={UserPlus} disabled={!canSendEarlier} onClick={() => setSending(true)}>Send to earlier applicants</Button>}
+        {canRescore && failed.length > 0 && (
+          <Button icon={RotateCcw} disabled={stale || Boolean(queuing)} title="Retry failed AI scores across all pages matching the current filters" onClick={() => void queueScores(failed, true)}>
+            Retry all failed ({failed.length})
+          </Button>
+        )}
         {admin && <ScoreAllButton items={data?.items || []} commands={commands} notify={notify} refresh={query.refresh} />}
         <Menu label="Export submissions" trigger={<Button icon={Download} disabled={stale || !filtered.length}>Export</Button>} items={[
           { heading: "Download CSV" },
@@ -252,6 +290,7 @@ function Submissions({ state, update, admin, onSettled }) {
             <Segmented label="Decision" value={state.decision} onChange={(decision) => update({ decision })} items={decisionItems} />
           </div>
           <div className={base.toolbarRight}>
+            <AssignmentFilters state={state} update={update} />
             <Menu label="Sort submissions" trigger={<Button icon={ArrowUpDown}>{sortLabel}</Button>} items={[
               { heading: "Sort by" },
               ...SORTS.map((sort) => ({ label: sort.label, icon: sort.id === state.sort ? Check : NoIcon, onSelect: () => update({ sort: sort.id }) })),
@@ -367,7 +406,18 @@ function Submissions({ state, update, admin, onSettled }) {
                         ) : <span className={base.muted}>—</span>}
                       </td>
                       <td className={base.nowrap} data-label="AI score">
-                        {!row.submission ? <span className={base.muted}>—</span> : row.aiReviewStatus === "pending" ? <span className={base.muted}>Scoring…</span> : <span className={styles.aiCell}><AiScore application={row} />{row.aiReadiness && <AiRecommendationBadge application={{ aiRecommendation: row.aiReadiness }} />}</span>}
+                        {!row.submission ? <span className={base.muted}>—</span> : row.aiReviewStatus === "pending" ? <span className={base.muted}>Scoring…</span> : (
+                          <span className={styles.aiCell}>
+                            {aiState(row) === "failed" ? <span className={base.muted}>Failed</span> : <AiScore application={row} />}
+                            {canRescore && typeof row.aiScore !== "number" && ["failed", "unscored", "manual"].includes(aiState(row)) && (
+                              <button type="button" className={kitStyles.linkButton} disabled={stale || Boolean(queuing)}
+                                onClick={() => void queueScores([row], aiState(row) === "failed")}>
+                                {queuing?.has(row.id) ? "Queuing…" : aiState(row) === "unscored" ? "Get score" : "Retry"}
+                              </button>
+                            )}
+                            {aiState(row) !== "failed" && row.aiReadiness && <AiRecommendationBadge application={{ aiRecommendation: row.aiReadiness }} />}
+                          </span>
+                        )}
                       </td>
                       <td className={cx(base.actionsCell, base.stickyEnd)}>
                         <div className={base.rowActions}>
@@ -468,11 +518,6 @@ function ScoreAllButton({ items, commands, notify, refresh }) {
   const [busy, setBusy] = useState(false);
   const unscored = items.filter((row) => row.submission && !row.aiReviewStatus).length;
   const waiting = items.filter((row) => row.aiReviewStatus === "pending").length;
-  useEffect(() => {
-    if (!waiting) return undefined;
-    const timer = setInterval(() => { void refresh(); }, 15000);
-    return () => clearInterval(timer);
-  }, [waiting, refresh]);
   async function run() {
     setBusy(true);
     try {
@@ -483,6 +528,6 @@ function ScoreAllButton({ items, commands, notify, refresh }) {
     } finally { setBusy(false); }
   }
   return <Button icon={Sparkles} disabled={busy || !unscored} onClick={() => void run()} title={waiting ? `${waiting} being scored` : undefined}>
-    {busy ? "Queuing…" : unscored ? `Score ${unscored} with AI` : waiting ? `AI scoring: ${waiting} left` : "All scored by AI"}
+    {busy ? "Queuing…" : unscored ? `Score ${unscored} with AI` : waiting ? `AI scoring: ${waiting} left` : items.some(row => ["failed", "manual"].includes(aiState(row))) ? "No new hand-ins to score" : "All scored by AI"}
   </Button>;
 }

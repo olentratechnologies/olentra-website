@@ -523,3 +523,22 @@ test("the public routes: JSON only, an idempotency key to hand in, and rate limi
   const textBody = new Request(`http://localhost${PUBLIC_ASSIGNMENT_PATHS.view}`, { method: "POST", body: "{}", headers: { "content-type": "text/plain" } });
   expect((await routes.view(textBody, null, null).catch(error => error)).code).toBe("INVALID_REQUEST");
 });
+
+test("failed-only retries skip manual decisions and jobs that have already been queued", async () => {
+  const { apply, domain, copies, ready, store } = setup();
+  await ready;
+  await apply();
+  await apply();
+  const ids = copies().map(row => row._id);
+  const reasons = ["The AI review failed: provider unavailable", "Insufficient evidence"];
+  store.seed("test_assignment_ai_reviews", ids.map((_id, i) => ({ _id, status: "manual", outcome: { reason: reasons[i] } })));
+  for (const _id of ids) await domain.collection("applicant_assignments").updateOne({ _id }, { $set: {
+    submission: { submittedAt: new Date().toISOString(), version: 1 }, aiReviewStatus: "manual",
+  } });
+  const list = await domain.execute("publicAssignment.submissions", {}, reviewer, "");
+  expect(list.items.map((row: any) => row.aiReviewStatus).sort()).toEqual(["failed", "manual"]);
+  const retry = (actor: typeof reviewer) => domain.execute("publicAssignment.aiRerun", { ids, failedOnly: true }, actor, key());
+  await rejects(retry(qualifier), "FORBIDDEN");
+  expect(await retry(reviewer)).toEqual({ queued: 1, skipped: 1 });
+  expect(await retry(reviewer)).toEqual({ queued: 0, skipped: 2 });
+});

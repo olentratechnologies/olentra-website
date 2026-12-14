@@ -63,7 +63,24 @@ export const STATUS_HELP = {
   Reviewed: "Scored and decided.",
 };
 
+export const AI_STATES = { scored: "Scored", pending: "Pending", failed: "Failed", manual: "Manual review", unscored: "Unscored" };
+export const READINESS = ["Enterprise-ready", "Ready with mentoring", "Needs more practice", "Not ready", "Needs manual review"];
+export const ADVANCED = { aiStatus: "AI status", readiness: "AI readiness", minAi: "Min AI score", maxAi: "Max AI score", submittedFrom: "Submitted from", submittedTo: "Submitted through" };
+export const clearAdvanced = () => Object.fromEntries(Object.keys(ADVANCED).map(key => [key, ""]));
+
+export function aiState(item) {
+  if (!item.submission) return "";
+  if (["pending", "manual", "failed"].includes(item.aiReviewStatus)) return item.aiReviewStatus;
+  return typeof item.aiScore === "number" ? "scored" : "unscored";
+}
+
 const FIELDS = {
+  aiStatus: { param: "aiStatus", fallback: "", values: Object.keys(AI_STATES) },
+  readiness: { param: "readiness", fallback: "", values: READINESS },
+  minAi: { param: "minAi", fallback: "", type: "score" },
+  maxAi: { param: "maxAi", fallback: "", type: "score" },
+  submittedFrom: { param: "submittedFrom", fallback: "", type: "date" },
+  submittedTo: { param: "submittedTo", fallback: "", type: "date" },
   section: { param: "section", fallback: "submissions", values: SECTIONS },
   assignment: { param: "assignment", fallback: "" },
   status: { param: "status", fallback: "all", values: ["all", ...STATUSES, ...Object.keys(STATUS_GROUPS)] },
@@ -79,6 +96,8 @@ export const DEFAULT_STATE = Object.freeze(Object.fromEntries(Object.entries(FIE
 function parse(field, raw) {
   if (raw === null || raw === undefined) return field.fallback;
   const value = String(raw);
+  if (field.type === "score") return Number(value) >= 0 && Number(value) <= 10 ? value : "";
+  if (field.type === "date") return /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().startsWith(value) ? value : "";
   if (field.type === "page") { const page = Math.trunc(Number(value)); return page >= 1 ? page : field.fallback; }
   if (field.type === "number") { const number = Number(value); return field.values.includes(number) ? number : field.fallback; }
   if (field.values) return field.values.includes(value) ? value : field.fallback;
@@ -107,10 +126,18 @@ export const listParams = (state, admin) => (admin && state.assignment ? { assig
 
 const statusMatches = (filter, value) => filter === "all" || (STATUS_GROUPS[filter] ? STATUS_GROUPS[filter].includes(value) : value === filter);
 export const statusLabel = (status) => ({ waiting: "Waiting for hand-in", review: "To review" })[status] || status;
-export function filterItems(items = [], { status = "all", decision = "all" } = {}, term = "") {
+export function filterItems(items = [], { status = "all", decision = "all", aiStatus, readiness, minAi, maxAi, submittedFrom, submittedTo } = {}, term = "") {
   const query = String(term || "").trim().toLowerCase();
+  const from = submittedFrom && Date.parse(submittedFrom + "T00:00:00");
+  const to = submittedTo && Date.parse(submittedTo + "T23:59:59.999");
   return items.filter((item) => statusMatches(status, item.status)
     && (decision === "all" || item.review?.decision === decision)
+    && (!aiStatus || aiState(item) === aiStatus)
+    && (!readiness || item.aiReadiness === readiness)
+    && (!minAi || (typeof item.aiScore === "number" && item.aiScore >= Number(minAi)))
+    && (!maxAi || (typeof item.aiScore === "number" && item.aiScore <= Number(maxAi)))
+    && (!submittedFrom || Date.parse(item.submission?.submittedAt) >= from)
+    && (!submittedTo || Date.parse(item.submission?.submittedAt) <= to)
     && (!query || `${item.name} ${item.email} ${item.program} ${item.title}`.toLowerCase().includes(query)));
 }
 
@@ -132,9 +159,12 @@ export function filterChips(state, assignments = []) {
   if (state.search?.trim()) chips.push({ key: "search", label: `“${state.search.trim()}”`, patch: { search: "" } });
   if (state.status !== "all") chips.push({ key: "status", label: statusLabel(state.status), patch: { status: "all" } });
   if (state.decision !== "all") chips.push({ key: "decision", label: `Decision: ${state.decision}`, patch: { decision: "all" } });
+  for (const [key, label] of Object.entries(ADVANCED)) {
+    if (state[key]) chips.push({ key, label: label + ": " + (key === "aiStatus" ? AI_STATES[state[key]] : state[key]), patch: { [key]: "" } });
+  }
   return chips;
 }
-export const clearedFilters = () => ({ assignment: "", status: "all", decision: "all", search: "", page: 1 });
+export const clearedFilters = () => ({ ...clearAdvanced(), assignment: "", status: "all", decision: "all", search: "", page: 1 });
 
 export function tiles(data) {
   const counts = data?.counts || {}, total = data?.total || 0;

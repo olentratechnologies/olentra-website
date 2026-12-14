@@ -84,3 +84,25 @@ test("paging, time left, the scorecard and the next hand-in to review", () => {
   assert.equal(nextToReview(list, "d").id, "c");
   assert.equal(nextToReview(list.slice(1), "d"), null);
 });
+
+test("assignment AI filters, inclusive local dates and chips round-trip", () => {
+  const submission = { submittedAt: new Date(2026, 11, 14, 23, 59, 59, 999).toISOString() };
+  const rows = [
+    { submission, aiScore: 8.1, aiReadiness: "Enterprise-ready", aiReviewStatus: "done" },
+    { submission, aiReviewStatus: "manual", aiScore: 6 },
+    { submission, aiReviewStatus: "failed" },
+    { submission, aiReviewStatus: "pending" },
+    { submission }, {},
+  ];
+  for (const [i, aiStatus] of ["scored", "manual", "failed", "pending", "unscored"].entries()) {
+    assert.deepEqual(filterItems(rows, { aiStatus }), [rows[i]]);
+  }
+  const state = { ...DEFAULT_STATE, aiStatus: "scored", readiness: "Enterprise-ready", minAi: "8.1", maxAi: "8.1", submittedFrom: "2026-12-14", submittedTo: "2026-12-14" };
+  assert.deepEqual(readListState(writeListState(state)), state);
+  assert.equal(filterChips(state).length, 6);
+  assert.deepEqual(filterItems(rows, state), [rows[0]]);
+  assert.deepEqual(filterItems(rows, { submittedTo: "2026-12-13" }), []);
+  assert.deepEqual(filterItems(rows, { minAi: "0" }), rows.slice(0, 2));
+  assert.deepEqual(filterItems(rows, { maxAi: "0" }), []);
+  assert.deepEqual(readListState("?minAi=-1&maxAi=11&aiStatus=x&submittedTo=2026-02-30"), DEFAULT_STATE);
+});

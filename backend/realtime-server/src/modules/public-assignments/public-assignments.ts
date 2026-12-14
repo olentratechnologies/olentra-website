@@ -1,3 +1,4 @@
+import { failedAssignmentIds } from "../ai-review/assignment-failures";
 import { randomUUID } from "node:crypto";
 import type { ClientSession, Collection, Document } from "mongodb";
 import { DomainError } from "../../shared/errors";
@@ -369,6 +370,11 @@ export function createPublicAssignments({ collection, transact, enqueue, onSubmi
       ]);
       const appBy = new Map(apps.map(row => [String(row._id), row]));
       const items = rows.filter(row => rowInScope(appBy.get(String(row.applicationId)) || row, scope) && inAudience(appBy.get(String(row.applicationId)), p)).map(row => staffRow(row, appBy.get(String(row.applicationId)), delivery.get(String(row.applicationId)) ?? null, now.getTime()));
+      const failed = await failedAssignmentIds(collection("assignment_ai_reviews"),
+        items.filter(item => item.aiReviewStatus === "manual").map(item => String(item.id)));
+      for (const item of items) {
+        if (failed.has(String(item.id))) item.aiReviewStatus = "failed";
+      }
       const counts: Record<string, number> = {}, decisions: Record<string, number> = {};
       for (const item of items) {
         counts[item.status] = (counts[item.status] || 0) + 1;
