@@ -7,6 +7,7 @@ import { prepareInternSession } from "@/lib/intern-session-startup.mjs";
 import { createInternQueryCache } from "@/lib/intern-query-cache.mjs";
 import { internQueryScope } from "@/lib/intern-query-scope.mjs";
 import { canReconcileInternWrite, canRefreshInternWriteInBackground, reconcileInternWrite } from "@/lib/intern-committed-write.mjs";
+import { clearViewAs, readViewAs, VIEW_ONLY_MESSAGE, viewAsRequest, viewOnlyFailure } from "@/lib/intern/view-as.mjs";
 import LoadingIndicator from "@olentra/ui/LoadingIndicator";
 import styles from "./session.module.css";
 
@@ -18,6 +19,8 @@ const clearLegacyPending = () => { try { sessionStorage.removeItem(PENDING_KEY);
 const TEST_MODE_KEY = "olentra_test_mode_v1";
 const readTestMode = () => { try { return sessionStorage.getItem(TEST_MODE_KEY) === "on"; } catch { return false; } };
 const isAdminAccount = account => account?.role === "company" && account?.staffRole === "admin";
+const tabStorage = () => { try { return sessionStorage; } catch { return null; } };
+const isPortalPath = path => path === "/intern/portal" || Boolean(path?.startsWith("/intern/portal/"));
 const safeRedirect = (path, role) => { const home = role === "company" ? "/intern/dashboard" : "/intern/portal"; return typeof path === "string" && (path === home || path.startsWith(home + "/") || path.startsWith(home + "?")) && !path.includes("\\") ? path : home; };
 const navigation = [{ id:"dashboard",label:"Dashboard",icon:"home" },{ id:"applications",label:"Applications",icon:"clipboard" },{ id:"custom-email",label:"Custom email",icon:"mail" },{ id:"email-log",label:"Email log",icon:"mailLog" },{ id:"analytics",label:"Analytics",icon:"chart" },{ id:"offers",label:"Offers",icon:"offer" },{ id:"public-assignments",label:"Public assignments",icon:"publicAssignment" },{ id:"handbook",label:"Handbook",icon:"handbook" },{ id:"attendance",label:"Attendance",icon:"attendance" },{ id:"activity",label:"Live activity",icon:"activity" },{ id:"test-accounts",label:"Test Accounts",icon:"test" },{ id:"interns",label:"Interns",icon:"users" },{ id:"quidlo",label:"Quidlo",icon:"clock" },{ id:"slack",label:"Slack",icon:"slack" },{ id:"projects",label:"Projects",icon:"briefcase" },{ id:"teams",label:"Teams",icon:"team" },{ id:"project-library",label:"Project library",icon:"library" },{ id:"certificates",label:"Certificates",icon:"certificate" },{ id:"roles",label:"Internship roles",icon:"roles" },{ id:"settings",label:"Settings",icon:"settings" },{ id:"staff",label:"Staff & Roles",icon:"users" }];
 const dateRanges = [{id:"all",label:"All time",chartPeriod:"1Y"}];
@@ -44,12 +47,31 @@ export function InternshipProvider({ children }) {
   const pathname = usePathname();
   const [snapshot,setSnapshot]=useState(()=>shapeSnapshot(null)), [ready,setReady]=useState(false), [authReady,setAuthReady]=useState(false), [sessionReady,setSessionReady]=useState(false), [authUnavailable,setAuthUnavailable]=useState(false), [connected,setConnected]=useState(false), [workspaceState,setWorkspaceState]=useState(null), [sessionNotice,setSessionNotice]=useState(""), [toast,setToast]=useState(""), [query,setQuery]=useState(""), [dateRange,setDateRange]=useState("all"), [notificationDialog,setNotificationDialog]=useState(false);
   const [testModeOn,setTestModeOn]=useState(false), testModeRef=useRef(false);
+  // View as candidate (admins only, view only): this tab shows one candidate's portal. Their snapshot is kept
+  // apart from the admin's own, so the sign-in, Test mode and the assistant keep working on the admin's account.
+  const [viewAs,setViewAs]=useState(null), [viewSnapshot,setViewSnapshot]=useState(null), [viewError,setViewError]=useState(""), viewAsRef=useRef(null), viewOpenedRef=useRef(false);
   const client = useRef(null), snapshotRef = useRef(snapshot), mounted = useRef(false), refreshTimer = useRef(null), applicationCache = useRef(new Map()), snapshotVersion = useRef(0), refreshCoordinator = useRef(null), queryCacheRef = useRef(null);
   snapshotRef.current = snapshot;
   const notify = useCallback(message=>setToast(message),[]);
   const loadSnapshot = useCallback(async () => {
     if (!client.current || !mounted.current) return false;
     const version=snapshotVersion.current;
+    const viewing=viewAsRef.current;
+    if (viewing) {
+      try {
+        // The first load of this view is the one the server audits.
+        const request=viewAsRequest(viewing,"intern.snapshot",{},false,{opened:!viewOpenedRef.current});
+        const value=await client.current.request(request.method,request.params);
+        if (!mounted.current || version!==snapshotVersion.current || viewAsRef.current!==viewing) return false;
+        viewOpenedRef.current=true;
+        setViewSnapshot(shapeSnapshot(value)); setViewError(""); setWorkspaceState(null); setReady(true); return true;
+      } catch(error) {
+        if (!mounted.current || version!==snapshotVersion.current) return false;
+        // Not an admin: forget the view and show this account's own workspace.
+        if (error?.code === "FORBIDDEN") { clearViewAs(tabStorage()); viewAsRef.current=null; setViewAs(null); setViewSnapshot(null); }
+        else if (error?.code !== "UNAUTHENTICATED") { setViewError(error?.message || "Couldn't open this portal."); setWorkspaceState(null); setReady(true); return false; }
+      }
+    }
     try {
       const testMode=testModeRef.current && isAdminAccount(snapshotRef.current.account);
       const value=await client.current.request("intern.snapshot", testMode ? { testMode:true } : {});
@@ -79,6 +101,13 @@ export function InternshipProvider({ children }) {
   const reload = useCallback(() => refreshCoordinator.current.request(),[]);
   const invalidateSnapshot = useCallback(() => refreshCoordinator.current.invalidate(),[]);
   const resetSnapshot = useCallback(() => refreshCoordinator.current.reset(),[]);
+  // Declared before the session starts, so the first snapshot load already knows whether this tab views a candidate.
+  useEffect(()=>{
+    const portal=isPortalPath(window.location.pathname), storage=tabStorage();
+    const id=portal ? readViewAs(storage, window.location.search) : null;
+    if (!portal) clearViewAs(storage);
+    viewAsRef.current=id; setViewAs(id);
+  },[]);
   useEffect(()=>{
     let live=true, initializing=true, changedDuringInit=false, refreshingBackground=false, startupTimer, refreshRetryTimer, startupDelay=2000, refreshDelay=2000; mounted.current=true; clearLegacyPending();
     const instance=new InternClient({onChange:reason=>{queryCacheRef.current?.invalidate();if(initializing){if(reason!=="connected")changedDuringInit=true;return;}if(reason==="connected")void reload();else void invalidateSnapshot()},onConnection:value=>{if(live && mounted.current)setConnected(value)},onSessionChanged:()=>{snapshotVersion.current++;applicationCache.current.clear();queryCacheRef.current?.clear();if(live && mounted.current){setAuthUnavailable(false);setSnapshot(shapeSnapshot(null));setWorkspaceState(null);setSessionNotice("Your access changed. Please sign in again.")}}}); client.current=instance;
@@ -116,6 +145,14 @@ export function InternshipProvider({ children }) {
   }),[]);
   useEffect(()=>{if(!toast)return;const timer=setTimeout(()=>setToast(""),4500);return()=>clearTimeout(timer)},[toast]);
   const call=useCallback(async(method,params={},write=true)=>{
+    const viewing=viewAsRef.current;
+    if (viewing) {
+      // View only: reads on the server's list are made as the candidate; nothing else leaves this tab.
+      const request=viewAsRequest(viewing,method,params,write);
+      if (!request) { if (write) setToast(VIEW_ONLY_MESSAGE); return viewOnlyFailure(); }
+      try { return {ok:true,data:await client.current.request(request.method,request.params,false)}; }
+      catch(error) { return internCommandFailure(error); }
+    }
     try {
       const actor=snapshotRef.current.account;
       // In Test mode an admin's requests ask for test accounts only (the server checks the role too).
@@ -133,7 +170,7 @@ export function InternshipProvider({ children }) {
     } catch(error) { return internCommandFailure(error); }
   },[invalidateSnapshot]);
   const testMode = testModeOn && isAdminAccount(snapshot.account);
-  const queryScope = internQueryScope(snapshot.account, testMode);
+  const queryScope = viewAs ? `view-as:${viewAs}` : internQueryScope(snapshot.account, testMode);
   // Restore this tab's Test mode once we know the account is an admin; drop it for anyone else.
   useEffect(() => {
     const on = isAdminAccount(snapshot.account) && readTestMode();
@@ -183,6 +220,7 @@ export function InternshipProvider({ children }) {
   }),[call,invalidateSnapshot]);
   // A person with applications to several roles works on one at a time; switching reloads the portal for it.
   const switchApplication=useCallback(async(applicationId)=>{
+    if (viewAsRef.current) { setToast(VIEW_ONLY_MESSAGE); return viewOnlyFailure(); }
     try { await switchInternApplication(applicationId); } catch(error) { return internCommandFailure(error); }
     queryCacheRef.current?.clear(); applicationCache.current.clear(); snapshotVersion.current++;
     // Same token, new application: the socket must re-authenticate to follow the new application's updates.
@@ -226,7 +264,20 @@ export function InternshipProvider({ children }) {
   // The launcher and contextual buttons share the server's availability decision.
   const [assistantStatus, setAssistantStatus] = useState(null);
   const [assistantDraft, setAssistantDraft] = useState(null);
-  const inPortal = pathname === "/intern/portal" || pathname?.startsWith("/intern/portal/");
+  const inPortal = isPortalPath(pathname);
+  // Leaving the view goes back to the applicant's page with a fresh load, so nothing of the candidate's view remains.
+  const exitViewAs=useCallback(()=>{
+    const id=viewAsRef.current; clearViewAs(tabStorage());
+    window.location.assign(id ? `/intern/dashboard/applications/${encodeURIComponent(id)}` : "/intern/dashboard");
+  },[]);
+  // Navigating out of the portal in this tab ends the view.
+  useEffect(()=>{
+    if (!viewAsRef.current || inPortal) return;
+    clearViewAs(tabStorage()); viewAsRef.current=null; viewOpenedRef.current=false; setViewAs(null); setViewSnapshot(null); setViewError("");
+    queryCacheRef.current?.clear(); void resetSnapshot();
+  },[inPortal,resetSnapshot]);
+  const viewing = Boolean(viewAs && inPortal);
+  const shown = viewing ? (viewSnapshot || shapeSnapshot(null)) : snapshot;
   const assistantScope = inPortal && snapshot.account?.role === "intern" && snapshot.my.application?.id ? queryScope : null;
   const assistantAvailable = Boolean(assistantScope && assistantStatus?.scope === assistantScope && assistantStatus.available);
   useEffect(() => {
@@ -243,26 +294,32 @@ export function InternshipProvider({ children }) {
   const consumeAssistantDraft = useCallback(draft => setAssistantDraft(current => current === draft ? null : current), []);
   // A portal tab's presence ({state, path}); the client only sends it while signed in as an intern.
   const presence=useMemo(()=>({report:frame=>client.current?.reportPresence(frame) ?? false}),[]);
-  const value={...snapshot,switchApplication,testMode,setTestMode,insightsChannel,staffEvents,activityChannel,assistantChannel,assistantAvailable,openAssistant,assistantDraft:assistantDraft?.scope===assistantScope?assistantDraft:null,consumeAssistantDraft,presence,queryCache,seed:{metrics:[],metricsByRange:{}},ready,authReady,sessionReady,authUnavailable,connected,workspaceState,retryWorkspace,session:snapshot.account ? {role:snapshot.account.role,accountId:snapshot.account.id}:null,sessionNotice,demoAccounts:[],commands,signIn,verifyMagicLink,requestMagicLink,signOut,requestPasswordReset:async(email)=>{try{const result=await internAuth("request-password-reset",{email});return {ok:true,message:result?.message||"Password reset instructions sent."};}catch(error){return {ok:false,error:error?.message||"Unable to send reset link. Please try again."};}},resetPassword:async({token,password})=>{try{await internAuth("reset-password",{token,password});return {ok:true};}catch(error){return {ok:false,error:error?.message||"Unable to reset password. The link may have expired."};}},notify,toast,dismissToast:()=>setToast(""),query,setQuery,dateRange,setDateRange,notificationDialog,setNotificationDialog,
+  const value={...shown,viewer:viewing ? snapshot.account : null,viewAs:viewing ? {applicationId:viewAs,name:viewSnapshot?.my?.application?.name || viewSnapshot?.account?.name || "",error:viewError} : null,exitViewAs,switchApplication,testMode,setTestMode,insightsChannel,staffEvents,activityChannel,assistantChannel,assistantAvailable,openAssistant,assistantDraft:assistantDraft?.scope===assistantScope?assistantDraft:null,consumeAssistantDraft,presence,queryCache,seed:{metrics:[],metricsByRange:{}},ready,authReady,sessionReady,authUnavailable,connected,workspaceState,retryWorkspace,session:shown.account ? {role:shown.account.role,accountId:shown.account.id}:null,sessionNotice,demoAccounts:[],commands,signIn,verifyMagicLink,requestMagicLink,signOut:viewing ? exitViewAs : signOut,requestPasswordReset:async(email)=>{try{const result=await internAuth("request-password-reset",{email});return {ok:true,message:result?.message||"Password reset instructions sent."};}catch(error){return {ok:false,error:error?.message||"Unable to send reset link. Please try again."};}},resetPassword:async({token,password})=>{try{await internAuth("reset-password",{token,password});return {ok:true};}catch(error){return {ok:false,error:error?.message||"Unable to reset password. The link may have expired."};}},notify,toast,dismissToast:()=>setToast(""),query,setQuery,dateRange,setDateRange,notificationDialog,setNotificationDialog,
     updateApplication:(id,patch,version)=>legacy("application.update",{id,patch,expectedVersion:version ?? snapshotRef.current.data.applications.find(a=>a.id===id)?.version}),updateIntern:(id,patch)=>legacy("intern.update",{id,patch}),createProject:project=>legacy("project.create",{project},null),updateProject:(id,patch)=>legacy("project.update",{id,patch}),deleteProject:id=>legacy("project.delete",{id}),generateCertificates:internIds=>legacy("certificate.generate",{internIds},[]),updateSettings:patch=>legacy("settings.update",{patch}),addActivity:entry=>legacy("activity.add",entry),markNotificationsRead:()=>commands.markNotificationsRead(snapshotRef.current.my.notifications.map(n=>n.id)),resetDemo:async()=>{notify("Demo data is not used by the internship service.");return false},reload};
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 export function useInternship(){const context=useContext(Context);if(!context)throw new Error("useInternship must be inside InternshipProvider");return context}
 export function RoleGuard({ role, children }) {
-  const { sessionReady, authUnavailable, account, sessionNotice, connected } = useInternship();
+  const { sessionReady, authUnavailable, account, sessionNotice, connected, viewAs, viewer, exitViewAs, retryWorkspace } = useInternship();
   const router = useRouter(), pathname = usePathname();
+  // An admin viewing a candidate's portal: the admin's own sign-in is what lets them in.
+  const viewing = role === "intern" && Boolean(viewAs);
+  const signedIn = viewing ? viewer : account;
   useEffect(() => {
     if (!sessionReady || !connected || authUnavailable) return;
-    if (!account) {
+    if (!signedIn) {
       const target = pathname + (typeof window !== "undefined" ? window.location.search : "");
-      router.replace(`/intern/login?role=${role}&returnTo=${encodeURIComponent(target)}${sessionNotice ? "&notice=session" : ""}`);
-    } else if (account.role !== role) router.replace(account.role === "company" ? "/intern/dashboard" : "/intern/portal");
-  }, [sessionReady, connected, authUnavailable, account, role, pathname, router, sessionNotice]);
+      router.replace(`/intern/login?role=${viewing ? "company" : role}&returnTo=${encodeURIComponent(target)}${sessionNotice ? "&notice=session" : ""}`);
+    } else if (!viewing && account.role !== role) router.replace(account.role === "company" ? "/intern/dashboard" : "/intern/portal");
+  }, [sessionReady, connected, authUnavailable, signedIn, viewing, account, role, pathname, router, sessionNotice]);
+  if (viewing && viewAs.error) {
+    return <div className={styles.loading}><strong role="alert">{viewAs.error}</strong><p>Nothing in their portal was changed.</p><div className={styles.actions}><button type="button" onClick={retryWorkspace}>Try again</button><button type="button" onClick={exitViewAs}>Back to the applicant</button></div></div>;
+  }
   // Authentication is the boundary. The persistent shell owns snapshot loading,
   // so a verified session can see navigation before its workspace data arrives.
-  if (!sessionReady || !connected || authUnavailable || account?.role !== role) {
+  if (!sessionReady || !connected || authUnavailable || !signedIn || account?.role !== role) {
     const unavailable = authUnavailable || (sessionReady && !connected);
-    return <div className={styles.loading}>{unavailable ? <strong role="alert">Internship service unavailable</strong> : <LoadingIndicator label="Opening your workspace…" />}<p>{unavailable ? "Check your connection. We will reconnect automatically." : sessionReady ? "Taking you to the right place…" : "Restoring your session…"}</p></div>;
+    return <div className={styles.loading}>{unavailable ? <strong role="alert">Internship service unavailable</strong> : <LoadingIndicator label={viewing ? "Opening their portal…" : "Opening your workspace…"} />}<p>{unavailable ? "Check your connection. We will reconnect automatically." : viewing ? "View only" : sessionReady ? "Taking you to the right place…" : "Restoring your session…"}</p></div>;
   }
   return children;
 }

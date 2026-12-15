@@ -93,11 +93,11 @@ import { createAssignmentAi } from "../modules/ai-review/assignment-ai.service";
 import { createHandbooks, HANDBOOK_GATED_METHODS } from "../modules/handbooks/handbooks";
 import { createAttendanceSetup } from "../modules/attendance/attendance-setup";
 import { applicationScope, createTestDirectory, dataScope } from "../shared/test-scope";
-import { createTestAccounts } from "../modules/test-accounts/test-accounts";
+import { createTestAccounts, PORTAL_STATUSES } from "../modules/test-accounts/test-accounts";
 import { createZoomClient, readZoomConfig, type ZoomClient } from "../modules/zoom/zoom-client";
 import { normalizeSkills } from "../modules/applications/skills";
 import { linkedinKey } from "../modules/applications/duplicates";
-import { auditDecision } from "../modules/audit/decision-audit";
+import { auditDecision, auditEvent } from "../modules/audit/decision-audit";
 import { statusPath } from "../modules/applications/status-path";
 import { createEmailLog } from "../modules/email-log/email-log";
 import { mentorScope } from "../modules/access/mentor-scope";
@@ -119,6 +119,14 @@ import type { ModelAdapter } from "../modules/assistant/model-adapter";
 type Row = InternshipRow;
 const SNAPSHOT_APPLICATIONS = 100;
 const alreadyApplied = (role = "") => new DomainError("ALREADY_APPLIED", role ? `You've already applied for ${role} with this email address. Please refer to your original confirmation email. Portal access is available only after selection. You can still apply for other roles.` : "An application already exists for this email address for this role. Please refer to your original confirmation email. Portal access is available only after selection.");
+/**
+ * What an admin's view-only look at a candidate's portal may read, run as that candidate.
+ * Each one only reads: writes (handbook.read, attendance.join, *.acknowledge, …) are never listed.
+ */
+export const PORTAL_PREVIEW_READS = new Set([
+  "intern.snapshot", "intern.public", "worklog.mine", "warnings.mine", "handbook.mine", "checkin.list", "story.mine", "feedback.mine",
+  "activity.notice.get", "activity.mine", "attendance.mine", "projectRequest.mine", "offer.versions", "notification.list", "message.list",
+]);
 const publicAccount = (row: Row): Principal => ({ id: row._id, role: row.role, name: row.name, email: row.email, applicationId: row.applicationId ?? null, ...(row.role === "intern" ? { applicationIds: accountApplicationIds(row) } : {}), sessionVersion: row.sessionVersion ?? 1 });
 const publicApplication = (row: Row, staff: boolean) => {
   const { _id, claimHash, claimExpiresAt, communicationFence, ...record } = row;
@@ -1045,6 +1053,27 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         for (const entry of result.retried) await auditDecision(collection("staff_audit"), session, actor, "email.retried", entry.applicationId || entry.to, { label: entry.label, to: entry.to });
         return { retried: result.retried.map(entry => entry.id), skipped: result.skipped };
       });
+    }
+    if (method === "preview.read") {
+      // Admins only: one read of a candidate's portal, run as that candidate, so an admin
+      // sees exactly what they see. Only reads that change nothing are allowed.
+      if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Only an admin can view a candidate's portal.");
+      const applicationId = str(params.applicationId), read = str(params.method);
+      if (!applicationId) throw new DomainError("INVALID_REQUEST", "Choose an application.");
+      if (!PORTAL_PREVIEW_READS.has(read)) throw new DomainError("FORBIDDEN", "Not available in view-only mode.");
+      const application = await applications.findOne({ _id: applicationId }, { projection: { name: 1, status: 1 } });
+      if (!application) throw new DomainError("NOT_FOUND", "Application not found.");
+      if (!PORTAL_STATUSES.includes(String(application.status))) throw new DomainError("CONFLICT", `${application.name || "This candidate"} can't open the portal yet. It opens once they're Selected.`);
+      const holder = await users.findOne({ role: "intern", $or: [{ applicationId }, { applicationIds: applicationId }] });
+      if (!holder) throw new DomainError("CONFLICT", `${application.name || "This candidate"} hasn't activated their portal yet.`);
+      if (holder.disabled === true) throw new DomainError("CONFLICT", `${application.name || "This candidate"}'s portal account is turned off.`);
+      // The same identity their own sign-in has, working on this application.
+      const candidate: Principal = { ...publicAccount(holder), applicationId };
+      const inner = params.params && typeof params.params === "object" && !Array.isArray(params.params) ? params.params as Record<string, any> : {};
+      const result = await execute(read, inner, candidate, "");
+      // One audit row per view: the portal loads its snapshot once when it opens.
+      if (read === "intern.snapshot" && params.opened === true) await auditEvent(collection("staff_audit"), actor, "applicant.portalViewed", applicationId, { name: application.name || "" });
+      return result;
     }
     if (method === "application.emails") {
       // Staff-only: every email sent to this applicant, newest first.

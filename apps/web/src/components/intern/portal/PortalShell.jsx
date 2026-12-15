@@ -21,6 +21,7 @@ import {
   FileClock,
   House,
   LogOut,
+  Eye,
   Menu,
   MessageSquare,
   Rocket,
@@ -111,6 +112,8 @@ export default function PortalShell({ children }) {
     toast,
     dismissToast,
     switchApplication,
+    viewAs,
+    exitViewAs,
   } = useInternship();
   // A person who applied for several roles works on one application at a time.
   const myApplications = my?.applications || [];
@@ -161,7 +164,8 @@ export default function PortalShell({ children }) {
       (item.href !== "/intern/portal" && visiblePathname.startsWith(`${item.href}/`)),
   );
   const { features, ready: featuresReady } = useSiteFeatures();
-  const milestone = useMilestoneCelebrations({ account, my, ready: workspaceReady, notify });
+  // Not while an admin views this portal: celebrations would be marked as seen in the admin's browser.
+  const milestone = useMilestoneCelebrations({ account, my, ready: workspaceReady && !viewAs, notify });
   const milestoneView = milestoneContent(milestone.current, account?.name?.split(/\s+/)[0]);
   const initials =
     account?.name
@@ -311,6 +315,16 @@ export default function PortalShell({ children }) {
         </small>
       </aside>
       <main className={styles.main}>
+        {viewAs && (
+          <div className={styles.viewAsBanner} role="status">
+            <Eye size={17} aria-hidden="true" />
+            <span>
+              Viewing <strong>{viewAs.name || "this candidate"}</strong>’s portal · <strong>View only</strong>
+              <small>This is exactly what they see. Nothing you click here changes anything.</small>
+            </span>
+            <button type="button" onClick={exitViewAs}>Exit</button>
+          </div>
+        )}
         <header className={styles.topbar}>
           <button
             ref={menuRef}
@@ -371,7 +385,7 @@ export default function PortalShell({ children }) {
                   sideOffset={12}
                 >
                   <p>
-                    Signed in as
+                    {viewAs ? "Viewing as" : "Signed in as"}
                     <br />
                     <strong>{account?.email}</strong>
                   </p>
@@ -380,7 +394,7 @@ export default function PortalShell({ children }) {
                       <small>Your applications</small>
                       {myApplications.map((item) => (
                         <Popover.Close asChild key={item.id}>
-                          <button type="button" aria-current={item.active ? "true" : undefined} disabled={item.active} onClick={() => void openApplication(item.id)}>
+                          <button type="button" aria-current={item.active ? "true" : undefined} disabled={item.active || Boolean(viewAs)} onClick={() => void openApplication(item.id)}>
                             <span><strong>{item.program}</strong><em>{item.status}</em></span>
                             {item.active && <Check size={15} aria-label="Showing now" />}
                           </button>
@@ -396,17 +410,25 @@ export default function PortalShell({ children }) {
                   {featuresReady && features.internships && <Link href="/careers/intern">
                     <ArrowRight size={16} /> Internship website
                   </Link>}
-                  <button
-                    onClick={async () => {
-                      await signOut();
-                      router.replace("/intern/login?role=intern&switch=1");
-                    }}
-                  >
-                    <Users size={16} /> Switch account
-                  </button>
-                  <button onClick={logout}>
-                    <LogOut size={16} /> Sign out
-                  </button>
+                  {viewAs ? (
+                    <button onClick={exitViewAs}>
+                      <LogOut size={16} /> Exit view only
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        onClick={async () => {
+                          await signOut();
+                          router.replace("/intern/login?role=intern&switch=1");
+                        }}
+                      >
+                        <Users size={16} /> Switch account
+                      </button>
+                      <button onClick={logout}>
+                        <LogOut size={16} /> Sign out
+                      </button>
+                    </>
+                  )}
                 </Popover.Content>
               </Popover.Portal>
             </Popover.Root>
@@ -423,11 +445,12 @@ export default function PortalShell({ children }) {
           )}
         </div>
       </main>
-      <ActivityNotice notice={activityNotice} />
+      {/* The candidate's own consent notice: only they can answer it, so it isn't shown while viewing. */}
+      {!viewAs && <ActivityNotice notice={activityNotice} />}
       {/* The Olentra Assistant: shown only when an admin has switched it on for this person. */}
       <AssistantPanel />
       <Celebration
-        open={Boolean(milestoneView) && !activityNotice.pending}
+        open={Boolean(milestoneView) && !activityNotice.pending && !viewAs}
         replayKey={milestone.current?.key}
         icon={milestoneView?.icon}
         title={milestoneView?.title}

@@ -161,6 +161,49 @@
     90px 90px 0 0 #ffffff34;
   pointer-events: none;
 }
+/* An admin viewing a candidate's portal (view only). */
+.viewAsBanner {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: -8px 0 20px;
+  padding: 10px 12px 10px 16px;
+  border: 1px solid var(--ad-warning-border, #f2d28b);
+  border-radius: 14px;
+  background: var(--ad-warning-soft, #fff7e3);
+  color: var(--ad-text, #183262);
+  font-size: 13px;
+}
+.viewAsBanner > svg {
+  flex: none;
+  color: var(--ad-warning, #b7791f);
+}
+.viewAsBanner > span {
+  flex: 1;
+  min-width: 0;
+}
+.viewAsBanner small {
+  display: block;
+  margin-top: 2px;
+  color: var(--ad-subtle, #6b80a9);
+  font-size: 12px;
+}
+.viewAsBanner > button {
+  flex: none;
+  padding: 7px 14px;
+  border: 1px solid var(--ad-line, #d5def0);
+  border-radius: 10px;
+  background: var(--ad-panel, #fff);
+  color: var(--ad-text, #183262);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.viewAsBanner > button:hover {
+  border-color: var(--ad-blue, #2563eb);
+}
 .topbar {
   position: relative;
   z-index: 2;

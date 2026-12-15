@@ -81,6 +81,7 @@ import { createCertificatesMock } from "./mock-certificates.mjs";
 import { createHandbooksMock } from "./mock-handbooks.mjs";
 import { createAttendanceMock } from "./mock-attendance.mjs";
 import { CANDIDATE_STAGES, createCandidateMock } from "./mock-candidate.mjs";
+import { VIEW_AS_READS } from "../../apps/web/src/lib/intern/view-as.mjs";
 import { createActivityMock, createInvitesMock, createQuidloMock, createStaffMock, createTemplatesMock, createTestAccountsMock } from "./mock-workspace-tools.mjs";
 
 const port = Number(process.env.MOCK_PORT || 3103);
@@ -113,6 +114,9 @@ const roles = () => allRoles.slice(0, roleCount);
 // candidate at that stage, for previewing the intern portal (/intern/portal). candidate=0 signs out.
 let candidateStage = CANDIDATE_STAGES.includes(process.env.MOCK_CANDIDATE) ? process.env.MOCK_CANDIDATE : "";
 const candidate = createCandidateMock({ roles: () => roles().map((role) => ({ id: role.id, name: role.content.name })) });
+// View as candidate (admins, view only): a separate made-up candidate whose stage follows the applicant's status.
+const viewCandidate = createCandidateMock({ roles: () => roles().map((role) => ({ id: role.id, name: role.content.name })) });
+const VIEW_STAGES = { Selected: "offer", Joined: "active" };
 
 // ---- Per-track application windows ----
 /** Each role's switch, saved window and version, as the real `programs` rows hold them. */
@@ -1051,6 +1055,22 @@ function authenticate(params, socket) {
 /** Answers to the WebSocket requests the careers page sends; anything else is "not available here". */
 const requests = {
   "auth.authenticate": authenticate,
+  "preview.read": (params, socket) => {
+    if (!adminOf(socket) || adminOf(socket).staffRole !== "admin") throw new MockError("FORBIDDEN", "Only an admin can view a candidate's portal.");
+    const method = String(params.method || "");
+    if (!VIEW_AS_READS.has(method)) throw new MockError("FORBIDDEN", "Not available in view-only mode.");
+    const row = applicationsMock.rows.find((item) => item.id === params.applicationId);
+    if (!row) throw new MockError("NOT_FOUND", "Application not found.");
+    const stage = VIEW_STAGES[row.status];
+    if (!stage) throw new MockError("CONFLICT", `${row.name} can't open the portal yet. It opens once they're Selected.`);
+    if (method === "intern.snapshot") {
+      const view = viewCandidate.snapshot(stage, snapshot(null).data);
+      const person = { name: row.name, email: row.email };
+      return { ...view, account: { ...view.account, ...person }, my: { ...view.my, application: { ...view.my.application, ...person } }, data: { ...view.data, user: { ...view.data.user, ...person } } };
+    }
+    if (!viewCandidate.supports(method)) throw new MockError("SERVICE_UNAVAILABLE", "Not available in the preview service.");
+    return viewCandidate.execute(stage, method, params.params || {});
+  },
   "intern.snapshot": (_params, socket) => (candidateStage && socket.data.account?.role === "intern" ? candidate.snapshot(candidateStage, snapshot(null).data) : snapshot(adminOf(socket))),
   "story.public": () => [],
   "insights.subscribe": insights,

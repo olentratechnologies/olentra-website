@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   ArrowDownToLine, ArrowLeft, ArrowUpRight, BriefcaseBusiness, CalendarDays, Check, ChevronLeft, ChevronRight, CircleCheck, Copy, ExternalLink,
-  FileText, Github, GraduationCap, KeyRound, Link2, Linkedin, Mail, MapPin, MessageSquare, MoreHorizontal, Phone, Send, ShieldAlert,
+  Eye, FileText, Github, GraduationCap, KeyRound, Link2, Linkedin, Mail, MapPin, MessageSquare, MoreHorizontal, Phone, Send, ShieldAlert,
   UserMinus, Video, X,
 } from "lucide-react";
 import ProjectPlan from "../../ProjectPlan";
@@ -16,6 +16,7 @@ import { useInternship } from "@/components/intern/InternshipProvider";
 import { applicationDurationLabel, internScheduleLabel } from "@/lib/intern/opportunities.mjs";
 import { hasStaffPermission } from "../staffAccess";
 import { downloadAttachment } from "@/lib/intern-attachments.mjs";
+import { viewAsHref } from "@/lib/intern/view-as.mjs";
 import { useInternQuery } from "../../useInternQuery";
 import AssignmentEditor, { AssignExistingProject } from "../AssignmentEditor";
 import AssignFromLibrary from "../project-library/AssignFromLibrary";
@@ -330,6 +331,10 @@ export default function ApplicantWorkspace({ applicationId }) {
     { label: "Copy email address", icon: Copy, onSelect: () => void copy(application.email, "Email") },
     { label: "Copy link to this applicant", icon: Link2, onSelect: () => void copy(`${window.location.origin}/intern/dashboard/applications/${encodeURIComponent(application.id)}`, "Link") },
     isAdmin && "separator",
+    // Admins can see the candidate's portal exactly as they do, view only, once they can open it themselves.
+    isAdmin && (["Selected", "Joined"].includes(application.status)
+      ? { label: "View their portal (view only)", icon: Eye, onSelect: () => window.open(viewAsHref(application.id), "_blank", "noopener") }
+      : { label: "View their portal (opens once Selected)", icon: Eye, disabled: true, onSelect: () => {} }),
     isAdmin && { label: "Account & data tools", icon: ShieldAlert, onSelect: () => setTab("admin") },
   ].filter(Boolean);
 

@@ -9,6 +9,7 @@ import QueryStatus from "./QueryStatus";
 import { Button, EmptyState, Modal, PageHeader, Panel, SearchBox, StatusBadge } from "./DashboardUI";
 import { ScheduleBadge, ScheduleBanner, ScheduleEntry, useScheduleView, useScope } from "./ScheduleSplit";
 import { scheduleLabel } from "@/lib/intern/schedule-split.mjs";
+import { viewAsHref } from "@/lib/intern/view-as.mjs";
 import common from "./pages.module.css";
 import offerStyles from "./offers.module.css";
 import styles from "./test-accounts.module.css";
@@ -108,6 +109,7 @@ function TestAccountsWorkspace({ view, chooseView }) {
                       <span className={styles.actions}>
                         <Link className={`${common.button} ${common.ghost}`} href={`/intern/dashboard/applications/${encodeURIComponent(item.applicationId)}`}><Eye size={14} /> View</Link>
                         <Button variant="ghost" onClick={() => setOpening(item)} disabled={!item.canOpenPortal} title={item.canOpenPortal ? "Use the intern portal as this test account" : "The portal opens once the application is Selected, like for real applicants"}><ExternalLink size={14} /> Open portal</Button>
+                        {item.canOpenPortal && <a className={common.button} href={viewAsHref(item.applicationId)} target="_blank" rel="noopener noreferrer" title="See their portal without signing in as them. Nothing can be changed."><Eye size={14} aria-hidden="true" /> View only</a>}
                         <Button variant="ghost" onClick={() => setDeleting(item)}><Trash2 size={14} /> Delete</Button>
                       </span>
                     </td>
