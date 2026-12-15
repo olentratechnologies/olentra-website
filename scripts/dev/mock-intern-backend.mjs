@@ -1061,12 +1061,15 @@ const requests = {
     if (!VIEW_AS_READS.has(method)) throw new MockError("FORBIDDEN", "Not available in view-only mode.");
     const row = applicationsMock.rows.find((item) => item.id === params.applicationId);
     if (!row) throw new MockError("NOT_FOUND", "Application not found.");
-    const stage = VIEW_STAGES[row.status];
-    if (!stage) throw new MockError("CONFLICT", `${row.name} can't open the portal yet. It opens once they're Selected.`);
+    if (!VIEW_STAGES[row.status]) throw new MockError("CONFLICT", `${row.name} can't open the portal yet. It opens once they're Selected.`);
+    // Selected with no offer sent yet: the made-up candidate before their offer, marked Selected.
+    const noOffer = row.status === "Selected" && !row.offerReminder;
+    const stage = noOffer ? "applied" : VIEW_STAGES[row.status];
     if (method === "intern.snapshot") {
       const view = viewCandidate.snapshot(stage, snapshot(null).data);
-      const person = { name: row.name, email: row.email };
-      return { ...view, account: { ...view.account, ...person }, my: { ...view.my, application: { ...view.my.application, ...person } }, data: { ...view.data, user: { ...view.data.user, ...person } } };
+      const person = { name: row.name, email: row.email, ...(noOffer ? { status: "Selected" } : {}) };
+      const my = { ...view.my, application: { ...view.my.application, ...person }, ...(noOffer ? { offer: null, interview: null } : {}) };
+      return { ...view, account: { ...view.account, name: row.name, email: row.email }, my, data: { ...view.data, user: { ...view.data.user, name: row.name, email: row.email }, ...(noOffer ? { offers: [], interviews: [] } : {}) } };
     }
     if (!viewCandidate.supports(method)) throw new MockError("SERVICE_UNAVAILABLE", "Not available in the preview service.");
     return viewCandidate.execute(stage, method, params.params || {});

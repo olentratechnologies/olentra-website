@@ -2,8 +2,11 @@
 // Everything here reads the snapshot's `my` plus the small per-feature answers the page already
 // loads (handbook, daily update, weekly check-in); nothing new is fetched.
 
+import { displayDate } from "./schedule.mjs";
+
 const DAY = 86_400_000;
 const IST = "Asia/Kolkata";
+const SUPPORT = "intern.support@olentratechnologies.com";
 
 /** "YYYY-MM-DD" for a moment, in India time (the programme's calendar). */
 export const civilDay = (now = Date.now()) => new Date(now).toLocaleDateString("en-CA", { timeZone: IST });
@@ -91,7 +94,9 @@ export function dueLabel(civil, now = Date.now()) {
 
 /**
  * The candidate's next steps, most urgent first. Each: { id, tone, title, detail, href, cta }.
- * Tones: danger (deadline passed or changes requested), warning (due soon), blue (to do), green (done/waiting).
+ * Tones: danger (deadline passed or changes requested), warning (due soon), blue (to do), green (done, or
+ * waiting on the team), neutral (nothing more to do here). Every stage that is waiting on the team says
+ * so, so "You're all caught up" only shows when there really is nothing to report.
  */
 export function nextSteps({ my = {}, journey = {}, handbook, worklog, checkin, repository, standards } = {}, now = Date.now()) {
   const steps = [];
@@ -104,10 +109,18 @@ export function nextSteps({ my = {}, journey = {}, handbook, worklog, checkin, r
     const hours = my.offer?.expiresOn ? Math.max(0, Math.round((Date.parse(my.offer.expiresOn) - now) / 3_600_000)) : null;
     add({ id: "offer", tone: hours != null && hours <= 48 ? "warning" : "blue", title: "Review and accept your offer", detail: hours != null ? `Your offer is open for ${hours >= 48 ? `${Math.round(hours / 24)} more days` : `${hours} more hours`}.` : "Accept it to unlock onboarding.", href: journey.offerHref || "/intern/portal/application", cta: "Review offer" });
   }
+  if (journey.waiting) add({ id: "offer-waiting", tone: "green", title: "Your offer is being prepared", detail: "We’ll email you when it’s ready to review and accept. There’s nothing you need to do until then.", href: "/intern/portal/application", cta: "View application" });
+  if (journey.declined) add({ id: "offer-declined", tone: "neutral", title: "You declined this offer", detail: `If that was a mistake, write to ${SUPPORT}.`, href: "/intern/portal/application", cta: "View application" });
+  if (journey.withdrawn) add({ id: "withdrawn", tone: "neutral", title: "You withdrew your application", detail: `If that was a mistake, write to ${SUPPORT}.`, href: "/intern/portal/application", cta: "View application" });
   if (journey.expired) add({ id: "offer-expired", tone: "danger", title: "Your offer deadline has passed", detail: "Write to the internship team if you need more time.", href: "/intern/portal/application", cta: "View offer" });
   if (journey.accepted && !active && intern?.status !== "Completed" && my.onboarding?.status !== "Approved") {
     const submitted = my.onboarding?.status === "Submitted";
     add({ id: "onboarding", tone: submitted ? "green" : "blue", title: submitted ? "Onboarding under review" : "Complete your onboarding", detail: submitted ? "We’ll let you know as soon as your workspace opens." : "Accept the agreement and finish your profile to unlock your projects.", href: "/intern/portal/onboarding", cta: submitted ? "View onboarding" : "Continue onboarding" });
+  }
+  // Onboarding approved and the internship hasn't begun yet: say when it does.
+  const progress = internshipProgress(my, now);
+  if (my.onboarding?.status === "Approved" && intern?.status !== "Completed" && progress?.phase === "upcoming") {
+    add({ id: "starts", tone: "green", title: `Your internship starts ${displayDate(progress.startOn)}`, detail: "Your projects and tasks will appear here when it begins.", href: "/intern/portal/application", cta: "View details" });
   }
   if (active) {
     const tasks = taskSummary(my.tasks, now);
@@ -118,8 +131,9 @@ export function nextSteps({ my = {}, journey = {}, handbook, worklog, checkin, r
     if (standards?.policy && worklog && !worklog.current) add({ id: "worklog", tone: "blue", title: "Post today’s update", detail: "A line or two on what you worked on today.", href: "#daily-update", cta: "Write update" });
     if (checkin && !checkin.current) add({ id: "checkin", tone: "blue", title: "Send this week’s check-in", detail: "What you finished, and anything blocking you.", href: "#weekly-checkin", cta: "Check in" });
   }
-  if (intern?.status === "Completed" && (my.certificates || []).some((item) => item.status !== "Revoked")) {
-    add({ id: "certificate", tone: "green", title: "Your certificate is ready", detail: "Download it, add it to LinkedIn, or share its verification link.", href: "/intern/portal/certificates", cta: "View certificate" });
+  if (intern?.status === "Completed") {
+    if ((my.certificates || []).some((item) => item.status !== "Revoked")) add({ id: "certificate", tone: "green", title: "Your certificate is ready", detail: "Download it, add it to LinkedIn, or share its verification link.", href: "/intern/portal/certificates", cta: "View certificate" });
+    else add({ id: "certificate-pending", tone: "green", title: "Your certificate is being prepared", detail: "We’ll email you when it’s ready to download.", href: "/intern/portal/certificates", cta: "Open certificates" });
   }
   return steps;
 }
@@ -134,7 +148,7 @@ export function homeKpis({ my = {}, attendancePercent = null } = {}, now = Date.
     return [
       { id: "status", label: "Application", text: application?.status || "Not started", tone: "blue" },
       { id: "applied", label: "Applied", civil: application?.appliedOn || null, tone: "purple" },
-      { id: "start", label: progress?.phase === "upcoming" ? "Starts in" : "Start date", value: progress?.phase === "upcoming" ? progress.daysUntilStart : null, suffix: "days", civil: progress ? progress.startOn : null, tone: "green" },
+      { id: "start", label: progress?.phase === "upcoming" ? "Starts in" : "Start date", value: progress?.phase === "upcoming" ? progress.daysUntilStart : null, suffix: "days", civil: progress ? progress.startOn : null, tone: "green", ...(!my.offer && !progress ? { footnote: "Comes with your offer" } : {}) },
       my.offer?.status === "Sent" && my.offer.expiresOn && Date.parse(my.offer.expiresOn) > now
         ? { id: "offer", label: "Offer open for", value: Math.max(0, Math.ceil((Date.parse(my.offer.expiresOn) - now) / DAY)), suffix: "days", footnote: "Accept it in My application", tone: "warning", href: "/intern/portal/application#internship-offer" }
         : { id: "updates", label: "Unread updates", value: (my.notifications || []).filter((item) => item.unread !== false && !item.read && !item.readOn).length, tone: "warning" },

@@ -3,13 +3,13 @@
 import Link from "next/link";
 import {
   ArrowRight, ArrowUpRight, Bell, BriefcaseBusiness, CalendarClock, CalendarDays, CheckCircle2,
-  CircleAlert, ClipboardCheck, ClipboardList, Clock3, ListTodo, Medal, Sparkles, Video,
+  CircleAlert, ClipboardCheck, ClipboardList, Clock3, Info, ListTodo, Medal, Sparkles, Video,
 } from "lucide-react";
 import { portalRepositoryAccess } from "@/lib/intern/repository-access.mjs";
 import { useInternship } from "@/components/intern/InternshipProvider";
 import { useInternQuery } from "@/components/intern/useInternQuery";
 import { ALL_BADGES, earnedBadges } from "@/lib/intern/badges.mjs";
-import { portalJourney } from "@/lib/intern/portal-journey.mjs";
+import { journeyStepLabel, portalJourney } from "@/lib/intern/portal-journey.mjs";
 import { displayDate } from "@/lib/intern/schedule.mjs";
 import { dueLabel, greeting, homeKpis, internshipProgress, nextSteps, taskSummary, daysUntil } from "@/lib/intern/portal-home-model.mjs";
 import { PlanetArtwork } from "../dashboard/DashboardVisuals";
@@ -26,7 +26,7 @@ import badgeStyles from "./badges.module.css";
 import styles from "./home.module.css";
 
 const TASK_TONE = { "Changes requested": "danger", "In progress": "blue", Todo: "neutral" };
-const STEP_ICON = { danger: CircleAlert, warning: Clock3, blue: ListTodo, green: CheckCircle2 };
+const STEP_ICON = { danger: CircleAlert, warning: Clock3, blue: ListTodo, green: CheckCircle2, neutral: Info };
 
 /** The candidate's home: where they are, what to do next, and their work at a glance. */
 export default function PortalDashboard() {
@@ -80,8 +80,9 @@ export default function PortalDashboard() {
           </div>
           <div className={styles.heroJourney}>
             <h2 className={styles.srOnly}>Your journey</h2>
-            <Stepper label="Your internship journey" current={completed ? journey.steps.length : current} steps={journey.steps.map((step, index) => ({ id: String(index), label: step.label }))} />
-            <p className={styles.stepNow} aria-hidden="true">{completed ? "Internship complete" : `Step ${current + 1} of ${journey.steps.length} · ${journey.steps[current]?.label}`}</p>
+            {/* A declined or withdrawn journey stops where it ended; otherwise the bar names the step they're on. */}
+            <Stepper label="Your internship journey" current={journey.closed ? -1 : completed ? journey.steps.length : current} reached={journey.closed ? journey.closed.at : undefined} closedLabel={journey.closed?.label} steps={journey.steps.map((step, index) => ({ id: String(index), label: journeyStepLabel(step) }))} />
+            <p className={styles.stepNow} aria-hidden="true">{completed ? "Internship complete" : journey.closed ? journey.closed.label : `Step ${current + 1} of ${journey.steps.length} · ${journey.steps[current]?.done ? journey.steps[current].label : journey.steps[current]?.now || journeyStepLabel(journey.steps[current] || {})}`}</p>
             {progress && (
               <div className={styles.progress}>
                 <div className={styles.progressHead}>

@@ -19,7 +19,7 @@ import styles from "./overview.module.css";
 
 const SEVERITY_TONE = { critical: "danger", warning: "warning", info: "blue" };
 const SEVERITY_LABEL = { critical: "Urgent", warning: "Soon", info: "FYI" };
-const ATTENTION_ICONS = { review: Inbox, ai: Sparkles, interviews: CalendarClock, offers: Send, onboarding: ClipboardCheck, submissions: FileCheck2, tasks: AlarmClock, ending: Flag, windows: Timer };
+const ATTENTION_ICONS = { review: Inbox, ai: Sparkles, interviews: CalendarClock, offers: Send, "offers-to-send": Send, onboarding: ClipboardCheck, submissions: FileCheck2, tasks: AlarmClock, ending: Flag, windows: Timer };
 const AGENDA_ICONS = { interview: Video, offer: Send, start: PlayCircle, end: Flag, tasks: ListTodo, window: Timer };
 const ACTIVITY_ICONS = { application: ClipboardCheck, clipboard: ClipboardCheck, star: Star, calendar: CalendarDays, send: Send, check: Check, certificate: ShieldCheck, settings: Settings, users: Users, briefcase: Briefcase };
 const ACTIVITY_TONES = { blue: "blue", green: "green", purple: "purple", orange: "warning", red: "danger" };

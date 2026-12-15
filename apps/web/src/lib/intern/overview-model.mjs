@@ -244,6 +244,16 @@ export function attentionItems({ data = {}, can = () => false, isAdmin = false, 
     }
   }
   if (isAdmin) {
+    // Selected candidates nobody has sent an offer to: their portal says "Your offer is being prepared"
+    // until someone does. A Selected application with an offer always has it Sent (accepting joins them,
+    // declining or withdrawing changes the status), so the rest are still waiting.
+    // With more offers than the dashboard loads, the count can't be trusted, so it isn't shown.
+    const sentOffers = list(data.offers).filter((offer) => offer.status === "Sent").length;
+    const awaitingOffer = data.truncated?.offers ? 0 : Math.max(0, count(counts.Selected) - sentOffers);
+    if (awaitingOffer) {
+      items.push({ id: "offers-to-send", severity: "warning", count: awaitingOffer, title: `${plural(awaitingOffer, "selected candidate")}, no offer sent yet`,
+        detail: "They see “Your offer is being prepared” until you send it", href: "/intern/dashboard/applications?status=Selected", action: "Send offers" });
+    }
     const expiring = list(data.offers).filter((offer) => offer.status === "Sent" && Date.parse(offer.expiresOn) > now && Date.parse(offer.expiresOn) - now <= 3 * DAY);
     if (expiring.length) {
       const soonest = expiring.map((offer) => Date.parse(offer.expiresOn)).sort((a, b) => a - b)[0];

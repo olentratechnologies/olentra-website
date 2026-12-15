@@ -239,3 +239,20 @@ test("saved layouts merge safely and pack into rows", async () => {
   assert.ok(!viewer.includes("recent") && !viewer.includes("activity") && !viewer.includes("agenda"));
   assert.ok(viewer.includes("trend") && viewer.includes("attention") && viewer.includes("quick"));
 });
+
+test("admins are reminded about selected candidates who haven't been sent an offer", () => {
+  // 5 Selected, 2 of them with a sent offer: 3 are still waiting.
+  const item = attentionItems({ data, ...admin, now: NOW }).find((entry) => entry.id === "offers-to-send");
+  assert.equal(item.count, 3);
+  assert.equal(item.severity, "warning");
+  assert.equal(item.title, "3 selected candidates, no offer sent yet");
+  assert.equal(item.href, "/intern/dashboard/applications?status=Selected");
+  assert.equal(item.action, "Send offers");
+  // Everyone selected has an offer: nothing to show.
+  const allSent = { ...data, analytics: { ...analytics, statusCounts: { ...analytics.statusCounts, Selected: 2 } } };
+  assert.ok(!attentionItems({ data: allSent, ...admin, now: NOW }).some((entry) => entry.id === "offers-to-send"));
+  // More offers than the dashboard loads: no number rather than a wrong one.
+  assert.ok(!attentionItems({ data: { ...data, truncated: { offers: true } }, ...admin, now: NOW }).some((entry) => entry.id === "offers-to-send"));
+  // Only admins send offers.
+  assert.ok(!attentionItems({ data, ...only("applications.read"), now: NOW }).some((entry) => entry.id === "offers-to-send"));
+});

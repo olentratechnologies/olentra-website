@@ -112,3 +112,37 @@ test("a completed intern is pointed at their certificate", () => {
   const steps = nextSteps({ my: { application: { status: "Joined" }, intern: { status: "Completed" }, certificates: [{ status: "Issued" }] }, journey: { accepted: true } }, NOW);
   assert.deepEqual(steps.map((step) => [step.id, step.tone]), [["certificate", "green"]]);
 });
+
+test("every stage that waits on the team says so, instead of \"all caught up\"", () => {
+  const ids = (my, journey) => nextSteps({ my, journey }, NOW).map((step) => [step.id, step.tone]);
+  // Selected, offer not sent yet (Abhishek's case).
+  const waiting = nextSteps({ my: { application: { status: "Selected" } }, journey: { waiting: true } }, NOW);
+  assert.deepEqual(waiting.map((step) => [step.id, step.tone]), [["offer-waiting", "green"]]);
+  assert.equal(waiting[0].title, "Your offer is being prepared");
+  assert.match(waiting[0].detail, /nothing you need to do/);
+  // Declined or withdrawn: a plain closing note with the support address.
+  const declined = nextSteps({ my: { application: { status: "Declined" } }, journey: { declined: true } }, NOW);
+  assert.deepEqual(declined.map((step) => [step.id, step.tone]), [["offer-declined", "neutral"]]);
+  assert.match(declined[0].detail, /intern\.support@olentratechnologies\.com/);
+  assert.deepEqual(ids({ application: { status: "Withdrawn" } }, { withdrawn: true }), [["withdrawn", "neutral"]]);
+  // Onboarding approved, starting next week.
+  const starts = nextSteps({ my: { application: { status: "Joined" }, onboarding: { status: "Approved" }, offer: { startOn: "2026-12-15", endOn: "2027-02-14" }, intern: { status: "Active" } }, journey: { accepted: true } }, NOW);
+  assert.equal(starts[0].id, "starts");
+  assert.equal(starts[0].title, "Your internship starts Tuesday, 15 December 2026");
+  // Once it has started, that card goes away.
+  const running = nextSteps({ my: { application: { status: "Joined" }, onboarding: { status: "Approved" }, intern: { status: "Active", startOn: "2026-12-01", endOn: "2027-01-30" } }, journey: { accepted: true } }, NOW);
+  assert.ok(!running.some((step) => step.id === "starts"));
+  // Completed: the certificate is either ready or being prepared.
+  assert.deepEqual(ids({ application: { status: "Joined" }, intern: { status: "Completed" }, certificates: [] }, { accepted: true }), [["certificate-pending", "green"]]);
+  assert.deepEqual(ids({ application: { status: "Joined" }, intern: { status: "Completed" }, certificates: [{ status: "Revoked" }] }, { accepted: true }), [["certificate-pending", "green"]]);
+  // An active intern with nothing open still gets the empty "all caught up" state.
+  assert.deepEqual(nextSteps({ my: { application: { status: "Joined" }, intern: { status: "Active" }, tasks: [] }, journey: { accepted: true } }, NOW), []);
+});
+
+test("with no offer yet, the start date tile says where the date will come from", () => {
+  const waiting = homeKpis({ my: { application: { status: "Selected" } } }, NOW);
+  assert.equal(waiting[2].civil, null);
+  assert.equal(waiting[2].footnote, "Comes with your offer");
+  const offered = homeKpis({ my: { application: { status: "Selected" }, offer: { status: "Sent", startOn: "2026-12-18", endOn: "2027-02-17" } } }, NOW);
+  assert.equal(offered[2].footnote, undefined);
+});

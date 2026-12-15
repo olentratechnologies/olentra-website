@@ -30,7 +30,7 @@
   font-weight: 600;
   padding: 8px 14px;
   border-radius: 10px;
-  border: 1px solid var(--ad-line, #d5def0);
+  border: 1px solid var(--ad-border, #d5def0);
   background: var(--ad-panel, #fff);
   color: var(--ad-text, #183262);
   cursor: pointer;

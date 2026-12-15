@@ -170,15 +170,15 @@
   gap: 12px;
   margin: -8px 0 20px;
   padding: 10px 12px 10px 16px;
-  border: 1px solid var(--ad-warning-border, #f2d28b);
+  border: 1px solid var(--ad-warning-border, #f0d49a);
   border-radius: 14px;
-  background: var(--ad-warning-soft, #fff7e3);
+  background: var(--ad-warning-bg, #fff3d9);
   color: var(--ad-text, #183262);
   font-size: 13px;
 }
 .viewAsBanner > svg {
   flex: none;
-  color: var(--ad-warning, #b7791f);
+  color: var(--ad-warning, #855000);
 }
 .viewAsBanner > span {
   flex: 1;
@@ -193,7 +193,7 @@
 .viewAsBanner > button {
   flex: none;
   padding: 7px 14px;
-  border: 1px solid var(--ad-line, #d5def0);
+  border: 1px solid var(--ad-border, #d5def0);
   border-radius: 10px;
   background: var(--ad-panel, #fff);
   color: var(--ad-text, #183262);
