@@ -101,7 +101,7 @@ In each case you pick days, length and a time. The portal offers times that are 
 - Zoom itself lets people into these rooms at any hour (it ignores the "5 minutes before" setting), and while one is open every other team sees "The host has another meeting in progress". That's why links are only given out in time. A room still open 10 minutes after its end is closed, and so is one opened early with a kept link once another meeting needs the account.
 - A mentor can only open the standup of a team they're the mentor of. A new mentor gets a new link and the old one stops working.
 - Who attends is always the team's current members. Someone who joins is registered within the hour (or when they click Join). Someone who leaves stops seeing it at once, and their Zoom link is removed within the hour.
-- **Change days or time** updates Zoom, links and calendars. Planned days move to the new time.
+- **Change days or time** updates Zoom, links and calendars. Planned days move to the new time. There is one standup a day: if today's has already started, ended or been cancelled, the new time starts on the next standup day, and the form says so.
 - Pausing works like the Meetings switch above. Archiving a team deletes its Zoom meeting once the last attendance is in; restoring the team makes a new one at the same time.
 
 **With nobody hosting,** attendance is judged a little differently, so dropping in isn't enough to be Present:

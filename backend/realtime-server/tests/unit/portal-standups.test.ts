@@ -131,7 +131,7 @@ test("no two standups share a time on the company's account, planned ones includ
   const w = world();
   await w.schedule(arjun, { teamId: "T-nova", startTime: "10:00" });
   await expect(w.schedule(priya, { startTime: "10:15" })).rejects.toThrow("The next free time is 10:30");
-  expect(await w.run("attendance.standup.free", { teamId: "T-orbit", days: WEEKDAYS, startTime: "10:15", durationMinutes: 15 }, priya)).toEqual({ free: false, next: "10:30", problem: null });
+  expect(await w.run("attendance.standup.free", { teamId: "T-orbit", days: WEEKDAYS, startTime: "10:15", durationMinutes: 15 }, priya)).toEqual({ free: false, next: "10:30", problem: null, startsOn: null });
   expect((await w.view("T-orbit", priya)).offer.startTime).toBe("10:30");
   await w.schedule(priya, { startTime: "10:30" });
   // Moving a little isn't a clash with itself.
@@ -158,6 +158,34 @@ test("changing the time updates Zoom, makes new links and tells the team once", 
   expect(w.rows("notifications").filter(row => row.title.includes("changed"))).toHaveLength(2);
   await w.tick("2026-12-17T09:00:00Z");
   expect(w.rows("attendance_sessions").map(row => row.scheduledStartAt)).toEqual(["2026-12-17T10:30:00.000Z"]);
+});
+
+test("a new time set after today's standup starts on the next standup day", async () => {
+  const w = world();
+  await w.schedule();
+  await w.tick("2026-12-17T03:05:00Z");
+  const free = (startTime: string) => w.run("attendance.standup.free", { teamId: "T-orbit", days: WEEKDAYS, startTime, durationMinutes: 15 }, priya);
+  expect(await free("16:00")).toMatchObject({ free: true, startsOn: null }); // today's hasn't happened yet
+  await w.held("U1", ["ana", "ben"], "2026-12-17T04:30:00Z", "2026-12-17T04:45:00Z");
+  await w.tick("2026-12-17T06:00:00Z"); // 11:30
+  expect(await free("16:00")).toMatchObject({ free: true, startsOn: "2026-12-18" });
+  expect(await free("09:00")).toMatchObject({ free: true, startsOn: null }); // gone by today anyway
+  await w.schedule(priya, { startTime: "16:00" });
+  expect(w.meetings.get(w.row().zoomMeetingId)).toMatchObject({ start_time: "2026-12-18T16:00:00" });
+  expect((await w.view("T-orbit", priya)).standup.next).toMatchObject({ date: "2026-12-18", startAt: "2026-12-18T10:30:00.000Z" });
+  expect(w.rows("notifications").filter(row => row.title.includes("changed")).map(row => row.body)[0]).toStartWith("From Fri, 18 Dec, your team meets Mon, Tue, Wed, Thu, Fri at 16:00 IST");
+  // The standup already held keeps its own time and result.
+  expect(w.rows("attendance_sessions").find(row => row.date === "2026-12-17").scheduledStartAt).toBe("2026-12-17T04:30:00.000Z");
+});
+
+test("a cancelled day stays cancelled when the time changes", async () => {
+  const w = world();
+  await w.schedule();
+  await w.tick("2026-12-17T03:05:00Z");
+  const today = w.rows("attendance_sessions").find(row => row.date === "2026-12-17");
+  Object.assign(today, { status: "Cancelled", cancel: { source: "admin", reason: "Holiday" } });
+  await w.schedule(priya, { startTime: "16:00" });
+  expect(w.meetings.get(w.row().zoomMeetingId)).toMatchObject({ start_time: "2026-12-18T16:00:00" });
 });
 
 test("Zoom saying no is shown, retried, and never leaves a stray meeting", async () => {

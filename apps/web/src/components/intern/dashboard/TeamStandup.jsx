@@ -186,7 +186,7 @@ function ScheduleDialog({ team, data, run, onOwn, onClose }) {
     <form className={teams.stack} onSubmit={submit}>
       <StandupFields value={slot} onChange={setSlot} limits={data.limits} />
       <p className={styles.check} role="status" data-ok={checked ? checked.free : undefined}>
-        {!checked ? "Checking that this time is free…" : checked.free ? "This time is free." : checked.problem || <>Another meeting uses this time. {checked.next ? <button type="button" className={styles.textButton} onClick={() => setSlot({ ...slot, startTime: checked.next })}>Use {checked.next}, the next free time</button> : "There’s no free time left on these days."}</>}
+        {!checked ? "Checking that this time is free…" : checked.free ? `This time is free.${checked.startsOn ? ` Today’s standup stays as it was, so the new time starts on ${day(checked.startsOn)}.` : ""}` : checked.problem || <>Another meeting uses this time. {checked.next ? <button type="button" className={styles.textButton} onClick={() => setSlot({ ...slot, startTime: checked.next })}>Use {checked.next}, the next free time</button> : "There’s no free time left on these days."}</>}
       </p>
       <p className={common.muted}>{standup?.managed ? "Everyone gets a new link and an updated calendar invite. Older links may stop working." : standup ? "The portal makes a new Zoom meeting, and everyone gets a new link. Your own Zoom meeting stays in Zoom until you delete it." : "Members and the mentor get a calendar invite. Keep it short: 15 minutes is ideal."}</p>
       {onOwn && <p className={styles.alternative}>Have a Zoom licence? <button type="button" className={styles.textButton} disabled={busy} onClick={onOwn}>Use your own Zoom meeting</button></p>}

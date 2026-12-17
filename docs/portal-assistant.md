@@ -194,7 +194,7 @@ The chat text is in `assistant_messages`, including the portal notes, and conver
 
 ### Checking the assistant UI
 
-Run `npm run test:assistant --workspace @olentra/web` from the repository root. The suite covers the seven welcome stages, starter questions, live progress, approval previews, chat history, Indian time, speech helpers, Markdown links and keyboard handling.
+Run `npm --workspace @olentra/web run test:assistant` from the repository root. The suite covers the seven welcome stages, starter questions, live progress, approval previews, chat history, Indian time, speech helpers, Markdown links and keyboard handling.
 
 For a browser check, use a test account. Verify that closing the panel while a reply streams produces an unread indicator. Interrupt the socket and reconnect to the same application to verify recovery without resending the question. Test a new chat and a saved conversation in both desktop widths and on a phone. Verify that pressing Escape closes the innermost menu or dialog first and that keyboard focus returns to the original trigger.
 

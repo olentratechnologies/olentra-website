@@ -6,7 +6,7 @@ import type { DataScope } from "../../shared/test-scope";
 import { can, isAdmin } from "../access/policy";
 import { auditDecision } from "../audit/decision-audit";
 import { ZoomError, meetingGone, type ZoomClient, type ZoomMeeting } from "../zoom/zoom-client";
-import { localDate, weekdayOf } from "./attendance-calculator";
+import { addDays, localDate, weekdayOf } from "./attendance-calculator";
 import { EXTEND_WITHIN_DATES, STANDUP_LIMITS, clashes, freeTime, minutesOf, orderDays, planTimes, slotProblem, standupDates, zoomMeeting, type Slot } from "./standup-scheduler";
 import type { createAttendanceRecords } from "./attendance-records";
 import type { AttendanceMember } from "./attendance-setup";
@@ -70,6 +70,7 @@ export function scheduleFromZoom(meeting: ZoomMeeting, now: Date) {
 }
 
 const whenText = (slot: Slot) => `${slot.days.map(day => DAY_NAMES[day]).join(", ")} at ${slot.startTime} IST`;
+const dayText = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short" });
 const sameSlot = (a: Slot, b: Slot) => a.startTime === b.startTime && a.durationMinutes === b.durationMinutes && String(a.days) === String(b.days);
 export type StandupPlan = Slot & { teamId: string; memberCount: number };
 
@@ -239,10 +240,11 @@ export function createTeamStandups({ collection, transact, zoom, linksReady, rec
     const host = await requireHost(), at = now(), nowIso = at.toISOString(), _id = standupIdOf(team._id);
     const [current, people] = await Promise.all([series.findOne({ _id }), expectedOf(team)]);
     if (!people.length) throw new DomainError("CONFLICT", "Nobody on this team is on an active internship, so there's no standup to hold.");
-    const today = localDate(at, TIMEZONE), starts = people.map(person => person.startOn || today).sort();
+    // One standup a day: once today's is settled, a new time starts on the next standup day.
+    const today = localDate(at, TIMEZONE), from = await records.todaySettled(_id) ? addDays(today, 1) : today, starts = people.map(person => person.startOn || from).sort();
     // An intern without an end date keeps the standup going as long as Zoom allows.
     const endOn = people.every(person => person.endOn) ? people.map(person => person.endOn!).sort().at(-1)! : null;
-    const dates = standupDates({ slot, at, timezone: TIMEZONE, startOn: starts[0]! > today ? starts[0]! : today, endOn });
+    const dates = standupDates({ slot, at, timezone: TIMEZONE, startOn: starts[0]! > from ? starts[0]! : from, endOn });
     if (!dates) throw new DomainError("CONFLICT", "Everyone's internship ends before the first standup on those days.");
     const live = current?.managed && !current.zoomDeletedAt && lower(current.hostEmail) === host ? current : null;
     const moved = Boolean(live) && !sameSlot(live as unknown as Slot, slot), longer = Boolean(live) && extend;
@@ -267,7 +269,7 @@ export function createTeamStandups({ collection, transact, zoom, linksReady, rec
     const replaced = created && current?.managed && !current.zoomDeletedAt && current.zoomMeetingId !== zoomMeetingId ? [String(current.zoomMeetingId)] : [];
     try {
       await transact(`standup-apply-${randomUUID()}`, null, { teamId: team._id, zoomMeetingId, revision: nowIso }, session => store({
-        team, current, session, by, newMeeting: created, dropLinks: created, moved: created ? Boolean(current) : moved, relink: longer, replaced,
+        team, current, session, by, newMeeting: created, dropLinks: created, moved: created ? Boolean(current) : moved, relink: longer, replaced, startsOn: from > today ? dates.first : null,
         values: { title, zoomMeetingId, hostEmail: host, ...slot, lastDate: live && !created && !moved && !longer ? String(live.lastDate) : dates.last, managed: true, policy: managedPolicy(slot.durationMinutes) },
       }));
     } catch (error) {
@@ -279,9 +281,11 @@ export function createTeamStandups({ collection, transact, zoom, linksReady, rec
   }
 
   /** Saves the standup and tells the team, inside a transaction. Shared by both kinds. */
-  async function store({ team, current, session, by, values, newMeeting, dropLinks, moved, relink = false, replaced = [] }: {
+  async function store({ team, current, session, by, values, newMeeting, dropLinks, moved, relink = false, replaced = [], startsOn = null }: {
     team: Row; current: Row | null; session: ClientSession; by: string; values: Slot & { title: string; zoomMeetingId: string; hostEmail: string; lastDate: string; managed: boolean; policy: typeof POLICY };
     newMeeting: boolean; dropLinks: boolean; moved: boolean; relink?: boolean; replaced?: string[];
+    /** The first day at the new time, when that isn't simply the next one at this hour. */
+    startsOn?: string | null;
   }) {
     const nowIso = now().toISOString(), _id = standupIdOf(team._id);
     await series.updateOne({ _id }, {
@@ -299,7 +303,7 @@ export function createTeamStandups({ collection, transact, zoom, linksReady, rec
     }, { session, upsert: true });
     if (current && dropLinks) await registrations.updateMany({ seriesId: _id }, { $set: { status: "Not registered", registrantId: null, joinUrl: null, windowKey: null, occurrenceIds: [], lastError: null, updatedAt: nowIso, ...(newMeeting ? { attemptLog: [] } : {}) } }, { session });
     if (!current) await tell(team, `${team.name} has a standup`, `Your team meets ${whenText(values)} for ${values.durationMinutes} minutes. Join from your Attendance page with your own link.`, session);
-    else if (moved && current.active) await tell(team, `${team.name}'s standup has changed`, `Your team now meets ${whenText(values)} for ${values.durationMinutes} minutes. Use Join on your Attendance page; older links may stop working.`, session);
+    else if (moved && current.active) await tell(team, `${team.name}'s standup has changed`, `${startsOn ? `From ${dayText(startsOn)}, your` : "Your"} team ${startsOn ? "meets" : "now meets"} ${whenText(values)} for ${values.durationMinutes} minutes. Use Join on your Attendance page; older links may stop working.`, session);
   }
 
   /**
@@ -497,7 +501,11 @@ export function createTeamStandups({ collection, transact, zoom, linksReady, rec
       if (problem) return { free: false, next: null, problem };
       const taken = await takenSlots(await requireHost(), [team._id]);
       const free = !taken.some(other => clashes(slot, other));
-      return { free, next: free ? slot.startTime : freeTime({ ...slot, from: slot.startTime, taken }), problem: null };
+      const at = now(), today = localDate(at, TIMEZONE);
+      // Only worth saying when this time would otherwise still be ahead today.
+      const first = (startOn: string) => standupDates({ slot, at, timezone: TIMEZONE, startOn, endOn: null })!.first;
+      const startsOn = free && first(today) === today && await records.todaySettled(standupIdOf(team._id)) ? first(addDays(today, 1)) : null;
+      return { free, next: free ? slot.startTime : freeTime({ ...slot, from: slot.startTime, taken }), problem: null, startsOn };
     }
     if (method === "attendance.standup.schedule") {
       if (team.status !== "Active") throw new DomainError("CONFLICT", "Restore this team before setting up its standup.");

@@ -604,6 +604,18 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
     return { on, cancelled: waiting.length, restored: 0 };
   }
 
+  /** A day that started, was cancelled or was corrected: it keeps its own time whatever changes later. */
+  async function settled(session: Row) {
+    if (session.status !== "Scheduled" || session.snapshotLockedAt || await instances.findOne({ sessionId: session._id })) return true;
+    return Boolean(await records.findOne({ sessionId: session._id, override: { $ne: null } }));
+  }
+
+  /** Whether today's meeting of a series is settled. There's one a day, so a new time can't start today. */
+  async function todaySettled(seriesId: string) {
+    const session = await sessions.findOne({ _id: sessionIdOf(seriesId, localDate(now(), DEFAULT_TIMEZONE)) });
+    return Boolean(session && await settled(session));
+  }
+
   /**
    * After a meeting's days or time change: forgets planned days nobody has joined yet, so they're
    * planned again at the new time. Days that started, were cancelled or were corrected stay.
@@ -611,8 +623,7 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
   async function replan(seriesId: string) {
     const today = localDate(now(), DEFAULT_TIMEZONE);
     for (const session of await sessions.find({ seriesId, status: "Scheduled", date: { $gte: today } }).toArray()) {
-      if (session.snapshotLockedAt || await instances.findOne({ sessionId: session._id })) continue;
-      if (await records.findOne({ sessionId: session._id, override: { $ne: null } })) continue;
+      if (await settled(session)) continue;
       await records.deleteMany({ sessionId: session._id });
       await sessions.deleteOne({ _id: session._id });
     }
@@ -1057,6 +1068,7 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
     computeRecords,
     switchMeetings,
     replan,
+    todaySettled,
     nextOccurrence,
     assertOpen,
     sessionDetail,
