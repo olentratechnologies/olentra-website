@@ -1,0 +1,58 @@
+.stack {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ws-space-4);
+  min-width: 0;
+}
+fieldset.stack { margin: 0; padding: 0; border: 0; }
+.row, .footer, .selection, .tools, .urlFields, .center {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--ws-space-3);
+}
+.row, .footer { justify-content: space-between; }
+.center { justify-content: center; }
+.project { flex: 1 1 240px; max-width: 520px; }
+.stack strong a.resourceLink { display: inline; color: var(--ad-link); overflow-wrap: anywhere; text-decoration: none; }
+.stack strong a.resourceLink:hover { text-decoration: underline; }
+.resourceLink svg { display: inline-block; vertical-align: middle; }
+.access { flex-basis: 100%; min-width: 0; }
+/* Team rows give the access panel the full width, including the space below the icon. */
+.access > section { margin-left: 0; }
+.dialog { font-size: var(--ws-text-sm); }
+.dialog h2 { padding-inline-end: 28px; }
+.selection, .draft {
+  padding: var(--ws-space-3);
+  border: 1px solid var(--ad-border);
+  background: var(--ad-panel);
+  border-radius: var(--ws-radius-md);
+  min-width: 0;
+}
+.selection { flex-wrap: nowrap; }
+.draft { display: grid; gap: var(--ws-space-3); grid-template-columns: minmax(0, 1fr); }
+.fields {
+  display: grid;
+  gap: var(--ws-space-3);
+  grid-template-columns: minmax(110px, 1fr) minmax(0, 3fr) auto;
+  align-items: end;
+}
+.urlFields > label:first-child { flex: 3 1 240px; }
+.urlFields > label + label { flex: 1 1 140px; }
+button.remove { flex: none; padding-inline: var(--ws-space-3); }
+button.remove:hover { color: var(--ad-danger); background: var(--ad-danger-bg); }
+.footer {
+  padding-top: var(--ws-space-4);
+  border-top: 1px solid var(--ad-border);
+}
+.summary { display: grid; gap: var(--ws-space-1); flex: 1 1 260px; line-height: var(--ws-leading-normal); }
+.summary p { font-size: var(--ws-text-xs); }
+.footer .tools { margin-inline-start: auto; }
+@media (max-width: 600px) {
+  .fields { grid-template-columns: minmax(0, 1fr) auto; }
+  .fields > label:nth-child(2) { grid-column: 1 / -1; grid-row: 2; }
+  .tools, .tools button { width: 100%; }
+  .tools { gap: var(--ws-space-2); }
+  .tools button { justify-content: center; }
+  .footer .tools { flex-direction: column-reverse; }
+}

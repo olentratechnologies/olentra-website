@@ -16,7 +16,7 @@ export function GiveAccessForm({ link, candidates, isAdmin, title, onCancel, onS
   const linkDefault = repository && supported ? link.role || DEFAULT_ROLE : DEFAULT_ROLE;
   const many = candidates.length > 1;
   const [chosen, setChosen] = useState(() => many ? [] : candidates.map(person => person.id));
-  const [role, setRole] = useState(linkDefault);
+  const [role, setRole] = useState(!isAdmin && isElevated(linkDefault) ? DEFAULT_ROLE : linkDefault);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const first = useRef(null);
@@ -57,7 +57,7 @@ export function GiveAccessForm({ link, candidates, isAdmin, title, onCancel, onS
       </label>}
       {repository && !supported && <p className={styles.note}><Lock size={12} aria-hidden="true" /> This repository belongs to a personal GitHub account, so GitHub gives Write access only.</p>}
       {repository && isElevated(role) && <p className={styles.warning}><ShieldAlert size={13} aria-hidden="true" /> {roleOf(role).name} can {role === "admin" ? "manage collaborators and security, and delete or transfer the repository" : "change the repository’s settings"}. Consider an end date once they have access.</p>}
-      <p className={styles.note}>{repository ? "Everyone already on this repository keeps their own access. " : ""}Each intern’s access can be changed or removed on its own later.</p>
+      <p className={styles.note}>This gives individual access. Existing recipients keep their permissions.</p>
       {error && <p role="alert" className={styles.error}>{error}</p>}
       <div className={styles.actions}>
         <button type="button" className={styles.ghost} disabled={busy} onClick={onCancel}>Cancel</button>
@@ -67,9 +67,9 @@ export function GiveAccessForm({ link, candidates, isAdmin, title, onCancel, onS
   </form>;
 }
 
-/** "1 intern", "3 interns", "everyone on the team" or "staff only", for a link's audience. */
+/** Human-readable size for a resource that is visible to interns. */
 export function audienceLabel(size) {
-  if (size === "everyone") return "everyone on the team";
-  if (!size) return "staff only";
+  if (size === "everyone") return "everyone on this project";
+  if (!size) return "no current interns";
   return `${size} ${size === 1 ? "intern" : "interns"}`;
 }

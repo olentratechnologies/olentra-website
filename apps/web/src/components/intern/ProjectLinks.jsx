@@ -7,7 +7,7 @@ import { useInternship } from "./InternshipProvider";
 import { RepositoryAccessPanel } from "./RepositoryAccessPanel";
 import { GITHUB_RETURN_KEY, repositoryAccess, safeReturnPath } from "@/lib/intern/repository-access.mjs";
 import { DEFAULT_ROLE, REPOSITORY_ROLES, formatAccessDate, roleOf } from "@/lib/intern/repository-roles.mjs";
-import { linkAudienceSize, linkIsForIntern, linkIsOnlyFor, linksNotFor, repositoryChoice } from "@/lib/intern/project-membership.mjs";
+import { audienceProblem, canEditAudience, inheritsLink, linkAudienceMode, linkAudienceSize, linkIsForIntern, linkIsOnlyFor, linksNotFor, previewRecipients, projectLinkInput, repositoryChoice } from "@/lib/intern/project-membership.mjs";
 import { GiveAccessForm, audienceLabel } from "./GiveAccessForm";
 import styles from "./project-links.module.css";
 
@@ -38,17 +38,34 @@ export function linkProblem(link) {
   const url = new URL(href);
   if (url.username || url.password) return "Remove the username or password from the link. Don't paste passwords or tokens.";
   if ((link.note || "").length > 500) return "Keep link notes to 500 characters.";
-  if (link.visibleToInterns !== false && Array.isArray(link.members) && !link.members.length) return "Choose at least one intern, or make the link available to the whole team.";
+  if (link.visibleToInterns !== false && !link.teamIds?.length && Array.isArray(link.members) && !link.members.length) return "Choose at least one recipient, or make the link available to everyone on this project.";
   return "";
 }
 
-/** The team members a link is for: everyone, the chosen interns, or nobody for staff-only links. */
+/** The project members a link is for, including recipients inherited through a team. */
 export function linkAudience(link, members) {
-  if (link.visibleToInterns === false) return [];
-  return Array.isArray(link.members) ? members.filter(member => link.members.includes(member.id)) : members;
+  return members.filter(member => linkIsForIntern(link, member.id));
 }
 
-function LinkRow({ link, children, access, locked }) {
+function AudienceBadges({ link, teams }) {
+  if (link.teamIds !== undefined && (!Array.isArray(link.teamIds) || !link.teamIds.length)) {
+    return <span className={styles.badge} data-tone="amber">Unavailable team</span>;
+  }
+  const mode = linkAudienceMode(link);
+  if (mode === "staff") return <span className={styles.badge} data-tone="muted"><Lock size={11} aria-hidden="true" /> Staff only</span>;
+  if (mode === "all") return <span className={styles.badge}>Everyone on this project</span>;
+  return <>
+    {link.teamIds?.map(id => {
+      const team = teams.find(item => item.id === id);
+      return <span key={id} className={styles.badge} data-tone={team?.status === "Active" ? "blue" : "muted"}>
+        <Users size={11} aria-hidden="true" /> {team?.name || "Unavailable team"}{team?.status === "Archived" && " · archived"}
+      </span>;
+    })}
+    <span className={styles.badge}>{audienceLabel(linkAudienceSize(link))}{mode === "mixed" && ` · ${link.members.length} directly selected`}</span>
+  </>;
+}
+
+function LinkRow({ link, children, access, locked, resourceTeams }) {
   const kind = kindOf(link.kind), Icon = kind.icon, href = safeLink(link.url);
   const [showLock, setShowLock] = useState(false);
   return <li className={styles.row} data-locked={locked ? "true" : undefined}>
@@ -59,8 +76,7 @@ function LinkRow({ link, children, access, locked }) {
           ? <button type="button" className={styles.lockedLink} aria-expanded={showLock} onClick={() => setShowLock(value => !value)}>{link.label}</button>
           : href ? <a href={href} target="_blank" rel="noopener noreferrer">{link.label}<ExternalLink size={12} aria-hidden="true" /><span className={styles.srOnly}> (opens in a new tab)</span></a> : <strong>{link.label}</strong>}
         <span className={styles.kind}>{kind.label}</span>
-        {link.visibleToInterns === false && <span className={styles.badge} data-tone="muted"><Lock size={11} aria-hidden="true" /> Staff only</span>}
-        {link.visibleToInterns !== false && Array.isArray(link.members) && <span className={styles.badge} data-tone="muted"><Users size={11} aria-hidden="true" /> {link.members.length} selected {link.members.length === 1 ? "intern" : "interns"}</span>}
+        {resourceTeams && <AudienceBadges link={link} teams={resourceTeams} />}
         {access}
       </div>
       {link.note && <p className={styles.note}>{link.note}</p>}
@@ -206,44 +222,67 @@ export function TaskLinks({ links = [] }) {
   </ul>;
 }
 
-/** "Who can use this link": the whole team, chosen interns, or staff only. */
-function AudienceField({ value, onChange, disabled, idPrefix, team }) {
-  const mode = value.visibleToInterns === false ? "staff" : Array.isArray(value.members) ? "selected" : "all";
-  const chosen = Array.isArray(value.members) ? value.members : [];
-  function choose(next) {
-    if (next === "staff") onChange({ ...value, visibleToInterns: false, members: undefined });
-    else if (next === "all") onChange({ ...value, visibleToInterns: true, members: undefined });
-    else onChange({ ...value, visibleToInterns: true, members: chosen });
-  }
+/** Keep direct selections separate so leaving a team never removes an independent grant. */
+function AudienceField({ value, onChange, disabled, idPrefix, team, resourceTeams, mode, setMode, initialTeamIds }) {
+  const chosen = value.members || [], teamIds = value.teamIds || [];
+  const showTeams = mode === "teams" || mode === "mixed";
+  const showPeople = mode === "selected" || mode === "mixed";
   const repository = value.kind === "repository";
+  const eligible = resourceTeams.filter(item => item.canShare !== false && (item.status === "Active" || initialTeamIds.includes(item.id)));
+  const selectedTeams = eligible.filter(item => teamIds.includes(item.id));
+  const recipients = previewRecipients(projectLinkInput(value, mode), eligible);
+  const inherited = previewRecipients({ teamIds }, eligible);
   const options = [
-    ["all", "Everyone on the team", repository ? "Every intern on this project gets access." : "Every intern on this project can see it."],
-    ["selected", "Only selected interns", repository ? "Only the interns you tick get access to the repository." : "Only the interns you tick can see it."],
-    ["staff", "Staff only", "Hidden from interns, such as admin consoles."],
+    ["all", "Everyone on this project", "All current and future project members."],
+    ["teams", "Selected teams", "Access follows team membership."],
+    ["selected", "Selected interns", "Choose people individually."],
+    ["mixed", "Selected teams and interns", "Include teams and extra people."],
+    ["staff", "Staff only", "Hide this link from interns."],
   ];
+  function toggle(field, current, id, checked) {
+    onChange({ ...value, [field]: checked ? [...current, id] : current.filter(item => item !== id) });
+  }
   return <fieldset className={`${styles.audience} ${styles.wide}`} disabled={disabled}>
     <legend>Who can use this link</legend>
     <div className={styles.audienceOptions}>
       {options.map(([id, label, hint]) => <label key={id} className={styles.audienceOption} data-checked={mode === id}>
-        <input type="radio" name={`${idPrefix}-audience`} value={id} checked={mode === id} onChange={() => choose(id)} />
+        <input type="radio" name={`${idPrefix}-audience`} value={id} checked={mode === id} onChange={() => setMode(id)} />
         <span><strong>{label}</strong><small>{hint}</small></span>
       </label>)}
     </div>
-    {mode === "selected" && (team.length ? <div className={styles.picker}>
+    {showTeams && (eligible.length ? <div className={styles.picker} role="group" aria-label="Teams on this project">
+      <div className={styles.pickerHeader}>Teams · {selectedTeams.length} selected</div>
+      <ul>
+        {eligible.map(item => <li key={item.id}>
+          <label>
+            <input type="checkbox" checked={teamIds.includes(item.id)} onChange={event => toggle("teamIds", teamIds, item.id, event.target.checked)} />
+            <span className={styles.pickerName}>{item.name}</span>
+            <span className={styles.optional}>{item.status === "Archived" ? "Archived · sharing suspended" : `${item.members.length} eligible ${item.members.length === 1 ? "member" : "members"}`}</span>
+          </label>
+        </li>)}
+      </ul>
+    </div> : <p className={styles.optional}>No eligible teams. Assign this project to an active team in Teams first.</p>)}
+    {showPeople && (team.length ? <div className={styles.picker} role="group" aria-label="Individual selections">
       <div className={styles.pickerHeader}>
-        <span>{chosen.length} of {team.length} selected</span>
+        <span>Interns · {chosen.length} of {team.length} selected</span>
         <button type="button" className={styles.ghost} onClick={() => onChange({ ...value, members: chosen.length === team.length ? [] : team.map(member => member.id) })}>{chosen.length === team.length ? "Clear all" : "Select all"}</button>
       </div>
       <ul>
         {team.map(member => <li key={member.id}>
           <label>
-            <input type="checkbox" checked={chosen.includes(member.id)} onChange={event => onChange({ ...value, members: event.target.checked ? [...chosen, member.id] : chosen.filter(id => id !== member.id) })} />
+            <input type="checkbox" checked={chosen.includes(member.id)} onChange={event => toggle("members", chosen, member.id, event.target.checked)} />
             <span className={styles.pickerName}>{member.name}</span>
+            {showTeams && inherited.has(member.id) && <span className={styles.optional}>Included through a team</span>}
             {repository && <span className={styles.optional}>{member.githubAccount?.login ? `@${member.githubAccount.login}` : "GitHub not connected"}</span>}
           </label>
         </li>)}
       </ul>
-    </div> : <p className={styles.optional}>Add interns to the project team first.</p>)}
+    </div> : <p className={styles.optional}>Add interns to the project first.</p>)}
+    {(showTeams || showPeople) && <p className={styles.audiencePreview} aria-live="polite">
+      <strong>{recipients.size} current {recipients.size === 1 ? "recipient" : "recipients"}</strong>
+      {showTeams && " · New team members automatically inherit access."}
+      {mode === "mixed" && " Individually selected interns keep access if they leave the team and stay on the project."}
+    </p>}
   </fieldset>;
 }
 
@@ -272,7 +311,7 @@ function DefaultRoleField({ value, onChange, disabled, idPrefix, ownerType, isAd
   </fieldset>;
 }
 
-function LinkFields({ value, onChange, disabled, idPrefix, team, ownerType, isAdmin, initialRole, onlyFor }) {
+function LinkFields({ value, onChange, disabled, idPrefix, team, ownerType, isAdmin, initialRole, onlyFor, audience }) {
   const set = (name, next) => onChange({ ...value, [name]: next });
   return <div className={styles.fields}>
     <label className={styles.field}>Type
@@ -290,7 +329,7 @@ function LinkFields({ value, onChange, disabled, idPrefix, team, ownerType, isAd
       <input value={value.note || ""} maxLength={500} disabled={disabled} placeholder="Use the dev branch. Ask your mentor for environment access." onChange={event => set("note", event.target.value)} />
     </label>
     {team && value.kind === "repository" && <DefaultRoleField value={value} onChange={onChange} disabled={disabled} idPrefix={idPrefix} ownerType={ownerType} isAdmin={isAdmin} initialRole={initialRole} />}
-    {onlyFor ? <p className={`${styles.onlyFor} ${styles.wide}`}><Lock size={13} aria-hidden="true" /> Only {onlyFor} can use this link. Other interns on the project don’t see it.</p> : team ? <AudienceField value={value} onChange={onChange} disabled={disabled} idPrefix={idPrefix} team={team} /> : <label className={`${styles.toggle} ${styles.wide}`} htmlFor={`${idPrefix}-visible`}>
+    {onlyFor ? <p className={`${styles.onlyFor} ${styles.wide}`}><Lock size={13} aria-hidden="true" /> Only {onlyFor} can use this link. Other interns on the project don’t see it.</p> : team ? <AudienceField value={value} onChange={onChange} disabled={disabled} idPrefix={idPrefix} team={team} {...audience} /> : <label className={`${styles.toggle} ${styles.wide}`} htmlFor={`${idPrefix}-visible`}>
       <input id={`${idPrefix}-visible`} type="checkbox" checked={value.visibleToInterns !== false} disabled={disabled} onChange={event => set("visibleToInterns", event.target.checked)} />
       <span><strong>Visible to interns</strong> Turn off for staff-only links, such as admin consoles.</span>
     </label>}
@@ -298,21 +337,22 @@ function LinkFields({ value, onChange, disabled, idPrefix, team, ownerType, isAd
   </div>;
 }
 
-function LinkForm({ initial, onCancel, onSave, busy, idPrefix, team, ownerType, isAdmin, onlyFor }) {
+function LinkForm({ initial, onCancel, onSave, busy, idPrefix, team, resourceTeams, ownerType, isAdmin, onlyFor }) {
+  const [mode, setMode] = useState(() => linkAudienceMode(initial));
   const [draft, setDraft] = useState(initial);
   const [error, setError] = useState("");
   async function submit(event) {
     event.preventDefault();
     event.stopPropagation();
-    const problem = linkProblem(draft);
+    const input = projectLinkInput(draft, mode);
+    const problem = audienceProblem(input, mode) || linkProblem(input);
     if (problem) { setError(problem); return; }
     setError("");
-    const { ownerType: _ownerType, access: _access, overrides: _overrides, github: _github, ...fields } = draft;
-    const message = await onSave({ ...fields, label: draft.label.trim(), url: draft.url.trim(), note: (draft.note || "").trim() });
+    const message = await onSave(input);
     if (message) setError(message);
   }
-  return <form className={styles.form} onSubmit={submit} noValidate>
-    <LinkFields value={draft} onChange={setDraft} disabled={busy} idPrefix={idPrefix} team={team} ownerType={ownerType || draft.ownerType} isAdmin={isAdmin} initialRole={initial.role} onlyFor={onlyFor} />
+  return <form className={styles.form} onSubmit={submit} onChange={() => setError("")} noValidate>
+    <LinkFields value={draft} onChange={setDraft} disabled={busy} idPrefix={idPrefix} team={team} ownerType={ownerType || draft.ownerType} isAdmin={isAdmin} initialRole={initial.role} onlyFor={onlyFor} audience={{ resourceTeams, mode, setMode, initialTeamIds: initial.teamIds || [] }} />
     {error && <p role="alert" className={styles.error}>{error}</p>}
     <div className={styles.actions}>
       <button type="button" className={styles.ghost} disabled={busy} onClick={onCancel}>Cancel</button>
@@ -333,7 +373,7 @@ const timeAgo = value => {
  * chosen, which gives this intern their own access to it. On the project page any repository
  * already on the project counts as added; more interns join it from its access panel.
  */
-export function RepositoryPicker({ existing, onChoose, onCancel, fetchRepositories, focus = null, focusName = "" }) {
+export function RepositoryPicker({ existing, onChoose, onCancel, fetchRepositories, focus = null, focusName = "", resourceTeams = [] }) {
   const { commands, account } = useInternship();
   const isAdmin = account?.role === "company" && account?.staffRole === "admin";
   const fetcher = fetchRepositories || commands.githubRepositories;
@@ -379,11 +419,12 @@ export function RepositoryPicker({ existing, onChoose, onCancel, fetchRepositori
         {items.map(repo => {
           const choice = repositoryChoice(repo.url, existing, focus);
           const added = choice.state === "added", shared = choice.state === "shared";
+          const restricted = choice.state === "staff" || (shared && !canEditAudience(choice.link, resourceTeams));
           return <li key={repo.fullName}>
-            <button type="button" disabled={added} title={added && !focus ? "Already on this project. Add more interns from its access panel." : undefined} onClick={() => onChoose(repo, shared ? choice.link : null)}>
-              <span className={styles.repoTitle}><Github size={14} aria-hidden="true" /> <strong>{several && <span className={styles.repoOwner}>{repo.owner}/</span>}{repo.name}</strong><span className={styles.badge} data-tone="muted">{repo.private ? "Private" : "Public"}</span>{repo.ownerType && <span className={styles.badge} data-tone={repo.ownerType === "Organization" ? "blue" : "muted"} title={repo.ownerType === "Organization" ? "All access levels available" : "GitHub gives collaborators Write only"}>{repo.ownerType === "Organization" ? "Organization · all roles" : "Personal account · Write only"}</span>}{added && <span className={styles.badge} data-tone="green"><Check size={11} aria-hidden="true" /> {focus ? `${focusName || "This intern"} has it` : "Already on this project"}</span>}{shared && <span className={styles.badge} data-tone="blue"><Users size={11} aria-hidden="true" /> Shared with {audienceLabel(linkAudienceSize(choice.link))}</span>}</span>
+            <button type="button" disabled={added || restricted} title={added && !focus ? "Already on this project. Edit the resource to change its audience." : undefined} onClick={() => onChoose(repo, shared ? choice.link : null)}>
+              <span className={styles.repoTitle}><Github size={14} aria-hidden="true" /> <strong>{several && <span className={styles.repoOwner}>{repo.owner}/</span>}{repo.name}</strong><span className={styles.badge} data-tone="muted">{repo.private ? "Private" : "Public"}</span>{repo.ownerType && <span className={styles.badge} data-tone={repo.ownerType === "Organization" ? "blue" : "muted"} title={repo.ownerType === "Organization" ? "All access levels available" : "GitHub gives collaborators Write only"}>{repo.ownerType === "Organization" ? "Organization · all roles" : "Personal account · Write only"}</span>}{added && <span className={styles.badge} data-tone="green"><Check size={11} aria-hidden="true" /> {focus ? `${focusName || "This intern"} has it` : "Already on this project"}</span>}{restricted && <span className={styles.badge}><Lock size={11} aria-hidden="true" /> Restricted</span>}{shared && !restricted && <span className={styles.badge} data-tone="blue"><Users size={11} aria-hidden="true" /> Shared with {audienceLabel(linkAudienceSize(choice.link))}</span>}</span>
               {repo.description && <span className={styles.repoDescription}>{repo.description}</span>}
-              {shared && <span className={styles.repoDescription}>Choose it to give {focusName || "this intern"} their own access. Nobody else’s access changes.</span>}
+              {shared && !restricted && <span className={styles.repoDescription}>Choose it to give {focusName || "this intern"} their own access. Nobody else’s access changes.</span>}
               {repo.updatedAt && <span className={styles.optional}>{timeAgo(repo.updatedAt)}</span>}
             </button>
           </li>;
@@ -406,6 +447,7 @@ export function RepositoryPicker({ existing, onChoose, onCancel, fetchRepositori
 export function StaffProjectLinks({ project, members = [], canEdit = false, onNotify, githubIntegration, forMember = null }) {
   const { commands, data, account } = useInternship();
   const github = githubIntegration || data?.githubIntegration || {};
+  const resourceTeams = project.resourceTeams || [];
   const isAdmin = account?.role === "company" && account?.staffRole === "admin";
   // On an intern's own page: only their links, links added there are only for them, and shared links are read-only.
   const focus = forMember?.id || null;
@@ -425,7 +467,7 @@ export function StaffProjectLinks({ project, members = [], canEdit = false, onNo
 
   /** Gives this intern their own access to a link others already use. Returns an error message, or "". */
   async function grant(link, { ids, role }) {
-    const result = await commands.setLinkMembers(project.id, link.id, { add: ids, ...(role ? { role } : {}) });
+    const result = await commands.setLinkMembers(project.id, link.id, { add: ids, expectedVersion: link.audienceVersion || 0, ...(role ? { role } : {}) });
     if (!result.ok) return result.error || "Access could not be given.";
     replaceLink(result.data.link);
     setGranting(null);
@@ -437,7 +479,7 @@ export function StaffProjectLinks({ project, members = [], canEdit = false, onNo
   async function leave(link) {
     setBusy(`leave:${link.id}`); setError("");
     try {
-      const result = await commands.setLinkMembers(project.id, link.id, { remove: [focus] });
+      const result = await commands.setLinkMembers(project.id, link.id, { remove: [focus], expectedVersion: link.audienceVersion || 0 });
       if (!result.ok) { setError(result.error || "The intern could not be removed from this link."); return; }
       replaceLink(result.data.link);
       setRemoving(null);
@@ -460,7 +502,7 @@ export function StaffProjectLinks({ project, members = [], canEdit = false, onNo
   async function remove(link) {
     setBusy(link.id); setError("");
     try {
-      const result = await commands.deleteProjectLink(project.id, link.id, focus || undefined);
+      const result = await commands.deleteProjectLink(project.id, link.id, focus || undefined, link.audienceVersion || 0);
       if (!result.ok) { setError(result.error || "The link could not be deleted."); return; }
       setLinks(current => current.filter(item => item.id !== link.id));
       setConfirmDelete(null);
@@ -468,10 +510,11 @@ export function StaffProjectLinks({ project, members = [], canEdit = false, onNo
     } finally { setBusy(""); }
   }
   const shown = focus ? links.filter(link => linkIsForIntern(link, focus)) : links;
-  const editable = link => canEdit && (!focus || linkIsOnlyFor(link, focus));
+  const canManage = link => canEdit && canEditAudience(link, resourceTeams);
+  const editable = link => canManage(link) && (!focus || linkIsOnlyFor(link, focus));
   // Resources other interns on the project use that this intern doesn't have yet (staff-only ones stay hidden).
-  const others = focus && canEdit ? linksNotFor(links, focus).filter(link => link.visibleToInterns !== false) : [];
-  const grantingLink = granting ? links.find(link => link.id === granting) : null;
+  const others = focus && canEdit ? linksNotFor(links, focus).filter(link => link.visibleToInterns !== false && canManage(link)) : [];
+  const grantingLink = granting && others.some(link => link.id === granting.id) ? granting : null;
   if (!canEdit && !shown.length) return null;
   return <section className={styles.section} aria-labelledby={`resources-${project.id}`}>
     <div className={styles.header}>
@@ -483,9 +526,9 @@ export function StaffProjectLinks({ project, members = [], canEdit = false, onNo
     </div>
     {!shown.length && editing === null && <p className={styles.empty}>{focus ? `${first} has no links on this project yet. Links you add here are only for ${first}.` : "Share the repository, docs, designs and environments interns need for this project."}</p>}
     {error && <p role="alert" className={styles.error}>{error}</p>}
-    {editing === "pick" && <RepositoryPicker existing={links} focus={focus} focusName={first} onCancel={() => setEditing(null)} onChoose={(repo, sharedLink) => {
+    {editing === "pick" && <RepositoryPicker existing={links} resourceTeams={resourceTeams} focus={focus} focusName={first} onCancel={() => setEditing(null)} onChoose={(repo, sharedLink) => {
       // Already used by other interns: give this intern their own access to the same repository.
-      if (sharedLink) { setEditing(null); setGranting(sharedLink.id); return; }
+      if (sharedLink) { setEditing(null); setGranting(sharedLink); return; }
       setDraftLink(repo ? { ...blank("repository"), label: repo.name, url: repo.url, note: repo.description || "", ownerType: repo.ownerType } : blank("repository"));
       setEditing("new");
     }} />}
@@ -498,53 +541,58 @@ export function StaffProjectLinks({ project, members = [], canEdit = false, onNo
       onCancel={() => setGranting(null)}
       onSave={value => grant(grantingLink, value)}
     />}
-    {editing === "new" && <LinkForm key={draftLink.url || "blank"} idPrefix={`${project.id}-new`} initial={draftLink} team={members} onlyFor={focus ? first : ""} isAdmin={isAdmin} busy={busy === "save"} onCancel={() => setEditing(null)} onSave={save} />}
+    {editing === "new" && <LinkForm key={draftLink.url || "blank"} idPrefix={`${project.id}-new`} initial={draftLink} team={members} resourceTeams={resourceTeams} onlyFor={focus ? first : ""} isAdmin={isAdmin} busy={busy === "save"} onCancel={() => setEditing(null)} onSave={save} />}
     {shown.length > 0 && <ul className={styles.list}>
-      {shown.map(link => editing === link.id
-        ? <li key={link.id} className={styles.row}><LinkForm idPrefix={link.id} initial={{ ...EMPTY, ...link, members: Array.isArray(link.members) ? link.members.filter(id => members.some(member => member.id === id)) : undefined }} team={members} onlyFor={focus ? first : ""} ownerType={link.github?.ownerType} isAdmin={isAdmin} busy={busy === "save"} onCancel={() => setEditing(null)} onSave={value => save({ ...value, id: link.id })} /></li>
-        : <LinkRow key={link.id} link={link}>
+      {shown.map(link => editing === link.id && editable(link)
+        ? <li key={link.id} className={styles.row}><LinkForm idPrefix={link.id} initial={{ ...EMPTY, ...link }} team={members} resourceTeams={resourceTeams} onlyFor={focus ? first : ""} ownerType={link.github?.ownerType} isAdmin={isAdmin} busy={busy === "save"} onCancel={() => setEditing(null)} onSave={value => save({ ...value, id: link.id })} /></li>
+        : <LinkRow key={link.id} link={link} resourceTeams={resourceTeams}>
           {link.kind === "repository" && <RepositoryAccessPanel
             project={project}
             link={link}
             team={members}
             members={focus ? linkAudience(link, members).filter(member => member.id === focus) : linkAudience(link, members)}
             scope={focus ? "intern" : "project"}
-            canEdit={canEdit}
+            canEdit={canManage(link)}
             automatic={Boolean(github.enabled && link.github?.installed)}
             githubEnabled={Boolean(github.enabled && invitationUrl(link.url))}
             installUrl={github.installUrl}
             onLinkChange={next => setLinks(current => current.map(item => item.id === next.id ? next : item))}
             onNotify={onNotify}
           />}
-          {canEdit && !editable(link) && (removing === link.id
+          {focus && canManage(link) && !editable(link) && (removing?.id === link.id && !inheritsLink(link, focus, resourceTeams)
             ? <div className={styles.confirm} role="alert">
               <span>Remove {first} from “{link.label}”? Everyone else keeps it.</span>
               <button type="button" className={styles.ghost} disabled={busy === `leave:${link.id}`} onClick={() => setRemoving(null)}>Keep</button>
-              <button type="button" className={styles.danger} disabled={busy === `leave:${link.id}`} onClick={() => leave(link)}>{busy === `leave:${link.id}` ? "Removing…" : `Remove ${first}`}</button>
+              <button type="button" className={styles.danger} disabled={busy === `leave:${link.id}`} onClick={() => leave(removing)}>{busy === `leave:${link.id}` ? "Removing…" : `Remove ${first}`}</button>
             </div>
-            : <p className={styles.sharedNote}><Users size={13} aria-hidden="true" /> Shared with {audienceLabel(linkAudienceSize(link))}. Edit or delete it from the project page; here you change only {first}’s access.{link.kind !== "repository" && <> <button type="button" className={styles.inlineButton} onClick={() => setRemoving(link.id)}>Remove {first}</button></>}</p>)}
-          {editable(link) && (confirmDelete === link.id
+            : <p className={styles.sharedNote}>
+              <Users size={13} aria-hidden="true" />
+              {inheritsLink(link, focus, resourceTeams)
+                ? `${first} has access through a team. Manage team sharing on the project page.`
+                : <>Edit the resource on the project page. {link.kind !== "repository" && <button type="button" className={styles.inlineButton} onClick={() => setRemoving(link)}>Remove {first}</button>}</>}
+            </p>)}
+          {editable(link) && (confirmDelete?.id === link.id
             ? <div className={styles.confirm} role="alert">
               <span>Delete “{link.label}”? {focus ? `${first} will lose this link.` : "Interns will lose this link."}</span>
               <button type="button" className={styles.ghost} disabled={busy === link.id} onClick={() => setConfirmDelete(null)}>Keep</button>
-              <button type="button" className={styles.danger} disabled={busy === link.id} onClick={() => remove(link)}>{busy === link.id ? "Deleting…" : "Delete link"}</button>
+              <button type="button" className={styles.danger} disabled={busy === link.id} onClick={() => remove(confirmDelete)}>{busy === link.id ? "Deleting…" : "Delete link"}</button>
             </div>
             : <div className={styles.rowActions}>
               <button type="button" className={styles.ghost} onClick={() => { setEditing(link.id); setConfirmDelete(null); }}><Pencil size={13} aria-hidden="true" /> Edit<span className={styles.srOnly}> {link.label}</span></button>
-              <button type="button" className={styles.ghost} onClick={() => setConfirmDelete(link.id)}><Trash2 size={13} aria-hidden="true" /> Delete<span className={styles.srOnly}> {link.label}</span></button>
+              <button type="button" className={styles.ghost} onClick={() => setConfirmDelete(link)}><Trash2 size={13} aria-hidden="true" /> Delete<span className={styles.srOnly}> {link.label}</span></button>
             </div>)}
         </LinkRow>)}
     </ul>}
     {others.length > 0 && <div className={styles.moreResources}>
       <h4>More resources on this project</h4>
-      <p className={styles.optional}>Other interns already use these. Giving {first} access adds them with their own access; nobody else’s changes.</p>
+      <p className={styles.optional}>Give {first} individual access to a resource. Existing recipients keep their access.</p>
       <ul className={styles.moreList}>
         {others.map(link => {
           const kind = kindOf(link.kind), Icon = kind.icon;
           return <li key={link.id}>
             <span className={styles.moreIcon} aria-hidden="true"><Icon size={14} /></span>
             <span className={styles.moreText}><strong>{link.label}</strong><small>{kind.label} · shared with {audienceLabel(linkAudienceSize(link))}</small></span>
-            <button type="button" className={styles.secondary} disabled={granting === link.id} onClick={() => { setGranting(link.id); setEditing(null); setConfirmDelete(null); }}><Plus size={13} aria-hidden="true" /> Give {first} access<span className={styles.srOnly}> to {link.label}</span></button>
+            <button type="button" className={styles.secondary} disabled={granting?.id === link.id} onClick={() => { setGranting(link); setEditing(null); setConfirmDelete(null); }}><Plus size={13} aria-hidden="true" /> Give {first} access<span className={styles.srOnly}> to {link.label}</span></button>
           </li>;
         })}
       </ul>

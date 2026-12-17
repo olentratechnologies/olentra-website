@@ -224,6 +224,8 @@ const LABELS = {
   "project.link.access": (detail) => detail?.status === "granted" ? "Marked repository access as granted" : "Marked repository access as pending",
   "project.link.overrides": describeOverrides,
   "project.link.members": describeMembers,
+  "project.link.shareTeam": (detail) => `Shared ${detail?.label || "a resource"} with ${detail?.teamName || "a team"}`,
+  "project.link.unshareTeam": (detail) => `Stopped sharing ${detail?.label || "a resource"} with ${detail?.teamName || "a team"}`,
   "project.memberRemoved": (detail) => {
     const parts = [];
     if (detail?.deletedTasks) parts.push(`deleted ${detail.deletedTasks} ${detail.deletedTasks === 1 ? "task" : "tasks"}`);

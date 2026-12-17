@@ -11,17 +11,20 @@ import { TaskEditor } from "./CompanyWorkflow";
 import QueryStatus from "./QueryStatus";
 import { Avatar, Button, EmptyState, Modal, Panel, RowMenu, StatusBadge, Tabs, formatDate } from "./DashboardUI";
 import TeamUpdates from "./TeamUpdates";
+import TeamResources from "./TeamResources";
 import { UnassignedPicker } from "./TeamsPage";
 import common from "./pages.module.css";
 import styles from "./teams.module.css";
 
-const TABS = ["overview", "members", "projects", "tasks", "updates"];
+const TABS = ["overview", "members", "projects", "resources", "tasks", "updates"];
 
 export default function TeamDetailPage({ teamId, initialTab = "overview" }) {
   const router = useRouter();
   const { account, commands, notify } = useInternship();
   const canManage = canManageTeams(account);
-  const [tab, setTab] = useState(TABS.includes(initialTab) ? initialTab : "overview");
+  const canReadProjects = hasStaffPermission(account, "projects.read");
+  const [selectedTab, setTab] = useState(TABS.includes(initialTab) ? initialTab : "overview");
+  const tab = selectedTab === "resources" && !canReadProjects ? "overview" : selectedTab;
   const [renaming, setRenaming] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [busy, setBusy] = useState("");
@@ -69,7 +72,7 @@ export default function TeamDetailPage({ teamId, initialTab = "overview" }) {
     </header>
     {!active && <p className={styles.archivedNote}>This team is archived. Its members are free to join other teams. Restore it to make changes.</p>}
     {confirmArchive && <div role="alert" className={styles.confirm}>
-      <p>Archive {team.name}? The team and its projects stay on record, and its {team.memberCount} members become free to join another team. Nobody is removed from a project.</p>
+      <p>Archive {team.name}? The team and its projects stay on record, and its {team.memberCount} members become free to join another team. Everyone stays on their projects. Resource sharing and repository access inherited from this team will pause.</p>
       <div className={common.formActions}>
         <Button variant="ghost" onClick={() => setConfirmArchive(false)}>Keep active</Button>
         <Button variant="danger" disabled={busy === "team.archive"} onClick={async () => { if (await run("team.archive", {}, `${team.name} archived.`)) setConfirmArchive(false); }}>Archive team</Button>
@@ -79,6 +82,7 @@ export default function TeamDetailPage({ teamId, initialTab = "overview" }) {
       { id: "overview", label: "Overview" },
       { id: "members", label: "Members", count: team.memberCount },
       { id: "projects", label: "Projects", count: team.projects.length },
+      ...(canReadProjects ? [{ id: "resources", label: "Resources" }] : []),
       ...(hasStaffPermission(account, "tasks.read") ? [{ id: "tasks", label: "Tasks" }] : []),
       { id: "updates", label: "Team updates" },
     ]} value={tab} onChange={selectTab} label="Team sections" />
@@ -86,6 +90,7 @@ export default function TeamDetailPage({ teamId, initialTab = "overview" }) {
       {tab === "overview" && <Overview team={team} editable={editable} run={run} busy={busy} onTab={selectTab} isAdmin={account?.staffRole === "admin" && active} />}
       {tab === "members" && <Members team={team} editable={editable} run={run} busy={busy} />}
       {tab === "projects" && <Projects team={team} editable={editable} run={run} busy={busy} />}
+      {tab === "resources" && canReadProjects && <TeamResources team={team} canManage={active && hasStaffPermission(account, "projects.manage")} onAssign={() => selectTab("projects")} />}
       {tab === "tasks" && hasStaffPermission(account, "tasks.read") && <TeamTasks team={team} canAssign={active && hasStaffPermission(account, "tasks.manage")} />}
       {tab === "updates" && <TeamUpdates team={team} editable={editable} run={run} busy={Boolean(busy)} />}
     </div>
@@ -222,7 +227,7 @@ export function Projects({ team, editable, run, busy }) {
           </div>
           {editable && <Button variant="ghost" disabled={!!busy} onClick={() => setRemoving(project)}>Remove from team</Button>}
           {removing?.id === project.id && <div role="alert" className={styles.confirm}>
-            <p>Take {team.name} off {project.name}? Members the team added leave the project. Anyone added to it directly stays. Unfinished tasks block this.</p>
+            <p>Take {team.name} off {project.name}? Members the team added leave the project. Anyone added to it directly stays. This also removes resource sharing through this team. Unfinished tasks block this.</p>
             <div className={common.formActions}>
               <Button variant="ghost" onClick={() => setRemoving(null)}>Cancel</Button>
               <Button variant="danger" disabled={busy === "team.unassignProject"} onClick={async () => { if (await run("team.unassignProject", { projectId: project.id }, `${team.name} removed from ${project.name}.`)) setRemoving(null); }}>Remove</Button>

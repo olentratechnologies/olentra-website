@@ -9,6 +9,7 @@ import { GiveAccessForm } from "./GiveAccessForm";
 import { useInternship } from "./InternshipProvider";
 import { civilToday } from "@/lib/intern/schedule.mjs";
 import { describeAudit } from "@/lib/intern/audit-labels.mjs";
+import { inheritsLink, projectLinkInput } from "@/lib/intern/project-membership.mjs";
 import { DEFAULT_ROLE, MAX_ACCESS_DAYS, REPOSITORY_ROLES, ROLE_CAPABILITIES, accessStatus, accessSummary, addDays, canHaveCapability, endDatePresets, isElevated, roleOf, rolesSupported, untilLabel } from "@/lib/intern/repository-roles.mjs";
 import styles from "./repository-access.module.css";
 
@@ -50,9 +51,10 @@ function timeAgo(value) {
  * role for the repository and override it per intern; pause, end dates and bulk changes
  * sit beside it. The GitHub sync applies changes within a couple of minutes.
  */
-export function RepositoryAccessPanel({ project, link, members, team = [], canEdit, automatic, githubEnabled, installUrl, onLinkChange, onNotify, scope = "project" }) {
+export function RepositoryAccessPanel({ project, link, members, team = [], canEdit: editable, automatic, githubEnabled, installUrl, onLinkChange, onNotify, scope = "project" }) {
   // On an intern's own page the panel shows only them: no repository-wide default and no "Everyone" changes.
   const internOnly = scope === "intern";
+  const canEdit = editable && scope !== "team";
   const { commands, account } = useInternship();
   const isAdmin = account?.role === "company" && account?.staffRole === "admin";
   const today = civilToday();
@@ -80,7 +82,7 @@ export function RepositoryAccessPanel({ project, link, members, team = [], canEd
   }, [checking, canEdit, commands, project.id, link.id, onLinkChange]);
   /** Interns on the project who can't use this repository yet. */
   const candidates = team.filter(person => !members.some(member => member.id === person.id));
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(null);
   const showAdd = canEdit && !internOnly && candidates.length > 0 && !adding;
 
   const rows = members.map(original => {
@@ -105,7 +107,7 @@ export function RepositoryAccessPanel({ project, link, members, team = [], canEd
   }
   const later = automatic ? " GitHub updates within a few minutes." : "";
   const override = (key, ids, change, success) => run(key, () => commands.setRepositoryOverrides(project.id, link.id, ids, change), success);
-  const saveDefault = role => run("default", () => commands.saveProjectLink(project.id, { id: link.id, kind: link.kind, label: link.label, url: link.url, note: link.note || "", visibleToInterns: link.visibleToInterns !== false, members: link.members, role }), `Interns on ${link.label} now get ${roleOf(role).name} by default.${later}`);
+  const saveDefault = role => run("default", () => commands.saveProjectLink(project.id, projectLinkInput({ ...link, role })), `Interns on ${link.label} now get ${roleOf(role).name} by default.${later}`);
 
   /** Maintain and Admin can change or delete the repository, so they're confirmed first. */
   function chooseRole(role, where, label, apply) {
@@ -118,7 +120,7 @@ export function RepositoryAccessPanel({ project, link, members, team = [], canEd
   const setDefaultRole = role => chooseRole(role, "header", "as this repository’s default", () => saveDefault(role));
 
   async function resend(member) {
-    await run(`row:${member.id}`, () => commands.githubResend(project.id, member.id), `A new invite will be sent to ${member.name} within a few minutes.`);
+    await run(`row:${member.id}`, () => commands.githubResend(project.id, member.id, link.id), `A new invite will be sent to ${member.name} within a few minutes.`);
   }
   async function adopt(member) {
     await run(`row:${member.id}`, () => commands.githubAdopt(project.id, link.id, member.id), `The dashboard now manages ${member.name}’s access to ${link.label}.`);
@@ -138,16 +140,16 @@ export function RepositoryAccessPanel({ project, link, members, team = [], canEd
   }
   /** Gives more interns access, each with the chosen role. Returns an error message, or "". */
   async function addInterns({ ids, role }) {
-    const result = await commands.setLinkMembers(project.id, link.id, { add: ids, ...(role ? { role } : {}) });
+    const result = await commands.setLinkMembers(project.id, link.id, { add: ids, expectedVersion: adding.audienceVersion || 0, ...(role ? { role } : {}) });
     if (!result.ok) return result.error || "Access could not be given.";
     onLinkChange(result.data.link);
-    setAdding(false);
+    setAdding(null);
     const who = ids.length === 1 ? (team.find(person => person.id === ids[0])?.name || "1 intern") : `${ids.length} interns`;
     onNotify?.(`Gave ${who} ${roleOf(role || DEFAULT_ROLE).name} access to ${link.label}.${automatic ? " GitHub invites go out within a few minutes." : ""}`);
     return "";
   }
   async function removeIntern(member) {
-    const ok = await run(`row:${member.id}`, () => commands.setLinkMembers(project.id, link.id, { remove: [member.id] }), `Removed ${member.name} from ${link.label}. Everyone else keeps their access.${automatic ? " GitHub access is removed within a few minutes." : ""}`);
+    const ok = await run(`row:${member.id}`, () => commands.setLinkMembers(project.id, link.id, { remove: [member.id], expectedVersion: accountEdit.expectedVersion }), `Removed ${member.name} from ${link.label}. Everyone else keeps their access.${later}`);
     if (ok) setAccountEdit(null);
   }
   async function setManual(member, granted) {
@@ -174,8 +176,8 @@ export function RepositoryAccessPanel({ project, link, members, team = [], canEd
           </> : <span>No interns yet</span>}
         </p>}
       </div>
-      {!internOnly && (members.length > 0 || showAdd) && <div className={styles.headControls}>
-        {showAdd && <button type="button" className={styles.bulkButton} disabled={busy !== ""} onClick={() => setAdding(true)}><UserPlus size={14} aria-hidden="true" /> Add interns</button>}
+      {scope === "project" && (members.length > 0 || showAdd) && <div className={styles.headControls}>
+        {showAdd && <button type="button" className={styles.bulkButton} disabled={busy !== ""} onClick={() => setAdding(link)}><UserPlus size={14} aria-hidden="true" /> Add interns</button>}
         {members.length > 0 && <>
         <RoleMenu
           label="Default role"
@@ -222,12 +224,12 @@ export function RepositoryAccessPanel({ project, link, members, team = [], canEd
     {checking && <p className={styles.hint} role="status"><RefreshCw size={13} aria-hidden="true" /> Checking whether the Olentra GitHub app manages this repository. Invites start automatically if it does.</p>}
     {!automatic && !checking && !githubEnabled && canEdit && rows.length > 0 && link.visibleToInterns !== false && <p className={styles.hint}><Info size={13} aria-hidden="true" /> Invites aren’t automatic for this link. Add people yourself, then mark them Granted to keep track; the switches send nothing anywhere.</p>}
 
-    {adding && <GiveAccessForm
-      link={link}
+    {adding && canEdit && <GiveAccessForm
+      link={adding}
       candidates={candidates}
       isAdmin={isAdmin}
       title={candidates.length === 1 ? `Give ${candidates[0].name} access to ${link.label}` : `Give more interns access to ${link.label}`}
-      onCancel={() => setAdding(false)}
+      onCancel={() => setAdding(null)}
       onSave={addInterns}
     />}
     {confirm?.where === "header" && <ElevatedConfirm confirm={confirm} onCancel={() => setConfirm(null)} />}
@@ -243,7 +245,7 @@ export function RepositoryAccessPanel({ project, link, members, team = [], canEd
     {link.visibleToInterns === false
       ? <p className={styles.empty}>Staff only: interns don’t see this repository and get no access.{canEdit && !internOnly && candidates.length > 0 ? " Use “Add interns” to share it with chosen interns." : ""}</p>
       : !rows.length
-        ? <p className={styles.empty}>Assign interns to the project to manage their access.</p>
+        ? <p className={styles.empty}>{link.teamIds?.length ? "No eligible team members currently have this resource." : "Assign interns to the project to manage their access."}</p>
         : <ul className={styles.rows}>
           {rows.map(({ member, entry, status }) => {
             const rowBusy = busy === `row:${member.id}` || busy === "bulk";
@@ -251,13 +253,14 @@ export function RepositoryAccessPanel({ project, link, members, team = [], canEd
             const profileUrl = !automatic && typeof member.github === "string" && /^https:\/\//.test(member.github) ? member.github : null;
             const Icon = STATUS_ICONS[status.kind] || Clock;
             const hasOverride = Boolean(link.overrides?.[member.id]);
+            const inherited = inheritsLink(link, member.id, project.resourceTeams);
             const canResend = automatic && ["invited", "failed", "removed"].includes(status.kind);
             const canAdopt = automatic && isAdmin && status.handAdded;
             return <li key={member.id} className={styles.row} data-kind={status.kind} aria-busy={rowBusy || undefined}>
               <div className={styles.person}>
                 <span className={styles.avatar} style={member.avatarColor ? { "--avatar": member.avatarColor } : undefined} aria-hidden="true">{initialsOf(member)}</span>
                 <span className={styles.personText}>
-                  <strong>{member.name}</strong>
+                  <strong>{member.name}{inherited && <span className={styles.handle}> · via team</span>}</strong>
                   {login ? <span className={styles.handle}>@{login}</span>
                     : profileUrl ? <a className={styles.handle} href={profileUrl} target="_blank" rel="noopener noreferrer">GitHub profile<span className={styles.srOnly}> of {member.name} (opens in a new tab)</span></a>
                       : <span className={styles.handle} data-missing="true">{automatic ? "GitHub not connected" : "No GitHub profile"}</span>}
@@ -313,19 +316,21 @@ export function RepositoryAccessPanel({ project, link, members, team = [], canEd
                         <DropdownMenu.Separator className={styles.menuSeparator} />
                         <DropdownMenu.Item className={styles.menuItem} onSelect={() => override(`row:${member.id}`, [member.id], "reset", `${member.name} is back to the repository default.${later}`)}><RotateCcw size={14} aria-hidden="true" /> Reset to repository default</DropdownMenu.Item>
                       </>}
-                      <DropdownMenu.Separator className={styles.menuSeparator} />
-                      <DropdownMenu.Item className={styles.menuItem} data-tone="danger" onSelect={() => setAccountEdit({ id: member.id, kind: "remove" })}><UserMinus size={14} aria-hidden="true" /> Remove from this repository</DropdownMenu.Item>
+                      {!inherited && <>
+                        <DropdownMenu.Separator className={styles.menuSeparator} />
+                        <DropdownMenu.Item className={styles.menuItem} data-tone="danger" onSelect={() => setAccountEdit({ id: member.id, kind: "remove", expectedVersion: link.audienceVersion || 0 })}><UserMinus size={14} aria-hidden="true" /> Remove from this repository</DropdownMenu.Item>
+                      </>}
                     </DropdownMenu.Content>
                   </DropdownMenu.Portal>
                 </DropdownMenu.Root>
               </div>}
               {(EXPLAINED.has(status.kind) || status.handAdded) && <p className={styles.detail} data-tone={status.tone}>{status.handAdded && status.kind === "granted" ? <><Info size={12} aria-hidden="true" /> {status.detail}{isAdmin ? " Use “Manage from the dashboard” in the row’s menu to take it over." : ""}</> : status.kind === "waiting" && canLinkAccounts ? `${status.detail} If they can’t, link their GitHub username from the row’s menu.` : status.detail}</p>}
               {confirm?.where === member.id && <ElevatedConfirm confirm={confirm} onCancel={() => setConfirm(null)} />}
-              {accountEdit?.id === member.id && accountEdit.kind === "remove" && <div className={styles.confirm} role="alertdialog" aria-label={`Remove ${member.name} from ${link.label}?`}>
+              {canEdit && !inherited && accountEdit?.id === member.id && accountEdit.kind === "remove" && <div className={styles.confirm} role="alertdialog" aria-label={`Remove ${member.name} from ${link.label}?`}>
                 <UserMinus size={18} aria-hidden="true" />
                 <div className={styles.confirmBody}>
                   <strong>Remove {member.name} from {link.label}?</strong>
-                  <p>Only {member.name.split(/\s+/)[0]} loses this repository{automatic ? "; their access on GitHub is removed within a few minutes" : ""}. Everyone else on it keeps their own access. You can add them again later.</p>
+                  <p>{member.name.split(/\s+/)[0]} loses this resource. Any separate GitHub access through another project stays in place. Everyone else keeps their access.</p>
                   <div className={styles.confirmActions}>
                     <button type="button" className={styles.ghostButton} disabled={rowBusy} onClick={() => setAccountEdit(null)}>Cancel</button>
                     <button type="button" className={styles.dangerButton} disabled={rowBusy} onClick={() => removeIntern(member)}>{rowBusy ? "Removing…" : "Remove from repository"}</button>
@@ -350,7 +355,7 @@ export function RepositoryAccessPanel({ project, link, members, team = [], canEd
 
     <div className={styles.foot}>
       <RoleGuide current={defaultRole} />
-      <AccessHistory project={project} link={link} members={members} onlyFor={internOnly ? members[0]?.id : null} />
+      {scope !== "team" && <AccessHistory project={project} link={link} members={members} onlyFor={internOnly ? members[0]?.id : null} />}
     </div>
   </section>;
 }
