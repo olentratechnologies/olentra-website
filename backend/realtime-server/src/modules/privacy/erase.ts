@@ -89,6 +89,8 @@ export async function eraseApplicant({ db, client, prefix, applicationId, before
       // Emails queued to the address go too, unless the person still has another application (then only this one's).
       await wipe("outbox", { $or: [{ "payload.applicationId": applicationId }, ...(email && !keptAccounts.length ? [{ "payload.to": email }] : [])] });
       await wipe("events", { applicationIds: applicationId });
+      // What their standup calendar invites were last sent as (name and email).
+      await wipe("standup_invites", { applicationId });
       // Slack messages sent from the dashboard list their recipients; this person comes off those lists.
       removed.slackMessages = (await c("slack_messages").updateMany({ "recipients.applicationId": applicationId }, { $pull: { recipients: { applicationId } } } as any, opts)).modifiedCount;
       // Saved request results (kept a week for safe retries) can echo the application.

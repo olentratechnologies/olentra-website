@@ -1,0 +1,9 @@
+.steps { display: grid; gap: 8px; margin: 0; padding-left: 20px; list-style: decimal; color: var(--ad-muted, #344f87); font-size: 13px; line-height: 1.5; }
+.steps strong { color: var(--ad-text, #071443); overflow-wrap: anywhere; }
+.session > div:first-child { flex: 1 1 200px; }
+.day { display: grid; gap: 10px; flex: 1 0 100%; min-width: 0; overflow-x: auto; }
+.day small { color: var(--ad-subtle, #5a709b); }
+.teamTable { margin-top: 12px; overflow-x: auto; }
+.heading { margin: 0 0 4px; font-size: 16px; color: var(--ad-text, #10203f); }
+.link { display: inline-flex; align-items: center; min-height: 38px; padding: 0 8px; color: var(--ad-link, #2465d4); font-size: 13px; font-weight: 600; }
+.error { margin: 0; color: var(--ad-danger, #b4234d); font-size: 13px; line-height: 1.5; }

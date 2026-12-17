@@ -103,6 +103,7 @@ export function createEmailLog({ collection }: { collection: (name: string) => C
         label = `${p.inviteId ? "Application invite" : "Custom email"}${campaign?.subject ? `: ${campaign.subject}` : ""}`;
         break;
       }
+      case "standupInvite": label = "Standup calendar invite"; break;
       case "notice": label = String(p.subject || "Notice"); break;
       default: label = String(row.type);
     }

@@ -12,11 +12,13 @@ import QueryStatus from "./QueryStatus";
 import { Avatar, Button, EmptyState, Modal, Panel, RowMenu, StatusBadge, Tabs, formatDate } from "./DashboardUI";
 import TeamUpdates from "./TeamUpdates";
 import TeamResources from "./TeamResources";
+import TeamStandup from "./TeamStandup";
+import { canRunStandup } from "@/lib/intern/team-standup.mjs";
 import { UnassignedPicker } from "./TeamsPage";
 import common from "./pages.module.css";
 import styles from "./teams.module.css";
 
-const TABS = ["overview", "members", "projects", "resources", "tasks", "updates"];
+const TABS = ["overview", "members", "projects", "resources", "tasks", "standup", "updates"];
 
 export default function TeamDetailPage({ teamId, initialTab = "overview" }) {
   const router = useRouter();
@@ -24,7 +26,6 @@ export default function TeamDetailPage({ teamId, initialTab = "overview" }) {
   const canManage = canManageTeams(account);
   const canReadProjects = hasStaffPermission(account, "projects.read");
   const [selectedTab, setTab] = useState(TABS.includes(initialTab) ? initialTab : "overview");
-  const tab = selectedTab === "resources" && !canReadProjects ? "overview" : selectedTab;
   const [renaming, setRenaming] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [busy, setBusy] = useState("");
@@ -49,6 +50,9 @@ export default function TeamDetailPage({ teamId, initialTab = "overview" }) {
     <QueryStatus query={query} label="team" />
   </div>;
 
+  const standup = canRunStandup(account, team);
+  // A link to a section this person can't open shows the overview.
+  const tab = (selectedTab === "resources" && !canReadProjects) || (selectedTab === "standup" && !standup) ? "overview" : selectedTab;
   const active = team.status === "Active", editable = canManage && active;
   const lead = team.members.find(member => member.id === team.leadId);
   return <div className={common.page}>
@@ -84,6 +88,7 @@ export default function TeamDetailPage({ teamId, initialTab = "overview" }) {
       { id: "projects", label: "Projects", count: team.projects.length },
       ...(canReadProjects ? [{ id: "resources", label: "Resources" }] : []),
       ...(hasStaffPermission(account, "tasks.read") ? [{ id: "tasks", label: "Tasks" }] : []),
+      ...(standup ? [{ id: "standup", label: "Standup" }] : []),
       { id: "updates", label: "Team updates" },
     ]} value={tab} onChange={selectTab} label="Team sections" />
     <div role="tabpanel" aria-label={tab}>
@@ -92,6 +97,7 @@ export default function TeamDetailPage({ teamId, initialTab = "overview" }) {
       {tab === "projects" && <Projects team={team} editable={editable} run={run} busy={busy} />}
       {tab === "resources" && canReadProjects && <TeamResources team={team} canManage={active && hasStaffPermission(account, "projects.manage")} onAssign={() => selectTab("projects")} />}
       {tab === "tasks" && hasStaffPermission(account, "tasks.read") && <TeamTasks team={team} canAssign={active && hasStaffPermission(account, "tasks.manage")} />}
+      {tab === "standup" && standup && <TeamStandup team={team} />}
       {tab === "updates" && <TeamUpdates team={team} editable={editable} run={run} busy={Boolean(busy)} />}
     </div>
     {renaming && <RenameDialog team={team} onClose={() => setRenaming(false)} run={run} />}

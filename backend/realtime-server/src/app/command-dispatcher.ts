@@ -35,7 +35,7 @@ import { logger } from "../infrastructure/observability/logger";
 import type { ApplicantStatusNotice, InternshipHooks, Principal } from "../shared/principal";
 import { digest, emailValue as emailOf, id, stringValue as str, token } from "../shared/ids";
 import { applicantEmailProblem } from "../shared/email-domain";
-import { emailDomainCheckEnabled } from "../config/env";
+import { emailDomainCheckEnabled, internshipEnv } from "../config/env";
 
 
 /**
@@ -564,7 +564,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   const handbooks = createHandbooks({ collection, transact, enqueue: (payload, session) => outbox.enqueue("applicantStatus", payload, session) });
   const zoomConfig = zoom === undefined ? readZoomConfig() : null;
   const zoomSetup = zoom ?? { client: zoomConfig ? createZoomClient(zoomConfig) : null, webhookSecret: zoomConfig?.webhookSecret ?? null, linkKey: zoomConfig?.linkKey ?? null };
-  const attendance = createAttendanceSetup({ collection, transact, zoom: zoomSetup.client, webhookConfigured: Boolean(zoomSetup.client && zoomSetup.webhookSecret), linkKey: zoomSetup.linkKey, logger, now: zoom?.now });
+  const attendance = createAttendanceSetup({ collection, transact, zoom: zoomSetup.client, webhookConfigured: Boolean(zoomSetup.client && zoomSetup.webhookSecret), linkKey: zoomSetup.linkKey, logger, now: zoom?.now, enqueueInvite: (payload, session) => outbox.enqueue("standupInvite", payload, session) });
   const testAccounts = createTestAccounts({
     collection, transact, tests,
     portalLink: async (email, applicationId) => (activeHooks?.portalSignInLink ? activeHooks.portalSignInLink(email, applicationId) : null),
@@ -1393,6 +1393,12 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         if (!activeHooks?.sendNotice) throw new Error("No email sender is configured.");
         const p = row.payload;
         await activeHooks.sendNotice({ to: p.to || "", subject: p.subject || "", intro: p.intro || "", items: (p.items || "").split("\n").filter(Boolean), ctaLabel: p.ctaLabel || "", ctaPath: p.ctaPath || "/" });
+      } else if (row.type === "standupInvite") {
+        if (!activeHooks?.sendNotice) throw new Error("No email sender is configured.");
+        // A later change to the standup or the team replaces an invite that hasn't gone yet.
+        const invite = await attendance.inviteEmail(row.payload, `${internshipEnv("INTERNSHIP_SITE_ORIGIN", "INTERN_SITE_ORIGIN") || "http://localhost:3000"}/intern/portal/attendance`);
+        if (!invite) return { suppressed: true };
+        await activeHooks.sendNotice(invite);
       } else if (row.type === "customEmail") {
         const campaignId = str(row.payload.campaignId), to = emailOf(row.payload.to);
         const campaigns = collection("custom_email_campaigns");

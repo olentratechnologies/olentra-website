@@ -8,6 +8,8 @@ import { auditDecision } from "../audit/decision-audit";
 import { ZoomError, type ZoomClient, type ZoomMeeting } from "../zoom/zoom-client";
 import { JOIN_EVENTS, maskEmail, participantFields, webhookDedupeKey } from "../zoom/zoom-webhook";
 import { createAttendanceRecords } from "./attendance-records";
+import { createTeamStandups } from "./team-standups";
+import { createStandupInvites } from "./standup-invites";
 import { coversDate, localDate } from "./attendance-calculator";
 import { dataScope } from "../../shared/test-scope";
 import { batchParam } from "../programs/batches";
@@ -38,7 +40,9 @@ type Row = Document & { _id: string };
 type Tx = <T>(key: string, actor: Principal | null, input: unknown, fn: (session: ClientSession) => Promise<T>) => Promise<T>;
 type Logger = { info?: (message: string, data?: Record<string, unknown>) => void; warn: (message: string, data?: Record<string, unknown>) => void; error?: (message: string, data?: Record<string, unknown>) => void };
 /** startOn/endOn: the internship dates from the accepted offer (YYYY-MM-DD), when known. */
-export type AttendanceMember = { applicationId: string; name: string; email: string; batch: string; scheduleId: string; startOn: string | null; endOn: string | null; test?: boolean };
+export type AttendanceMember = { applicationId: string; name: string; email: string; batch: string; scheduleId: string; startOn: string | null; endOn: string | null; test?: boolean;
+  /** Their current team, and whether that team has its own standup switched on. */
+  teamId?: string | null; teamStandup?: boolean };
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const civil = (value: unknown) => (typeof value === "string" && DAY.test(value) ? value : null);
@@ -107,7 +111,7 @@ export function validateSeries(input: Record<string, any>) {
   if (!Number.isInteger(policy.minMinutes) || policy.minMinutes < 0 || policy.minMinutes > durationMinutes) throw new DomainError("INVALID_REQUEST", "Minimum minutes can't be more than the meeting length.");
   const description = text(input.description);
   if (description.length > 500) throw new DomainError("INVALID_REQUEST", "Keep the description to 500 characters.");
-  return { title, description, zoomMeetingId, startTime, durationMinutes, timezone: "Asia/Kolkata", days: ATTENDANCE_DAYS.filter(day => days.includes(day)), eligibility: { batches: batches.sort(), schedules }, policy, active: input.active !== false };
+  return { title, description, zoomMeetingId, startTime, durationMinutes, timezone: "Asia/Kolkata", days: ATTENDANCE_DAYS.filter(day => days.includes(day)), eligibility: { batches: batches.sort(), schedules, skipTeamStandups: raw.skipTeamStandups === true }, policy, active: input.active !== false };
 }
 
 /**
@@ -130,7 +134,7 @@ export function meetingReadiness(meeting: ZoomMeeting) {
   return { ready: issues.length === 0, fixable: meeting.type === 8 && issues.length > 0, issues };
 }
 
-export function createAttendanceSetup({ collection, transact, zoom, webhookConfigured, linkKey, logger, now }: {
+export function createAttendanceSetup({ collection, transact, zoom, webhookConfigured, linkKey, logger, now, enqueueInvite }: {
   collection: (name: string) => Collection<Row>;
   transact: Tx;
   zoom: ZoomClient | null;
@@ -139,8 +143,11 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
   logger?: Logger;
   /** Clock for tests. */
   now?: () => Date;
+  /** Queues a standup calendar invite; without it none are sent. */
+  enqueueInvite?: (payload: Record<string, string>, session: ClientSession) => Promise<unknown>;
 }) {
   const series = collection("attendance_series"), registrations = collection("attendance_registrations"), events = collection("zoom_webhook_events");
+  const memberships = collection("team_memberships");
   const applications = collection("applications"), offers = collection("offers"), interns = collection("interns"), audit = collection("staff_audit");
   const box: SecretBox | null = linkKey ? createSecretBox(linkKey) : null;
   const clock = now ?? (() => new Date());
@@ -148,6 +155,7 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
   async function initialize() {
     await Promise.all([
       records.initialize(),
+      invites?.initialize(),
       series.createIndex({ zoomMeetingId: 1 }),
       registrations.createIndex({ seriesId: 1, applicationId: 1 }, { unique: true }),
       registrations.createIndex({ seriesId: 1, registrantId: 1 }),
@@ -165,22 +173,29 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
     ]);
     const all = [...new Set([...accepted.map(row => String(row.applicationId)), ...joined.map(row => String(row._id))])];
     if (!all.length) return [];
-    const [apps, internRows] = await Promise.all([
+    const [apps, internRows, teamRows, standups] = await Promise.all([
       applications.find({ _id: { $in: all } }, { projection: { name: 1, email: 1, schedule: 1, status: 1, batch: 1, test: 1 } }).toArray(),
       interns.find({ applicationId: { $in: all } }, { projection: { applicationId: 1, status: 1, batch: 1 } }).toArray(),
+      memberships.find({ _id: { $in: all } }, { projection: { teamId: 1 } }).toArray(),
+      series.find({ teamId: { $exists: true }, active: true }, { projection: { teamId: 1 } }).toArray(),
     ]);
+    const teamBy = new Map(teamRows.map(row => [String(row._id), String(row.teamId)])), withStandup = new Set(standups.map(row => String(row.teamId)));
     const internBy = new Map(internRows.map(row => [String(row.applicationId), row]));
     const offerBy = new Map(accepted.map(row => [String(row.applicationId), row]));
     return apps.flatMap(app => {
       const applicationId = String(app._id), intern = internBy.get(applicationId), offer = offerBy.get(applicationId);
       if (!app.email || CLOSED_APPLICATION.includes(String(app.status)) || ["Dropped", "Completed"].includes(String(intern?.status))) return [];
-      return [{ applicationId, name: String(app.name || ""), email: emailOf(app.email), batch: text(intern?.batch) || text(app.batch), scheduleId: String(app.schedule || ""), startOn: civil(offer?.startOn), endOn: civil(offer?.endOn), test: app.test === true }];
+      return [{ applicationId, name: String(app.name || ""), email: emailOf(app.email), batch: text(intern?.batch) || text(app.batch), scheduleId: String(app.schedule || ""), startOn: civil(offer?.startOn), endOn: civil(offer?.endOn), test: app.test === true, teamId: teamBy.get(applicationId) || null, teamStandup: withStandup.has(teamBy.get(applicationId) || "") }];
     }).sort((a, b) => a.name.localeCompare(b.name));
   }
   // A test meeting is for test accounts only; every other meeting for real interns only.
+  // A team standup is for that team's current members, whatever their batch. A batch meeting can
+  // leave out interns whose team has its own standup, so nobody is expected at both.
   const eligibleFor = (row: Row, member: AttendanceMember) => {
     const batches: string[] = row.eligibility?.batches || [], schedules: string[] = row.eligibility?.schedules || [];
-    return (row.audience === "test") === Boolean(member.test) && (!batches.length || batches.includes(member.batch)) && (!schedules.length || schedules.includes(member.scheduleId));
+    if ((row.audience === "test") !== Boolean(member.test)) return false;
+    if (row.teamId) return member.teamId === row.teamId;
+    return !(row.eligibility?.skipTeamStandups && member.teamStandup) && (!batches.length || batches.includes(member.batch)) && (!schedules.length || schedules.includes(member.scheduleId));
   };
 
   const regId = (seriesId: string, applicationId: string) => `ATR-${seriesId}-${applicationId}`;
@@ -190,7 +205,7 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
     zoomCheck: row.zoomCheck || null, lastRegistrationSync: row.lastRegistrationSync || null, updatedAt: iso(row.updatedAt), updatedBy: row.updatedBy || "",
     autoDecisions: Boolean(row.autoDecisions), autoDecisionsChangedAt: row.autoDecisionsChangedAt || null, autoDecisionsChangedBy: row.autoDecisionsChangedBy || null,
     activeChangedAt: row.activeChangedAt || null, activeChangedBy: row.activeChangedBy || null,
-    audience: row.audience === "test" ? "test" : "real",
+    audience: row.audience === "test" ? "test" : "real", teamId: row.teamId || null,
   });
   function requireZoom() {
     if (!zoom) throw new DomainError("SERVICE_UNAVAILABLE", "Zoom isn't connected. Set ZOOM_ENABLED=on with ZOOM_ACCOUNT_ID, ZOOM_CLIENT_ID and ZOOM_CLIENT_SECRET on the server.");
@@ -321,8 +336,11 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
     let count = 0;
     for (const row of await series.find({ active: true }).toArray()) {
       try {
-        const result = await syncRegistrations(row, { now });
-        await series.updateOne({ _id: row._id }, { $set: { lastRegistrationSync: { at: now.toISOString(), by: "automatic", ...summary(result) } } });
+        if (row.teamId) await registerTeam(row, now);
+        else {
+          const result = await syncRegistrations(row, { now });
+          await series.updateOne({ _id: row._id }, { $set: { lastRegistrationSync: { at: now.toISOString(), by: "automatic", ...summary(result) } } });
+        }
         count++;
       } catch (error) {
         logger?.warn("Zoom registration sync failed", { seriesId: row._id, message: (error as Error).message });
@@ -332,14 +350,59 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
   }
   const summary = (result: Awaited<ReturnType<typeof syncRegistrations>>) => ({ registered: result.registered, updated: result.updated, alreadyRegistered: result.alreadyRegistered, needsUpdate: result.needsUpdate, ended: result.ended, noMeetings: result.noMeetings, failed: result.failed, waiting: result.waiting });
 
+  /**
+   * Registers a team standup's members. People who left the team lose their registration, so their
+   * old link stops working. After the meeting's time changes in Zoom, everyone is registered again.
+   */
+  async function registerTeam(row: Row, now = clock()) {
+    const current = new Set((await memberships.find({ teamId: row.teamId }, { projection: { _id: 1 } }).toArray()).map(item => String(item._id)));
+    for (const reg of await registrations.find({ seriesId: row._id, status: "Registered" }).toArray()) {
+      if (current.has(String(reg.applicationId)) || !reg.registrantId) continue;
+      try {
+        await requireZoom().deleteRegistrant(row.zoomMeetingId, String(reg.registrantId), Array.isArray(reg.occurrenceIds) ? reg.occurrenceIds : []);
+        await registrations.updateOne({ _id: reg._id }, { $set: { status: "Not registered", registrantId: null, joinUrl: null, windowKey: null, updatedAt: now.toISOString() } });
+      } catch (error) {
+        logger?.warn("Removing a former team member's Zoom registration failed", { seriesId: row._id, applicationId: reg.applicationId, message: zoomMessage(error) });
+      }
+    }
+    if (!current.size) return;
+    if (row.reregister) await registrations.updateMany({ seriesId: row._id, status: "Registered" }, { $set: { windowKey: "changed" } });
+    let result: Awaited<ReturnType<typeof syncRegistrations>>;
+    try { result = await syncRegistrations(row, row.reregister ? { applicationIds: [...current], update: true, now } : { now }); } catch (error) {
+      // Nobody could be registered (Zoom refused the meeting): its mentor sees why.
+      await series.updateOne({ _id: row._id }, { $set: { registrationError: (error as Error).message } });
+      throw error;
+    }
+    await series.updateOne({ _id: row._id }, { $set: { lastRegistrationSync: { at: now.toISOString(), by: "automatic", ...summary(result) } }, $unset: { reregister: "", registrationError: "" } });
+  }
+
   // Sessions, records, the sync and the intern's view (part two).
   const records = createAttendanceRecords({
     collection, transact, zoom, box, members, eligibleFor, logger, now,
     ensureRegistered: (row, applicationId) => syncRegistrations(row, { applicationIds: [applicationId] }),
   });
+  const standups = createTeamStandups({
+    collection, transact, zoom, linksReady: Boolean(box), records, members, shapeSeries, now: clock,
+    // In the background: Zoom takes a few calls per person. The hourly run finishes it if this stops.
+    register: seriesId => void (async () => {
+      const row = await series.findOne({ _id: seriesId, active: true });
+      if (row) await registerTeam(row);
+    })().catch(error => logger?.warn("Registering a team for its standup failed", { seriesId, message: (error as Error).message })),
+  });
+
+  const invites = enqueueInvite ? createStandupInvites({ collection, transact, enqueue: enqueueInvite, members, now: clock }) : null;
+
+  /** The attendance pass, then calendar invites; a problem with invites never holds up attendance. */
+  async function tick(at = clock()) {
+    const result = await records.tick(at);
+    await invites?.sync(at).catch(error => logger?.warn("Standup calendar invites failed", { message: (error as Error).message }));
+    return result;
+  }
 
   async function execute(method: string, p: Record<string, any>, actor: Principal | null, key: string) {
     if (records.supports(method)) return records.execute(method, p, actor, key);
+    // Team standups: the team's own mentor as well as admins (checked there, per team).
+    if (standups.supports(method)) return standups.execute(method, p, actor, key);
     if (!actor || !isAdmin(actor)) throw new DomainError("FORBIDDEN", "Admin access is required for attendance.");
     const nowIso = new Date().toISOString();
     const find = async (session?: ClientSession) => {
@@ -351,9 +414,9 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
     if (method === "attendance.setup") {
       // Real meetings normally; test meetings only in Test mode.
       const testView = dataScope(p, actor) === "test";
-      const [allRows, people, eventCount, lastEvent] = await Promise.all([
+      const [allRows, people, eventCount, lastEvent, teams] = await Promise.all([
         series.find({}).sort({ createdAt: 1 }).toArray(), members(), events.countDocuments({}),
-        events.findOne({}, { sort: { receivedAt: -1 }, projection: { receivedAt: 1, event: 1 } }),
+        events.findOne({}, { sort: { receivedAt: -1 }, projection: { receivedAt: 1, event: 1 } }), standups.overview(dataScope(p, actor)),
       ]);
       const rows = allRows.filter(row => (row.audience === "test") === testView);
       const everyone = people.filter(member => Boolean(member.test) === testView);
@@ -367,6 +430,7 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
           const mine = regs.filter(reg => reg.seriesId === row._id && ids.has(String(reg.applicationId)));
           return { ...shapeSeries(row), eligibleCount: eligible.length, registeredCount: mine.filter(reg => reg.status === "Registered").length, failedCount: mine.filter(reg => reg.status === "Failed").length };
         }),
+        teams,
         batches: [...new Set(everyone.map(member => member.batch).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
       };
     }
@@ -377,6 +441,7 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
       if (sameMeeting) throw new DomainError("CONFLICT", `This Zoom meeting is already used by “${sameMeeting.title}”. Use a separate Zoom meeting.`);
       // Turning meetings on or off here works like the meetings switch (today's meeting, paused days).
       const before = text(p.id) ? await find() : null;
+      if (before?.teamId) throw new DomainError("CONFLICT", "Change a team's standup from the team's Standup tab.");
       const switched = Boolean(before) && Boolean(before!.active) !== values.active;
       const saved = await transact(key, actor, { method, params: p }, async session => {
         if (text(p.id)) {
@@ -522,8 +587,9 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
     ingest,
     syncAll,
     removeIntern,
-    /** Background pass (every minute): webhook events, sessions, recovery and due syncs. */
-    tick: records.tick,
+    /** Background pass (every minute): webhook events, sessions, recovery, due syncs and standup calendar invites. */
+    tick,
+    inviteEmail: async (payload: Record<string, string | undefined>, attendanceUrl: string) => invites ? invites.email(payload, attendanceUrl) : null,
     records,
     enabled: Boolean(zoom),
   };

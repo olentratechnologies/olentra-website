@@ -1324,7 +1324,7 @@ const teamsMock = createTeamsMock({ sample: applicationsSample, projects: projec
 /** The intern handbook (scripts/dev/mock-handbooks.mjs): the real module, in memory. */
 const handbooksMock = createHandbooksMock();
 /** Zoom attendance (scripts/dev/mock-attendance.mjs): the real module with a fake Zoom, in memory. */
-const attendanceMock = createAttendanceMock();
+const attendanceMock = createAttendanceMock({ standupTeams: teamsMock.standupTeams });
 /** Live activity, templates, test accounts and Quidlo (scripts/dev/mock-workspace-tools.mjs): real modules, in memory. */
 const toolMocks = { "activity.": createActivityMock(), "template.": createTemplatesMock(), "testAccount.": createTestAccountsMock(), "quidlo.": createQuidloMock(), "invite.": createInvitesMock() };
 /** The project library, its assignments, skills and agent keys (scripts/dev/mock-project-library.mjs): the real modules, in memory. */
@@ -1602,7 +1602,7 @@ async function reply(socket, method, params) {
       // Zoom attendance: the real module with a fake Zoom, as the signed-in preview account.
       if (method.startsWith("attendance.")) {
         const data = await attendanceMock.execute(method, params, adminOf(socket));
-        if (!/^attendance\.(setup|sessions|session|report|registrations|identity|mine)$/.test(method)) changedTracks();
+        if (!/^attendance\.(setup|sessions|session|report|registrations|identity|mine|standup\.(get|preview|session))$/.test(method)) changedTracks();
         return { ok: true, data };
       }
       // The handbook: the real module, as the signed-in preview account.

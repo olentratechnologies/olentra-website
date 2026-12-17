@@ -159,6 +159,8 @@ const LABELS = {
   "handbook.duplicated": (detail) => `Made a ${detail?.schedule === "part_time" ? "Part-time" : detail?.schedule === "full_time" ? "Full-time" : "separate"} version of “${detail?.title || "?"}”`,
   "attendance.seriesCreated": (detail) => `Added the attendance meeting “${detail?.title || "?"}”`,
   "attendance.seriesSaved": (detail) => `Edited the attendance meeting “${detail?.title || "?"}”`,
+  "attendance.standupCreated": (detail) => `Set up a standup for ${detail?.team || "a team"}`,
+  "attendance.standupUpdated": (detail) => `Updated ${detail?.team || "a team"}'s standup`,
   "attendance.registrationEnabled": () => "Turned on registration for the Zoom meeting",
   "attendance.registrationsSynced": (detail) => `Registered interns for the Zoom meeting (${detail?.registered ?? 0} new${detail?.updated ? `, ${detail.updated} re-registered with their dates` : ""}${detail?.reused ? `, ${detail.reused} reused` : ""}, ${detail?.failed ?? 0} failed)`,
   "attendance.zoomEmailChanged": (detail) => `Changed an intern's Zoom email to ${detail?.email || "?"}`,

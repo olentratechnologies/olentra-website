@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { BarChart3, CalendarCheck, CalendarDays, CalendarOff, CheckCircle2, CircleAlert, Fingerprint, Mail, Plus, RefreshCw, Settings2, Stethoscope, UserPlus } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { useInternQuery } from "../useInternQuery";
@@ -14,6 +15,8 @@ import common from "./pages.module.css";
 import offerStyles from "./offers.module.css";
 import styles from "./attendance.module.css";
 import { AttendanceReports, AttendanceSessions, AutoDecisions } from "./AttendanceRecords";
+import { standupDays } from "@/lib/intern/team-standup.mjs";
+import standupStyles from "./team-standup.module.css";
 import { KitProvider, LockedState, Segmented, TabSet, useUrlParam } from "./kit";
 
 const WEBHOOK_URL = "https://ws.olentratechnologies.com/integrations/zoom/webhook";
@@ -36,7 +39,8 @@ const syncSummary = (data) => [
   data.failed ? `${data.failed} failed: ${data.errors?.[0]?.message || ""}` : "",
   data.waiting ? `${data.waiting} waiting until tomorrow (Zoom's daily limit)` : "",
 ].filter(Boolean).join(", ") + ".";
-const audience = (eligibility) => `${eligibility?.batches?.length ? eligibility.batches.join(", ") : "All batches"} · ${eligibility?.schedules?.length ? eligibility.schedules.map(scheduleLabel).join(" & ") : "Full-time & Part-time"}`;
+const teamStandupHref = (teamId) => `/intern/dashboard/teams/${encodeURIComponent(teamId)}?tab=standup`;
+const audience = (eligibility) => `${eligibility?.batches?.length ? eligibility.batches.join(", ") : "All batches"} · ${eligibility?.schedules?.length ? eligibility.schedules.map(scheduleLabel).join(" & ") : "Full-time & Part-time"}${eligibility?.skipTeamStandups ? " · except teams with their own standup" : ""}`;
 
 /**
  * Zoom attendance for interns: connect Zoom, describe the daily meeting, register interns for their
@@ -58,7 +62,10 @@ export default function AttendancePage() {
   const data = query.data;
   const series = data?.series || [];
   const found = series.find((item) => item.id === openId);
-  const open = found || series[0] || null;
+  // Team standups are opened from their own table, so many teams don't crowd the batch meetings.
+  const batchSeries = series.filter((item) => !item.teamId);
+  const open = found || batchSeries[0] || null;
+  const openTeam = open?.teamId ? (data?.teams || []).find((team) => team.id === open.teamId) : null;
   const missing = Boolean(openId && data && !found);
   return (
     <KitProvider>
@@ -68,7 +75,7 @@ export default function AttendancePage() {
       </PageHeader>
       <QueryStatus query={query} label="attendance setup" compact />
       {data && <Connection data={data} />}
-      {data && !series.length && (
+      {data && !batchSeries.length && !open && (
         <Panel className={styles.empty}>
           <CalendarCheck size={32} />
           <h2>No meeting yet</h2>
@@ -77,15 +84,48 @@ export default function AttendancePage() {
         </Panel>
       )}
       {missing && open && <p className={styles.notice} role="status"><CircleAlert size={16} /> The meeting in this link isn&apos;t set up any more. Showing “{open.title}”.</p>}
-      {series.length > 1 && (
+      {(batchSeries.length > 1 || (open?.teamId && batchSeries.length > 0)) && (
         <div className={styles.seriesPicker}>
-          <Segmented label="Meetings" value={open?.id || ""} onChange={setOpenId} items={series.map((item) => ({ value: item.id, label: item.title }))} />
+          <Segmented label="Meetings" value={open?.id || ""} onChange={setOpenId} items={[...batchSeries, ...(open?.teamId ? [open] : [])].map((item) => ({ value: item.id, label: item.title }))} />
         </div>
       )}
-      {open && <SeriesPanel key={open.id} series={open} connection={data.connection} batches={data.batches || []} section={section} onSection={setSection} day={missing ? "" : day} onDay={setDay} onEdit={() => setEditing(open)} onChanged={() => query.refresh()} />}
+      {open && <SeriesPanel key={open.id} series={open} team={openTeam} connection={data.connection} batches={data.batches || []} section={section} onSection={setSection} day={missing ? "" : day} onDay={setDay} onEdit={() => setEditing(open)} onChanged={() => query.refresh()} />}
+      {data?.teams?.length > 0 && <TeamStandups teams={data.teams} series={series} openId={open?.id} onOpen={(id) => { setOpenId(id); window.scrollTo({ top: 0, behavior: "smooth" }); }} />}
       {editing && <SeriesDialog series={editing === "new" ? null : editing} batches={data?.batches || []} onClose={() => setEditing(null)} onSaved={async (saved) => { setEditing(null); if (saved.id !== open?.id) setOpenId(saved.id); await query.refresh(); }} />}
     </div>
     </KitProvider>
+  );
+}
+
+/** Every team and whether its mentor has set up a standup, so gaps are easy to see. */
+function TeamStandups({ teams, series, openId, onOpen }) {
+  const byId = new Map(series.map((item) => [item.id, item]));
+  const active = teams.filter((team) => team.status === "Active");
+  const running = active.filter((team) => byId.get(team.seriesId)?.active).length;
+  return (
+    <Panel aria-labelledby="team-standups">
+      <h2 id="team-standups" className={standupStyles.heading}>Team standups</h2>
+      <p className={styles.muted}>{running} of {active.length} active {active.length === 1 ? "team has" : "teams have"} a standup running. Each team&apos;s mentor sets theirs up from the team&apos;s Standup tab; you can too.</p>
+      <div className={standupStyles.teamTable}>
+        <table className={common.table}>
+          <thead><tr><th>Team</th><th>Mentor</th><th>Standup</th><th>Have their link</th><th><span className={common.srOnly}>Actions</span></th></tr></thead>
+          <tbody>
+            {teams.map((team) => {
+              const item = byId.get(team.seriesId);
+              return (
+                <tr key={team.id} aria-current={item && item.id === openId ? "true" : undefined}>
+                  <td><span className={styles.cellStack}>{team.name}<small>{[team.batch, `${team.memberCount} ${team.memberCount === 1 ? "member" : "members"}`, team.status === "Archived" ? "Archived" : ""].filter(Boolean).join(" · ")}</small></span></td>
+                  <td>{team.mentorName || "No mentor"}</td>
+                  <td>{item ? <span className={styles.cellStack}>{item.active ? `${standupDays(item.days)}, ${item.startTime} IST` : "Paused"}<small>{item.autoDecisions ? "Automatic results on" : "Automatic results off"}</small></span> : team.hasProject ? "Not set up" : "Waiting for a project"}</td>
+                  <td>{item ? `${item.registeredCount} of ${item.eligibleCount}` : "—"}</td>
+                  <td><span className={styles.headActions}>{item && <Button variant="ghost" onClick={() => onOpen(item.id)} aria-label={`Open attendance for ${team.name}`}>Attendance</Button>}<Link className={standupStyles.link} href={teamStandupHref(team.id)}>{item ? "Manage" : "Open team"}<span className={common.srOnly}> {team.name}</span></Link></span></td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </Panel>
   );
 }
 
@@ -128,7 +168,7 @@ function Connection({ data }) {
 
 const SECTIONS = ["attendance", "reports", "registrations", "identity"];
 
-function SeriesPanel({ series, connection, batches, section, onSection, day, onDay, onEdit, onChanged }) {
+function SeriesPanel({ series, team, connection, batches, section, onSection, day, onDay, onEdit, onChanged }) {
   const { commands, notify } = useDashboard();
   const [busy, setBusy] = useState("");
   const tab = SECTIONS.includes(section) ? section : "attendance";
@@ -157,12 +197,12 @@ function SeriesPanel({ series, connection, batches, section, onSection, day, onD
         <div>
           <h2>{series.title} {series.audience === "test" && <StatusBadge status="Test meeting" />} {!series.active && <StatusBadge status="Meetings off" />}</h2>
           <p className={styles.muted}>
-            Zoom meeting {series.zoomMeetingId} · {series.startTime} IST for {series.durationMinutes} min · {series.days.map((day) => DAYS.find(([id]) => id === day)?.[1]).join(", ")} · {audience(series.eligibility)}
+            Zoom meeting {series.zoomMeetingId} · {series.startTime} IST for {series.durationMinutes} min · {series.days.map((day) => DAYS.find(([id]) => id === day)?.[1]).join(", ")} · {series.teamId ? `Only ${team?.name || "this team"}${team?.mentorName ? `, mentored by ${team.mentorName}` : ""}` : audience(series.eligibility)}
           </p>
           <p className={styles.muted}>Policy: late after {series.policy.graceMinutes} min · present at {series.policy.minPercent}%{series.policy.minMinutes ? ` and ${series.policy.minMinutes} min` : ""} · {series.policy.required ? "required" : "optional"}</p>
         </div>
         <div className={styles.headActions}>
-          <Button variant="secondary" onClick={onEdit}><Settings2 size={15} /> Edit</Button>
+          {series.teamId ? <Link className={standupStyles.link} href={teamStandupHref(series.teamId)}>Manage on the team page</Link> : <Button variant="secondary" onClick={onEdit}><Settings2 size={15} /> Edit</Button>}
           <Button variant="secondary" onClick={() => void checkMeeting()} disabled={!connection.zoom || Boolean(busy)}><Stethoscope size={15} /> {busy === "check" ? "Checking…" : "Check Zoom meeting"}</Button>
           <Button onClick={() => void register()} disabled={!connection.zoom || !connection.linkKey || Boolean(busy)} title={!connection.linkKey ? "Set ATTENDANCE_LINK_KEY first" : undefined}><UserPlus size={15} /> {busy === "sync" ? "Registering…" : "Register interns now"}</Button>
         </div>
@@ -419,7 +459,7 @@ function SeriesDialog({ series, batches, onClose, onSaved }) {
   const initial = useMemo(() => ({
     title: series?.title || "Daily stand-up", description: series?.description || "", zoomMeetingId: series?.zoomMeetingId || "", startTime: series?.startTime || "10:00",
     durationMinutes: series?.durationMinutes ?? 30, days: series?.days || ["mon", "tue", "wed", "thu", "fri"], batches: series ? series.eligibility?.batches || [] : topBatch && topBatch !== ALL_BATCHES ? [topBatch] : [],
-    schedule: series?.eligibility?.schedules?.length === 1 ? series.eligibility.schedules[0] : "all",
+    schedule: series?.eligibility?.schedules?.length === 1 ? series.eligibility.schedules[0] : "all", skipTeamStandups: series?.eligibility?.skipTeamStandups ?? false,
     graceMinutes: series?.policy?.graceMinutes ?? 5, minPercent: series?.policy?.minPercent ?? 80, minMinutes: series?.policy?.minMinutes ?? 0, required: series?.policy?.required ?? true, active: series?.active ?? true,
   }), [series, topBatch]);
   const [form, setForm] = useState(initial);
@@ -431,7 +471,7 @@ function SeriesDialog({ series, batches, onClose, onSaved }) {
     try {
       const result = await commands.saveAttendanceSeries({
         ...(series ? { id: series.id } : {}), title: form.title, description: form.description, zoomMeetingId: form.zoomMeetingId, startTime: form.startTime,
-        durationMinutes: Number(form.durationMinutes), days: form.days, eligibility: { batches: form.batches, schedules: form.schedule === "all" ? [] : [form.schedule] },
+        durationMinutes: Number(form.durationMinutes), days: form.days, eligibility: { batches: form.batches, schedules: form.schedule === "all" ? [] : [form.schedule], skipTeamStandups: form.skipTeamStandups },
         policy: { graceMinutes: Number(form.graceMinutes), minPercent: Number(form.minPercent), minMinutes: Number(form.minMinutes), required: form.required }, active: form.active,
       });
       if (!result.ok) { notify(errorText(result, "Couldn't save the meeting.")); return; }
@@ -458,6 +498,7 @@ function SeriesDialog({ series, batches, onClose, onSaved }) {
         <fieldset><legend>Schedule</legend><div className={styles.chips} role="radiogroup">
           {[["all", "Full-time & Part-time"], ["full_time", "Full-time only"], ["part_time", "Part-time only"]].map(([value, label]) => <button key={value} type="button" role="radio" aria-checked={form.schedule === value} aria-pressed={form.schedule === value} onClick={() => set("schedule")(value)}>{label}</button>)}
         </div></fieldset>
+        <label className={styles.checkRow}><input type="checkbox" checked={form.skipTeamStandups} onChange={(event) => set("skipTeamStandups")(event.target.checked)} /> Leave out interns whose team has its own standup</label>
         <fieldset><legend>Attendance policy</legend>
           <div className={styles.row3}>
             <label>Late after (min)<input type="number" min={0} max={120} value={form.graceMinutes} onChange={(event) => set("graceMinutes")(event.target.value)} /></label>

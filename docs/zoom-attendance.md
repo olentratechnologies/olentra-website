@@ -1,6 +1,6 @@
 # Zoom attendance
 
-Interns' attendance at the daily Zoom meeting is recorded automatically: when each intern joined and left, how long they were connected, and whether they were Present, Late, Partial or Absent. Admins manage it in **Dashboard → Attendance**. Interns see their meeting, a personal **Join meeting** button and their own history in **Portal → Attendance**.
+Interns' attendance at the daily Zoom meeting is recorded automatically: when each intern joined and left, how long they were connected, and whether they were Present, Late, Partial or Absent. Admins manage it in **Dashboard → Attendance**. Mentors can run a standup for their own team (see Team standups). Interns see their meeting, a personal **Join meeting** button and their own history in **Portal → Attendance**.
 
 Only Zoom connection times are recorded. There is no camera, screen or activity tracking, and the portal tells interns this.
 
@@ -73,6 +73,43 @@ Each meeting has a **Meetings** switch under its title on the Attendance page. U
 - New interns are registered within the hour.
 
 Every change is in the activity log (Attendance), with an optional note. The meeting's **Edit** form no longer has an Active box; this switch replaces it.
+
+### Team standups (set up by mentors)
+
+A team can have its own standup, separate from the batch's meeting. The team's mentor sets it up in **Dashboard → Teams → the team → Standup**; an admin can do it for any team. Each team has at most one.
+
+**Before it can start:** the team is active, has members, has a project and has a mentor (or an admin does it). An intern working alone can be put in a team of one.
+
+**Setting it up**
+
+1. In Zoom, the mentor schedules a *recurring* meeting with a set time, just for this team, hosted by a licensed user in the company's Zoom account.
+2. In the Standup tab, they enter its meeting ID. The portal reads the days, time and length from Zoom (they're never typed, so the two can't disagree), and the mentor confirms.
+3. The portal turns on registration for that Zoom meeting (this removes anyone already registered in it), registers each member with their own link, and tells them in the portal.
+
+**Rules**
+
+- A mentor can only open the standup of a team they're the mentor of, and can only connect a Zoom meeting where they are the host or an alternative host. The Zoom email must be the same as their staff email. If someone else hosts it, an admin connects it.
+- For mentors: up to 30 minutes, at least 3 days a week (2 for a team of one), between 08:00 and 21:00 IST. Admins can go outside these.
+- Who attends is always the team's current members. Someone who joins is registered within the hour (or when they click Join). Someone who leaves stops seeing it at once, and their Zoom link is removed within the hour.
+- After changing the days or time in Zoom, choose **Update from Zoom**. Planned days move to the new time, and everyone gets a new link by email.
+- Pausing works like the Meetings switch above.
+- When a team gets a new mentor, the old mentor loses access at once. The Zoom meeting still belongs to its old host, so the new mentor creates their own and chooses **Change meeting**.
+
+**Calendar.** Each member is emailed a repeating calendar invite for their standup, within about a minute. It ends on the last Zoom date or their internship's end date, whichever is first.
+
+- A new time updates the same event. Pausing, archiving the team or leaving it cancels the event; resuming or joining another team sends a new one.
+- An intern is in one team at a time, so a team standup and an individual one (a team of one) are separate events, and nobody has both.
+- The event links to the portal's Attendance page, not to the personal Zoom link. Whether it appears by itself or after choosing Yes depends on the person's calendar settings.
+- Invites show in the Email log as *Standup calendar invite*. What each person was last sent is in `standup_invites`.
+- Pause a test standup before deleting its test accounts, so their events are cancelled first.
+
+**Attendance.** The same policy as the defaults (late after 5 minutes, present at 80%, required). Mentors see each day's results but can't correct them. **Automatic decisions start off** for every new standup: the mentor sees the calculated results, interns see Pending, and absences don't count towards warnings until an admin turns it on for that standup.
+
+**Admins** see every team in **Attendance → Team standups**, including teams without one. *Attendance* opens the same corrections, reports and registrations as a batch meeting.
+
+**Not being expected twice.** A batch meeting has a **Leave out interns whose team has its own standup** option (Edit, off by default). While a team's standup is on, its members aren't expected at that batch meeting. It applies from the next meeting. People already registered keep the batch meeting in their own calendar.
+
+**Zoom licences.** One host can't run two meetings at the same time on most plans, so stagger the times or give mentors their own licences.
 
 ## Setup
 
@@ -162,6 +199,7 @@ On the production box, `~/olentra-zoom-setup.sh` asks for the four Zoom values w
   - `attendance_instances` (Zoom meeting UUID → session).
   - `attendance_intervals`, `attendance_records`, `attendance_resolutions`.
   - `zoom_webhook_events`.
+  - `standup_invites` (the calendar event each team member was last sent).
   - Audit entries go to `staff_audit` (Audit log → Attendance).
 - **Logs:**
   - `journalctl -u olentra-realtime`.

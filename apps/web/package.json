@@ -22,7 +22,7 @@
     "test:assignments": "node --test scripts/intern-assignments-model.test.mjs",
     "test:public-assignments": "node --test scripts/intern-public-assignments-model.test.mjs",
     "test:projects": "node --test scripts/intern-projects-model.test.mjs",
-    "test:teams": "node --test scripts/intern-teams-model.test.mjs",
+    "test:teams": "node --test scripts/intern-teams-model.test.mjs scripts/team-standup.test.mjs",
     "test:csv": "node --test scripts/csv-cell.test.mjs",
     "test:audit": "node --test scripts/audit-labels.test.mjs",
     "test:templates": "node --test scripts/message-templates.test.mjs",

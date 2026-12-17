@@ -393,7 +393,7 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
     async sendInterviewReminder(options: InterviewScheduledEmailOptions): Promise<SendResult> { return automated("interview-reminder", options); },
 
     /** A reminder or digest with an intro, a short list and one button. */
-    async sendNotice({ to, subject, intro, items, ctaLabel, ctaUrl }: { to: string; subject: string; intro: string; items: string[]; ctaLabel: string; ctaUrl: string }): Promise<SendResult> {
+    async sendNotice({ to, subject, intro, items, ctaLabel, ctaUrl, attachments = [] }: { to: string; subject: string; intro: string; items: string[]; ctaLabel: string; ctaUrl: string; attachments?: Attachment[] }): Promise<SendResult> {
       const text = `${intro}\n\n${items.map(item => `- ${item}`).join("\n")}\n\n${ctaLabel}: ${ctaUrl}\n\nThe Olentra Team`;
       const content = `
         ${emailMessage(intro)}
@@ -402,7 +402,7 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
         ${emailSignOff("The Olentra Team")}
       `;
       const html = renderInternshipEmail({ title: subject, preheader: intro, content });
-      return sendEmail(to, subject, html, text);
+      return sendEmail(to, subject, html, text, attachments);
     },
 
     async sendApplicantStatus(options: ApplicantStatusEmailOptions): Promise<SendResult> { return automated(options.status, options); },

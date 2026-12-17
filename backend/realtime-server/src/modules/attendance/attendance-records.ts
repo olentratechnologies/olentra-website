@@ -152,6 +152,11 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
         },
       }, { upsert: true });
     }
+    // Teams change: someone who left the team (or whose new team has its own standup) since the list
+    // was made isn't expected today. Only on the day itself, while the team list is still that day's.
+    if (lock && row && (row.teamId || row.eligibility?.skipTeamStandups) && session.date === localDate(now(), session.timezone)) {
+      await records.deleteMany({ sessionId: session._id, applicationId: { $nin: people.map(member => member.applicationId) }, override: null });
+    }
     if (lock) await sessions.updateOne({ _id: session._id }, { $set: { snapshotLockedAt: nowIso } });
   }
 
@@ -262,6 +267,8 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
         if (onSince !== null && start < onSince) continue;
         if (nowMs < start - PLAN_AHEAD_MS) continue;
         if (await sessions.findOne({ _id: sessionIdOf(row._id, date) }, { projection: { _id: 1 } })) continue;
+        // A team that's archived or has nobody in its dates has no standup to expect.
+        if (row.teamId && !(await members()).some(member => eligibleFor(row, member) && coversDate(member, date))) continue;
         const session = await ensureSession(row, date);
         created++;
         if (date === today && zoom) await checkCancelledInZoom(row, session).catch(error => logger?.warn("Couldn't check today's Zoom occurrence", { seriesId: row._id, message: (error as Error).message }));
@@ -558,6 +565,20 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
     return { on, cancelled: waiting.length, restored: 0 };
   }
 
+  /**
+   * After a meeting's days or time change: forgets planned days nobody has joined yet, so they're
+   * planned again at the new time. Days that started, were cancelled or were corrected stay.
+   */
+  async function replan(seriesId: string) {
+    const today = localDate(now(), DEFAULT_TIMEZONE);
+    for (const session of await sessions.find({ seriesId, status: "Scheduled", date: { $gte: today } }).toArray()) {
+      if (session.snapshotLockedAt || await instances.findOne({ sessionId: session._id })) continue;
+      if (await records.findOne({ sessionId: session._id, override: { $ne: null } })) continue;
+      await records.deleteMany({ sessionId: session._id });
+      await sessions.deleteOne({ _id: session._id });
+    }
+  }
+
   /** Live attendance for a session that isn't final: from webhook events, open connections counted up to now. */
   async function provisional(session: Row) {
     const nowMs = now().getTime();
@@ -694,7 +715,7 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
   // ---------------------------------------------------------------------------------------------
 
   /** The intern's next (or current) meeting of a series inside their internship dates; null once those are over. */
-  async function nextOccurrence(row: Row, nowMs: number, member: AttendanceMember) {
+  async function nextOccurrence(row: Row, nowMs: number, member: Pick<AttendanceMember, "startOn" | "endOn">) {
     const today = localDate(nowMs, row.timezone);
     const first = member.startOn && member.startOn > today ? member.startOn : today;
     for (let ahead = 0; ahead <= 14; ahead++) {
@@ -757,7 +778,7 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
         }),
       },
       percentRule: ATTENDANCE_PERCENT_RULE,
-      notice: "Only your connection to the daily Zoom meeting is recorded: when you join and leave. Your camera, screen and activity are never tracked. Clicking Join doesn’t count as attending; being connected does.",
+      notice: "Only your connection to your Zoom meetings is recorded: when you join and leave. Your camera, screen and activity are never tracked. Clicking Join doesn’t count as attending; being connected does.",
     };
   }
 
@@ -942,5 +963,9 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
     syncSession,
     computeRecords,
     switchMeetings,
+    replan,
+    nextOccurrence,
+    sessionDetail,
+    shapeSession,
   };
 }

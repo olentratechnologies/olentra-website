@@ -17,7 +17,12 @@ const PEOPLE = [
 const PAST = ["2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-07"];
 const DAYS = [...PAST, "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"];
 
-export function createAttendanceMock() {
+/**
+ * `standupTeams`: the preview's teams (mock-teams.mjs), so a team standup can be set up. Any meeting
+ * ID starting with 82 is hosted by the preview mentor (weekdays, 11:00 IST, 15 minutes); 83… is
+ * someone else's hour-long meeting; anything else doesn't exist.
+ */
+export function createAttendanceMock({ standupTeams = () => [] } = {}) {
   const store = createMemoryDb();
   const prefix = "";
   const id = (key) => `OL-MOCK-AT-${key.toUpperCase()}`;
@@ -27,12 +32,21 @@ export function createAttendanceMock() {
   const zoom = {
     participants: new Map(),
     mode: 3,
+    // Team meetings whose registration has been turned on.
+    registrationOn: new Set(),
     registrants: new Map(),
     occurrences: DAYS.map((date) => ({ occurrence_id: String(Date.parse(`${date}T04:30:00Z`)), start_time: `${date}T04:30:00Z`, duration: 30, status: "available" })),
   };
+  const daily = () => ({ id: Number(MEETING), type: 8, topic: "Daily stand-up", settings: { approval_type: 0, registration_type: zoom.mode }, occurrences: zoom.occurrences });
   const fake = {
-    getMeeting: async () => ({ id: Number(MEETING), type: 8, topic: "Daily stand-up", settings: { approval_type: 0, registration_type: zoom.mode }, occurrences: zoom.occurrences }),
-    updateMeeting: async (_id, patch) => { if (patch?.settings?.registration_type) zoom.mode = patch.settings.registration_type; },
+    getMeeting: async (meetingId) => {
+      if (meetingId === MEETING) return daily();
+      if (!/^8[23]/.test(meetingId)) throw new ZoomError("Reading the Zoom meeting failed (404).", 404, 3001);
+      const mine = meetingId.startsWith("82");
+      const dates = Array.from({ length: 28 }, (_, index) => new Date(Date.now() + index * 86_400_000)).filter((date) => date.getUTCDay() % 6).map((date) => date.toISOString().slice(0, 10));
+      return { id: Number(meetingId), type: 8, topic: mine ? "Team standup" : "Leadership sync", host_email: mine ? "mentor@example.com" : "director@example.com", duration: mine ? 15 : 60, settings: zoom.registrationOn.has(meetingId) ? { approval_type: 0, registration_type: 3 } : { approval_type: 2 }, occurrences: dates.map((date) => ({ occurrence_id: String(Date.parse(`${date}T05:30:00Z`)), start_time: `${date}T05:30:00Z`, duration: 15, status: "available" })) };
+    },
+    updateMeeting: async (meetingId, patch) => { if (meetingId !== MEETING) zoom.registrationOn.add(meetingId); else if (patch?.settings?.registration_type) zoom.mode = patch.settings.registration_type; },
     listRegistrants: async () => [...zoom.registrants.values()],
     deleteRegistrant: async (_id, registrantId) => { for (const [email, row] of zoom.registrants) if (row.id === registrantId) zoom.registrants.delete(email); },
     addRegistrant: async (_id, person, occurrenceIds = []) => {
@@ -79,9 +93,32 @@ export function createAttendanceMock() {
     // Today: the session exists and is waiting to start.
     await tick(new Date().toISOString());
   })().catch((error) => { console.error("[mock] attendance seed failed:", error); });
+  /** Copies the preview's teams into this store, so changes on the Teams page are seen here. */
+  function syncTeams() {
+    const teams = standupTeams(), rows = (name) => store.collection(`${prefix}${name}`).rows;
+    rows("teams").splice(0, Infinity, ...teams.map(({ id: _id, people: _people, ...team }) => ({ _id, ...team })));
+    rows("team_memberships").splice(0, Infinity, ...teams.filter((team) => team.status === "Active").flatMap((team) => team.members.map((_id) => ({ _id, teamId: team.id }))));
+    for (const person of teams.flatMap((team) => team.people)) {
+      if (rows("applications").some((row) => row._id === person.id)) continue;
+      rows("applications").push({ _id: person.id, name: person.name, email: person.email, status: "Joined", schedule: "full_time", batch: person.batch, version: 1 });
+      rows("interns").push({ _id: `INT-${person.id}`, applicationId: person.id, status: "Active", batch: person.batch });
+    }
+  }
+  /** A finished sample day for a newly connected team standup, so its attendance can be previewed. */
+  function sampleDay(teamId) {
+    const seriesId = `ATS-${teamId}`, date = "2026-12-16", _id = `ATSN-${seriesId}-${date}`, start = `${date}T05:30:00.000Z`;
+    const series = store.collection(`${prefix}attendance_series`).rows.find((row) => row._id === seriesId);
+    if (!series || store.collection(`${prefix}attendance_sessions`).rows.some((row) => row.seriesId === seriesId)) return;
+    const members = standupTeams().find((team) => team.id === teamId).people;
+    const results = members.map((person, index) => ({ person, status: ["Present", "Late", "Present", "Absent"][index % 4] }));
+    const count = (status) => results.filter((row) => row.status === status).length;
+    const counts = { counts: { Present: count("Present"), Late: count("Late"), Partial: 0, Absent: count("Absent"), Excused: 0, Pending: 0, "Requires review": 0, Cancelled: 0 } };
+    store.seed(`${prefix}attendance_sessions`, [{ _id, seriesId, date, title: series.title, zoomMeetingId: series.zoomMeetingId, timezone: series.timezone, startTime: "11:00", durationMinutes: 15, scheduledStartAt: start, scheduledEndAt: `${date}T05:45:00.000Z`, scheduled: true, policy: series.policy, status: "Ended", syncStatus: "Completed", finalizedAt: `${date}T05:50:00.000Z`, counts, calculatedCounts: counts, unresolvedCount: 0, syncLog: [] }]);
+    store.seed(`${prefix}attendance_records`, results.map(({ person, status }) => ({ _id: `ATRC-${_id}-${person.id}`, sessionId: _id, seriesId, date, applicationId: person.id, member: { name: person.name, email: person.email, batch: person.batch, scheduleId: "full_time" }, expected: true, required: true, metrics: status === "Absent" ? null : { firstJoinAt: `${date}T05:${status === "Late" ? "37" : "29"}:00.000Z`, lastLeaveAt: `${date}T05:45:00.000Z`, creditedSeconds: status === "Late" ? 480 : 900, percent: status === "Late" ? 53 : 100 }, calculatedStatus: status, effectiveStatus: "Pending", override: null, corrections: [], flags: [], matchedBy: [] })));
+  }
   return {
     ready,
     /** One `attendance.*` request as the signed-in preview account; the domain checks the role itself. */
-    execute: async (method, params, actor) => { await ready; clock = new Date(); return domain.execute(method, params, actor, key()); },
+    execute: async (method, params, actor) => { await ready; clock = new Date(); syncTeams(); const data = await domain.execute(method, params, actor, key()); if (method === "attendance.standup.save") sampleDay(params.teamId); return data; },
   };
 }

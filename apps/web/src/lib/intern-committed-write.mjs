@@ -13,6 +13,7 @@ const backgroundWrites = new Set(["program.configure", "settings.update", "appli
   // Attendance setup changes only its own page.
   "attendance.series.save", "attendance.series.check", "attendance.series.enableRegistration", "attendance.registrations.sync", "attendance.registration.setEmail",
   "attendance.session.sync", "attendance.session.finalize", "attendance.session.cancel", "attendance.resolve", "attendance.record.correct", "attendance.series.autoDecisions", "attendance.series.switch",
+  "attendance.standup.preview", "attendance.standup.save", "attendance.standup.switch",
   // Internship roles refresh their own pages; the workspace's role list follows in the background.
   "program.create", "program.saveDraft", "program.discardDraft", "program.restore", "program.reorder", "program.publish", "program.archive", "program.unarchive", "program.delete",
   "program.careers.saveDraft", "program.careers.discardDraft", "program.careers.restore", "program.careers.publish",

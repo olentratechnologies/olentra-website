@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ArrowRight, CalendarCheck, ChevronLeft, ChevronRight, Info, Video } from "lucide-react";
+import { nextMeeting } from "@/lib/intern/team-standup.mjs";
 import { useInternship } from "@/components/intern/InternshipProvider";
 import { useInternQuery } from "@/components/intern/useInternQuery";
 import { Button, EmptyState, ErrorMessage, Heading, Loading, Panel } from "./PortalUI";
@@ -60,7 +61,7 @@ function MeetingCard({ meeting, compact = false }) {
         <strong>{meeting.title} {next && <Badge status={STATE[next.status] || next.status} />}</strong>
         <p>
           {next?.status === "Cancelled" ? "This meeting is cancelled." : next?.status === "In progress" ? "The meeting has started. Join with your own link so your attendance is recorded." : next?.status === "Starting" ? "It’s time: the host will let everyone in shortly." : `${meeting.durationMinutes} minutes. Join with your own link from here so Zoom knows it’s you.`}
-          {meeting.internship?.endOn ? ` Your daily meetings run until ${new Date(`${meeting.internship.endOn}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", day: "numeric", month: "long" })}, the end of your internship.` : ""}
+          {meeting.internship?.endOn ? ` These meetings run until ${new Date(`${meeting.internship.endOn}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", day: "numeric", month: "long" })}, the end of your internship.` : ""}
           {registrationNote ? ` ${registrationNote}` : ""}
         </p>
         <ErrorMessage>{error}</ErrorMessage>
@@ -77,7 +78,7 @@ function MeetingCard({ meeting, compact = false }) {
 export function TodayMeetingCard() {
   const { account } = useInternship();
   const peek = useInternQuery("attendance.mine", { peek: true }, { enabled: account?.role === "intern" });
-  const meeting = (peek.data?.meetings || []).find((item) => item.next?.today) || peek.data?.meetings?.[0];
+  const meeting = nextMeeting(peek.data?.meetings);
   return meeting ? <MeetingCard meeting={meeting} compact /> : null;
 }
 
@@ -97,13 +98,13 @@ export default function PortalAttendance() {
   const pages = history ? Math.max(1, Math.ceil(history.total / history.pageSize)) : 1;
   return (
     <>
-      <Heading title="Attendance" description="Your daily meeting and your attendance record." />
+      <Heading title="Attendance" description="Your meetings and your attendance record." />
       <ErrorMessage>{query.error}</ErrorMessage>
       {data && (
         <>
           <p className={css.notice}><Info size={16} /> {data.notice}</p>
           {data.meetings.length ? data.meetings.map((meeting) => <MeetingCard key={meeting.seriesId} meeting={meeting} />) : (
-            <Panel><EmptyState icon={CalendarCheck} title="No meeting for you right now" description="When you’re added to the daily meeting, it appears here with your personal Join button." /></Panel>
+            <Panel><EmptyState icon={CalendarCheck} title="No meeting for you right now" description="When your batch or team has a meeting, it appears here with your personal Join button." /></Panel>
           )}
           <div className={css.tiles}>
             <article data-tone="main"><strong>{summary.percent == null ? "—" : `${summary.percent}%`}</strong><span>Attendance</span></article>

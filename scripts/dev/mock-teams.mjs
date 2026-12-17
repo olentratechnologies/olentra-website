@@ -17,21 +17,21 @@ export function createTeamsMock({ sample, projects }) {
   let seq = 0;
   const teams = [];
   const make = (name, members, extra = {}) => {
-    const team = { id: `TEAM-MOCK-${++seq}`, name, batch: batchOf(members[0]) || "Batch 2", program: people.get(members[0])?.program || "", status: "Active", members, leadId: members[0] || null, mentorName: "", projectIds: [], announcements: [], milestones: [], createdOn: new Date().toISOString(), ...extra };
+    const team = { id: `TEAM-MOCK-${++seq}`, name, batch: batchOf(members[0]) || "Batch 2", program: people.get(members[0])?.program || "", status: "Active", members, leadId: members[0] || null, mentorId: null, mentorName: "", projectIds: [], announcements: [], milestones: [], createdOn: new Date().toISOString(), ...extra };
     teams.push(team);
     return team;
   };
   // Two teams in the current batch, one archived; the rest of the active interns aren't in a team.
   const ids = active.map((intern) => intern.applicationId);
-  make("Team Orbit", ids.slice(0, 4), { mentorName: "Priya Nair", projectIds: projects.slice(0, 1).map((row) => row.id) });
-  make("Team Nova", ids.slice(4, 7), { mentorName: "Arjun Mehta" });
+  make("Team Orbit", ids.slice(0, 4), { mentorId: "STAFF-MOCK-MENTOR", mentorName: "Priya Nair", projectIds: projects.slice(0, 1).map((row) => row.id) });
+  make("Team Nova", ids.slice(4, 7), { mentorId: "STAFF-MOCK-MENTOR2", mentorName: "Arjun Mehta" });
   make("Team Pilot", ids.slice(7, 9), { status: "Archived" });
   const inTeam = () => new Set(teams.filter((team) => team.status === "Active").flatMap((team) => team.members));
   const projectOf = (id) => projects.find((row) => row.id === id);
   const view = (team) => {
     const taskRows = []; // progress from the sample tasks on the team's projects
     return {
-      id: team.id, name: team.name, batch: team.batch, program: team.program, status: team.status, leadId: team.leadId, mentorName: team.mentorName,
+      id: team.id, name: team.name, batch: team.batch, program: team.program, status: team.status, leadId: team.leadId, mentorId: team.mentorId, mentorName: team.mentorName,
       memberCount: team.members.length, members: team.members.map(member),
       projects: team.projectIds.map((id) => projectOf(id)).filter(Boolean).map((row) => ({ id: row.id, name: row.name, dueOn: row.dueOn, missing: team.members.filter((id) => !row.team.includes(id)) })),
       progress: team.projectIds.length ? { approved: 3, total: 8 } : { approved: 0, total: taskRows.length },
@@ -69,6 +69,8 @@ export function createTeamsMock({ sample, projects }) {
   };
 
   return {
+    /** The teams and their people, for the attendance mock (team standups). */
+    standupTeams: () => teams.map((team) => ({ ...team, people: team.members.map(member) })),
     requests: {
       "team.list": (params = {}) => {
         let list = teams;
