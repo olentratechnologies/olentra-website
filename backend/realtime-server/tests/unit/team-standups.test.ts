@@ -28,6 +28,7 @@ function world() {
   let clock = new Date("2026-12-06T06:00:00Z");
   const meeting = (host: string, utc = "05:30", extra: any = {}) => ({ id: 1, type: 8, topic: "Orbit", host_email: host, duration: 15, settings: { approval_type: 2 }, occurrences: datesAt(utc), ...extra });
   const meetings = new Map<string, any>([["811111111", meeting("Priya@x.test")], ["822222222", meeting("ceo@x.test")], ["833333333", meeting("arjun@x.test")]]);
+  const participants = new Map<string, any[]>();
   const calls: string[] = [], links = new Map<string, any>();
   const fake: any = {
     getMeeting: async (id: string) => { const found = meetings.get(id); if (!found) throw new ZoomError("Reading the Zoom meeting failed (404).", 404, 3001); return structuredClone(found); },
@@ -36,13 +37,13 @@ function world() {
     deleteRegistrant: async (id: string, registrantId: string) => { calls.push(`delete ${id} ${registrantId}`); links.delete(registrantId); },
     addRegistrant: async (id: string, person: any) => { calls.push(`add ${id} ${person.email}`); const registrant = `R-${person.email.split("@")[0]}-${id}`; links.set(registrant, true); return { registrant_id: registrant, join_url: `https://zoom.us/w/${id}?tk=${person.email}` }; },
     listPastInstances: async () => [],
-    listPastParticipants: async () => { throw new ZoomError("404", 404, 3001); },
+    listPastParticipants: async (uuid: string) => { const rows = participants.get(uuid); if (!rows) throw new ZoomError("404", 404, 3001); return rows; },
     reportParticipants: async () => { throw new ZoomError("403", 403); },
   };
   const domain = createInternshipDomain({ db: store.db as any, client: store.client as any, prefix: "test_", github: null, quidlo: null, slack: null, zoom: { client: fake, webhookSecret: "s", linkKey: KEY, now: () => clock } });
   const rows = (name: string) => store.collection(`test_${name}`).rows;
   return {
-    store, domain, meetings, calls, links, rows, meeting,
+    store, domain, meetings, participants, calls, links, rows, meeting,
     settle: () => new Promise(resolve => setTimeout(resolve, 30)),
     setClock: (at: string) => { clock = new Date(at); },
     tick: (at: string) => { clock = new Date(at); return domain.runAttendanceTick(clock); },
@@ -236,4 +237,36 @@ test("pausing, archiving and the batch meeting leaving out teams with a standup"
   w.store.collection("test_team_memberships").deleteMany({ teamId: "T-orbit" });
   await w.tick("2026-12-07T04:00:00Z");
   expect(w.rows("attendance_sessions").map(row => row.seriesId)).toEqual([daily.id]);
+});
+
+test("the host and other staff are set aside, so a missing intern is absent and only a stranger needs a look", async () => {
+  const w = world();
+  await w.save(); await w.settle();
+  await w.tick("2026-12-07T04:00:00Z");
+  const object = (participant: any) => ({ id: "811111111", uuid: "U1", start_time: "2026-12-07T05:29:00Z", participant });
+  const send = (event: string, eventTs: number, body: any) => w.domain.ingestZoomEvent({ event, eventTs, payload: { object: body } });
+  await send("meeting.started", 1, object(undefined));
+  // Zoom names the host's and the admin's account and email; Ana joins with her own link. Ben never does.
+  await send("meeting.participant_joined", 2, object({ user_name: "Company", participant_uuid: "h", id: "Z-host", email: "Priya@x.test", join_time: "2026-12-07T05:28:00Z" }));
+  await send("meeting.participant_joined", 3, object({ user_name: "Admin", participant_uuid: "a", id: "Z-admin", email: "admin@x.test", join_time: "2026-12-07T05:30:00Z" }));
+  await send("meeting.participant_joined", 4, object({ user_name: "Ana", participant_uuid: "i", registrant_id: "R-ana-811111111", join_time: "2026-12-07T05:30:00Z" }));
+  await w.tick("2026-12-07T05:35:00Z");
+  const id = w.rows("attendance_sessions")[0]!._id;
+  const asMentor = () => w.run("attendance.standup.session", { teamId: "T-orbit", sessionId: id }, priya);
+  const asAdmin = () => w.run("attendance.session", { sessionId: id }, admin);
+  expect((await asMentor()).unidentified).toBe(0);
+  expect((await asAdmin()).guests.map((group: any) => [group.names[0], group.decided])).toEqual([["Company", null], ["Admin", null]]);
+
+  const row = (name: string, extra: any) => ({ name, join_time: "2026-12-07T05:30:00Z", leave_time: "2026-12-07T05:45:00Z", ...extra });
+  const everyone = [row("Company", { id: "Z-host", user_email: "priya@x.test" }), row("Admin", { id: "Z-admin", user_email: "admin@x.test" }), row("Ana", { registrant_id: "R-ana-811111111" })];
+  w.participants.set("U1", everyone);
+  await send("meeting.ended", 5, { ...object(undefined), end_time: "2026-12-07T05:45:00Z" });
+  await w.tick("2026-12-07T05:45:30Z");
+  await w.tick("2026-12-07T05:48:00Z");
+  expect((await asMentor()).items.map((item: any) => [item.applicationId, item.calculatedStatus])).toEqual([["ana", "Present"], ["ben", "Absent"]]);
+
+  // Someone nobody knows could be Ben, so he isn't called absent until an admin looks.
+  w.participants.set("U1", [...everyone, row("iPhone", { user_id: "9" })]);
+  await w.run("attendance.session.sync", { sessionId: id }, admin);
+  expect(await asMentor()).toMatchObject({ unidentified: 1, items: [{ applicationId: "ana", calculatedStatus: "Present" }, { applicationId: "ben", calculatedStatus: "Requires review" }] });
 });

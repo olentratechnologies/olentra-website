@@ -297,16 +297,16 @@ function Guests({ data, sessionId, onChanged }) {
   const { commands, notify } = useDashboard();
   return (
     <details className={styles.log}>
-      <summary>Marked as not an intern ({data.guests.length})</summary>
+      <summary>Not interns: staff, and people marked as guests ({data.guests.length})</summary>
       <ul>
         {data.guests.map((group) => (
           <li key={group.groupKey}>
             {group.names.join(" / ") || "No name"} · {group.minutes} min
-            {" "}<Button variant="ghost" onClick={async () => {
+            {!group.decided ? " · staff account" : <>{" "}<Button variant="ghost" onClick={async () => {
               const result = await commands.resolveAttendanceIdentity({ sessionId, groupKey: group.groupKey, clear: true, reason: "Undone" });
               if (!result.ok) { notify(errorText(result, "Couldn't undo.")); return; }
               await onChanged();
-            }}>Undo</Button>
+            }}>Undo</Button></>}
           </li>
         ))}
       </ul>

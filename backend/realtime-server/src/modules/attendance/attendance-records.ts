@@ -78,7 +78,7 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
 }) {
   const series = collection("attendance_series"), registrations = collection("attendance_registrations"), events = collection("zoom_webhook_events");
   const sessions = collection("attendance_sessions"), instances = collection("attendance_instances"), intervals = collection("attendance_intervals");
-  const records = collection("attendance_records"), resolutions = collection("attendance_resolutions"), audit = collection("staff_audit");
+  const records = collection("attendance_records"), resolutions = collection("attendance_resolutions"), accounts = collection("accounts"), audit = collection("staff_audit");
 
   async function initialize() {
     await Promise.all([
@@ -337,11 +337,13 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
   // ---------------------------------------------------------------------------------------------
 
   async function identityContext(session: Row) {
-    const [regs, decided] = await Promise.all([
+    const [regs, decided, staff, row] = await Promise.all([
       registrations.find({ seriesId: session.seriesId }, { projection: { applicationId: 1, registrantId: 1, email: 1, knownParticipantIds: 1 } }).toArray(),
       resolutions.find({ sessionId: session._id }).toArray(),
+      accounts.find({ role: "company" }, { projection: { email: 1 } }).limit(1000).toArray(),
+      series.findOne({ _id: session.seriesId }, { projection: { hostEmail: 1 } }),
     ]);
-    const index = buildIdentityIndex(regs.map(reg => ({ applicationId: String(reg.applicationId), registrantId: reg.registrantId, email: reg.email, knownParticipantIds: reg.knownParticipantIds })));
+    const index = buildIdentityIndex(regs.map(reg => ({ applicationId: String(reg.applicationId), registrantId: reg.registrantId, email: reg.email, knownParticipantIds: reg.knownParticipantIds })), [...staff.map(account => account.email), row?.hostEmail]);
     const map = new Map<string, Resolution>(decided.map(item => [String(item.groupKey), { applicationId: item.applicationId ? String(item.applicationId) : null, guest: Boolean(item.guest) }]));
     return { index, resolutions: map, regs };
   }

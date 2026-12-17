@@ -112,10 +112,11 @@ function StandupDay({ teamId, sessionId }) {
     {data.items.length ? <table className={common.table}>
       <thead><tr><th>Member</th><th>Result</th><th>Joined</th><th>Time</th></tr></thead>
       <tbody>{data.items.map((item) => {
-        const result = item.status === "Pending" && item.calculatedStatus ? item.calculatedStatus : item.status;
+        // Until the meeting is over, someone still in it has no result yet.
+        const result = !data.final && item.connectedNow ? "In the meeting" : item.status === "Pending" && item.calculatedStatus ? item.calculatedStatus : item.status;
         return <tr key={item.applicationId}>
           <td>{item.name}{!item.expected && <small> (not expected)</small>}</td>
-          <td><StatusBadge status={result} />{item.connectedNow && <small> in the meeting now</small>}{item.excusedOrCorrected && <small> set by an admin</small>}</td>
+          <td><StatusBadge status={result} />{item.excusedOrCorrected && <small> set by an admin</small>}</td>
           <td>{clock(item.firstJoinAt)}</td>
           <td>{item.creditedSeconds == null ? "—" : `${Math.round(item.creditedSeconds / 60)} min`}</td>
         </tr>;

@@ -25,6 +25,8 @@ Personal Zoom accounts don't reliably expose emails or account IDs, so a partici
 3. An exact match with the **email they registered with**. An admin can set a different Zoom email per intern, with a reason.
 4. An **admin's decision** for that meeting: this participant is intern X, or not an intern.
 
+5. **Staff**: the email Zoom reports is a staff account's, or the team standup's host. They are set aside as staff, so the host never counts as an unidentified person.
+
 Anyone else is listed under **Not identified** with name-based suggestions. They are kept, never dropped. While anyone is unidentified, interns with no connection show **Requires review** instead of Absent.
 
 ### Calculation
