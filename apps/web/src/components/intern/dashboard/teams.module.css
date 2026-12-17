@@ -170,3 +170,15 @@
 .unassignedList .personText small { color: var(--ad-subtle); font-size: var(--ws-text-xs); }
 .inlineSelect select { min-height: var(--ws-target); padding: 0 var(--ws-space-3); color: var(--ad-text); border: 1px solid var(--ad-border); border-radius: var(--ws-radius-sm); background: var(--ad-field); font: var(--ws-weight-medium) var(--ws-text-sm) / 1.4 var(--ws-font-sans); }
 .empty { color: var(--ad-subtle); font-size: var(--ws-text-sm); }
+.setupSection { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.setupSection legend { margin-bottom: 8px; color: var(--ad-muted, #365081); font-size: 12px; font-weight: 600; }
+.setupSection > select, .setupRows select { min-height: 40px; min-width: 0; padding: 0 10px; border: 1px solid var(--ad-border, #d4e0ff); border-radius: 10px; background: var(--ad-panel, #fff); color: var(--ad-text, #071443); font: inherit; font-size: 13px; }
+.setupRows { display: grid; gap: 2px; max-height: 300px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.setupRows li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 7px 2px; border-bottom: 1px solid var(--ad-border, #d4e0ff); }
+.setupRows li:last-child { border-bottom: 0; }
+.setupRows span { display: grid; flex: 1 1 150px; gap: 1px; min-width: 0; font-size: 13px; }
+.setupRows strong { color: var(--ad-text, #071443); overflow-wrap: anywhere; }
+.setupRows small { color: var(--ad-subtle, #5a709b); font-size: 12px; }
+.setupRows select { flex: 1 1 150px; }
+.setupNote { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: var(--ad-muted, #365081); font-size: 13px; line-height: 1.5; }
+.setupNote svg { flex: 0 0 auto; margin-top: 2px; }

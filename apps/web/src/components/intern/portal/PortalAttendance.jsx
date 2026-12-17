@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { ArrowRight, CalendarCheck, ChevronLeft, ChevronRight, Info, Video } from "lucide-react";
-import { nextMeeting } from "@/lib/intern/team-standup.mjs";
+import { nextMeeting, zoomUrl } from "@/lib/intern/team-standup.mjs";
 import { useInternship } from "@/components/intern/InternshipProvider";
 import { useInternQuery } from "@/components/intern/useInternQuery";
 import { Button, EmptyState, ErrorMessage, Heading, Loading, Panel } from "./PortalUI";
@@ -19,14 +19,6 @@ const longDay = (date) => new Date(`${date}T00:00:00Z`).toLocaleDateString("en-I
 const minutes = (seconds) => (seconds == null ? "—" : `${Math.round(seconds / 60)} min`);
 const monthEnd = (month) => { const [year, number] = month.split("-").map(Number); return `${month}-${String(new Date(Date.UTC(year, number, 0)).getUTCDate()).padStart(2, "0")}`; };
 const STATE = { Upcoming: "Upcoming", Starting: "Starting now", "In progress": "In progress", Cancelled: "Cancelled", Ended: "Ended" };
-
-/** Only Zoom's own https links are opened. */
-function zoomUrl(value) {
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" && /(^|\.)zoom\.(us|com)$/i.test(url.hostname) ? url.href : null;
-  } catch { return null; }
-}
 
 function Badge({ status }) {
   return <span className={css.badge} data-status={String(status || "Pending").toLowerCase().replaceAll(" ", "-")}>{status || "Pending"}</span>;
@@ -61,7 +53,7 @@ function MeetingCard({ meeting, compact = false }) {
         <small>{next ? `${dayLabel(next.date, next.today)} · ${clock(next.startAt)}–${clock(next.endAt)} IST` : `${meeting.startTime} IST`}</small>
         <strong>{meeting.title} {next && <Badge status={STATE[next.status] || next.status} />}</strong>
         <p>
-          {next?.status === "Cancelled" ? "This meeting is cancelled." : next?.status === "In progress" ? "The meeting has started. Join with your own link so your attendance is recorded." : next?.status === "Starting" ? "It’s time: the host will let everyone in shortly." : `${meeting.durationMinutes} minutes. Join with your own link from here so Zoom knows it’s you.`}
+          {next?.status === "Cancelled" ? "This meeting is cancelled." : next?.status === "In progress" ? "The meeting has started. Join with your own link so your attendance is recorded." : next?.status === "Starting" ? (next.openRoom ? "It’s time. Join with your own link so your attendance is recorded." : "It’s time: the host will let everyone in shortly.") : `${meeting.durationMinutes} minutes. Join with your own link from here so Zoom knows it’s you.${next?.openRoom ? " The room opens 5 minutes before." : ""}`}
           {meeting.lastDate ? ` These meetings run until ${longDay(meeting.lastDate)}.` : meeting.internship?.endOn ? ` These meetings run until ${longDay(meeting.internship.endOn)}, the end of your internship.` : ""}
           {registrationNote ? ` ${registrationNote}` : ""}
         </p>

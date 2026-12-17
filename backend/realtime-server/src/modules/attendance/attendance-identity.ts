@@ -10,15 +10,15 @@ import { JOIN_EVENTS, LEAVE_EVENT, participantFields } from "../zoom/zoom-webhoo
  *   2. a Zoom account ID already proven to belong to the intern (learnt from 1, or set by an admin);
  *   3. an exact match with the email the intern registered with;
  *   4. an admin's decision for this meeting (an intern, or "not an intern").
- *   5. staff (the host, a mentor, an admin): an exact match with a staff account's email, or the
- *      meeting host's. They aren't interns, so they're set aside instead of holding up results.
+ *   5. staff (the host, a mentor, an admin): the mentor's own join link, or an exact match with a
+ *      staff account's email or the meeting host's. They aren't interns, so they're set aside instead of holding up results.
  * Anything else stays unresolved and is shown to admins; it is never dropped.
  */
 export type ParticipantRow = {
   id: string; source: "webhook" | "report"; instanceUuid: string; connectionKey: string; name: string; email: string;
   registrantId: string; participantUserId: string; joinedAt: number; leftAt: number | null; waitingRoom: boolean;
 };
-export type IdentityIndex = { byRegistrant: Map<string, string>; byParticipant: Map<string, string>; byEmail: Map<string, string>; staffEmails: Set<string> };
+export type IdentityIndex = { byRegistrant: Map<string, string>; byParticipant: Map<string, string>; byEmail: Map<string, string>; staffEmails: Set<string>; staffRegistrants: Set<string> };
 export type Resolution = { applicationId: string | null; guest: boolean };
 export type Identity = { applicationId: string | null; by: "registrant ID" | "Zoom account" | "registered email" | "admin" | "staff" | null; guest: boolean; groupKey: string };
 
@@ -105,8 +105,8 @@ export function groupKey(row: Pick<ParticipantRow, "participantUserId" | "email"
   return name ? `name:${name}` : `connection:${row.connectionKey}`;
 }
 
-export function buildIdentityIndex(registrations: { applicationId: string; registrantId?: string | null; email?: string | null; knownParticipantIds?: string[] | null }[], staff: unknown[] = []): IdentityIndex {
-  const index: IdentityIndex = { byRegistrant: new Map(), byParticipant: new Map(), byEmail: new Map(), staffEmails: new Set(staff.map(lower).filter(Boolean)) };
+export function buildIdentityIndex(registrations: { applicationId: string; registrantId?: string | null; email?: string | null; knownParticipantIds?: string[] | null }[], staff: unknown[] = [], staffRegistrants: unknown[] = []): IdentityIndex {
+  const index: IdentityIndex = { byRegistrant: new Map(), byParticipant: new Map(), byEmail: new Map(), staffEmails: new Set(staff.map(lower).filter(Boolean)), staffRegistrants: new Set(staffRegistrants.map(String)) };
   for (const reg of registrations) {
     if (reg.registrantId) index.byRegistrant.set(String(reg.registrantId), reg.applicationId);
     for (const id of reg.knownParticipantIds || []) index.byParticipant.set(String(id), reg.applicationId);
@@ -125,7 +125,7 @@ export function resolveIdentity(row: ParticipantRow, index: IdentityIndex, resol
   if (byEmail) return { applicationId: byEmail, by: "registered email", guest: false, groupKey: key };
   const decided = resolutions.get(key);
   if (decided) return { applicationId: decided.guest ? null : decided.applicationId, by: decided.guest ? null : "admin", guest: decided.guest, groupKey: key };
-  if (row.email && index.staffEmails.has(row.email)) return { applicationId: null, by: "staff", guest: true, groupKey: key };
+  if ((row.registrantId && index.staffRegistrants.has(row.registrantId)) || (row.email && index.staffEmails.has(row.email))) return { applicationId: null, by: "staff", guest: true, groupKey: key };
   return { applicationId: null, by: null, guest: false, groupKey: key };
 }
 

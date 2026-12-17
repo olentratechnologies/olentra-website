@@ -35,6 +35,9 @@ export class ZoomError extends Error {
   constructor(message: string, readonly status: number, readonly code: number | null = null) { super(message); this.name = "ZoomError"; }
 }
 
+/** Zoom has no such meeting (deleted), or it isn't running. */
+export const meetingGone = (error: unknown) => error instanceof ZoomError && (error.status === 404 || error.code === 3001);
+
 /** Meeting UUIDs that start with "/" or contain "//" must be URL-encoded twice. */
 export function encodeMeetingUuid(uuid: string) {
   const once = encodeURIComponent(uuid);
@@ -96,7 +99,8 @@ export function createZoomClient(config: ZoomConfig, { fetcher = fetch as ZoomFe
     return Number.isFinite(header) && header > 0 && header <= 30 ? header * 1000 : 1000 * 2 ** attempt;
   }
 
-  async function request<T>(method: string, path: string, action: string, { query, body }: { query?: Record<string, string | number | undefined>; body?: unknown } = {}): Promise<T> {
+  /** `once`: a server error isn't retried, because the first try may have worked (creating a meeting twice). */
+  async function request<T>(method: string, path: string, action: string, { query, body, once = false }: { query?: Record<string, string | number | undefined>; body?: unknown; once?: boolean } = {}): Promise<T> {
     const search = new URLSearchParams();
     for (const [key, value] of Object.entries(query || {})) if (value !== undefined && value !== "") search.set(key, String(value));
     const url = `${config.apiUrl}${path}${search.size ? `?${search}` : ""}`;
@@ -105,7 +109,7 @@ export function createZoomClient(config: ZoomConfig, { fetcher = fetch as ZoomFe
       const bearer = await accessToken();
       const response = await send(url, { method, headers: { Authorization: `Bearer ${bearer}`, Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }, action);
       if (response.status === 401 && !refreshed) { refreshed = true; token = null; continue; }
-      if ((response.status === 429 || response.status >= 500) && attempt < MAX_RETRIES) { await sleep(backoff(response, attempt)); continue; }
+      if ((response.status === 429 || (response.status >= 500 && !once)) && attempt < MAX_RETRIES) { await sleep(backoff(response, attempt)); continue; }
       if (!response.ok) await failure(response, action);
       if (response.status === 204) return undefined as T;
       return await response.json().catch(() => ({})) as T;
@@ -130,6 +134,18 @@ export function createZoomClient(config: ZoomConfig, { fetcher = fetch as ZoomFe
     /** For tests and the setup page: whether a token can be obtained. */
     checkCredentials: async () => { await accessToken(true); return true; },
     getMeeting: (meetingId: string) => request<ZoomMeeting>("GET", meetingPath(meetingId), "Reading the Zoom meeting", { query: { show_previous_occurrences: "false" } }),
+    /** Creates a meeting hosted by this person (their Zoom email). Needs meeting:write:meeting:admin. */
+    createMeeting: (hostEmail: string, meeting: Record<string, unknown>) => request<ZoomMeeting>("POST", `/users/${encodeURIComponent(hostEmail)}/meetings`, "Creating the Zoom meeting", { body: meeting, once: true }),
+    /** Deletes a meeting and every date of it; one that's already gone counts as deleted. Needs meeting:delete:meeting:admin. */
+    deleteMeeting: async (meetingId: string) => {
+      try { await request<void>("DELETE", meetingPath(meetingId), "Deleting the Zoom meeting", { query: { schedule_for_reminder: "false" } }); }
+      catch (error) { if (!meetingGone(error)) throw error; }
+    },
+    /** Closes a meeting that's running; the recurring meeting itself stays. Needs meeting:update:status:admin. */
+    endMeeting: async (meetingId: string) => {
+      try { await request<void>("PUT", `${meetingPath(meetingId)}/status`, "Closing the Zoom meeting", { body: { action: "end" } }); }
+      catch (error) { if (!meetingGone(error)) throw error; }
+    },
     updateMeeting: (meetingId: string, patch: Record<string, unknown>) => request<void>("PATCH", meetingPath(meetingId), "Updating the Zoom meeting", { body: patch }),
     /** With occurrence IDs (meetings set to "register once and choose occurrences"), only those dates. */
     addRegistrant: (meetingId: string, person: { email: string; first_name: string; last_name?: string }, occurrenceIds?: string[]) =>

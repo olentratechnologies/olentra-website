@@ -107,3 +107,5 @@
 .documentReview small {
   color: var(--ad-muted);
 }
+.invited { background: var(--ad-warning-soft, #fff4e2); color: var(--ad-warning, #8a5200); }
+.linkButton { padding: 0; border: 0; background: none; color: var(--ad-link, #2465d4); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }

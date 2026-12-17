@@ -14,7 +14,8 @@ Saved overrides live in the internship database's `automated_email_templates` co
 | Interview scheduled or changed | Date/time in IST and UTC, meeting link, portal link, and calendar invite. The calendar UID stays stable and its sequence increases. Portal access still requires selection. |
 | Interview within the next 24 hours | Reminder from the hourly worker. Rescheduling resets the reminder; superseded, cancelled, or past interview reminders are skipped at delivery. |
 | Interview cancelled | Cancellation email and calendar cancellation with the same UID and a higher sequence. |
-| Team standup set up, changed, paused or left | A repeating calendar invite, its update or its cancellation, to that member only. A newer change replaces one still waiting to be sent. |
+| Team standup set up, changed, paused or left | A repeating calendar invite, its update or its cancellation, to that member only (and to the mentor, when the portal runs the standup). A newer change replaces one still waiting to be sent. |
+| Staff member invited (Staff & Roles) | A link to set their own password: one use, 72 hours. The link is made while sending and never stored. Resending it stops earlier links. |
 | Status changes to Selected | Welcome email, single-use activation link (24 hours), and LinkedIn announcement link. |
 | Admin sends an offer | Invitation to review and respond in the portal. |
 | Admin approves submitted onboarding | Approval confirmation and portal link. |

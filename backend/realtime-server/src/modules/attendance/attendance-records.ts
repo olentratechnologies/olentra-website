@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { ClientSession, Collection, Document } from "mongodb";
 import { DomainError } from "../../shared/errors";
 import type { Principal } from "../../shared/principal";
@@ -16,6 +17,7 @@ import {
   buildIdentityIndex, nameSuggestions, reportRows, resolveIdentity, sharedLinkSuspected, webhookRows, type ParticipantRow, type Resolution,
 } from "./attendance-identity";
 import type { AttendanceMember } from "./attendance-setup";
+import { CLOSE_AFTER_MINUTES } from "./standup-scheduler";
 
 /**
  * Zoom attendance, part two: meeting sessions, live (provisional) attendance, the final sync after
@@ -32,6 +34,9 @@ import type { AttendanceMember } from "./attendance-setup";
  *   60, 120 and 180 minutes after the meeting; then the session needs an admin's review. A failed
  *   or incomplete sync never marks anyone absent.
  * - Admin corrections (with a reason, audited) are never overwritten by a later sync.
+ * - Standups the portal runs (`openRoom`) have no host. Someone can join early, leave and so end the
+ *   Zoom meeting before the standup begins, so nothing is final until the scheduled end; and a room
+ *   still open 10 minutes after that is closed, because the next team needs the same Zoom account.
  */
 export const SYNC_DELAYS_MINUTES = [2, 5, 10, 20, 30, 60, 120, 180];
 const MINUTE = 60_000;
@@ -42,6 +47,7 @@ const RECOVERY_EVERY_MS = 30 * MINUTE;
 const GIVE_UP_AFTER_MS = 3 * 60 * MINUTE;
 const SYNC_LEASE_MS = 5 * MINUTE;
 const EVENT_ATTEMPTS = 5;
+const CLOSE_RETRY_MS = 5 * MINUTE;
 const PARTICIPANT_EVENTS = [...JOIN_EVENTS, LEAVE_EVENT];
 const MEETING_EVENTS = new Set(["meeting.started", "meeting.ended", ...PARTICIPANT_EVENTS, "meeting.participant_joined_waiting_room", "meeting.participant_left_waiting_room"]);
 /** A meeting started this far outside its scheduled time is not that day's stand-up (a test, an extra call). */
@@ -120,7 +126,7 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
       scheduledStartAt: iso(start), scheduledEndAt: iso(start + row.durationMinutes * MINUTE),
       // The policy is copied so later edits never change this day's result.
       policy: { ...row.policy, required: Boolean(row.policy?.required) && scheduled }, scheduled,
-      unscheduledReason: scheduled ? null : !scheduledDay ? "day" : "time",
+      unscheduledReason: scheduled ? null : !scheduledDay ? "day" : "time", openRoom: row.managed === true,
       status: "Scheduled", cancel: null, actualStartAt: null, actualEndAt: null,
       syncStatus: "Pending", syncAttempts: 0, syncBaseAt: null, nextSyncAt: null, syncLeaseUntil: null, lastSyncAt: null, syncMessage: null, syncLog: [],
       counts: null, unresolvedCount: 0, createdAt: nowIso, updatedAt: nowIso,
@@ -210,9 +216,12 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
       if (all.every(item => item.endedAt) && !adminCancelled) {
         const endedAt = all.map(item => String(item.endedAt)).sort().at(-1)!;
         const firstStart = all.map(item => item.startedAt).filter(Boolean).sort()[0] || session.actualStartAt;
+        // It can still open again: wait for the scheduled end before anyone's result is worked out.
+        const early = session.scheduled !== false && endedAt < session.scheduledEndAt && (session.openRoom || endedAt < session.scheduledStartAt);
+        const settledAt = early ? String(session.scheduledEndAt) : endedAt;
         await sessions.updateOne({ _id: session._id }, { $set: {
-          status: "Ended", cancel: null, actualStartAt: firstStart || null, actualEndAt: endedAt, syncStatus: "Pending", syncAttempts: 0, syncBaseAt: endedAt,
-          nextSyncAt: iso((parse(endedAt) ?? now().getTime()) + SYNC_DELAYS_MINUTES[0] * MINUTE), syncMessage: null, updatedAt: nowIso,
+          status: "Ended", cancel: null, actualStartAt: firstStart || null, actualEndAt: endedAt, syncStatus: "Pending", syncAttempts: 0, syncBaseAt: settledAt,
+          nextSyncAt: iso((parse(settledAt) ?? now().getTime()) + SYNC_DELAYS_MINUTES[0] * MINUTE), syncMessage: null, updatedAt: nowIso,
         } });
       }
     } else if (session.status === "Scheduled" && !adminCancelled) {
@@ -341,9 +350,9 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
       registrations.find({ seriesId: session.seriesId }, { projection: { applicationId: 1, registrantId: 1, email: 1, knownParticipantIds: 1 } }).toArray(),
       resolutions.find({ sessionId: session._id }).toArray(),
       accounts.find({ role: "company" }, { projection: { email: 1 } }).limit(1000).toArray(),
-      series.findOne({ _id: session.seriesId }, { projection: { hostEmail: 1 } }),
+      series.findOne({ _id: session.seriesId }, { projection: { hostEmail: 1, staffRegistrantIds: 1 } }),
     ]);
-    const index = buildIdentityIndex(regs.map(reg => ({ applicationId: String(reg.applicationId), registrantId: reg.registrantId, email: reg.email, knownParticipantIds: reg.knownParticipantIds })), [...staff.map(account => account.email), row?.hostEmail]);
+    const index = buildIdentityIndex(regs.map(reg => ({ applicationId: String(reg.applicationId), registrantId: reg.registrantId, email: reg.email, knownParticipantIds: reg.knownParticipantIds })), [...staff.map(account => account.email), row?.hostEmail], row?.staffRegistrantIds || []);
     const map = new Map<string, Resolution>(decided.map(item => [String(item.groupKey), { applicationId: item.applicationId ? String(item.applicationId) : null, guest: Boolean(item.guest) }]));
     return { index, resolutions: map, regs };
   }
@@ -415,6 +424,8 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
         syncStatus: "Completed", syncLeaseUntil: null, nextSyncAt: null, lastSyncAt: nowIso, finalizedAt: nowIso, syncMessage: message,
         syncLog: log({ ok: true, connections: docs.length, message: message || `Synced ${report.length} connections from Zoom.` }), updatedAt: nowIso,
       } });
+      // Once the day is final, so its own results are released too.
+      await startAutomaticResults(id).catch(error => logger?.warn("Turning on automatic results failed", { sessionId: id, message: (error as Error).message }));
       logger?.info?.("Attendance synced", { sessionId: id, connections: docs.length, unresolved: summary.unresolved });
       return { ok: true, message: message || "Attendance is final.", unresolved: summary.unresolved };
     } catch (error) {
@@ -443,7 +454,8 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
   }
 
   const toRow = (doc: Row): ParticipantRow => ({ id: String(doc.rowId || doc._id), source: doc.source, instanceUuid: doc.instanceUuid, connectionKey: doc.connectionKey, name: doc.name || "", email: doc.email || "", registrantId: doc.registrantId || "", participantUserId: doc.participantUserId || "", joinedAt: parse(doc.joinedAt)!, leftAt: parse(doc.leftAt), waitingRoom: Boolean(doc.waitingRoom) });
-  const windowOf = (session: Row) => attendanceWindow({ scheduledStart: parse(session.scheduledStartAt)!, durationMinutes: Number(session.durationMinutes), actualStart: parse(session.actualStartAt), actualEnd: parse(session.actualEndAt) });
+  const openRoomGrace = (session: Row) => (session.openRoom ? Number(session.policy?.graceMinutes) || 0 : null);
+  const windowOf = (session: Row) => attendanceWindow({ scheduledStart: parse(session.scheduledStartAt)!, durationMinutes: Number(session.durationMinutes), actualStart: parse(session.actualStartAt), actualEnd: parse(session.actualEndAt), openRoomGrace: openRoomGrace(session) });
 
   /** Who connected and for how long: per intern, plus participants nobody could identify. */
   function attribute(rows: ParticipantRow[], index: ReturnType<typeof buildIdentityIndex>, decided: Map<string, Resolution>) {
@@ -509,6 +521,29 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
       } });
     }
     return recount(id, unresolved.size);
+  }
+
+  /**
+   * After a team standup's first clean result (everyone who joined used their own link and nobody
+   * was unidentified), its results count by themselves. Otherwise admins are told what's holding it
+   * up. Once an admin has turned automatic results on or off, that choice stays.
+   */
+  async function startAutomaticResults(id: string) {
+    const session = await sessions.findOne({ _id: id });
+    const row = session ? await series.findOne({ _id: session.seriesId }) : null;
+    if (!session || !row?.teamId || row.autoDecisions || row.autoDecisionsChangedAt || session.scheduled === false || session.status === "Cancelled") return;
+    const joined = (await records.find({ sessionId: id }).toArray()).filter(rec => (rec.matchedBy || []).length);
+    // Nobody came: that says nothing about whether people are matched correctly.
+    if (!joined.length) return;
+    const unsure = joined.filter(rec => !rec.matchedBy.includes("registrant ID")).map(rec => String(rec.member?.name || rec.applicationId));
+    const nowIso = now().toISOString(), unknown = Number(session.unresolvedCount || 0);
+    const reason = unknown ? `${unknown === 1 ? "One person" : `${unknown} people`} in the meeting couldn't be identified.` : unsure.length ? `${unsure.join(", ")} didn't join with their own link.` : "";
+    if (reason) { await series.updateOne({ _id: row._id }, { $set: { autoDecisionsHold: { reason, date: session.date, at: nowIso } } }); return; }
+    // Only if no admin has chosen in the meantime.
+    const turnedOn = await series.updateOne({ _id: row._id, autoDecisionsChangedAt: null }, { $set: { autoDecisions: true, autoDecisionsChangedAt: nowIso, autoDecisionsChangedBy: "Automatic" }, $unset: { autoDecisionsHold: "" } });
+    if (!turnedOn.modifiedCount) return;
+    await audit.insertOne({ _id: `AUD-${randomUUID()}`, action: "attendance.autoDecisionsOn", actorId: "system", actorName: "Automatic", targetId: row._id, detail: { title: row.title, reason: `Everyone was matched on ${session.date}.` }, createdAt: now() });
+    await refreshEffective({ seriesId: row._id, finalizedAt: { $exists: true } });
   }
 
   /** Session totals from its records (effective statuses for everyone, calculated ones for admins). */
@@ -588,7 +623,7 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
     const { byPerson, unresolved, guests } = attribute(rows, context.index, context.resolutions);
     const inMeeting = session.status === "In progress";
     const end = inMeeting ? nowMs : parse(session.actualEndAt) ?? nowMs;
-    const window = attendanceWindow({ scheduledStart: parse(session.scheduledStartAt)!, durationMinutes: Number(session.durationMinutes), actualStart: parse(session.actualStartAt), actualEnd: inMeeting ? null : parse(session.actualEndAt) });
+    const window = attendanceWindow({ scheduledStart: parse(session.scheduledStartAt)!, durationMinutes: Number(session.durationMinutes), actualStart: parse(session.actualStartAt), actualEnd: inMeeting ? null : parse(session.actualEndAt), openRoomGrace: openRoomGrace(session) });
     const people = new Map<string, AttendanceMetrics & { status: AttendanceStatus; connectedNow: boolean; by: string[] }>();
     for (const [applicationId, person] of byPerson) {
       const metrics = calculateAttendance(person.rows.map(item => ({ start: item.joinedAt, end: item.leftAt ?? end })), { start: window.start, end: Math.min(window.end, Math.max(window.start, end)) }, session.policy);
@@ -727,11 +762,13 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
       if (!session && !(row.days || []).includes(weekdayOf(date))) continue;
       const start = session ? parse(session.scheduledStartAt)! : zonedTime(date, row.startTime, row.timezone);
       const end = start + Number(session?.durationMinutes ?? row.durationMinutes) * MINUTE;
-      // "Starting": the start time has come but the host hasn't started the meeting yet.
-      const status = session?.status === "Cancelled" ? "Cancelled" : session?.status === "In progress" ? "In progress" : session?.status === "Ended" || nowMs > end ? "Ended" : nowMs >= start ? "Starting" : "Upcoming";
+      // Nobody hosts an open room: if it emptied before its end, anyone can still join.
+      const over = session?.status === "Ended" && !(session.openRoom && nowMs < end);
+      // "Starting": the start time has come but the meeting hasn't started yet.
+      const status = session?.status === "Cancelled" ? "Cancelled" : session?.status === "In progress" ? "In progress" : over || nowMs > end ? "Ended" : nowMs >= start ? "Starting" : "Upcoming";
       // Today's meeting stays on the card until it's over; then the next one shows.
       if (date === today && status === "Ended") continue;
-      return { date, startAt: iso(start), endAt: iso(end), status, today: date === today, sessionId: session?._id || null };
+      return { date, startAt: iso(start), endAt: iso(end), status, today: date === today, sessionId: session?._id || null, openRoom: row.managed === true };
     }
     return null;
   }
@@ -900,7 +937,7 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
         if (applicationId && groupKey.startsWith("zoom:")) await registrations.updateOne({ seriesId: session.seriesId, applicationId }, { $addToSet: { knownParticipantIds: groupKey.slice(5) } }, { session: tx });
         await auditDecision(audit, tx, actor, "attendance.identityResolved", session._id, { date: session.date, participant: groupKey.startsWith("email:") ? `email:${maskEmail(groupKey.slice(6))}` : groupKey.slice(0, 80), applicationId, guest, cleared: clear, reason });
       });
-      if (session.finalizedAt) await computeRecords(session._id);
+      if (session.finalizedAt) { await computeRecords(session._id); await startAutomaticResults(session._id); }
       return sessionDetail(session._id, null);
     }
     if (method === "attendance.record.correct") {
@@ -928,7 +965,7 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
       const row = await series.findOne({ _id: text(p.id) });
       if (!row) throw new DomainError("NOT_FOUND", "Meeting not found.");
       await transact(key, actor, { method, params: p }, async tx => {
-        await series.updateOne({ _id: row._id }, { $set: { autoDecisions: on, autoDecisionsChangedAt: nowIso, autoDecisionsChangedBy: actor.name } }, { session: tx });
+        await series.updateOne({ _id: row._id }, { $set: { autoDecisions: on, autoDecisionsChangedAt: nowIso, autoDecisionsChangedBy: actor.name }, $unset: { autoDecisionsHold: "" } }, { session: tx });
         await auditDecision(audit, tx, actor, on ? "attendance.autoDecisionsOn" : "attendance.autoDecisionsOff", row._id, { title: row.title, reason });
       });
       const sessionsChanged = await refreshEffective({ seriesId: row._id, finalizedAt: { $exists: true } });
@@ -946,9 +983,31 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
     throw new DomainError("NOT_IMPLEMENTED", "This action is not available.");
   }
 
-  /** One background pass: apply events, plan sessions, recover missed ones, run due syncs. */
+  /** Closes open rooms that are still running well after their end (a forgotten laptop would block the next team). */
+  async function closeOverruns(at = now()) {
+    if (!zoom) return { closed: 0 };
+    const nowMs = at.getTime();
+    let closed = 0;
+    for (const session of await sessions.find({ openRoom: true, status: "In progress", scheduledEndAt: { $lte: iso(nowMs - CLOSE_AFTER_MINUTES * MINUTE) } }).limit(50).toArray()) {
+      if ((parse(session.closeTriedAt) ?? 0) > nowMs - CLOSE_RETRY_MS) continue;
+      await sessions.updateOne({ _id: session._id }, { $set: { closeTriedAt: iso(nowMs) } });
+      try {
+        await zoom.endMeeting(String(session.zoomMeetingId));
+        await series.updateOne({ _id: session.seriesId, closeError: { $exists: true } }, { $unset: { closeError: "" } });
+        closed++;
+      } catch (error) {
+        const message = error instanceof ZoomError ? error.message : "Zoom request failed.";
+        await series.updateOne({ _id: session.seriesId }, { $set: { closeError: message } });
+        logger?.warn("Closing a standup room that overran failed", { sessionId: session._id, message });
+      }
+    }
+    return { closed };
+  }
+
+  /** One background pass: apply events, close overruns, plan sessions, recover missed ones, run due syncs. */
   async function tick(at = now()) {
     const events = await processEvents();
+    await closeOverruns(at);
     const planned = await planSessions(at);
     const recovered = await recover(at);
     const synced = await runDueSyncs(at);

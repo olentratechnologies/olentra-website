@@ -178,7 +178,7 @@ export function createStaffMock() {
     { _id: "AUD-MOCK-3", action: "application.status", actorId: "STAFF-MOCK-RECRUITER", actorName: "Rahul Recruiter", targetId: "OL-MOCK-0001", detail: { from: "Applied", to: "Shortlisted" }, createdAt: at(1) },
     { _id: "AUD-MOCK-4", action: "activity.settingsChanged", actorId: "STAFF-MOCK-ADMIN", actorName: "Preview Admin", targetId: "activity", detail: { from: 90, to: 60 }, createdAt: at(0.2) },
   ]);
-  const module = createStaffManagement({ collection: (name) => store.collection(name), transact: async (_key, _actor, _input, run) => run(undefined), client: store.client });
+  const module = createStaffManagement({ collection: (name) => store.collection(name), transact: async (_key, _actor, _input, run) => run(undefined), client: store.client, enqueueInvite: async () => undefined });
   const ready = module.initialize();
   return { execute: async (method, params, actor) => { await ready; return module.execute(method, params, actor, key()); } };
 }

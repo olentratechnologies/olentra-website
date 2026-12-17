@@ -64,9 +64,10 @@ function applyUpdate(doc: Doc, update: Doc, { inserting = false, arrayFilters = 
     if (Array.isArray(list)) setPath(doc, path, list.filter(item => !equal(item, value)));
   }
   for (const [path, value] of Object.entries(update.$addToSet || {})) {
-    const list = read(doc, path);
-    if (!Array.isArray(list)) setPath(doc, path, [value]);
-    else if (!list.some(item => equal(item, value))) list.push(value);
+    const added: unknown[] = Array.isArray((value as Doc)?.$each) ? (value as Doc).$each : [value];
+    if (!Array.isArray(read(doc, path))) setPath(doc, path, []);
+    const list: unknown[] = read(doc, path);
+    for (const entry of added) if (!list.some(item => equal(item, entry))) list.push(clone(entry));
   }
 }
 function sortRows(rows: Doc[], spec?: Doc) {

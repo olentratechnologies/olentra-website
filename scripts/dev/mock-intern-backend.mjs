@@ -1319,7 +1319,7 @@ const offersMock = createOffersMock({ rows: applicationsMock.rows });
 /** Projects, tasks and submissions (scripts/dev/mock-projects.mjs), for the same sample interns. */
 const projectsMock = createProjectsMock({ sample: applicationsSample });
 /** Teams of those interns (scripts/dev/mock-teams.mjs). */
-const teamsMock = createTeamsMock({ sample: applicationsSample, projects: projectsMock.projects });
+const teamsMock = createTeamsMock({ sample: applicationsSample, projects: projectsMock.projects, mentors: () => workStandards.mentors(), planStandups: (items, actor) => attendanceMock.planStandups(items, actor) });
 /** Certificates of the interns who completed (scripts/dev/mock-certificates.mjs). */
 /** The intern handbook (scripts/dev/mock-handbooks.mjs): the real module, in memory. */
 const handbooksMock = createHandbooksMock();
@@ -1331,7 +1331,7 @@ const toolMocks = { "activity.": createActivityMock(), "template.": createTempla
 const libraryMock = createProjectLibraryMock();
 for (const prefix of ["library.", "assignment.", "skill.", "agentKey.", "automation."]) toolMocks[prefix] = libraryMock;
 const staffMock = createStaffMock();
-for (const method of ["staff.list", "staff.update", "role.list", "role.create", "role.update", "audit.list"]) toolMocks[method] = staffMock;
+for (const method of ["staff.list", "staff.update", "staff.invite", "staff.resendInvite", "role.list", "role.create", "role.update", "audit.list"]) toolMocks[method] = staffMock;
 const toolMockFor = (method) => Object.entries(toolMocks).find(([prefix]) => method.startsWith(prefix))?.[1] || null;
 const certificatesMock = createCertificatesMock({ sample: applicationsSample, roles: allRoles.map((role) => ({ id: role.id, name: role.content.name })) });
 

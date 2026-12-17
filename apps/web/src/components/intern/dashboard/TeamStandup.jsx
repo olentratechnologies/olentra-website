@@ -4,8 +4,9 @@ import { useEffect, useState } from "react";
 import { CalendarClock, CalendarOff, CalendarPlus, CircleAlert, RefreshCw, Video } from "lucide-react";
 import { useInternship } from "../InternshipProvider";
 import { useInternQuery } from "../useInternQuery";
-import { standupCounts, standupDays, standupReady } from "@/lib/intern/team-standup.mjs";
+import { joinWords, portalReady, standupCounts, standupDays, standupReady, zoomUrl } from "@/lib/intern/team-standup.mjs";
 import QueryStatus from "./QueryStatus";
+import StandupFields from "./StandupFields";
 import { Button, EmptyState, Modal, Panel, StatusBadge } from "./DashboardUI";
 import common from "./pages.module.css";
 import teams from "./teams.module.css";
@@ -18,8 +19,9 @@ const day = (date) => new Date(`${date}T00:00:00Z`).toLocaleDateString("en-IN", 
 const errorText = (result) => (typeof result.error === "string" ? result.error : "That didn't work. Please try again.");
 
 /**
- * A team's own standup: its mentor (or an admin) connects a recurring Zoom meeting, pauses it and
- * sees who attended. The days and time always come from Zoom; only this team's members are in it.
+ * A team's own standup: its mentor (or an admin) picks the days and time, and the portal makes the
+ * Zoom meeting, gives everyone a link and records who came. Nobody hosts it. A mentor with a Zoom
+ * licence can connect their own meeting instead; then the days and time come from Zoom.
  */
 export default function TeamStandup({ team }) {
   const { account, commands, notify } = useInternship();
@@ -39,7 +41,10 @@ export default function TeamStandup({ team }) {
     const timer = setInterval(() => { if (++tries >= 12) clearInterval(timer); void refresh(); }, 5000);
     return () => clearInterval(timer);
   }, [waiting, refresh]);
-  const blocked = data ? standupReady(data) : "";
+  const own = Boolean(standup) && !standup.managed;
+  const plan = data?.plan;
+  const blocked = data ? (own ? standupReady(data) : portalReady(data)) : "";
+  const ownBlocked = data ? standupReady(data) : "";
 
   async function run(name, method, params, success) {
     setBusy(name);
@@ -52,16 +57,30 @@ export default function TeamStandup({ team }) {
     } finally { setBusy(""); }
   }
 
+  // The tab opens first, so pop-up blockers allow it.
+  async function join() {
+    const tab = window.open("", "_blank");
+    setBusy("join");
+    try {
+      const result = await commands.teamCommand("attendance.standup.join", { teamId: team.id });
+      const url = result.ok ? zoomUrl(result.data?.joinUrl) : null;
+      if (!url) { tab?.close(); notify(result.ok ? "Your meeting link couldn’t be opened. Please tell an admin." : errorText(result)); return; }
+      if (tab) { tab.opener = null; tab.location.href = url; } else window.location.assign(url);
+    } finally { setBusy(""); }
+  }
+
   if (!data) return <Panel><QueryStatus query={query} label="team standup" /></Panel>;
   return <div className={teams.stack}>
     <QueryStatus query={query} label="team standup" compact />
-    {!standup ? (
+    {plan && <PlannedStandup plan={plan} running={Boolean(standup)} busy={busy} onChange={() => setDialog("schedule")} onCancel={() => void run("cancel", "attendance.standup.cancelPlan", {}, standup ? "Change cancelled. The standup stays as it was." : "Planned standup cancelled.")} />}
+    {!standup ? !plan && (
       <Panel className={attendance.empty}>
         <Video size={32} aria-hidden="true" />
         <h2>No standup yet</h2>
-        <p>Connect a recurring Zoom meeting for {team.name}. Only this team’s members see it and get a link, and attendance is recorded automatically.</p>
+        <p>Pick the days and a time for {team.name}. The portal creates the Zoom meeting, gives everyone their own link and records who comes. Nobody needs to host it.</p>
         {blocked && <p className={attendance.notice}><CircleAlert size={16} aria-hidden="true" /> {blocked}</p>}
-        <Button disabled={Boolean(blocked)} onClick={() => setDialog("new")}><CalendarPlus size={16} aria-hidden="true" /> Set up standup</Button>
+        <Button disabled={Boolean(blocked)} onClick={() => setDialog("schedule")}><CalendarPlus size={16} aria-hidden="true" /> Set up standup</Button>
+        <p className={styles.alternative}>Have a Zoom licence? <button type="button" className={styles.textButton} disabled={Boolean(ownBlocked)} title={ownBlocked || undefined} onClick={() => setDialog("connect")}>Use your own Zoom meeting</button></p>
       </Panel>
     ) : <>
       <Panel className={attendance.seriesHead}>
@@ -69,26 +88,36 @@ export default function TeamStandup({ team }) {
           <h2>{standup.title} {!standup.active && <StatusBadge status="Paused" />}</h2>
           <p className={attendance.muted}>{standupDays(standup.days)} · {standup.startTime} IST · {standup.durationMinutes} min</p>
           <p className={attendance.muted}>
-            Zoom meeting {standup.zoomMeetingId}{standup.hostEmail ? `, hosted by ${standup.hostEmail}` : ""} · {standup.registered} of {standup.expected} members have their link{waiting > 0 ? " (preparing the rest)" : ""}
-            {standup.lastDate ? ` · last date in Zoom ${day(standup.lastDate)}` : ""}
+            {own ? `Zoom meeting ${standup.zoomMeetingId}${standup.hostEmail ? `, hosted by ${standup.hostEmail}` : ""}` : "Run by the portal"} · {standup.registered} of {standup.expected} members have their link{waiting > 0 ? " (preparing the rest)" : ""}
+            {standup.lastDate ? ` · ${own ? "last date in Zoom" : "runs until"} ${day(standup.lastDate)}` : ""}
           </p>
         </div>
         <div className={attendance.headActions}>
-          <Button variant="secondary" disabled={Boolean(busy || blocked)} onClick={() => void run("refresh", "attendance.standup.save", { zoomMeetingId: standup.zoomMeetingId, title: standup.title }, "Days and time are up to date with Zoom.")}><RefreshCw size={15} aria-hidden="true" /> {busy === "refresh" ? "Updating…" : "Update from Zoom"}</Button>
-          <Button variant="secondary" disabled={Boolean(busy || blocked)} onClick={() => setDialog("change")}>Change meeting</Button>
-          <Button variant="secondary" disabled={Boolean(busy || (!standup.active && blocked))} onClick={() => setDialog("switch")}>{standup.active ? <><CalendarOff size={15} aria-hidden="true" /> Pause</> : <><CalendarClock size={15} aria-hidden="true" /> Resume</>}</Button>
+          {standup.join && standup.active && <Button disabled={Boolean(busy || blocked)} onClick={() => void join()}><Video size={15} aria-hidden="true" /> {busy === "join" ? "Opening…" : "Join"}</Button>}
+          {own ? <>
+            <Button variant="secondary" disabled={Boolean(busy || blocked)} onClick={() => void run("refresh", "attendance.standup.save", { zoomMeetingId: standup.zoomMeetingId, title: standup.title }, "Days and time are up to date with Zoom.")}><RefreshCw size={15} aria-hidden="true" /> {busy === "refresh" ? "Updating…" : "Update from Zoom"}</Button>
+            <Button variant="secondary" disabled={Boolean(busy || blocked)} onClick={() => setDialog("connect")}>Change meeting</Button>
+          </> : <Button variant="secondary" disabled={Boolean(busy || blocked)} onClick={() => setDialog("schedule")}><CalendarClock size={15} aria-hidden="true" /> Change days or time</Button>}
+          <Button variant="secondary" disabled={Boolean(busy || (!standup.active && ownBlocked))} onClick={() => setDialog("switch")}>{standup.active ? <><CalendarOff size={15} aria-hidden="true" /> Pause</> : <><CalendarClock size={15} aria-hidden="true" /> Resume</>}</Button>
         </div>
       </Panel>
       {blocked && <p className={attendance.notice}><CircleAlert size={16} aria-hidden="true" /> {blocked}</p>}
-      {standup.active && standup.next && <p className={attendance.notice}><CalendarClock size={16} aria-hidden="true" /> <span><strong>{standup.next.today ? "Today" : day(standup.next.date)}, {clock(standup.next.startAt)} IST{standup.next.status === "In progress" ? " (in progress)" : standup.next.status === "Cancelled" ? " (cancelled)" : ""}.</strong> The host starts it from Zoom. To change the days or time, edit the meeting in Zoom, then choose Update from Zoom here.</span></p>}
-      {standup.registrationError && <div className={attendance.readiness} data-ready={false} role="status"><CircleAlert size={18} aria-hidden="true" /><div><strong>Zoom couldn’t give members their links</strong><p>{standup.registrationError}</p><small>The portal tries again every hour. You can also choose Update from Zoom to try now.</small></div></div>}
+      {standup.active && standup.next && <p className={attendance.notice}><CalendarClock size={16} aria-hidden="true" /> <span><strong>{standup.next.today ? "Today" : day(standup.next.date)}, {clock(standup.next.startAt)} IST{standup.next.status === "In progress" ? " (in progress)" : standup.next.status === "Cancelled" ? " (cancelled)" : ""}.</strong> {own
+        ? <>The host starts it from Zoom. To change the days or time, edit the meeting in Zoom; the portal picks it up within the hour, or choose Update from Zoom. {!portalReady(data) && <button type="button" className={styles.textButton} onClick={() => setDialog("schedule")}>Let the portal run it instead</button>}</>
+        : "Anyone on the team can join from 5 minutes before; nobody hosts it. The room closes 10 minutes after the end."}</span></p>}
+      {standup.join?.error && <div className={attendance.readiness} data-ready={false} role="status"><CircleAlert size={18} aria-hidden="true" /><div><strong>Zoom couldn’t give you a link</strong><p>{standup.join.error}</p><small>Choose Join to try again.</small></div></div>}
+      {standup.closeError && <div className={attendance.readiness} data-ready={false} role="status"><CircleAlert size={18} aria-hidden="true" /><div><strong>The portal couldn’t close a standup that ran over</strong><p>{standup.closeError}</p><small>Until it can, a room left open may stop the next team from starting.</small></div></div>}
+      {standup.registrationError && <div className={attendance.readiness} data-ready={false} role="status"><CircleAlert size={18} aria-hidden="true" /><div><strong>Zoom couldn’t give members their links</strong><p>{standup.registrationError}</p><small>The portal tries again every hour.{own ? " You can also choose Update from Zoom to try now." : ""}</small></div></div>}
       {standup.failed.length > 0 && <div className={attendance.readiness} data-ready={false} role="status">
         <CircleAlert size={18} aria-hidden="true" />
         <div><strong>Zoom couldn’t give {standup.failed.length === 1 ? "one member" : `${standup.failed.length} members`} a link</strong><ul>{standup.failed.map((item) => <li key={item.applicationId}>{item.name}: {item.message}</li>)}</ul><small>The portal tries again every hour. If it keeps failing, an admin can correct their Zoom email on the Attendance page.</small></div>
       </div>}
       <Panel aria-labelledby="standup-history">
         <h2 id="standup-history" className={teams.panelHeading}>Attendance</h2>
-        {!standup.autoDecisions && <p className={common.muted}>Results are for you only for now. Interns see “Pending”, and absences don’t count, until an admin turns on automatic results for this standup{isAdmin ? " on the Attendance page" : ""}.</p>}
+        {!standup.autoDecisions && <p className={common.muted}>{standup.autoDecisionsHold
+          ? `Interns still see “Pending”, because of ${day(standup.autoDecisionsHold.date)}: ${standup.autoDecisionsHold.reason} ${isAdmin ? "Match them on the Attendance page, or turn on automatic results there." : "An admin can sort this out on the Attendance page."}`
+          : standup.autoDecisionsChangedAt ? `An admin turned automatic results off, so interns see “Pending”${isAdmin ? ". You can turn them on again on the Attendance page" : ""}.`
+            : "Results are for you only for now. They turn on for interns by themselves after the first standup where everyone is identified."}</p>}
         {data.sessions.length ? <ul className={teams.memberRows}>
           {data.sessions.map((item) => <li key={item.id} className={styles.session}>
             <div className={teams.personText}><strong>{day(item.date)} <StatusBadge status={item.status} /></strong><small>{standupCounts(item)}</small></div>
@@ -98,9 +127,65 @@ export default function TeamStandup({ team }) {
         </ul> : <EmptyState title="No standups held yet" description="Each day appears here two hours before it starts." />}
       </Panel>
     </>}
-    {(dialog === "new" || dialog === "change") && <ConnectDialog team={team} standup={standup} email={isAdmin ? "" : account?.email} limits={isAdmin ? null : data.limits} memberCount={data.team.memberCount} run={run} onClose={() => setDialog(null)} />}
+    {dialog === "schedule" && <ScheduleDialog team={team} data={data} run={run} onOwn={ownBlocked || own ? null : () => setDialog("connect")} onClose={() => setDialog(null)} />}
+    {dialog === "connect" && <ConnectDialog team={team} standup={standup} email={isAdmin ? "" : account?.email} limits={isAdmin ? null : data.limits} memberCount={data.team.memberCount} run={run} onClose={() => setDialog(null)} />}
     {dialog === "switch" && <SwitchDialog on={standup.active} busy={busy === "switch"} onClose={() => setDialog(null)} onConfirm={async (reason) => { if (await run("switch", "attendance.standup.switch", { on: !standup.active, reason }, standup.active ? "Standups are paused." : "Standups are back on.")) setDialog(null); }} />}
   </div>;
+}
+
+/** Days and a time that aren't in Zoom yet: what the standup is waiting for, or why Zoom refused. */
+function PlannedStandup({ plan, running, busy, onChange, onCancel }) {
+  return <Panel className={attendance.seriesHead}>
+    <div>
+      <h2>{running ? "Change waiting" : "Standup planned"} <StatusBadge status={plan.error ? "Needs attention" : "Waiting"} /></h2>
+      <p className={attendance.muted}>{standupDays(plan.days)} · {plan.startTime} IST · {plan.durationMinutes} min</p>
+      <p className={attendance.muted}>{plan.missing.length
+        ? `It starts by itself once the team has ${joinWords(plan.missing)}.`
+        : plan.error ? `${plan.error} The portal keeps trying.` : "Creating it in Zoom. This takes a minute or two."}</p>
+    </div>
+    <div className={attendance.headActions}>
+      <Button variant="secondary" disabled={Boolean(busy)} onClick={onChange}><CalendarClock size={15} aria-hidden="true" /> Change</Button>
+      <Button variant="ghost" disabled={Boolean(busy)} onClick={onCancel}>{busy === "cancel" ? "Cancelling…" : "Cancel"}</Button>
+    </div>
+  </Panel>;
+}
+
+/** Days, time and length for a standup the portal runs, checking as you go that the time is free. */
+function ScheduleDialog({ team, data, run, onOwn, onClose }) {
+  const { commands } = useInternship();
+  const standup = data.standup;
+  const [slot, setSlot] = useState({ days: data.offer.days, startTime: data.offer.startTime, durationMinutes: data.offer.durationMinutes });
+  const [check, setCheck] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const slotKey = JSON.stringify(slot);
+  useEffect(() => {
+    let current = true;
+    const timer = setTimeout(async () => {
+      const result = await commands.teamRead("attendance.standup.free", { teamId: team.id, ...JSON.parse(slotKey) });
+      if (current) setCheck({ key: slotKey, ...(result.ok ? result.data : { free: false, next: null, problem: errorText(result) }) });
+    }, 250);
+    return () => { current = false; clearTimeout(timer); };
+  }, [commands, slotKey, team.id]);
+  const checked = check?.key === slotKey ? check : null;
+  async function submit(event) {
+    event.preventDefault();
+    if (busy || !checked?.free) return;
+    setBusy(true);
+    try {
+      if (await run("schedule", "attendance.standup.schedule", slot, standup ? "Saved. The team is being told about the new time." : `Saved. ${team.name}’s standup is being set up.`)) onClose();
+    } finally { setBusy(false); }
+  }
+  return <Modal open onOpenChange={(value) => { if (!value && !busy) onClose(); }} title={standup ? "Change the standup" : "Set up the team standup"} description={`Pick when ${team.name} meets. The portal takes care of Zoom.`}>
+    <form className={teams.stack} onSubmit={submit}>
+      <StandupFields value={slot} onChange={setSlot} limits={data.limits} />
+      <p className={styles.check} role="status" data-ok={checked ? checked.free : undefined}>
+        {!checked ? "Checking that this time is free…" : checked.free ? "This time is free." : checked.problem || <>Another meeting uses this time. {checked.next ? <button type="button" className={styles.textButton} onClick={() => setSlot({ ...slot, startTime: checked.next })}>Use {checked.next}, the next free time</button> : "There’s no free time left on these days."}</>}
+      </p>
+      <p className={common.muted}>{standup?.managed ? "Everyone gets a new link and an updated calendar invite. Older links may stop working." : standup ? "The portal makes a new Zoom meeting, and everyone gets a new link. Your own Zoom meeting stays in Zoom until you delete it." : "Members and the mentor get a calendar invite. Keep it short: 15 minutes is ideal."}</p>
+      {onOwn && <p className={styles.alternative}>Have a Zoom licence? <button type="button" className={styles.textButton} disabled={busy} onClick={onOwn}>Use your own Zoom meeting</button></p>}
+      <div className={common.formActions}><Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy || !checked?.free}>{busy ? "Saving…" : standup ? "Save changes" : "Start standups"}</Button></div>
+    </form>
+  </Modal>;
 }
 
 function StandupDay({ teamId, sessionId }) {
@@ -146,7 +231,7 @@ function ConnectDialog({ team, standup, email, limits, memberCount, run, onClose
       if (result.ok) setFound(result.data); else setError(errorText(result));
     } finally { setBusy(false); }
   }
-  return <Modal open onOpenChange={(value) => { if (!value && !busy) onClose(); }} title={standup ? "Change the Zoom meeting" : "Set up the team standup"} description={found ? "Check this is the right meeting." : "First create the meeting in Zoom, then enter its ID here."}>
+  return <Modal open onOpenChange={(value) => { if (!value && !busy) onClose(); }} title={standup ? "Change the Zoom meeting" : "Use your own Zoom meeting"} description={found ? "Check this is the right meeting." : "First create the meeting in Zoom, then enter its ID here."}>
     <form className={teams.stack} onSubmit={submit}>
       {!found ? <>
         <ol className={styles.steps}>
@@ -163,7 +248,7 @@ function ConnectDialog({ team, standup, email, limits, memberCount, run, onClose
           <div><dt>Members</dt><dd>{found.expected}</dd></div>
         </dl>
         <label className={common.field}>Title interns see<input required maxLength={120} value={title} onChange={(event) => setTitle(event.target.value)} /></label>
-        <p className={common.muted}>Zoom will email each member their own link. They’ll also get a notice in the portal and a calendar invite.{!found.registrationOn && " This also turns on registration for the Zoom meeting, which removes anyone already registered in it."}{found.replaces && " Links to the previous Zoom meeting will no longer show in the portal. Delete that meeting in Zoom so nobody joins it."}</p>
+        <p className={common.muted}>Zoom will email each member their own link. They’ll also get a notice in the portal and a calendar invite.{!found.registrationOn && " This also turns on registration for the Zoom meeting, which removes anyone already registered in it."}{found.replaces && ` Links to the previous Zoom meeting will no longer show in the portal.${standup?.managed ? "" : " Delete that meeting in Zoom so nobody joins it."}`}</p>
       </>}
       {error && <p role="alert" className={styles.error}>{error}</p>}
       <div className={common.formActions}>

@@ -321,6 +321,8 @@ export function ResetPasswordPage() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const token = searchParams.get("token");
+  // Staff who were invited set their first password here.
+  const invited = searchParams.get("invite") === "1", minimum = invited ? 12 : 8;
   const { requestPasswordReset, resetPassword } = useInternship();
 
   // ── Mode 1: no token → email request form ─────────────────────────────
@@ -350,8 +352,8 @@ export function ResetPasswordPage() {
   async function handleReset(event) {
     event.preventDefault();
     setResetError("");
-    if (password.length < 8) {
-      setResetError("Password must be at least 8 characters.");
+    if (password.length < minimum) {
+      setResetError(`Password must be at least ${minimum} characters.`);
       return;
     }
     if (password !== confirm) {
@@ -362,7 +364,7 @@ export function ResetPasswordPage() {
     const result = await resetPassword({ token, password });
     if (result.ok) {
       setResetState("done");
-      router.replace("/intern/login?role=intern&notice=password-reset");
+      router.replace(`/intern/login?role=${invited ? "company" : "intern"}&notice=password-reset`);
     } else {
       setResetError(result.error || "Unable to reset password. The link may have expired.");
       setResetState("idle");
@@ -425,8 +427,8 @@ export function ResetPasswordPage() {
         <>
           <div className={styles.panelHeading}>
             <span className={styles.headingIcon}><LockKeyhole size={23} /></span>
-            <h2>Set a new password.</h2>
-            <p>Choose a strong password for your internship account. Must be at least 8 characters.</p>
+            <h2>{invited ? "Welcome. Set your password." : "Set a new password."}</h2>
+            <p>{invited ? "Then sign in with your email and this password." : "Choose a strong password for your internship account."} Must be at least {minimum} characters.</p>
           </div>
           {resetState === "done" ? (
             <div className={styles.applicationLinked}>
@@ -445,7 +447,7 @@ export function ResetPasswordPage() {
                   autoComplete="new-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  hint="Minimum 8 characters"
+                  hint={`Minimum ${minimum} characters`}
                   required
                 />
                 <PasswordField

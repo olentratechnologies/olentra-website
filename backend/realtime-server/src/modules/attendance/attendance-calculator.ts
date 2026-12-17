@@ -43,13 +43,19 @@ export function mergeIntervals(list: Interval[]): Interval[] {
  * The part of the meeting that counts. Starts at the scheduled time, or when the host actually
  * started if that was later; lasts the scheduled length, or until the meeting actually ended if
  * that was sooner. A meeting held entirely before its scheduled time uses its actual times.
+ *
+ * An open room (a standup the portal runs, with nobody hosting) is open on time every day, so it
+ * can't start late because of a host: the team gets `openRoomGrace` minutes to gather, then the
+ * clock runs, and time before the scheduled start never counts.
  */
-export function attendanceWindow({ scheduledStart, durationMinutes, actualStart, actualEnd }: { scheduledStart: number; durationMinutes: number; actualStart?: number | null; actualEnd?: number | null }): AttendanceWindow {
+export function attendanceWindow({ scheduledStart, durationMinutes, actualStart, actualEnd, openRoomGrace }: { scheduledStart: number; durationMinutes: number; actualStart?: number | null; actualEnd?: number | null; openRoomGrace?: number | null }): AttendanceWindow {
   const length = durationMinutes * MINUTE;
   const started = actualStart != null && Number.isFinite(actualStart) ? actualStart : null;
   const ended = actualEnd != null && Number.isFinite(actualEnd) ? actualEnd : null;
-  if (started !== null && ended !== null && ended <= scheduledStart) return { start: started, end: Math.min(started + length, ended) };
-  const start = Math.max(scheduledStart, started ?? scheduledStart);
+  const openRoom = openRoomGrace != null;
+  if (!openRoom && started !== null && ended !== null && ended <= scheduledStart) return { start: started, end: Math.min(started + length, ended) };
+  const opened = Math.max(scheduledStart, started ?? scheduledStart);
+  const start = openRoom ? Math.min(opened, scheduledStart + openRoomGrace * MINUTE) : opened;
   let end = start + length;
   if (ended !== null && ended > start) end = Math.min(end, ended);
   return { start, end };

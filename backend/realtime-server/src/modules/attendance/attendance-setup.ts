@@ -111,7 +111,7 @@ export function validateSeries(input: Record<string, any>) {
   if (!Number.isInteger(policy.minMinutes) || policy.minMinutes < 0 || policy.minMinutes > durationMinutes) throw new DomainError("INVALID_REQUEST", "Minimum minutes can't be more than the meeting length.");
   const description = text(input.description);
   if (description.length > 500) throw new DomainError("INVALID_REQUEST", "Keep the description to 500 characters.");
-  return { title, description, zoomMeetingId, startTime, durationMinutes, timezone: "Asia/Kolkata", days: ATTENDANCE_DAYS.filter(day => days.includes(day)), eligibility: { batches: batches.sort(), schedules, skipTeamStandups: raw.skipTeamStandups === true }, policy, active: input.active !== false };
+  return { title, description, zoomMeetingId, startTime, durationMinutes, timezone: "Asia/Kolkata", days: ATTENDANCE_DAYS.filter(day => days.includes(day)), eligibility: { batches: batches.sort(), schedules, skipTeamStandups: raw.skipTeamStandups !== false }, policy, active: input.active !== false };
 }
 
 /**
@@ -147,14 +147,18 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
   enqueueInvite?: (payload: Record<string, string>, session: ClientSession) => Promise<unknown>;
 }) {
   const series = collection("attendance_series"), registrations = collection("attendance_registrations"), events = collection("zoom_webhook_events");
-  const memberships = collection("team_memberships");
+  const memberships = collection("team_memberships"), teams = collection("teams"), accounts = collection("accounts");
   const applications = collection("applications"), offers = collection("offers"), interns = collection("interns"), audit = collection("staff_audit");
   const box: SecretBox | null = linkKey ? createSecretBox(linkKey) : null;
   const clock = now ?? (() => new Date());
 
   async function initialize() {
+    // Meetings from before this was the default leave out teams with their own standup too, once;
+    // whatever an admin chooses afterwards stays.
+    await series.updateMany({ teamId: { $exists: false }, skipDefaulted: { $exists: false } }, { $set: { "eligibility.skipTeamStandups": true, skipDefaulted: true } });
     await Promise.all([
       records.initialize(),
+      standups.initialize(),
       invites?.initialize(),
       series.createIndex({ zoomMeetingId: 1 }),
       registrations.createIndex({ seriesId: 1, applicationId: 1 }, { unique: true }),
@@ -194,7 +198,8 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
   const eligibleFor = (row: Row, member: AttendanceMember) => {
     const batches: string[] = row.eligibility?.batches || [], schedules: string[] = row.eligibility?.schedules || [];
     if ((row.audience === "test") !== Boolean(member.test)) return false;
-    if (row.teamId) return member.teamId === row.teamId;
+    // An archived team's Zoom meeting is deleted; if it's restored, a new one comes first.
+    if (row.teamId) return !row.zoomDeletedAt && member.teamId === row.teamId;
     return !(row.eligibility?.skipTeamStandups && member.teamStandup) && (!batches.length || batches.includes(member.batch)) && (!schedules.length || schedules.includes(member.scheduleId));
   };
 
@@ -205,7 +210,7 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
     zoomCheck: row.zoomCheck || null, lastRegistrationSync: row.lastRegistrationSync || null, updatedAt: iso(row.updatedAt), updatedBy: row.updatedBy || "",
     autoDecisions: Boolean(row.autoDecisions), autoDecisionsChangedAt: row.autoDecisionsChangedAt || null, autoDecisionsChangedBy: row.autoDecisionsChangedBy || null,
     activeChangedAt: row.activeChangedAt || null, activeChangedBy: row.activeChangedBy || null,
-    audience: row.audience === "test" ? "test" : "real", teamId: row.teamId || null,
+    audience: row.audience === "test" ? "test" : "real", teamId: row.teamId || null, managed: row.managed === true, autoDecisionsHold: row.autoDecisionsHold || null,
   });
   function requireZoom() {
     if (!zoom) throw new DomainError("SERVICE_UNAVAILABLE", "Zoom isn't connected. Set ZOOM_ENABLED=on with ZOOM_ACCOUNT_ID, ZOOM_CLIENT_ID and ZOOM_CLIENT_SECRET on the server.");
@@ -335,8 +340,12 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
     if (!zoom || !box) return { series: 0 };
     let count = 0;
     for (const row of await series.find({ active: true }).toArray()) {
+      if (row.zoomDeletedAt) continue;
       try {
-        if (row.teamId) await registerTeam(row, now);
+        if (row.teamId) await registerTeam(await standups.refresh(row, now).catch(error => {
+          logger?.warn("Refreshing a team's standup failed", { seriesId: row._id, message: (error as Error).message });
+          return row;
+        }), now);
         else {
           const result = await syncRegistrations(row, { now });
           await series.updateOne({ _id: row._id }, { $set: { lastRegistrationSync: { at: now.toISOString(), by: "automatic", ...summary(result) } } });
@@ -374,6 +383,34 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
       throw error;
     }
     await series.updateOne({ _id: row._id }, { $set: { lastRegistrationSync: { at: now.toISOString(), by: "automatic", ...summary(result) } }, $unset: { reregister: "", registrationError: "" } });
+    await mentorLink(row._id, { renew: Boolean(row.reregister), now });
+  }
+
+  /**
+   * The mentor's own link to a standup the portal runs: they're registered like a member, for every
+   * date, and recognised as staff by it. A new mentor gets a new link and the old one stops working.
+   */
+  async function mentorLink(seriesId: string, { renew = false, now = clock() }: { renew?: boolean; now?: Date } = {}) {
+    const row = await series.findOne({ _id: seriesId });
+    if (!row?.managed || row.zoomDeletedAt || !zoom || !box) return;
+    const team = await teams.findOne({ _id: String(row.teamId) }, { projection: { mentorId: 1 } });
+    const mentor = team?.mentorId ? await accounts.findOne({ _id: String(team.mentorId), role: "company", disabled: { $ne: true } }, { projection: { name: 1, email: 1 } }) : null;
+    const old = row.mentorLink, email = emailOf(mentor?.email), same = Boolean(old && mentor && old.mentorId === mentor._id && old.email === email);
+    if (same && !renew && old.joinUrl) return;
+    const recent = same ? (old.attemptLog || []).filter((at: string) => Date.parse(at) > now.getTime() - 86_400_000) : [];
+    if (recent.length >= ZOOM_REGISTER_LIMIT_PER_DAY) return;
+    if (old?.registrantId) await zoom.deleteRegistrant(row.zoomMeetingId, String(old.registrantId), old.occurrenceIds || []).catch(error => logger?.warn("Removing a mentor's old Zoom link failed", { seriesId, message: zoomMessage(error) }));
+    if (!mentor || !email) { if (old) await series.updateOne({ _id: seriesId }, { $set: { mentorLink: null } }); return; }
+    const dates: MeetingDate[] = row.meetingDates?.length ? row.meetingDates : (await loadMeetingDates(row, zoom, now)).dates;
+    const occurrenceIds = dates.filter(item => item.date >= localDate(now, row.timezone)).map(item => item.id), base = { mentorId: mentor._id, email, attemptLog: [...recent, now.toISOString()] };
+    try {
+      const created = await zoom.addRegistrant(row.zoomMeetingId, { email, ...registrantName(String(mentor.name || "Mentor")) }, occurrenceIds);
+      if (!created?.registrant_id || !created.join_url) throw new ZoomError("Zoom didn't return a registrant ID and join link.", 200);
+      await series.updateOne({ _id: seriesId }, { $set: { mentorLink: { ...base, registrantId: created.registrant_id, joinUrl: box.seal(created.join_url), occurrenceIds } }, $addToSet: { staffRegistrantIds: created.registrant_id } } as any);
+    } catch (error) {
+      await series.updateOne({ _id: seriesId }, { $set: { mentorLink: { ...base, registrantId: null, joinUrl: null, error: zoomMessage(error) } } });
+      logger?.warn("Giving a mentor their standup link failed", { seriesId, message: zoomMessage(error) });
+    }
   }
 
   // Sessions, records, the sync and the intern's view (part two).
@@ -382,7 +419,8 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
     ensureRegistered: (row, applicationId) => syncRegistrations(row, { applicationIds: [applicationId] }),
   });
   const standups = createTeamStandups({
-    collection, transact, zoom, linksReady: Boolean(box), records, members, shapeSeries, now: clock,
+    collection, transact, zoom, linksReady: Boolean(box), records, members, shapeSeries, now: clock, logger,
+    openLink: sealed => box!.open(sealed), mentorLink: seriesId => mentorLink(seriesId),
     // In the background: Zoom takes a few calls per person. The hourly run finishes it if this stops.
     register: seriesId => void (async () => {
       const row = await series.findOne({ _id: seriesId, active: true });
@@ -392,8 +430,9 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
 
   const invites = enqueueInvite ? createStandupInvites({ collection, transact, enqueue: enqueueInvite, members, now: clock }) : null;
 
-  /** The attendance pass, then calendar invites; a problem with invites never holds up attendance. */
+  /** Standups to set up, the attendance pass, then calendar invites; a problem with one never holds up the others. */
   async function tick(at = clock()) {
+    await standups.maintain(at).catch(error => logger?.warn("Setting up standups failed", { message: (error as Error).message }));
     const result = await records.tick(at);
     await invites?.sync(at).catch(error => logger?.warn("Standup calendar invites failed", { message: (error as Error).message }));
     return result;
@@ -414,9 +453,9 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
     if (method === "attendance.setup") {
       // Real meetings normally; test meetings only in Test mode.
       const testView = dataScope(p, actor) === "test";
-      const [allRows, people, eventCount, lastEvent, teams] = await Promise.all([
+      const [allRows, people, eventCount, lastEvent, teamRows, standupHost] = await Promise.all([
         series.find({}).sort({ createdAt: 1 }).toArray(), members(), events.countDocuments({}),
-        events.findOne({}, { sort: { receivedAt: -1 }, projection: { receivedAt: 1, event: 1 } }), standups.overview(dataScope(p, actor)),
+        events.findOne({}, { sort: { receivedAt: -1 }, projection: { receivedAt: 1, event: 1 } }), standups.overview(dataScope(p, actor)), standups.hostChoice(),
       ]);
       const rows = allRows.filter(row => (row.audience === "test") === testView);
       const everyone = people.filter(member => Boolean(member.test) === testView);
@@ -430,7 +469,7 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
           const mine = regs.filter(reg => reg.seriesId === row._id && ids.has(String(reg.applicationId)));
           return { ...shapeSeries(row), eligibleCount: eligible.length, registeredCount: mine.filter(reg => reg.status === "Registered").length, failedCount: mine.filter(reg => reg.status === "Failed").length };
         }),
-        teams,
+        teams: teamRows, standupHost,
         batches: [...new Set(everyone.map(member => member.batch).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })),
       };
     }
@@ -453,7 +492,7 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
           return shapeSeries({ ...row, ...values, active: Boolean(row.active), updatedAt: nowIso, updatedBy: actor.name });
         }
         // A meeting added in Test mode is a test meeting: test accounts only.
-        const row: Row = { _id: `ATS-${randomUUID()}`, ...values, ...(dataScope(p, actor) === "test" ? { audience: "test" } : {}), createdAt: nowIso, createdBy: actor.name, updatedAt: nowIso, updatedBy: actor.name };
+        const row: Row = { _id: `ATS-${randomUUID()}`, ...values, ...(dataScope(p, actor) === "test" ? { audience: "test" } : {}), skipDefaulted: true, createdAt: nowIso, createdBy: actor.name, updatedAt: nowIso, updatedBy: actor.name };
         await series.insertOne(row, { session });
         await auditDecision(audit, session, actor, "attendance.seriesCreated", row._id, { title: values.title, zoomMeetingId: values.zoomMeetingId });
         return shapeSeries(row);
@@ -591,6 +630,8 @@ export function createAttendanceSetup({ collection, transact, zoom, webhookConfi
     tick,
     inviteEmail: async (payload: Record<string, string | undefined>, attendanceUrl: string) => invites ? invites.email(payload, attendanceUrl) : null,
     records,
+    /** Plans standups inside another module's transaction (building teams). */
+    planStandups: standups.planMany,
     enabled: Boolean(zoom),
   };
 }

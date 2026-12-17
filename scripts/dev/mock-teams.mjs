@@ -6,7 +6,7 @@ import { planTeams } from "../../backend/realtime-server/src/modules/teams/team-
 
 const COLLEGES = ["IIT Hyderabad", "BITS Pilani", "Osmania University", "NIT Warangal", "VIT Vellore"];
 
-export function createTeamsMock({ sample, projects }) {
+export function createTeamsMock({ sample, projects, mentors = () => [], planStandups = async () => undefined }) {
   const people = new Map(sample.applications.map((row, index) => [row.id, { ...row, college: COLLEGES[index % COLLEGES.length] }]));
   const active = sample.interns.filter((intern) => intern.status === "Active");
   const batchOf = (id) => sample.interns.find((intern) => intern.applicationId === id)?.batch || "";
@@ -113,14 +113,22 @@ export function createTeamsMock({ sample, projects }) {
         return { size, leftover: params.leftover, mix: params.mix, seed: params.seed, total: candidates.length, teams: plan.teams.map((team) => ({ name: team.name, members: team.members.map((id) => byId.get(id)) })), individuals: plan.individuals.map((id) => byId.get(id)) };
       },
       "team.create": (params = {}) => view(make(String(params.name || "New team"), [...new Set(params.members || [])], { batch: params.batch || "" })),
-      "team.createMany": (params = {}) => { (params.teams || []).forEach((team) => make(team.name, team.members, { batch: params.batch || "" })); return { created: (params.teams || []).length }; },
+      "team.createMany": async (params = {}, actor = null) => {
+        const built = (params.teams || []).map((team) => make(team.name, team.members, {
+          batch: params.batch || "", solo: team.solo === true, projectIds: team.projectId ? [team.projectId] : [],
+          ...(team.mentorId ? { mentorId: team.mentorId, mentorName: mentors().find((mentor) => mentor.id === team.mentorId)?.name || "" } : {}),
+        }));
+        const standups = built.flatMap((team, index) => (params.teams[index].standup ? [{ teamId: team.id, title: `${team.name} standup`, memberCount: team.members.length, ...params.teams[index].standup }] : []));
+        try { if (standups.length) await planStandups(standups, actor); } catch (error) { teams.splice(-built.length); throw error; }
+        return { created: built.length, ids: built.map((team) => team.id), standups: standups.length };
+      },
       "team.update": (params = {}) => { const team = find(params.id); Object.assign(team, { ...(params.name ? { name: params.name } : {}), ...(params.leadId !== undefined ? { leadId: params.leadId } : {}) }); return view(team); },
       "team.addMembers": (params = {}) => { const team = find(params.id); for (const id of params.members || []) if (!team.members.includes(id)) team.members.push(id); return view(team); },
       "team.removeMember": (params = {}) => { const team = find(params.id); team.members = team.members.filter((id) => id !== params.applicationId); return view(team); },
       "team.moveMember": (params = {}) => { const team = find(params.id), to = find(params.toTeamId); team.members = team.members.filter((id) => id !== params.applicationId); if (!to.members.includes(params.applicationId)) to.members.push(params.applicationId); return view(team); },
       "team.archive": (params = {}) => { const team = find(params.id); team.status = "Archived"; return view(team); },
       "team.restore": (params = {}) => { const team = find(params.id); team.status = "Active"; return view(team); },
-      "team.setMentor": (params = {}) => { const team = find(params.id); team.mentorName = params.mentorName || ""; return view(team); },
+      "team.setMentor": (params = {}) => { const team = find(params.id); team.mentorId = params.mentorId || null; team.mentorName = mentors().find((mentor) => mentor.id === params.mentorId)?.name || ""; return view(team); },
       "team.assignProject": (params = {}) => { const team = find(params.id); if (!team.projectIds.includes(params.projectId)) team.projectIds.push(params.projectId); return view(team); },
       "team.unassignProject": (params = {}) => { const team = find(params.id); team.projectIds = team.projectIds.filter((id) => id !== params.projectId); return view(team); },
       "task.createMany": (params = {}) => (params.applicationIds || []).map((id, index) => ({ id: `TSK-TEAM-${Date.now()}-${index}`, applicationId: id })),

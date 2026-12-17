@@ -40,6 +40,10 @@ Test accounts are pretend applicants and interns. Admins use them to try the who
   - GitHub repository access is removed by the usual GitHub sync.
   - You type the account's email to confirm; the deletion is audited, and the email can be used again.
 
+## Test teams and standups
+- In Test mode, **Build teams** and the Standup tab work as usual, for test accounts only. The standup is a real Zoom meeting on the company's standup account, and its calendar invites are real emails.
+- When you're done, archive the test team before deleting its test accounts. That cancels the calendar events and deletes the Zoom meeting.
+
 ## Certificates
 - A test account's certificate is marked as a test.
 - The public certificate check shows **"This is a test certificate"** and **not valid**. It never verifies as real.

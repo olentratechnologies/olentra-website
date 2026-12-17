@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { BarChart3, CalendarCheck, CalendarDays, CalendarOff, CheckCircle2, CircleAlert, Fingerprint, Mail, Plus, RefreshCw, Settings2, Stethoscope, UserPlus } from "lucide-react";
+import { BarChart3, CalendarCheck, CalendarPlus, CalendarDays, CalendarOff, CheckCircle2, CircleAlert, Fingerprint, Mail, Plus, RefreshCw, Settings2, Stethoscope, UserPlus } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { useInternQuery } from "../useInternQuery";
 import QueryStatus from "./QueryStatus";
@@ -15,7 +15,8 @@ import common from "./pages.module.css";
 import offerStyles from "./offers.module.css";
 import styles from "./attendance.module.css";
 import { AttendanceReports, AttendanceSessions, AutoDecisions } from "./AttendanceRecords";
-import { standupDays } from "@/lib/intern/team-standup.mjs";
+import { joinWords, standupDays } from "@/lib/intern/team-standup.mjs";
+import StandupPlanner, { useStandupPlanner } from "./StandupPlanner";
 import standupStyles from "./team-standup.module.css";
 import { KitProvider, LockedState, Segmented, TabSet, useUrlParam } from "./kit";
 
@@ -90,33 +91,57 @@ export default function AttendancePage() {
         </div>
       )}
       {open && <SeriesPanel key={open.id} series={open} team={openTeam} connection={data.connection} batches={data.batches || []} section={section} onSection={setSection} day={missing ? "" : day} onDay={setDay} onEdit={() => setEditing(open)} onChanged={() => query.refresh()} />}
-      {data?.teams?.length > 0 && <TeamStandups teams={data.teams} series={series} openId={open?.id} onOpen={(id) => { setOpenId(id); window.scrollTo({ top: 0, behavior: "smooth" }); }} />}
+      {data && (data.teams.length > 0 || data.standupHost) && <TeamStandups teams={data.teams} series={series} host={data.standupHost} zoomReady={data.connection.zoom && data.connection.linkKey} onChanged={() => query.refresh()} openId={open?.id} onOpen={(id) => { setOpenId(id); window.scrollTo({ top: 0, behavior: "smooth" }); }} />}
       {editing && <SeriesDialog series={editing === "new" ? null : editing} batches={data?.batches || []} onClose={() => setEditing(null)} onSaved={async (saved) => { setEditing(null); if (saved.id !== open?.id) setOpenId(saved.id); await query.refresh(); }} />}
     </div>
     </KitProvider>
   );
 }
 
-/** Every team and whether its mentor has set up a standup, so gaps are easy to see. */
-function TeamStandups({ teams, series, openId, onOpen }) {
+/** What a team's standup is, or what it's waiting for. */
+function standupCell(team, item) {
+  if (team.plan) {
+    const when = `${standupDays(team.plan.days)}, ${team.plan.startTime} IST`;
+    return [when, team.plan.missing.length ? `Starts once the team has ${joinWords(team.plan.missing)}` : team.plan.error ? "Zoom refused it; trying again" : "Being set up"];
+  }
+  if (!item) return team.status === "Active" ? ["Not set up", ""] : ["—", ""];
+  return [item.active ? `${standupDays(item.days)}, ${item.startTime} IST` : "Paused", item.autoDecisions ? "Automatic results on" : item.autoDecisionsHold ? `Results waiting: ${item.autoDecisionsHold.reason}` : item.autoDecisionsChangedAt ? "Automatic results off" : "Results turn on after the first clean standup"];
+}
+
+/**
+ * Every team and its standup, so gaps are easy to see. The portal runs standups on one company Zoom
+ * account, chosen here once; "Set up all" plans them for every team that has none.
+ */
+function TeamStandups({ teams, series, host, zoomReady, onChanged, openId, onOpen }) {
+  const [dialog, setDialog] = useState("");
+  const without = teams.filter((team) => team.status === "Active" && !team.seriesId && !team.plan && team.memberCount);
   const byId = new Map(series.map((item) => [item.id, item]));
   const active = teams.filter((team) => team.status === "Active");
   const running = active.filter((team) => byId.get(team.seriesId)?.active).length;
   return (
     <Panel aria-labelledby="team-standups">
-      <h2 id="team-standups" className={standupStyles.heading}>Team standups</h2>
-      <p className={styles.muted}>{running} of {active.length} active {active.length === 1 ? "team has" : "teams have"} a standup running. Each team&apos;s mentor sets theirs up from the team&apos;s Standup tab; you can too.</p>
-      <div className={standupStyles.teamTable}>
+      <div className={standupStyles.panelHead}>
+        <div>
+          <h2 id="team-standups" className={standupStyles.heading}>Team standups</h2>
+          <p className={styles.muted}>{running} of {active.length} active {active.length === 1 ? "team has" : "teams have"} a standup running. {host?.hostEmail ? <>Hosted by {host.hostEmail}. <button type="button" className={standupStyles.textButton} onClick={() => setDialog("host")}>Change</button></> : ""}</p>
+        </div>
+        {host?.hostEmail && without.length > 0 && <Button disabled={!zoomReady} onClick={() => setDialog("all")}><CalendarPlus size={16} aria-hidden="true" /> Set up all ({without.length})</Button>}
+      </div>
+      {!host?.hostEmail && <div className={styles.readiness} data-ready={false}><CircleAlert size={18} aria-hidden="true" /><div><strong>Choose the Zoom account that hosts standups</strong><p>The portal creates every team&apos;s standup on this one account, so nobody has to host. Use a licensed account, and keep it for the portal: a meeting you schedule there yourself could block a standup.</p><span className={styles.headActions}><Button onClick={() => setDialog("host")}>Choose account</Button></span></div></div>}
+      {dialog === "host" && <StandupHostDialog host={host} onClose={() => setDialog("")} onSaved={async () => { setDialog(""); await onChanged(); }} />}
+      {dialog === "all" && <SetUpAllDialog teams={without} onClose={() => setDialog("")} onSaved={async () => { setDialog(""); await onChanged(); }} />}
+      {teams.length > 0 && <div className={standupStyles.teamTable}>
         <table className={common.table}>
           <thead><tr><th>Team</th><th>Mentor</th><th>Standup</th><th>Have their link</th><th><span className={common.srOnly}>Actions</span></th></tr></thead>
           <tbody>
             {teams.map((team) => {
               const item = byId.get(team.seriesId);
+              const [when, note] = standupCell(team, item);
               return (
                 <tr key={team.id} aria-current={item && item.id === openId ? "true" : undefined}>
                   <td><span className={styles.cellStack}>{team.name}<small>{[team.batch, `${team.memberCount} ${team.memberCount === 1 ? "member" : "members"}`, team.status === "Archived" ? "Archived" : ""].filter(Boolean).join(" · ")}</small></span></td>
                   <td>{team.mentorName || "No mentor"}</td>
-                  <td>{item ? <span className={styles.cellStack}>{item.active ? `${standupDays(item.days)}, ${item.startTime} IST` : "Paused"}<small>{item.autoDecisions ? "Automatic results on" : "Automatic results off"}</small></span> : team.hasProject ? "Not set up" : "Waiting for a project"}</td>
+                  <td><span className={styles.cellStack}>{when}{note && <small>{note}</small>}</span></td>
                   <td>{item ? `${item.registeredCount} of ${item.eligibleCount}` : "—"}</td>
                   <td><span className={styles.headActions}>{item && <Button variant="ghost" onClick={() => onOpen(item.id)} aria-label={`Open attendance for ${team.name}`}>Attendance</Button>}<Link className={standupStyles.link} href={teamStandupHref(team.id)}>{item ? "Manage" : "Open team"}<span className={common.srOnly}> {team.name}</span></Link></span></td>
                 </tr>
@@ -124,9 +149,56 @@ function TeamStandups({ teams, series, openId, onOpen }) {
             })}
           </tbody>
         </table>
-      </div>
+      </div>}
     </Panel>
   );
+}
+
+function StandupHostDialog({ host, onClose, onSaved }) {
+  const { commands, notify } = useDashboard();
+  const [email, setEmail] = useState(host?.hostEmail || host?.suggested || "");
+  const [busy, setBusy] = useState(false);
+  async function save(event) {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const result = await commands.teamCommand("attendance.standups.host", { email: email.trim() });
+      if (!result.ok) { notify(errorText(result, "Couldn't save the account.")); return; }
+      notify("Standups will be hosted by this account.");
+      await onSaved();
+    } finally { setBusy(false); }
+  }
+  return <Modal open onOpenChange={(value) => { if (!value && !busy) onClose(); }} title="Zoom account for standups" description="A licensed user in your company's Zoom account. Nobody needs to sign in or start the meetings.">
+    <form className={standupStyles.fields} onSubmit={save}>
+      <label className={common.field}>Zoom email<input type="email" required autoFocus maxLength={200} value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+      {host?.hostEmail && <p className={styles.muted}>Standups already running stay on {host.hostEmail} until their days or time change.</p>}
+      <div className={common.formActions}><Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button><Button type="submit" disabled={busy || !email.trim()}>{busy ? "Saving…" : "Save"}</Button></div>
+    </form>
+  </Modal>;
+}
+
+/** Plans a standup for every active team that has none. */
+function SetUpAllDialog({ teams, onClose, onSaved }) {
+  const { commands, notify } = useDashboard();
+  const planner = useStandupPlanner(teams.map((team) => ({ key: team.id, name: team.name, memberCount: team.memberCount })));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function save() {
+    setBusy(true); setError("");
+    try {
+      const result = await commands.teamCommand("attendance.standups.save", { items: planner.items.map(({ key, ...slot }) => ({ teamId: key, ...slot })) });
+      if (!result.ok) { setError(errorText(result, "Couldn't set up the standups.")); return; }
+      notify(`${result.data.planned} ${result.data.planned === 1 ? "standup" : "standups"} planned. They're created over the next few minutes.`);
+      await onSaved();
+    } finally { setBusy(false); }
+  }
+  return <Modal open onOpenChange={(value) => { if (!value && !busy) onClose(); }} title="Set up all standups" description="Each team gets its own time on the company's Zoom account. A team without a mentor or project starts once it has both.">
+    <div className={standupStyles.fields}>
+      <StandupPlanner planner={planner} />
+      {error && <p role="alert" className={standupStyles.error}>{error}</p>}
+      <div className={common.formActions}><Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button><Button disabled={busy || !planner.ready} onClick={() => void save()}>{busy ? "Saving…" : `Set up ${planner.items.length} ${planner.items.length === 1 ? "standup" : "standups"}`}</Button></div>
+    </div>
+  </Modal>;
 }
 
 function Check({ ok, label, detail }) {
@@ -459,7 +531,7 @@ function SeriesDialog({ series, batches, onClose, onSaved }) {
   const initial = useMemo(() => ({
     title: series?.title || "Daily stand-up", description: series?.description || "", zoomMeetingId: series?.zoomMeetingId || "", startTime: series?.startTime || "10:00",
     durationMinutes: series?.durationMinutes ?? 30, days: series?.days || ["mon", "tue", "wed", "thu", "fri"], batches: series ? series.eligibility?.batches || [] : topBatch && topBatch !== ALL_BATCHES ? [topBatch] : [],
-    schedule: series?.eligibility?.schedules?.length === 1 ? series.eligibility.schedules[0] : "all", skipTeamStandups: series?.eligibility?.skipTeamStandups ?? false,
+    schedule: series?.eligibility?.schedules?.length === 1 ? series.eligibility.schedules[0] : "all", skipTeamStandups: series?.eligibility?.skipTeamStandups ?? true,
     graceMinutes: series?.policy?.graceMinutes ?? 5, minPercent: series?.policy?.minPercent ?? 80, minMinutes: series?.policy?.minMinutes ?? 0, required: series?.policy?.required ?? true, active: series?.active ?? true,
   }), [series, topBatch]);
   const [form, setForm] = useState(initial);

@@ -104,6 +104,7 @@ export function createEmailLog({ collection }: { collection: (name: string) => C
         break;
       }
       case "standupInvite": label = "Standup calendar invite"; break;
+      case "staffInvite": label = "Staff invite"; break;
       case "notice": label = String(p.subject || "Notice"); break;
       default: label = String(row.type);
     }

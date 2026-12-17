@@ -122,7 +122,8 @@ export function createInternshipAuth(domain: ReturnType<typeof createInternshipD
   }
   // Reset links are bound to the account's session version. Using a link bumps
   // that version, so each link works once and older links stop working.
-  async function generatePasswordResetToken(email: string, userId: string, version: number): Promise<string> {
+  /** `seconds`: how long the link works (an hour; longer for a new staff member's invite). It stops working once used. */
+  async function generatePasswordResetToken(email: string, userId: string, version: number, seconds = PASSWORD_RESET_SECONDS): Promise<string> {
     const now = Math.floor(Date.now() / 1000);
     return new SignJWT({ uid: userId, ver: version })
       .setProtectedHeader({ alg: "HS256", typ: "JWT" })
@@ -130,7 +131,7 @@ export function createInternshipAuth(domain: ReturnType<typeof createInternshipD
       .setAudience("olentra-intern-portal")
       .setSubject(email.trim().toLowerCase())
       .setIssuedAt(now)
-      .setExpirationTime(now + PASSWORD_RESET_SECONDS)
+      .setExpirationTime(now + seconds)
       .setJti(randomUUID())
       .sign(key);
   }

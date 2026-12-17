@@ -7,7 +7,26 @@ export function standupDays(days = []) {
   return String(days) === WEEKDAYS ? "Mon–Fri" : days.map((day) => DAYS[day] || day).join(", ");
 }
 
-/** Why a standup can't be set up or changed right now ("" when it can). */
+/** Only Zoom's own https links are opened. */
+export function zoomUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && /(^|\.)zoom\.(us|com)$/i.test(url.hostname) ? url.href : null;
+  } catch { return null; }
+}
+
+/** "a mentor and a project" */
+export const joinWords = (words = []) => words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
+
+/** Why the portal can't run this team's standup right now ("" when it can). A missing project or mentor only delays it. */
+export function portalReady({ team, zoomReady, portal }) {
+  if (team.status !== "Active") return "This team is archived. Restore it to run its standup.";
+  if (!zoomReady) return "Zoom isn’t connected to the portal yet. An admin needs to finish the setup on the Attendance page.";
+  if (!portal?.ready) return "An admin first needs to choose the Zoom account that hosts standups, on the Attendance page.";
+  return "";
+}
+
+/** Why a mentor's own Zoom meeting can't be connected or changed right now ("" when it can). */
 export function standupReady({ team, zoomReady }) {
   if (team.status !== "Active") return "This team is archived. Restore it to run its standup.";
   if (!zoomReady) return "Zoom isn’t connected to the portal yet. An admin needs to finish the setup on the Attendance page.";

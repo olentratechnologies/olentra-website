@@ -7,3 +7,20 @@
 .heading { margin: 0 0 4px; font-size: 16px; color: var(--ad-text, #10203f); }
 .link { display: inline-flex; align-items: center; min-height: 38px; padding: 0 8px; color: var(--ad-link, #2465d4); font-size: 13px; font-weight: 600; }
 .error { margin: 0; color: var(--ad-danger, #b4234d); font-size: 13px; line-height: 1.5; }
+.fields { display: grid; gap: 14px; }
+.days { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.days legend { margin-bottom: 8px; color: var(--ad-muted, #365081); font-size: 12px; font-weight: 600; }
+.check { margin: 0; min-height: 20px; color: var(--ad-subtle, #5a709b); font-size: 13px; line-height: 1.5; }
+.check[data-ok="true"] { color: var(--ad-success, #147a4b); }
+.check[data-ok="false"] { color: var(--ad-danger, #b4234d); }
+.textButton { padding: 0; border: 0; background: none; color: var(--ad-link, #2465d4); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.textButton:disabled { opacity: 0.55; cursor: not-allowed; }
+.alternative { margin: 0; color: var(--ad-subtle, #5a709b); font-size: 13px; line-height: 1.5; }
+.panelHead { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.times { display: grid; gap: 2px; max-height: 280px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.times li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 7px 2px; border-bottom: 1px solid var(--ad-border, #d4e0ff); }
+.times li:last-child { border-bottom: 0; }
+.times span { display: grid; gap: 1px; min-width: 0; font-size: 13px; }
+.times strong { color: var(--ad-text, #071443); overflow-wrap: anywhere; }
+.times small { color: var(--ad-subtle, #5a709b); font-size: 12px; }
+.times input { width: 120px; min-height: 38px; padding: 0 10px; border: 1px solid var(--ad-border, #d4e0ff); border-radius: 10px; background: var(--ad-panel, #fff); color: var(--ad-text, #071443); font: inherit; font-size: 13px; }

@@ -20,7 +20,8 @@ const DAYS = [...PAST, "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "
 /**
  * `standupTeams`: the preview's teams (mock-teams.mjs), so a team standup can be set up. Any meeting
  * ID starting with 82 is hosted by the preview mentor (weekdays, 11:00 IST, 15 minutes); 83… is
- * someone else's hour-long meeting; anything else doesn't exist.
+ * someone else's hour-long meeting; anything else doesn't exist. Standups the portal runs are made
+ * here too (IDs starting with 84), with the dates Zoom would give them.
  */
 export function createAttendanceMock({ standupTeams = () => [] } = {}) {
   const store = createMemoryDb();
@@ -35,24 +36,47 @@ export function createAttendanceMock({ standupTeams = () => [] } = {}) {
     // Team meetings whose registration has been turned on.
     registrationOn: new Set(),
     registrants: new Map(),
+    // Meetings the portal made, by ID.
+    made: new Map(),
     occurrences: DAYS.map((date) => ({ occurrence_id: String(Date.parse(`${date}T04:30:00Z`)), start_time: `${date}T04:30:00Z`, duration: 30, status: "available" })),
   };
   const daily = () => ({ id: Number(MEETING), type: 8, topic: "Daily stand-up", settings: { approval_type: 0, registration_type: zoom.mode }, occurrences: zoom.occurrences });
+  const weekday = ["", "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  /** The dates of a weekly meeting in India time, as Zoom lists them. */
+  function datesOf({ start_time: start, duration, recurrence }) {
+    const days = recurrence.weekly_days.split(",").map((day) => weekday[Number(day)]), dates = [];
+    for (let at = Date.parse(`${start}+05:30`); at <= Date.parse(recurrence.end_date_time); at += 86_400_000) {
+      if (days.includes(new Date(at).toLocaleDateString("en-US", { timeZone: "Asia/Kolkata", weekday: "short" }))) dates.push({ occurrence_id: String(at), start_time: new Date(at).toISOString(), duration, status: "available" });
+    }
+    return dates;
+  }
   const fake = {
+    createMeeting: async (hostEmail, meeting) => {
+      const made = { id: 84000000001 + zoom.made.size, host_email: hostEmail, ...meeting, occurrences: datesOf(meeting) };
+      zoom.made.set(String(made.id), made);
+      return made;
+    },
+    deleteMeeting: async (meetingId) => { zoom.made.delete(String(meetingId)); },
+    endMeeting: async () => undefined,
     getMeeting: async (meetingId) => {
+      if (zoom.made.has(String(meetingId))) return structuredClone(zoom.made.get(String(meetingId)));
       if (meetingId === MEETING) return daily();
       if (!/^8[23]/.test(meetingId)) throw new ZoomError("Reading the Zoom meeting failed (404).", 404, 3001);
       const mine = meetingId.startsWith("82");
       const dates = Array.from({ length: 28 }, (_, index) => new Date(Date.now() + index * 86_400_000)).filter((date) => date.getUTCDay() % 6).map((date) => date.toISOString().slice(0, 10));
       return { id: Number(meetingId), type: 8, topic: mine ? "Team standup" : "Leadership sync", host_email: mine ? "mentor@example.com" : "director@example.com", duration: mine ? 15 : 60, settings: zoom.registrationOn.has(meetingId) ? { approval_type: 0, registration_type: 3 } : { approval_type: 2 }, occurrences: dates.map((date) => ({ occurrence_id: String(Date.parse(`${date}T05:30:00Z`)), start_time: `${date}T05:30:00Z`, duration: 15, status: "available" })) };
     },
-    updateMeeting: async (meetingId, patch) => { if (meetingId !== MEETING) zoom.registrationOn.add(meetingId); else if (patch?.settings?.registration_type) zoom.mode = patch.settings.registration_type; },
+    updateMeeting: async (meetingId, patch) => {
+      const made = zoom.made.get(String(meetingId));
+      if (made) { Object.assign(made, structuredClone(patch)); if (patch.recurrence) made.occurrences = datesOf(made); return; }
+      if (meetingId !== MEETING) zoom.registrationOn.add(meetingId); else if (patch?.settings?.registration_type) zoom.mode = patch.settings.registration_type;
+    },
     listRegistrants: async () => [...zoom.registrants.values()],
     deleteRegistrant: async (_id, registrantId) => { for (const [email, row] of zoom.registrants) if (row.id === registrantId) zoom.registrants.delete(email); },
     addRegistrant: async (_id, person, occurrenceIds = []) => {
       const registrant = `R-${person.email.split("@")[0]}`;
       zoom.registrants.set(person.email, { id: registrant, email: person.email, occurrences: occurrenceIds });
-      return { registrant_id: registrant, join_url: `https://zoom.example.com/w/${MEETING}?tk=${registrant}` };
+      return { registrant_id: registrant, join_url: `https://example.zoom.us/w/${MEETING}?tk=${registrant}` };
     },
     listPastInstances: async () => [],
     listPastParticipants: async (uuid) => { const rows = zoom.participants.get(uuid); if (!rows) throw new ZoomError("Listing Zoom meeting participants failed (404: Meeting not found).", 404, 3001); return rows; },
@@ -108,7 +132,7 @@ export function createAttendanceMock({ standupTeams = () => [] } = {}) {
   function sampleDay(teamId) {
     const seriesId = `ATS-${teamId}`, date = "2026-12-16", _id = `ATSN-${seriesId}-${date}`, start = `${date}T05:30:00.000Z`;
     const series = store.collection(`${prefix}attendance_series`).rows.find((row) => row._id === seriesId);
-    if (!series || store.collection(`${prefix}attendance_sessions`).rows.some((row) => row.seriesId === seriesId)) return;
+    if (!series?.active || store.collection(`${prefix}attendance_sessions`).rows.some((row) => row.seriesId === seriesId)) return;
     const members = standupTeams().find((team) => team.id === teamId).people;
     const results = members.map((person, index) => ({ person, status: ["Present", "Late", "Present", "Absent"][index % 4] }));
     const count = (status) => results.filter((row) => row.status === status).length;
@@ -116,9 +140,16 @@ export function createAttendanceMock({ standupTeams = () => [] } = {}) {
     store.seed(`${prefix}attendance_sessions`, [{ _id, seriesId, date, title: series.title, zoomMeetingId: series.zoomMeetingId, timezone: series.timezone, startTime: "11:00", durationMinutes: 15, scheduledStartAt: start, scheduledEndAt: `${date}T05:45:00.000Z`, scheduled: true, policy: series.policy, status: "Ended", syncStatus: "Completed", finalizedAt: `${date}T05:50:00.000Z`, counts, calculatedCounts: counts, unresolvedCount: 0, syncLog: [] }]);
     store.seed(`${prefix}attendance_records`, results.map(({ person, status }) => ({ _id: `ATRC-${_id}-${person.id}`, sessionId: _id, seriesId, date, applicationId: person.id, member: { name: person.name, email: person.email, batch: person.batch, scheduleId: "full_time" }, expected: true, required: true, metrics: status === "Absent" ? null : { firstJoinAt: `${date}T05:${status === "Late" ? "37" : "29"}:00.000Z`, lastLeaveAt: `${date}T05:45:00.000Z`, creditedSeconds: status === "Late" ? 480 : 900, percent: status === "Late" ? 53 : 100 }, calculatedStatus: status, effectiveStatus: "Pending", override: null, corrections: [], flags: [], matchedBy: [] })));
   }
+  // Staff who can mentor or run teams, so a mentor's link and calendar invite can be made.
+  store.seed(`${prefix}accounts`, [["STAFF-MOCK-MENTOR", "Priya Nair", "mentor@example.com"], ["STAFF-MOCK-MENTOR2", "Arjun Mehta", "arjun.mehta@example.com"], ["STAFF-MOCK-MENTOR3", "Sana Qureshi", "sana.qureshi@example.com"]].map(([_id, name, email]) => ({ _id, role: "company", staffRole: "mentor", name, email, sessionVersion: 1 })));
   return {
     ready,
+    /** Plans standups for teams just built (the real service does this in the same transaction). */
+    planStandups: async (items, actor) => { await ready; clock = new Date(); syncTeams(); return module.planStandups(items, actor, undefined); },
     /** One `attendance.*` request as the signed-in preview account; the domain checks the role itself. */
-    execute: async (method, params, actor) => { await ready; clock = new Date(); syncTeams(); const data = await domain.execute(method, params, actor, key()); if (method === "attendance.standup.save") sampleDay(params.teamId); return data; },
+    execute: async (method, params, actor) => { await ready; clock = new Date(); syncTeams();
+      // The preview has no background jobs: opening a page does what the minute job would have done.
+      if (method === "attendance.setup" || method === "attendance.standup.get") await domain.runAttendanceTick(clock);
+      const data = await domain.execute(method, params, actor, key()); if (method === "attendance.standup.save" || method === "attendance.standup.schedule") sampleDay(params.teamId); return data; },
   };
 }

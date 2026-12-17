@@ -14,7 +14,8 @@ import type { AttendanceMember } from "./attendance-setup";
  *
  * A change keeps the event's UID with a higher SEQUENCE, so calendars update it in place. After a
  * cancellation the next invite is a new event, because calendars don't reliably revive a cancelled
- * one. The event links to the portal, never to a personal Zoom link: calendars get shared.
+ * one. A standup the portal runs is on its mentor's calendar too: nobody made it in Zoom, so nothing
+ * else would tell them when it is. The event links to the portal, never to a personal Zoom link: calendars get shared.
  */
 type Row = Document & { _id: string };
 type Tx = <T>(key: string, actor: Principal | null, input: unknown, fn: (session: ClientSession) => Promise<T>) => Promise<T>;
@@ -49,14 +50,27 @@ export function createStandupInvites({ collection, transact, enqueue, members, n
   members: (ids?: string[]) => Promise<AttendanceMember[]>;
   now: () => Date;
 }) {
-  const invites = collection("standup_invites"), series = collection("attendance_series");
+  const invites = collection("standup_invites"), series = collection("attendance_series"), teams = collection("teams"), accounts = collection("accounts");
   const initialize = () => invites.createIndex({ seriesId: 1, applicationId: 1 }, { unique: true });
 
-  async function save(id: string, fields: Record<string, unknown>, applicationId: string) {
+  type Person = Pick<AttendanceMember, "applicationId" | "name" | "email" | "startOn" | "endOn"> & { staff?: true };
+  /** The mentor of each team whose standup the portal runs. Kept under their account, not an application. */
+  async function mentors(rows: Row[]) {
+    const managed = rows.filter(row => row.managed);
+    if (!managed.length) return new Map<string, Person>();
+    const teamRows = await teams.find({ _id: { $in: managed.map(row => String(row.teamId)) } }, { projection: { mentorId: 1 } }).toArray();
+    const people = new Map((await accounts.find({ _id: { $in: teamRows.map(team => String(team.mentorId || "")) }, role: "company", disabled: { $ne: true } }, { projection: { name: 1, email: 1 } }).toArray()).map(account => [account._id, account]));
+    return new Map(teamRows.flatMap(team => {
+      const account = people.get(String(team.mentorId));
+      return account?.email ? [[team._id, { applicationId: `staff-${account._id}`, name: String(account.name || ""), email: String(account.email).toLowerCase(), startOn: null, endOn: null, staff: true as const }] as const] : [];
+    }));
+  }
+
+  async function save(id: string, fields: Record<string, unknown>, recipient: Record<string, string>) {
     const version = randomUUID();
     await transact(`standup-invite-${version}`, null, { id, version }, async session => {
       await invites.updateOne({ _id: id }, { $set: { ...fields, version, updatedAt: now().toISOString() } }, { session, upsert: true });
-      await enqueue({ inviteId: id, version, applicationId }, session);
+      await enqueue({ inviteId: id, version, ...recipient }, session);
       return null;
     });
   }
@@ -66,9 +80,11 @@ export function createStandupInvites({ collection, transact, enqueue, members, n
     const rows = await series.find({ teamId: { $exists: true } }).toArray();
     if (!rows.length) return { invited: 0, updated: 0, cancelled: 0 };
     const result = { invited: 0, updated: 0, cancelled: 0 };
-    const everyone = await members(), sent = await invites.find({ seriesId: { $in: rows.map(row => row._id) } }).toArray();
+    const everyone = await members(), mentorOf = await mentors(rows), sent = await invites.find({ seriesId: { $in: rows.map(row => row._id) } }).toArray();
     for (const row of rows) {
-      const team = row.active ? everyone.filter(member => member.teamId === row.teamId) : [];
+      const interns: Person[] = row.active && !row.zoomDeletedAt ? everyone.filter(member => member.teamId === row.teamId) : [];
+      const mentor = interns.length ? mentorOf.get(String(row.teamId)) : undefined;
+      const team = mentor ? [...interns, mentor] : interns;
       const previous = new Map(sent.filter(item => item.seriesId === row._id).map(item => [String(item.applicationId), item]));
       const wanted = new Set<string>();
       for (const member of team) {
@@ -81,16 +97,16 @@ export function createStandupInvites({ collection, transact, enqueue, members, n
         wanted.add(member.applicationId);
         if (current && sameEvent(current.event, event)) continue;
         await save(`SIN-${row._id}-${member.applicationId}`, {
-          seriesId: row._id, applicationId: member.applicationId, name: member.name, email: member.email, event, status: "invited",
+          seriesId: row._id, applicationId: member.applicationId, name: member.name, email: member.email, event, status: "invited", ...(member.staff ? { staff: true, teamId: row.teamId } : {}),
           generation: current ? current.generation : Number(before?.generation || 0) + 1, sequence: current ? Number(current.sequence) + 1 : 0,
-        }, member.applicationId);
+        }, member.staff ? { to: member.email } : { applicationId: member.applicationId });
         if (current) result.updated++; else result.invited++;
       }
       for (const item of previous.values()) {
         if (item.status !== "invited" || wanted.has(String(item.applicationId))) continue;
         // Every date has passed: there's nothing left to take off the calendar.
         if (item.event.until < localDate(at, row.timezone)) { await invites.updateOne({ _id: item._id }, { $set: { status: "ended" } }); continue; }
-        await save(item._id, { seriesId: row._id, applicationId: item.applicationId, status: "cancelled", sequence: Number(item.sequence) + 1 }, String(item.applicationId));
+        await save(item._id, { seriesId: row._id, applicationId: item.applicationId, status: "cancelled", sequence: Number(item.sequence) + 1 }, item.staff ? { to: String(item.email) } : { applicationId: String(item.applicationId) });
         result.cancelled++;
       }
     }
@@ -104,17 +120,19 @@ export function createStandupInvites({ collection, transact, enqueue, members, n
     const event = item.event as StandupEvent, cancelled = item.status === "cancelled";
     const when = `${event.days.map(day => DAY_NAMES[day]).join(", ")} at ${event.startTime} IST, ${event.durationMinutes} minutes`;
     const firstName = String(item.name).split(/\s+/)[0] || "there";
+    const ctaPath = item.staff ? `/intern/dashboard/teams/${encodeURIComponent(String(item.teamId))}?tab=standup` : "/intern/portal/attendance";
+    const page = item.staff ? "the team's Standup tab" : "your Attendance page", url = item.staff ? new URL(ctaPath, attendanceUrl).href : attendanceUrl;
     const calendar = standupIcs({
-      uid: `${item._id}-${item.generation}`, sequence: Number(item.sequence), ...event, method: cancelled ? "CANCEL" : "REQUEST", now: now().toISOString(), url: attendanceUrl,
-      description: cancelled ? "This standup is no longer on your calendar." : `Join with your own link from your Attendance page: ${attendanceUrl}`,
+      uid: `${item._id}-${item.generation}`, sequence: Number(item.sequence), ...event, method: cancelled ? "CANCEL" : "REQUEST", now: now().toISOString(), url,
+      description: cancelled ? "This standup is no longer on your calendar." : `Join with your own link from ${page}: ${url}`,
       organizer: { name: "Olentra Internships", email: ORGANIZER }, attendee: { name: String(item.name), email: String(item.email) },
     });
     return {
       to: String(item.email),
       subject: `${cancelled ? "Removed from your calendar" : Number(item.sequence) > 0 ? "Updated" : "Calendar invite"}: ${event.title}`.replace(/[\r\n]+/g, " "),
-      intro: cancelled ? `Hi ${firstName},\n\nYou no longer need to join ${event.title}. This email removes it from your calendar.` : `Hi ${firstName},\n\n${Number(item.sequence) > 0 ? `${event.title} has changed. This email updates the event in your calendar.` : `Your standup is set. Accept this invite to keep it in your calendar.`}`,
-      items: cancelled ? [`Was: ${when}`] : [`When: ${when}`, `Until: ${new Date(`${event.until}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" })}`, "Join from your Attendance page, so your attendance is recorded."],
-      ctaLabel: cancelled ? "Open my portal" : "Open my Attendance page", ctaPath: "/intern/portal/attendance",
+      intro: cancelled ? `Hi ${firstName},\n\nYou no longer need to join ${event.title}. This email removes it from your calendar.` : `Hi ${firstName},\n\n${Number(item.sequence) > 0 ? `${event.title} has changed. This email updates the event in your calendar.` : `${item.staff ? "You're this team's mentor, and its standup is set." : "Your standup is set."} Accept this invite to keep it in your calendar.`}`,
+      items: cancelled ? [`Was: ${when}`] : [`When: ${when}`, `Until: ${new Date(`${event.until}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", day: "numeric", month: "long", year: "numeric" })}`, item.staff ? "Join from the team's Standup tab. There's nothing to start or host." : "Join from your Attendance page, so your attendance is recorded."],
+      ctaLabel: item.staff ? "Open the team" : cancelled ? "Open my portal" : "Open my Attendance page", ctaPath,
       attachments: [{ filename: "invite.ics", contentType: `text/calendar; charset=utf-8; method=${cancelled ? "CANCEL" : "REQUEST"}`, content: calendar }],
     };
   }

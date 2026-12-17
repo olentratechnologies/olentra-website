@@ -25,7 +25,7 @@ Personal Zoom accounts don't reliably expose emails or account IDs, so a partici
 3. An exact match with the **email they registered with**. An admin can set a different Zoom email per intern, with a reason.
 4. An **admin's decision** for that meeting: this participant is intern X, or not an intern.
 
-5. **Staff**: the email Zoom reports is a staff account's, or the team standup's host. They are set aside as staff, so the host never counts as an unidentified person.
+5. **Staff**: the mentor's own link, or an email that is a staff account's or the team standup's host. They are set aside as staff, so the host never counts as an unidentified person.
 
 Anyone else is listed under **Not identified** with name-based suggestions. They are kept, never dropped. While anyone is unidentified, interns with no connection show **Requires review** instead of Absent.
 
@@ -54,7 +54,7 @@ Each meeting has **Automatic Present / Late / Absent**, which is **off** by defa
 - Admins see the calculated result.
 - Interns see **Pending**.
 
-Turn it on (a reason is required, and the change is audited) only after a test meeting proves that interns are matched by registrant ID. See the go-live checklist below.
+Team standups turn it on themselves (see below). For a batch meeting, turn it on (a reason is required, and the change is audited) only after a test meeting proves that interns are matched by registrant ID. See the go-live checklist below.
 
 ### Meetings switch (on / off)
 
@@ -76,42 +76,55 @@ Each meeting has a **Meetings** switch under its title on the Attendance page. U
 
 Every change is in the activity log (Attendance), with an optional note. The meeting's **Edit** form no longer has an Active box; this switch replaces it.
 
-### Team standups (set up by mentors)
+### Team standups
 
-A team can have its own standup, separate from the batch's meeting. The team's mentor sets it up in **Dashboard → Teams → the team → Standup**; an admin can do it for any team. Each team has at most one.
+A team can have its own standup, separate from the batch's meeting. Each team has at most one. The portal runs it: nobody creates a Zoom meeting, shares an ID or hosts.
 
-**Before it can start:** the team is active, has members, has a project and has a mentor (or an admin does it). An intern working alone can be put in a team of one.
+**Once, before the first one:** an admin chooses the **Zoom account that hosts standups** in **Attendance → Team standups**. It must be a licensed user in the company's Zoom account, and the Zoom app needs the three extra scopes under Setup. Keep the account for the portal: it can't see meetings scheduled there by hand, and one at the same time could stop a standup from opening.
 
-**Setting it up**
+**Setting them up**
 
-1. In Zoom, the mentor schedules a *recurring* meeting with a set time, just for this team, hosted by a licensed user in the company's Zoom account.
-2. In the Standup tab, they enter its meeting ID. The portal reads the days, time and length from Zoom (they're never typed, so the two can't disagree), and the mentor confirms.
-3. The portal turns on registration for that Zoom meeting (this removes anyone already registered in it), registers each member with their own link, and tells them in the portal.
+- **A whole batch:** **Teams → Build teams**, then *Next: mentors and standups*. One screen sets each team's mentor, project and standup. Interns working alone each get a team of one, so they have a mentor and a standup too. Everything is saved together, or nothing is.
+- **Teams that already exist:** **Attendance → Team standups → Set up all**.
+- **One team:** its **Standup** tab, by its mentor or an admin.
+
+In each case you pick days, length and a time. The portal offers times that are free and refuses ones that aren't.
+
+**When it starts.** A standup is planned first (`standup_plans`). It's created in Zoom within a minute or two of the team having members, a mentor and a project. An intern alone can have a project of their own instead of one given to their team of one. If Zoom refuses, the reason shows on the team and the portal keeps trying.
+
+**What the portal makes:** a weekly Zoom meeting on those days, ending with the team's last internship date. Anyone with a link can join from 5 minutes before, with no host and no waiting room. Each member and the mentor gets their own link; the mentor's **Join** button is in the Standup tab. Zoom allows about 50 dates per meeting, so a longer internship is extended automatically when 10 dates are left (everyone then gets a new link).
 
 **Rules**
 
-- A mentor can only open the standup of a team they're the mentor of, and can only connect a Zoom meeting where they are the host or an alternative host. The Zoom email must be the same as their staff email. If someone else hosts it, an admin connects it.
-- For mentors: up to 30 minutes, at least 3 days a week (2 for a team of one), between 08:00 and 21:00 IST. Admins can go outside these.
+- Up to 30 minutes, at least 3 days a week (2 for a team of one), between 08:00 and 21:00 IST.
+- One Zoom account runs one meeting at a time, so standups on it are at least 15 minutes apart: 26 fifteen-minute standups fit in a day, and more on alternate days. Paused meetings keep their time. A room still open 10 minutes after its end is closed, because the next team needs the account.
+- A mentor can only open the standup of a team they're the mentor of. A new mentor gets a new link and the old one stops working.
 - Who attends is always the team's current members. Someone who joins is registered within the hour (or when they click Join). Someone who leaves stops seeing it at once, and their Zoom link is removed within the hour.
-- After changing the days or time in Zoom, choose **Update from Zoom**. Planned days move to the new time, and everyone gets a new link by email.
-- Pausing works like the Meetings switch above.
-- When a team gets a new mentor, the old mentor loses access at once. The Zoom meeting still belongs to its old host, so the new mentor creates their own and chooses **Change meeting**.
+- **Change days or time** updates Zoom, links and calendars. Planned days move to the new time.
+- Pausing works like the Meetings switch above. Archiving a team deletes its Zoom meeting once the last attendance is in; restoring the team makes a new one at the same time.
 
-**Calendar.** Each member is emailed a repeating calendar invite for their standup, within about a minute. It ends on the last Zoom date or their internship's end date, whichever is first.
+**With nobody hosting,** attendance is judged a little differently, so dropping in isn't enough to be Present:
+
+- Only time from the scheduled start counts. The team has the 5-minute grace period to gather; then the clock runs.
+- Present also needs at least a third of the length, and 5 minutes or more.
+- Nothing is final before the scheduled end, because someone can join early, leave and so end the meeting before the team arrives.
+- Nobody in the room can mute others, remove people or record. A mentor who needs that uses their own Zoom meeting.
+
+**A mentor's own Zoom meeting.** A mentor with a Zoom licence can choose **Use your own Zoom meeting** and enter the ID of a recurring meeting they host (or are an alternative host of, with the same email as their staff account). The days, time and length then come from Zoom: the portal picks up changes every hour, or at once with **Update from Zoom**. Connecting it turns on registration, which removes anyone already registered in it. They start it in Zoom as usual. Admins can connect a meeting anyone hosts, and go outside the limits above.
+
+**Calendar.** Each member, and the mentor of a standup the portal runs, is emailed a repeating calendar invite within about a minute. It ends on the last Zoom date or their internship's end date, whichever is first.
 
 - A new time updates the same event. Pausing, archiving the team or leaving it cancels the event; resuming or joining another team sends a new one.
 - An intern is in one team at a time, so a team standup and an individual one (a team of one) are separate events, and nobody has both.
-- The event links to the portal's Attendance page, not to the personal Zoom link. Whether it appears by itself or after choosing Yes depends on the person's calendar settings.
+- The event links to the portal (the Attendance page, or the Standup tab for a mentor), not to the personal Zoom link. Whether it appears by itself or after choosing Yes depends on the person's calendar settings.
 - Invites show in the Email log as *Standup calendar invite*. What each person was last sent is in `standup_invites`.
 - Pause a test standup before deleting its test accounts, so their events are cancelled first.
 
-**Attendance.** The same policy as the defaults (late after 5 minutes, present at 80%, required). Mentors see each day's results but can't correct them. **Automatic decisions start off** for every new standup: the mentor sees the calculated results, interns see Pending, and absences don't count towards warnings until an admin turns it on for that standup.
+**Attendance.** The same policy as the defaults (late after 5 minutes, present at 80%, required). Mentors see each day's results but can't correct them. **Automatic decisions turn on by themselves** after the first standup where everyone was identified and each intern joined with their own link; that day's results are released too. Until then the mentor sees the calculated results, interns see Pending, and absences don't count towards warnings. If something is in the way, the standup says what; matching the person is enough. Once an admin turns automatic decisions on or off, that choice stays.
 
 **Admins** see every team in **Attendance → Team standups**, including teams without one. *Attendance* opens the same corrections, reports and registrations as a batch meeting.
 
-**Not being expected twice.** A batch meeting has a **Leave out interns whose team has its own standup** option (Edit, off by default). While a team's standup is on, its members aren't expected at that batch meeting. It applies from the next meeting. People already registered keep the batch meeting in their own calendar.
-
-**Zoom licences.** One host can't run two meetings at the same time on most plans, so stagger the times or give mentors their own licences.
+**Not being expected twice.** A batch meeting leaves out interns whose team has its own standup, unless an admin unticks that in **Edit**. While a team's standup is on, its members aren't expected at that batch meeting. It applies from the next meeting. People already registered keep the batch meeting in their own calendar.
 
 ## Setup
 
@@ -120,7 +133,10 @@ A team can have its own standup, separate from the batch's meeting. The team's m
 1. **Develop → Build App → Server-to-Server OAuth.** Name it "Olentra Attendance".
 2. **Scopes** (nothing broader):
    - `meeting:read:meeting:admin`
-   - `meeting:update:meeting:admin` (only used to turn registration on)
+   - `meeting:update:meeting:admin` (turn registration on; change a team standup's days or time)
+   - `meeting:write:meeting:admin` (create team standups)
+   - `meeting:delete:meeting:admin` (delete an archived team's standup)
+   - `meeting:update:status:admin` (close a standup still open 10 minutes after its end)
    - `meeting:write:registrant:admin`
    - `meeting:read:list_registrants:admin`
    - `meeting:delete:registrant:admin` (to replace a registration when an intern's dates change)
@@ -155,7 +171,7 @@ ATTENDANCE_LINK_KEY=…         # openssl rand -base64 32 (never change it once 
 
 On the production box, `~/olentra-zoom-setup.sh` asks for the four Zoom values without showing the secrets. It keeps or creates the link key, backs up `.env` and restarts `olentra-realtime`.
 
-`ZOOM_HOST_USER_ID` from the original brief isn't needed: attendance uses an existing recurring meeting, and creating meetings from the portal is a later step.
+`ZOOM_HOST_USER_ID` from the original brief isn't needed: the account that hosts team standups is chosen on the Attendance page.
 
 ### 3. The meeting (Dashboard → Attendance)
 
@@ -185,13 +201,13 @@ On the production box, `~/olentra-zoom-setup.sh` asks for the four Zoom values w
 ## Operations
 
 - **Background jobs** (all in MongoDB, safe across restarts and multiple instances through `job_leases`):
-  - `zoom-attendance`, every minute: applies events, creates sessions, recovers missed meetings, runs due syncs.
-  - `zoom-registrations`, hourly.
+  - `zoom-attendance`, every minute: creates and deletes team standups in Zoom, applies events, closes rooms that ran over, creates sessions, recovers missed meetings, runs due syncs, sends calendar invites.
+  - `zoom-registrations`, hourly. It also extends team standups and reads mentors' own meetings again.
 - **Recovery:**
   - A meeting whose end event never arrived is found in Zoom's past instances 30 minutes after its scheduled end.
   - A day with no Zoom record turns to **Requires review** 3 hours after its scheduled end: cancel it, or retry.
   - A sync interrupted by a crash is retried after 5 minutes.
-- **Rate limits:** calls are sequential, there are at most 10 syncs per pass, 429/5xx are retried with backoff, and a 401 refreshes the token once.
+- **Rate limits:** Zoom lets one account create or change about 100 meetings a day. The portal sets up 5 standups a minute and retries what Zoom refuses, so a very large batch can take until the next day. Calls are sequential, there are at most 10 syncs per pass, 429/5xx are retried with backoff, and a 401 refreshes the token once.
 - **Data kept:**
   - Raw webhook events are kept for 30 days (TTL index).
   - Connections (`attendance_intervals`) and records are kept for the attendance history.
@@ -201,6 +217,7 @@ On the production box, `~/olentra-zoom-setup.sh` asks for the four Zoom values w
   - `attendance_instances` (Zoom meeting UUID → session).
   - `attendance_intervals`, `attendance_records`, `attendance_resolutions`.
   - `zoom_webhook_events`.
+  - `standup_plans` (each team's chosen days and time, and whether Zoom has them yet).
   - `standup_invites` (the calendar event each team member was last sent).
   - Audit entries go to `staff_audit` (Audit log → Attendance).
 - **Logs:**
@@ -213,7 +230,7 @@ On the production box, `~/olentra-zoom-setup.sh` asks for the four Zoom values w
 Zoom stays off locally unless the `ZOOM_*` variables are set. The local `.env` points at the production database, so don't enable Zoom locally against it. Tests use an in-memory database and a fake Zoom:
 
 ```bash
-cd backend/realtime-server && bun test tests/unit/zoom-attendance.test.ts tests/unit/zoom-attendance-records.test.ts
+cd backend/realtime-server && bun test tests/unit/zoom-attendance.test.ts tests/unit/zoom-attendance-records.test.ts tests/unit/team-standups.test.ts tests/unit/portal-standups.test.ts tests/unit/standup-scheduler.test.ts
 ```
 
 ## Edge cases
@@ -246,5 +263,5 @@ cd backend/realtime-server && bun test tests/unit/zoom-attendance.test.ts tests/
 
 - Automatic decisions depend on the live identity test (above). Zoom's documentation doesn't promise a registrant ID on every join.
 - "Starting" on the intern card only means the start time has come. The meeting may not have started yet.
-- Creating meetings from the portal (`ZOOM_HOST_USER_ID`) and an "early departure" rule beyond the minimum % are not built.
+- Creating batch meetings from the portal (team standups are) and an "early departure" rule beyond the minimum % are not built.
 - Reports cover interns only. Staff aren't tracked.

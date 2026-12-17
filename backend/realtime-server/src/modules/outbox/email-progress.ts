@@ -30,6 +30,7 @@ export function emailLabel(row: Pick<OutboxRow, "type" | "payload">) {
     // An invite campaign's emails carry the invite they're for.
     case "customEmail": return p.inviteId ? "Application invite" : "Custom email";
     case "standupInvite": return "Standup calendar invite";
+    case "staffInvite": return "Staff invite";
     case "notice": return "Notice";
     default: return String(row.type);
   }

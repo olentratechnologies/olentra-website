@@ -83,7 +83,14 @@ function memberList(value: unknown, max = TEAM_SIZE_MAX) {
   return members;
 }
 
-export function createTeams({ collection, transact, tests = createTestDirectory(collection("applications")) }: { collection: (name: string) => Collection<Row>; transact: Transact; tests?: TestDirectory }) {
+/** A standup for a team being built: kept with the teams, so both are saved or neither is. */
+export type PlannedStandup = { teamId: string; title: string; memberCount: number; days: string[]; startTime: string; durationMinutes: number };
+const STANDUP_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+
+export function createTeams({ collection, transact, tests = createTestDirectory(collection("applications")), planStandups }: {
+  collection: (name: string) => Collection<Row>; transact: Transact; tests?: TestDirectory;
+  planStandups?: (items: PlannedStandup[], actor: Principal, session: ClientSession) => Promise<unknown>;
+}) {
   const teams = collection("teams"), memberships = collection("team_memberships"), interns = collection("interns");
   const applications = collection("applications"), projects = collection("projects"), tasks = collection("tasks");
   const settings = collection("settings"), events = collection("events"), audit = collection("staff_audit");
@@ -248,6 +255,29 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
   async function applyMentor(team: Row, members: string[], session: ClientSession) {
     if (!team.mentorId || !members.length) return;
     await interns.updateMany({ applicationId: { $in: members } }, { $set: { mentorId: team.mentorId, mentorName: team.mentorName || "" }, $inc: { revision: 1 } }, { session });
+  }
+
+  /** An active staff member with the Mentor role. */
+  async function requireMentor(mentorId: string, session: ClientSession) {
+    const mentor = await accounts.findOne({ _id: mentorId, role: "company", staffRole: "mentor", disabled: { $ne: true } }, { session, projection: { name: 1 } });
+    if (!mentor) throw new DomainError("INVALID_REQUEST", "Choose an active staff member with the Mentor role.");
+    return String(mentor.name || "");
+  }
+
+  /** Puts a team on a project: its active members join it, and are told. */
+  async function putOnProject(team: Row, projectId: string, session: ClientSession) {
+    const project = await projects.findOne({ _id: projectId }, { session, projection: { name: 1, test: 1, team: 1 } });
+    if (!project) throw new DomainError("NOT_FOUND", "This project no longer exists.");
+    const testIds = await tests.ids();
+    const projectTest = project.test === true || (project.team || []).some((member: string) => testIds.has(String(member)));
+    if (projectTest !== await teamIsTest(team)) throw new DomainError("CONFLICT", "Test and real teams and projects can't be mixed.");
+    if ((team.projectIds || []).includes(projectId)) throw new DomainError("CONFLICT", `${team.name} is already on ${project.name}.`);
+    const active = (await interns.find({ applicationId: { $in: team.members || [] }, status: "Active" }, { session, projection: { applicationId: 1 } }).toArray()).map(row => String(row.applicationId));
+    await addToProjects(team._id, [projectId], active, session);
+    await teams.updateOne({ _id: team._id }, { $addToSet: { projectIds: projectId }, $set: { updatedOn: new Date().toISOString() }, $inc: { revision: 1 } } as any, { session });
+    await projects.updateOne({ _id: projectId }, { $addToSet: { teamIds: team._id } } as any, { session });
+    await tell(active, team.solo ? "You have a new project" : "Your team has a new project", team.solo ? `You're now working on ${project.name}.` : `${team.name} is now working on ${project.name}.`, `/intern/portal/projects/${encodeURIComponent(projectId)}`, session);
+    return String(project.name || "");
   }
 
   /** Approved and total tasks per team, counting team members' tasks on the team's projects. */
@@ -464,7 +494,14 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
         const batch = text(p.batch).slice(0, 100), program = text(p.program).slice(0, 120);
         const input = method === "team.create" ? [{ name: p.name, members: p.members ?? [] }] : p.teams;
         if (!Array.isArray(input) || !input.length || input.length > MAX_TEAMS_PER_REQUEST) throw new DomainError("INVALID_REQUEST", `Create between 1 and ${MAX_TEAMS_PER_REQUEST} teams at a time.`);
-        const planned = input.map((team: any) => ({ name: teamName(team?.name), members: memberList(team?.members ?? []) }));
+        // Building many at once can also choose each team's mentor, project and standup. `solo` is one
+        // intern working alone: a team of one, so they get a mentor and a standup like everyone else.
+        const planned = input.map((team: any) => ({
+          name: teamName(team?.name), members: memberList(team?.members ?? []), solo: method === "team.createMany" && team?.solo === true,
+          ...(method === "team.createMany" ? { mentorId: text(team?.mentorId) || null, projectId: contentId(team?.projectId), standup: team?.standup && typeof team.standup === "object" ? team.standup as Record<string, unknown> : null } : { mentorId: null, projectId: null, standup: null }),
+        }));
+        if (planned.some(team => team.mentorId || team.standup) && actor.staffRole !== "admin") throw new DomainError("FORBIDDEN", "Only an admin can assign mentors and set up standups.");
+        if (planned.some(team => team.solo && team.members.length !== 1)) throw new DomainError("INVALID_REQUEST", "An intern working on their own is exactly one person.");
         if (method === "team.createMany" && planned.some(team => !team.members.length)) throw new DomainError("INVALID_REQUEST", "Every team needs at least one member.");
         const names = new Set<string>(), everyone = new Set<string>();
         for (const team of planned) {
@@ -477,13 +514,29 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
         const testTeams = dataScope(p, actor) === "test";
         await requireKind([...everyone], testTeams);
         await requireActive([...everyone], session);
-        const created = planned.map(team => ({ ...(testTeams ? { test: true } : {}), _id: id("TEAM"), name: team.name, nameKey: nameKey(team.name), batch, program, members: team.members, projectIds: [], leadId: null, status: "Active", createdOn: now, createdBy: actor.id, revision: 1 }));
+        const mentorNames = new Map<string, string>();
+        for (const mentorId of new Set(planned.map(team => team.mentorId))) if (mentorId) mentorNames.set(mentorId, await requireMentor(mentorId, session));
+        const created: Row[] = planned.map(team => ({ ...(testTeams ? { test: true } : {}), ...(team.solo ? { solo: true } : {}), ...(team.mentorId ? { mentorId: team.mentorId, mentorName: mentorNames.get(team.mentorId)! } : {}), _id: id("TEAM"), name: team.name, nameKey: nameKey(team.name), batch, program, members: team.members, projectIds: [], leadId: null, status: "Active", createdOn: now, createdBy: actor.id, revision: 1 }));
         for (const team of created) await claim(team.members, team._id, session);
         await teams.insertMany(created, opts);
         await auditDecision(audit, session, actor, created.length === 1 ? "team.created" : "team.createdMany", created.length === 1 ? created[0]!._id : batch || "teams", { count: created.length, names: created.slice(0, 20).map(team => team.name), members: everyone.size });
         await record("team.create", [...everyone], session);
-        for (const team of created) await tell(team.members, `You joined team ${team.name}`, team.members.length > 1 ? `You're in ${team.name} with ${team.members.length - 1} ${team.members.length === 2 ? "teammate" : "teammates"}. Meet them on your dashboard.` : `You're in ${team.name}. Your team appears on your dashboard.`, "/intern/portal", session);
-        return { created: created.length, ids: created.map(team => team._id) };
+        for (const team of created) if (team.solo) await tell(team.members, "You're set to work on your own", "Your project, mentor and standup appear on your dashboard as they're ready.", "/intern/portal", session);
+        else await tell(team.members, `You joined team ${team.name}`, team.members.length > 1 ? `You're in ${team.name} with ${team.members.length - 1} ${team.members.length === 2 ? "teammate" : "teammates"}. Meet them on your dashboard.` : `You're in ${team.name}. Your team appears on your dashboard.`, "/intern/portal", session);
+        for (const [index, team] of created.entries()) {
+          await applyMentor(team, team.members, session);
+          const projectId = planned[index]!.projectId;
+          if (projectId) await putOnProject(team, projectId, session);
+        }
+        const standups = created.flatMap((team, index) => {
+          const standup = planned[index]!.standup;
+          return standup ? [{ teamId: team._id, title: `${team.name} standup`, memberCount: team.members.length, days: STANDUP_DAYS.filter(day => Array.isArray(standup.days) && standup.days.includes(day)), startTime: text(standup.startTime), durationMinutes: Number(standup.durationMinutes) }] : [];
+        });
+        if (standups.length) {
+          if (!planStandups) throw new DomainError("SERVICE_UNAVAILABLE", "Standups aren't available on this server.");
+          await planStandups(standups, actor, session);
+        }
+        return { created: created.length, ids: created.map(team => team._id), standups: standups.length };
       }
       const team = method === "team.restore" ? await teams.findOne({ _id: text(p.id) }, opts) : await activeTeam(p.id, session);
       if (!team) throw new DomainError("NOT_FOUND", "This team no longer exists.");
@@ -592,25 +645,18 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
       }
       if (method === "team.assignProject" || method === "team.unassignProject") {
         const projectId = text(p.projectId);
-        const project = await projects.findOne({ _id: projectId }, { session, projection: { name: 1, test: 1, team: 1 } });
-        if (!project) throw new DomainError("NOT_FOUND", "This project no longer exists.");
-        if (method === "team.assignProject") {
-          const testIds = await tests.ids();
-          const projectTest = project.test === true || (project.team || []).some((member: string) => testIds.has(String(member)));
-          if (projectTest !== await teamIsTest(team)) throw new DomainError("CONFLICT", "Test and real teams and projects can't be mixed.");
-          if (projectIds.includes(projectId)) throw new DomainError("CONFLICT", `${team.name} is already on ${project.name}.`);
-          const activeRows = await interns.find({ applicationId: { $in: members }, status: "Active" }, { session, projection: { applicationId: 1 } }).toArray();
-          await addToProjects(team._id, [projectId], activeRows.map(row => String(row.applicationId)), session);
-          await teams.updateOne({ _id: team._id }, { $addToSet: { projectIds: projectId }, $set: { updatedOn: now }, $inc: { revision: 1 } } as any, opts);
-          await projects.updateOne({ _id: projectId }, { $addToSet: { teamIds: team._id } } as any, opts);
-          await tell(activeRows.map(row => String(row.applicationId)), "Your team has a new project", `${team.name} is now working on ${project.name}.`, `/intern/portal/projects/${encodeURIComponent(projectId)}`, session);
-        } else {
-          if (!projectIds.includes(projectId)) throw new DomainError("NOT_FOUND", `${team.name} isn't on ${project.name}.`);
+        let projectName = "";
+        if (method === "team.assignProject") projectName = await putOnProject(team, projectId, session);
+        else {
+          const project = await projects.findOne({ _id: projectId }, { session, projection: { name: 1 } });
+          if (!project) throw new DomainError("NOT_FOUND", "This project no longer exists.");
+          projectName = String(project.name || "");
+          if (!projectIds.includes(projectId)) throw new DomainError("NOT_FOUND", `${team.name} isn't on ${projectName}.`);
           await removeFromProjects(team._id, [projectId], members, session, "detach");
           await teams.updateOne({ _id: team._id }, { $pull: { projectIds: projectId }, $set: { updatedOn: now }, $inc: { revision: 1 } } as any, opts);
           await projects.updateOne({ _id: projectId }, { $pull: { teamIds: team._id } } as any, opts);
         }
-        await auditDecision(audit, session, actor, method === "team.assignProject" ? "team.projectAssigned" : "team.projectRemoved", team._id, { projectId, name: project.name });
+        await auditDecision(audit, session, actor, method === "team.assignProject" ? "team.projectAssigned" : "team.projectRemoved", team._id, { projectId, name: projectName });
         await record(method, members, session);
         return { id: team._id, projectId };
       }
@@ -619,9 +665,7 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
         const mentorId = p.mentorId === null || p.mentorId === "" ? null : text(p.mentorId);
         let mentorName = "";
         if (mentorId) {
-          const mentor = await accounts.findOne({ _id: mentorId, role: "company", staffRole: "mentor", disabled: { $ne: true } }, { session, projection: { name: 1 } });
-          if (!mentor) throw new DomainError("INVALID_REQUEST", "Choose an active staff member with the Mentor role.");
-          mentorName = String(mentor.name || "");
+          mentorName = await requireMentor(mentorId, session);
           await teams.updateOne({ _id: team._id }, { $set: { mentorId, mentorName, updatedOn: now }, $inc: { revision: 1 } }, opts);
           await applyMentor({ ...team, mentorId, mentorName }, members, session);
         } else {

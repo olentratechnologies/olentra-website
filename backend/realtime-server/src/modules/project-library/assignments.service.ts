@@ -138,9 +138,12 @@ export function createAssignments({ collection, execute, account, library, catal
     return result;
   }
 
-  /** Active teams whose active members are all known interns in scope. */
+  /**
+   * Active teams whose active members are all known interns in scope. An intern working alone has a
+   * team of one for their mentor and standup, but gets an individual's project, so isn't listed here.
+   */
   async function teamTargets({ scope, programId, batch, teamIds, useResume, index, allowed }: { scope: DataScope; programId?: string; batch?: string; teamIds?: string[]; useResume: boolean; index: SkillIndex; allowed: string[] | null }) {
-    const rows = await teams.find({ status: "Active", ...(batch ? { batch } : {}), ...(teamIds ? { _id: { $in: teamIds } } : {}) }, { projection: { name: 1, batch: 1, members: 1 } }).limit(2000).toArray();
+    const rows = await teams.find({ status: "Active", ...(batch ? { batch } : {}), ...(teamIds ? { _id: { $in: teamIds } } : { solo: { $ne: true } }) }, { projection: { name: 1, batch: 1, members: 1 } }).limit(2000).toArray();
     const memberIds = [...new Set(rows.flatMap(row => (row.members || []).map(String)))];
     const known = memberIds.length ? await people({ scope, ids: memberIds, useResume, index }) : new Map<string, Person>();
     const teamDismissed = rows.length ? await dismissals.find({ targetKey: { $in: rows.map(row => row._id) } }).toArray() : [];

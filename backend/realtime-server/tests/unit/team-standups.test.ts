@@ -220,8 +220,10 @@ test("pausing, archiving and the batch meeting leaving out teams with a standup"
   expect(await expectedAt(daily.id)).toBe(4);
   await w.save();
   expect(await expectedAt(daily.id)).toBe(2); // ana and ben now meet with their team
+  await w.run("attendance.series.save", { ...batch, id: daily.id, eligibility: { batches: ["Batch 2"], skipTeamStandups: false } }, admin);
+  expect(await expectedAt(daily.id)).toBe(4); // only when an admin asks for it
   await w.run("attendance.series.save", { ...batch, id: daily.id, eligibility: { batches: ["Batch 2"] } }, admin);
-  expect(await expectedAt(daily.id)).toBe(4); // off unless chosen
+  expect(await expectedAt(daily.id)).toBe(2); // left out unless told otherwise
   await w.run("attendance.series.save", { ...batch, id: daily.id }, admin);
   await w.run("attendance.standup.switch", { teamId: "T-orbit", on: false, reason: "Exams" }, priya);
   expect(await expectedAt(daily.id)).toBe(4);

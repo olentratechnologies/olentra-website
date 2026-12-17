@@ -495,7 +495,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     }
   }
   const aiReviews = createAiReviews({ collection, transact });
-  const teams = createTeams({ collection, transact, tests });
+  const teams = createTeams({ collection, transact, tests, planStandups: (items, actor, session) => attendance.planStandups(items, actor, session) });
   // AI agents and the project library: program keys, the skill list, reusable library projects and
   // their assignment to interns (docs/agent-portal-connection.md).
   const agentKeys = createAgentKeys({ collection, transact });
@@ -548,7 +548,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   // Work standards: daily lapse check, warnings, pauses and daily updates (docs/intern-warnings.md).
   const warnings = createWarnings({ collection, transact, tests, enqueue: (payload, session) => outbox.enqueue("applicantStatus", payload, session), notice: payload => outbox.enqueue("notice", payload) });
   const feedback = createFeedback({ collection, transact });
-  const staffManagement = createStaffManagement({ collection, transact, client });
+  const staffManagement = createStaffManagement({ collection, transact, client, enqueueInvite: (payload, session) => outbox.enqueue("staffInvite", payload, session) });
   const internshipRoles = createPrograms({ collection, transact, media, publicSettings: async () => (await anonymousData()).settings, onChange: () => { cachedPublicData = null; } });
   const resumeAccess = createResumeAccess({ applications, files });
   // Who is in the intern portal now, and the activity record staff audit later (see docs/intern-activity.md).
@@ -1399,6 +1399,12 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         const invite = await attendance.inviteEmail(row.payload, `${internshipEnv("INTERNSHIP_SITE_ORIGIN", "INTERN_SITE_ORIGIN") || "http://localhost:3000"}/intern/portal/attendance`);
         if (!invite) return { suppressed: true };
         await activeHooks.sendNotice(invite);
+      } else if (row.type === "staffInvite") {
+        if (!activeHooks?.sendNotice || !activeHooks.staffInvitePath) throw new Error("No email sender is configured.");
+        // The link is made now and never stored. Accepted, disabled or sent again since: nothing to send.
+        const invited = await staffManagement.invitation(str(row.payload.accountId), str(row.payload.inviteId));
+        if (!invited) return { suppressed: true };
+        await activeHooks.sendNotice({ ...invited.notice, ctaPath: await activeHooks.staffInvitePath(invited.notice.to, invited.accountId, invited.version, invited.seconds) });
       } else if (row.type === "customEmail") {
         const campaignId = str(row.payload.campaignId), to = emailOf(row.payload.to);
         const campaigns = collection("custom_email_campaigns");
@@ -1477,7 +1483,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         // resets cannot reuse a link or issue sessions against the old password.
         const claimed = await users.updateOne(
           { _id: user._id, disabled: { $ne: true }, ...versionFilter(version) },
-          { $set: { sessionVersion: version + 1 } },
+          // Setting a password is how an invited staff member accepts.
+          { $set: { sessionVersion: version + 1 }, $unset: { invite: "" } },
           { session }
         );
         if (!claimed.modifiedCount) throw new DomainError("UNAUTHENTICATED", "Your account changed or this password reset link has already been used. Request a new link or sign in again.");

@@ -6,7 +6,9 @@ import type { Principal } from "../../shared/principal";
 
 type Row = Document & { _id: string };
 type Transact = <T>(key: string, actor: Principal | null, input: unknown, fn: (session: ClientSession) => Promise<T>) => Promise<T>;
-type Options = { collection: (name: string) => Collection<Row>; transact: Transact; client: MongoClient };
+type Options = { collection: (name: string) => Collection<Row>; transact: Transact; client: MongoClient; enqueueInvite?: (payload: Record<string, string>, session: ClientSession) => Promise<unknown> };
+/** How long an invited staff member has to set their password. */
+export const STAFF_INVITE_HOURS = 72;
 
 export const STAFF_PERMISSIONS = [
   { id: "overview.read", label: "View overview and aggregate statistics" },
@@ -53,7 +55,7 @@ const defaults: { id: string; name: string; permissions: readonly StaffPermissio
 const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
 const id = (prefix: string) => `${prefix}-${randomUUID()}`;
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
-const safeAccount = (row: Row) => ({ id: row._id, name: row.name, email: row.email, role: "company", staffRole: row.staffRole ?? null, disabled: row.disabled === true, sessionVersion: row.sessionVersion ?? 1, createdAt: row.createdAt });
+const safeAccount = (row: Row) => ({ id: row._id, name: row.name, email: row.email, role: "company", staffRole: row.staffRole ?? null, disabled: row.disabled === true, sessionVersion: row.sessionVersion ?? 1, createdAt: row.createdAt, invite: row.invite ? { sentAt: row.invite.sentAt, expiresAt: row.invite.expiresAt } : null });
 const safeRole = (row: Row) => ({ id: row._id, name: row.name, permissions: row._id === "admin" ? [] : row.permissions, builtin: row.builtin === true, version: row.version });
 const validEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 const requirePassword = (value: unknown) => { if (typeof value !== "string" || value.length < 12 || value.length > 256) throw new DomainError("INVALID_REQUEST", "Use a password between 12 and 256 characters."); return value; };
@@ -66,9 +68,9 @@ const validatePermissions = (value: unknown): string[] => {
 };
 
 /** Staff accounts, immutable admin powers, editable limited roles and audit. */
-export function createStaffManagement({ collection, transact, client }: Options) {
+export function createStaffManagement({ collection, transact, client, enqueueInvite }: Options) {
   const accounts = collection("accounts"), credentials = collection("test_credentials"), roles = collection("staff_roles"), guard = collection("settings"), audit = collection("staff_audit"), events = collection("events");
-  const methods = new Set(["staff.list", "staff.create", "staff.update", "staff.resetPassword", "role.list", "role.create", "role.update", "audit.list"]);
+  const methods = new Set(["staff.list", "staff.create", "staff.invite", "staff.resendInvite", "staff.update", "staff.resetPassword", "role.list", "role.create", "role.update", "audit.list"]);
   async function initialize() {
     await Promise.all([roles.createIndex({ nameKey: 1 }, { unique: true }), audit.createIndex({ createdAt: -1, _id: -1 }), accounts.createIndex({ role: 1, staffRole: 1, disabled: 1 })]);
     for (const role of defaults) await roles.updateOne({ _id: role.id }, { $setOnInsert: { name: role.name, nameKey: role.name.toLowerCase(), permissions: role.permissions, builtin: true, version: 1, createdAt: new Date() } }, { upsert: true });
@@ -95,6 +97,30 @@ export function createStaffManagement({ collection, transact, client }: Options)
     const now = new Date();
     await audit.insertOne({ _id: id("AUD"), action, actorId: actor.id, actorName: actor.name, targetId, detail, createdAt: now }, { session });
     for (let offset = 0; offset < Math.max(1, accountIds.length); offset += 500) await events.insertOne({ _id: id("EVT"), type: "staff.changed", staffAccountIds: accountIds.slice(offset, offset + 500), createdAt: now }, { session });
+  }
+  /** Puts an invite on the account and queues its email, in the caller's transaction. Until they accept there's no password, so nobody can sign in. */
+  async function sendInvite(session: ClientSession, accountId: string, by: string) {
+    if (!enqueueInvite) throw new DomainError("SERVICE_UNAVAILABLE", "Invites can't be sent from this server.");
+    const sentAt = new Date(), inviteId = randomUUID();
+    const invite = { id: inviteId, by, sentAt, expiresAt: new Date(sentAt.getTime() + STAFF_INVITE_HOURS * 3_600_000) };
+    await accounts.updateOne({ _id: accountId }, { $set: { invite } }, { session });
+    await enqueueInvite({ accountId, inviteId }, session);
+    return invite;
+  }
+  /** The email for a queued invite; null once it's been accepted, replaced, or the account disabled. */
+  async function invitation(accountId: string, inviteId: string) {
+    const user = await accounts.findOne({ _id: accountId, role: "company", disabled: { $ne: true } });
+    const seconds = user?.invite ? Math.floor((new Date(user.invite.expiresAt).getTime() - Date.now()) / 1000) : 0;
+    if (!user || user.invite?.id !== inviteId || seconds < 60) return null;
+    const role = await resolveRole(String(user.staffRole));
+    return {
+      accountId: user._id, version: Number(user.sessionVersion) || 1, seconds,
+      notice: {
+        to: String(user.email), subject: "You're invited to the Olentra internship portal",
+        intro: `Hi ${text(user.name).split(/\s+/)[0] || "there"},\n\n${user.invite.by} added you to the Olentra internship portal${role ? ` as ${/^[aeiou]/i.test(role.name) ? "an" : "a"} ${role.name}` : ""}. Set your own password to sign in.`,
+        items: [`Sign in with: ${user.email}`, `This link works once, for ${STAFF_INVITE_HOURS / 24} days. After that, ask for a new one.`], ctaLabel: "Set my password",
+      },
+    };
   }
   /** Explicit one-time migration, called only by an operator with a known address. */
   async function bootstrapFirstAdmin(email: string) {
@@ -174,6 +200,38 @@ export function createStaffManagement({ collection, transact, client }: Options)
         return safeAccount(user);
       });
     }
+    if (method === "staff.invite") {
+      const name = text(params.name), email = text(params.email).toLowerCase(), staffRole = text(params.staffRole) || "mentor";
+      if (!name || name.length > 120 || email.length > 254 || !validEmail(email)) throw new DomainError("INVALID_REQUEST", "Enter a valid name and email.");
+      return transact(key, admin, { method, name, email, staffRole }, async session => {
+        await adminLock(session);
+        await currentAdmin(admin, session);
+        if (!await roles.findOne({ _id: staffRole }, { session })) throw new DomainError("INVALID_REQUEST", "Choose an existing staff role.");
+        if (await accounts.findOne({ email }, { session })) throw new DomainError("CONFLICT", "There's already an account with this email.");
+        const user: Row = { _id: id("ACC"), role: "company", staffRole, name, email, applicationId: null, sessionVersion: 1, disabled: false, createdAt: new Date() };
+        await accounts.insertOne(user, { session });
+        const invite = await sendInvite(session, user._id, admin.name);
+        await record(session, admin, "staff.invited", user._id, { name, email, staffRole }, [user._id]);
+        return safeAccount({ ...user, invite });
+      });
+    }
+    if (method === "staff.resendInvite") {
+      const accountId = text(params.id);
+      return transact(key, admin, { method, accountId }, async session => {
+        await adminLock(session);
+        await currentAdmin(admin, session);
+        const user = await accounts.findOne({ _id: accountId, role: "company" }, { session });
+        if (!user) throw new DomainError("NOT_FOUND", "Staff account not found.");
+        if (!user.invite) throw new DomainError("CONFLICT", `${user.name} has already set a password.`);
+        if (user.disabled) throw new DomainError("CONFLICT", "Reactivate this account before sending an invite.");
+        // Links already sent stop working.
+        const version = (Number(user.sessionVersion) || 1) + 1;
+        await accounts.updateOne({ _id: accountId }, { $set: { sessionVersion: version } }, { session });
+        const invite = await sendInvite(session, accountId, admin.name);
+        await record(session, admin, "staff.inviteResent", accountId, { name: user.name }, [accountId]);
+        return safeAccount({ ...user, sessionVersion: version, invite });
+      });
+    }
     if (method === "staff.update") {
       const accountId = text(params.id), role = params.staffRole === undefined ? undefined : text(params.staffRole), disabled = params.disabled;
       if (!accountId || (role === undefined && disabled === undefined) || (disabled !== undefined && typeof disabled !== "boolean")) throw new DomainError("INVALID_REQUEST", "Choose a staff account and a valid change.");
@@ -190,7 +248,9 @@ export function createStaffManagement({ collection, transact, client }: Options)
         }
         const changed = await accounts.findOneAndUpdate({ _id: accountId, role: "company" }, [{ $set: { staffRole: nextRole, disabled: nextDisabled, updatedAt: new Date(), sessionVersion: { $add: [{ $ifNull: ["$sessionVersion", 1] }, 1] } } }], { session, returnDocument: "after" });
         await record(session, admin, "staff.updated", accountId, { staffRole: nextRole, disabled: nextDisabled }, [accountId]);
-        return safeAccount(changed!);
+        // The change stopped an unused invite's link from working: send one that matches.
+        const invite = user.invite && !nextDisabled ? await sendInvite(session, accountId, admin.name) : changed!.invite;
+        return safeAccount({ ...changed!, invite });
       });
     }
     if (method === "staff.resetPassword") {
@@ -200,7 +260,7 @@ export function createStaffManagement({ collection, transact, client }: Options)
       return transact(key, admin, { method, accountId, passwordDigest: digest(password) }, async session => {
         await adminLock(session);
         await currentAdmin(admin, session);
-        const user = await accounts.findOneAndUpdate({ _id: accountId, role: "company" }, [{ $set: { sessionVersion: { $add: [{ $ifNull: ["$sessionVersion", 1] }, 1] } } }], { session, returnDocument: "after" });
+        const user = await accounts.findOneAndUpdate({ _id: accountId, role: "company" }, [{ $set: { sessionVersion: { $add: [{ $ifNull: ["$sessionVersion", 1] }, 1] } } }, { $unset: "invite" }], { session, returnDocument: "after" });
         if (!user) throw new DomainError("NOT_FOUND", "Staff account not found.");
         await credentials.updateOne({ userId: accountId }, { $set: { passwordHash, updatedAt: new Date() } }, { session, upsert: true });
         await record(session, admin, "staff.passwordReset", accountId, {}, [accountId]);
@@ -209,5 +269,5 @@ export function createStaffManagement({ collection, transact, client }: Options)
     }
     throw new DomainError("NOT_IMPLEMENTED", "This internship action is not available yet.");
   }
-  return { initialize, supports: (method: string) => methods.has(method), execute, resolveRole, bootstrapFirstAdmin };
+  return { initialize, supports: (method: string) => methods.has(method), execute, resolveRole, invitation, bootstrapFirstAdmin };
 }

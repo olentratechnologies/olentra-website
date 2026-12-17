@@ -67,6 +67,8 @@ export type InternshipHooks = {
   sendCustomEmail?: (notice: { to: string; subject: string; body: string; format: "html" | "text" }) => Promise<unknown>;
   /** A one-time portal sign-in link (15 minutes) for an admin opening a test account. */
   portalSignInLink?: (email: string, applicationId: string) => Promise<string>;
+  /** Page path where an invited staff member sets their first password (one use, `seconds` long). */
+  staffInvitePath?: (email: string, userId: string, version: number, seconds: number) => Promise<string>;
   /** A personal application invite; the hook turns `token` into the careers-page link. */
   sendApplicationInvite?: (notice: { to: string; name: string; token: string; expiresAt: string; programId?: string; programName?: string }) => Promise<unknown>;
 };

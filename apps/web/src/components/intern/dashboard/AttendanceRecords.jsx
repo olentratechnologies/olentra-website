@@ -64,7 +64,7 @@ export function AutoDecisions({ series, onChanged }) {
       {on ? <ShieldCheck size={18} /> : <ShieldOff size={18} />}
       <div>
         <strong>{on ? "Automatic Present / Late / Absent is on" : "Automatic Present / Late / Absent is off"}</strong>
-        <small>{on ? `Interns see their result as soon as Zoom's list is synced.${series.autoDecisionsChangedBy ? ` Turned on by ${series.autoDecisionsChangedBy}, ${stamp(series.autoDecisionsChangedAt)}.` : ""}` : "Attendance is still recorded and calculated. You see the result; interns see Pending. Turn it on once the identity check shows every join matched by registrant ID."}</small>
+        <small>{on ? `Interns see their result as soon as Zoom's list is synced.${series.autoDecisionsChangedBy ? ` Turned on by ${series.autoDecisionsChangedBy}, ${stamp(series.autoDecisionsChangedAt)}.` : ""}` : `Attendance is still recorded and calculated. You see the result; interns see Pending. ${!series.teamId || series.autoDecisionsChangedAt ? "Turn it on once the identity check shows every join matched by registrant ID." : series.autoDecisionsHold ? `It hasn't turned on by itself because of ${stamp(series.autoDecisionsHold.at)}: ${series.autoDecisionsHold.reason}` : "It turns on by itself after the first standup where everyone is identified."}`}</small>
       </div>
       <Button variant={on ? "secondary" : "primary"} onClick={() => setOpen(true)}>{on ? "Turn off" : "Turn on"}</Button>
       {open && (

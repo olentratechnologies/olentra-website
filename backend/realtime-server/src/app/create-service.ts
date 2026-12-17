@@ -186,6 +186,9 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
         const token = await auth.generateMagicLinkToken(email, applicationId, 15 * 60);
         return `${siteOrigin}/intern/verify?token=${token}`;
       },
+      async staffInvitePath(email, userId, version, seconds) {
+        return `/intern/reset-password?invite=1&token=${await auth.generatePasswordResetToken(email, userId, version, seconds)}`;
+      },
       async sendMagicLink(to, name, applicationId) {
         const token = await auth.generateMagicLinkToken(to, applicationId);
         const { variantId: templateVariant } = await signinEmailTemplates.read();

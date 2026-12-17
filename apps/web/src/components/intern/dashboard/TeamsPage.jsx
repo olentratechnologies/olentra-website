@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { Archive, ArrowRight, Download, Plus, SearchX, Settings2, Shuffle, Sparkles, UsersRound } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Archive, ArrowLeft, ArrowRight, CircleAlert, Download, Plus, SearchX, Settings2, Shuffle, Sparkles, UsersRound } from "lucide-react";
 import { useInternship } from "../InternshipProvider";
 import { useInternQuery, useInternSearch } from "../useInternQuery";
 import { canManageTeams } from "./staffAccess";
@@ -14,6 +14,8 @@ import { internQueryScope } from "@/lib/intern-query-scope.mjs";
 import { PAGE_SIZE, batchTiles, coverage, readListState, teamProgress, writeListState } from "@/lib/intern/teams-model.mjs";
 import { ALL_BATCHES } from "@/lib/intern/batch-scope.mjs";
 import { useBatchScope } from "./BatchScope";
+import { buildTeams, spreadMentors } from "@/lib/intern/team-setup.mjs";
+import StandupPlanner, { useStandupPlanner } from "./StandupPlanner";
 import {
   Avatar as KitAvatar, Button as KitButton, EmptyState as KitEmptyState, ErrorState, IconButton, KitProvider, KpiTile, Meter, Pager, Pill, SearchField, Segmented, Skeleton,
   Widget, cx, kitStyles, useHotkeys,
@@ -25,7 +27,7 @@ import styles from "./teams.module.css";
 const LEFTOVER_OPTIONS = [
   { id: "smaller", label: "Make a smaller team", hint: "The extra interns form one smaller team." },
   { id: "spread", label: "Add them to existing teams", hint: "A few teams get one extra member." },
-  { id: "individual", label: "Let them work on their own", hint: "They stay outside teams; give them individual projects." },
+  { id: "individual", label: "Let them work on their own", hint: "Each can still get a mentor, a project and a standup of their own." },
 ];
 const MIX_OPTIONS = [
   { id: "random", label: "Random" },
@@ -140,12 +142,21 @@ function NewTeamDialog({ batches, initialBatch = "all", onClose }) {
   </Modal>;
 }
 
-/** Build teams for a whole batch: choose, preview and adjust, then create everything at once. */
+/**
+ * Build teams for a whole batch: choose, preview and adjust, then (for admins) choose mentors,
+ * projects and standups, and create everything at once. If anything can't be saved, nothing is.
+ */
 function BuildTeamsDialog({ batches, initialBatch = "all", settings, programs, onClose }) {
   const { commands, notify } = useInternship();
   const firstWithInterns = batches.find(item => item.batch === initialBatch) || batches.find(item => item.unassigned > 0) || batches[0];
   const [form, setForm] = useState({ batch: firstWithInterns?.batch ?? "", program: "all", size: settings.size, leftover: settings.leftover, mix: "random", prefix: "Team", seed: 1 });
   const [plan, setPlan] = useState(null);
+  // "setup" comes after the preview: mentors, projects and standups.
+  const [step, setStep] = useState("teams");
+  const [choices, setChoices] = useState(null);
+  const { account } = useInternship();
+  const isAdmin = account?.staffRole === "admin";
+  const router = useRouter();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const set = (name, value) => setForm(current => ({ ...current, [name]: value }));
@@ -172,20 +183,28 @@ function BuildTeamsDialog({ batches, initialBatch = "all", settings, programs, o
       return { ...current, teams, individuals };
     });
   }
-  async function create() {
-    const teams = plan.teams.filter(team => team.members.length);
+  function next() {
+    if (!plan.teams.some(team => team.members.length) && !plan.individuals.length) { setError("There are no teams to create."); return; }
+    if (plan.teams.some(team => team.members.length && !team.name.trim())) { setError("Give every team a name."); return; }
+    setError(""); setStep("setup");
+  }
+  async function create(extras = null) {
+    const teams = buildTeams(plan, extras);
     if (!teams.length) { setError("There are no teams to create."); return; }
-    if (teams.some(team => !team.name.trim())) { setError("Give every team a name."); return; }
+    if (teams.some(team => !team.name)) { setError("Give every team a name."); return; }
     setBusy(true); setError("");
-    const result = await commands.teamCommand("team.createMany", { batch: form.batch, program: form.program === "all" ? "" : form.program, teams: teams.map(team => ({ name: team.name.trim(), members: team.members.map(member => member.id) })) });
+    const result = await commands.teamCommand("team.createMany", { batch: form.batch, program: form.program === "all" ? "" : form.program, teams });
     setBusy(false);
     if (!result.ok) { setError(result.error); return; }
-    notify(`${result.data.created} teams created${plan.individuals.length ? `; ${plan.individuals.length} interns will work on their own` : ""}.`);
+    const built = teams.filter(team => !team.solo).length, alone = plan.individuals.length;
+    notify(`${built} ${built === 1 ? "team" : "teams"} created${alone ? `; ${alone} ${alone === 1 ? "intern works" : "interns work"} on their own` : ""}.${result.data.standups ? ` ${result.data.standups} ${result.data.standups === 1 ? "standup is" : "standups are"} planned.` : ""}`);
     onClose();
+    // Projects come from the library next: teams first, or individuals when there are only those.
+    if (extras?.projects === "library") router.push(`/intern/dashboard/project-library${built ? "?view=team" : ""}`);
   }
 
   const sizes = plan?.teams.filter(team => team.members.length).map(team => team.members.length) || [];
-  return <Modal open onOpenChange={open => { if (!open && !busy) onClose(); }} title="Build teams" description={plan ? "Check the teams. Rename them or move interns before creating." : "Split a batch into teams in one go."} className={styles.wideDialog}>
+  return <Modal open onOpenChange={open => { if (!open && !busy) onClose(); }} title="Build teams" description={step === "setup" ? "Choose mentors, projects and standups now, or leave any of them for later." : plan ? "Check the teams. Rename them or move interns before creating." : "Split a batch into teams in one go."} className={styles.wideDialog}>
     {!plan ? <form className={styles.stack} onSubmit={event => { event.preventDefault(); void preview(); }}>
       <div className={common.formGrid}>
         <BatchSelect batches={batches} value={form.batch} onChange={value => set("batch", value)} />
@@ -216,17 +235,117 @@ function BuildTeamsDialog({ batches, initialBatch = "all", settings, programs, o
         <Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
         <Button type="submit" disabled={busy}>{busy ? "Preparing…" : "Preview teams"} <ArrowRight size={15} /></Button>
       </div>
-    </form> : <div className={styles.stack}>
-      <p className={styles.estimate}><Sparkles size={14} aria-hidden="true" /> {plan.total} interns → {sizes.length} {sizes.length === 1 ? "team" : "teams"} ({describeSizes(sizes)}){plan.individuals.length ? `, ${plan.individuals.length} working on their own` : ""}.</p>
+    </form> : step === "setup" ? <TeamSetupStep plan={plan} choices={choices} onChoices={setChoices} busy={busy} error={error} onBack={() => { setStep("teams"); setError(""); }} onCreate={create} /> : <div className={styles.stack}>
+      <p className={styles.estimate}><Sparkles size={14} aria-hidden="true" /> {plan.total} {plan.total === 1 ? "intern" : "interns"} → {[sizes.length ? `${sizes.length} ${sizes.length === 1 ? "team" : "teams"} (${describeSizes(sizes)})` : "", plan.individuals.length ? `${plan.individuals.length} working on their own` : ""].filter(Boolean).join(", ")}.</p>
       <PlanPreview plan={plan} onRename={(key, name) => setPlan(current => ({ ...current, teams: current.teams.map(item => item.key === key ? { ...item, name } : item) }))} onMove={move} />
       {error && <p role="alert" className={common.error}>{error}</p>}
       <div className={common.formActions}>
         <Button variant="ghost" disabled={busy} onClick={() => { setPlan(null); setError(""); }}>Back</Button>
         <Button variant="secondary" disabled={busy || form.mix === "alphabetical"} onClick={() => preview(form.seed + 1)}><Shuffle size={14} /> Reshuffle</Button>
-        <Button disabled={busy} onClick={create}>{busy ? "Creating…" : `Create ${sizes.length} ${sizes.length === 1 ? "team" : "teams"}`}</Button>
+        {isAdmin ? <Button disabled={busy} onClick={next}>Next: mentors and standups <ArrowRight size={15} /></Button>
+          : <Button disabled={busy} onClick={() => create()}>{busy ? "Creating…" : `Create ${sizes.length} ${sizes.length === 1 ? "team" : "teams"}`}</Button>}
       </div>
     </div>}
   </Modal>;
+}
+
+const PROJECT_CHOICES = [
+  { id: "library", label: "Pick from the project library next", hint: "Opens suggestions for these teams once they’re created." },
+  { id: "existing", label: "Choose existing projects", hint: "One per team, below." },
+  { id: "later", label: "Decide later", hint: "Standups wait until a team has a project." },
+];
+
+function createLabel(rows) {
+  const alone = rows.filter(row => row.solo).length, count = rows.length - alone;
+  const people = `${alone} ${alone === 1 ? "intern" : "interns"}`;
+  return !count ? `Set up ${people}` : `Create ${count} ${count === 1 ? "team" : "teams"}${alone ? ` and set up ${people}` : ""}`;
+}
+
+/** Who mentors each team, what it works on and when it meets. Everything here is optional. */
+function TeamSetupStep({ plan, choices, onChoices, busy, error, onBack, onCreate }) {
+  const mentorsQuery = useInternQuery("staff.mentors", {});
+  const setup = useInternQuery("attendance.setup", {});
+  const projectsQuery = useInternQuery("project.list", { page: 1, pageSize: 100, status: "all" });
+  const mentors = mentorsQuery.data || [];
+  const state = choices || { mentors: "spread", one: "", each: {}, projects: "library", project: {}, standups: true, alone: true };
+  const set = patch => onChoices({ ...state, ...patch });
+  const rows = [
+    ...plan.teams.filter(team => team.members.length).map(team => ({ key: `team-${team.key}`, name: team.name, memberCount: team.members.length })),
+    ...(state.alone ? plan.individuals.map(person => ({ key: `solo-${person.id}`, name: person.name, memberCount: 1, solo: true })) : []),
+  ];
+  const connected = setup.data?.connection?.zoom && setup.data?.connection?.linkKey, host = setup.data?.standupHost?.hostEmail;
+  const canMeet = Boolean(connected && host);
+  const planner = useStandupPlanner(rows, canMeet && state.standups);
+  const mentorOf = state.mentors === "spread" ? spreadMentors(rows, mentors) : state.mentors === "one" ? Object.fromEntries(rows.map(row => [row.key, state.one])) : state.mentors === "each" ? state.each : {};
+  const open = (projectsQuery.data?.items || []).filter(project => project.status !== "Completed");
+  const standups = canMeet && state.standups;
+  const waiting = standups ? rows.filter(row => !mentorOf[row.key]).length : 0;
+  const incomplete = state.mentors === "one" && !state.one;
+  return <div className={styles.stack}>
+    {plan.individuals.length > 0 && <label className={styles.choice} data-checked={state.alone}>
+      <input type="checkbox" checked={state.alone} onChange={event => set({ alone: event.target.checked })} />
+      <span><strong>Include the {plan.individuals.length === 1 ? "intern" : `${plan.individuals.length} interns`} working on their own</strong><small>Each gets a mentor and a standup just for them. Otherwise they’re left without either.</small></span>
+    </label>}
+
+    <fieldset className={styles.setupSection}>
+      <legend>Mentors</legend>
+      <QueryStatus query={mentorsQuery} label="mentors" compact />
+      {mentorsQuery.data && !mentors.length ? <p className={common.muted}>There are no mentors yet. Invite them from <Link href="/intern/dashboard/staff">Staff &amp; Roles</Link>, then choose them on each team.</p> : <>
+        <select aria-label="How to assign mentors" value={state.mentors} onChange={event => set({ mentors: event.target.value, ...(event.target.value === "each" ? { each: mentorOf } : {}) })}>
+          <option value="spread">Share teams evenly between all {mentors.length || ""} mentors</option>
+          <option value="one">One mentor for everyone</option>
+          <option value="each">Choose for each team</option>
+          <option value="later">Decide later</option>
+        </select>
+        {state.mentors === "one" && <select aria-label="Mentor for everyone" value={state.one} onChange={event => set({ one: event.target.value })}>
+          <option value="">Choose a mentor</option>
+          {mentors.map(mentor => <option key={mentor.id} value={mentor.id}>{mentor.name}</option>)}
+        </select>}
+      </>}
+    </fieldset>
+
+    <fieldset className={styles.choices}>
+      <legend>Projects</legend>
+      {PROJECT_CHOICES.map(option => <label key={option.id} className={styles.choice} data-checked={state.projects === option.id}>
+        <input type="radio" name="team-projects" checked={state.projects === option.id} onChange={() => set({ projects: option.id })} />
+        <span><strong>{option.label}</strong><small>{option.hint}</small></span>
+      </label>)}
+    </fieldset>
+
+    {(state.mentors === "each" || (state.mentors === "spread" && mentors.length > 0) || state.projects === "existing") && <ul className={styles.setupRows}>
+      {rows.map(row => <li key={row.key}>
+        <span><strong>{row.name}</strong><small>{row.solo ? "On their own" : `${row.memberCount} ${row.memberCount === 1 ? "person" : "people"}`}</small></span>
+        {state.mentors !== "later" && state.mentors !== "one" && <select aria-label={`Mentor for ${row.name}`} value={mentorOf[row.key] || ""} onChange={event => set({ mentors: "each", each: { ...mentorOf, [row.key]: event.target.value } })}>
+          <option value="">No mentor</option>
+          {mentors.map(mentor => <option key={mentor.id} value={mentor.id}>{mentor.name}</option>)}
+        </select>}
+        {state.projects === "existing" && <select aria-label={`Project for ${row.name}`} value={state.project[row.key] || ""} onChange={event => set({ project: { ...state.project, [row.key]: event.target.value } })}>
+          <option value="">No project</option>
+          {open.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
+        </select>}
+      </li>)}
+    </ul>}
+
+    <fieldset className={styles.setupSection}>
+      <legend>Standups</legend>
+      <QueryStatus query={setup} label="standup setup" compact />
+      {setup.data && !canMeet ? <p className={common.muted}>{connected ? "First choose the Zoom account that hosts standups" : "Zoom isn’t connected to the portal yet. Finish the setup"} on the <Link href="/intern/dashboard/attendance">Attendance page</Link>. You can set standups up for every team there later.</p> : <label className={styles.choice} data-checked={state.standups}>
+        <input type="checkbox" checked={state.standups} disabled={!canMeet} onChange={event => set({ standups: event.target.checked })} />
+        <span><strong>Set up a standup for each</strong><small>The portal creates the Zoom meetings, links and calendar invites. Each starts once it has a mentor and a project.</small></span>
+      </label>}
+      {standups && rows.length > 0 && <StandupPlanner planner={planner} />}
+      {waiting > 0 && <p className={styles.setupNote}><CircleAlert size={15} aria-hidden="true" /> {waiting === rows.length ? "These standups" : `${waiting} of these standups`} will wait until a mentor is chosen.</p>}
+    </fieldset>
+
+    {error && <p role="alert" className={common.error}>{error}</p>}
+    <div className={common.formActions}>
+      <Button variant="ghost" disabled={busy} onClick={onBack}><ArrowLeft size={15} /> Back</Button>
+      <Button disabled={busy || !rows.length || incomplete || !setup.data || (standups && !planner.ready)} onClick={() => onCreate({
+        alone: state.alone, projects: state.projects, mentors: mentorOf, project: state.projects === "existing" ? state.project : {},
+        standups: standups ? Object.fromEntries(planner.items.map(({ key, ...slot }) => [key, slot])) : {},
+      })}>{busy ? "Creating…" : createLabel(rows)}</Button>
+    </div>
+  </div>;
 }
 
 /** The editable preview of planned teams: rename teams and move interns before anything is created. */
