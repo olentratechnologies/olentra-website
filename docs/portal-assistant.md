@@ -162,6 +162,9 @@ The chat text is in `assistant_messages`, including the portal notes, and conver
 
 ## In the chat panel
 
+- **Opening the assistant** resumes the latest chat. An empty chat greets the signed-in person and shows three illustrated cards for their current application or internship stage. Selecting a card fills an editable draft. If there is already an unsent question, the person chooses whether to replace it.
+- **Suggested questions** send immediately. They preserve an unrelated draft. Drafts stay in memory for the active account and application and can be resumed when switching between chats.
+- **Progress** uses skeletons when opening a chat or browsing history. Three dots indicate a pending answer and show live lookup titles when the assistant checks the portal. Completed checks can be expanded during the live conversation. The dots stop when an answer finishes, fails or is stopped.
 - **Under each answer:** its time (IST), **Copy** (plain text), **Read aloud**, thumbs up/down, and **Try again** on the latest answer. **Edit** puts the last question back in the box.
 - **Read aloud** uses the browser's own voices (`speechSynthesis`), preferring Indian English: free, and the text never leaves the device. It has pause, stop and speed (1×, 1.25×, 1.5×, 0.75×, remembered in the browser). It reads in short pieces, because some browsers stop long speech part-way, and it stops when the panel closes, a new question is asked or the tab is hidden.
 - **Read-aloud voice from ElevenLabs** (Settings → Assistant → Read-aloud voice), off by default:
@@ -169,7 +172,7 @@ The chat text is in `assistant_messages`, including the portal notes, and conver
   - The answer is sent as plain text (no Markdown or link addresses, at most 2,500 characters). The audio is saved in `assistant_speech` with the chat, so replaying it costs nothing; deleting chats and erasure remove it.
   - A monthly character limit (default 300,000, all people together) is counted in `assistant_usage.speechChars`; past it, and whenever the service fails, people hear their browser voices instead. 20 requests a minute per person.
   - The key goes in `/etc/olentra/assistant.env` next to the Anthropic key, then restart `olentra-realtime`.
-- **Speak answers automatically** (Settings → Assistant → Read-aloud voice), off by default: each new answer starts reading aloud when it finishes, in the chosen voice (or the browser's). Answers reopened from history are never read by themselves. A speaker button in the chat header lets each person turn it off (remembered in their browser), and Pause and Stop stay available (WCAG 1.4.2). With ElevenLabs every answer uses characters, so the monthly limit is reached sooner; after it, the browser's voices are used.
+- **Speak answers automatically** is off by default in Settings → Assistant → Read-aloud voice. When enabled, the assistant reads each newly completed answer while the chat is open. Users can turn this off under **More options** in the header. Their preference stays in the browser. Opening history stops playback. The browser takes over if the ElevenLabs character allowance runs out.
 - **Voice input** (dictation): off until an admin turns it on (Settings → Assistant → In the chat). It uses the browser's speech service. In Chrome and Edge the audio goes to Google or Microsoft, so the first use explains that. The words go into the box and are never sent by themselves. Shown only where the browser supports it (not Firefox).
 - **Feedback:** `assistant.feedback({ turnId, rating: "up" | "down" | null, reason?, comment? })`, on the person's own finished answers only, 30 a minute.
   - Stored in `assistant_feedback`: one row per answer, expiring with the chat, and removed by "Delete my chats" and by erasure.
@@ -178,7 +181,7 @@ The chat text is in `assistant_messages`, including the portal notes, and conver
   - Settings → Assistant shows the month's thumbs, reasons and the latest commented thumbs-downs. Admins can switch feedback off.
 - **Starter questions** follow the person's portal status, including an open offer, accepted offer, onboarding, an active internship and a completed internship. The latest answer can show follow-up questions based on successful lookups from that turn. The server chooses both sets with deterministic rules.
 - **Ask about this** on tasks, deadlines and the offer card opens the assistant with an editable question. The person chooses when to send it.
-- **Report a problem** and **Talk to a person** in **Your chats** prepare a **Send a message to the Olentra team** card. The draft can identify the current portal section. The person reviews or edits the draft and approves it through the usual card.
+- **Report a problem** and **Talk to a person** in **More options** and **Your chats** prepare a **Send a message to the Olentra team** card. The draft can identify the current portal section. The person reviews or edits the draft and approves it through the usual card. These options remain available when the daily question allowance runs out.
 - **Chat history:** open **Your chats** to search recent chat titles for the current application and reopen a conversation. The title comes from the first question, or from the subject of a staff draft in a chat without questions. Each chat has its own delete confirmation. Deleting the open chat starts a fresh one.
 - **Download the open chat** in **Your chats** saves a plain-text transcript with speaker names and IST timestamps. Private links shown only on approval cards stay in the tab.
 - **Continuity:** answers keep streaming after you close the panel. If an answer finishes while the panel is closed, the launcher shows an **Answer ready** indicator. Reopening the panel or reconnecting checks for a saved answer. If a stream goes quiet for about 150 seconds, the panel reloads the chat and checks whether the answer is still in progress.
@@ -188,6 +191,12 @@ The chat text is in `assistant_messages`, including the portal notes, and conver
   - Focus returns to the launcher on close; every control has a visible focus ring; forced-colours mode is supported; dark-mode button colours keep 4.5:1 contrast.
   - **Alt+A** opens the assistant.
 - **Answers** render as safe Markdown (`AnswerText.jsx`): no raw HTML or images. Web links open in a new tab, `/intern/portal/...` links in place, and any other link shows as text.
+
+### Checking the assistant UI
+
+Run `npm run test:assistant --workspace @olentra/web` from the repository root. The suite covers the seven welcome stages, starter questions, live progress, approval previews, chat history, Indian time, speech helpers, Markdown links and keyboard handling.
+
+For a browser check, use a test account. Verify that closing the panel while a reply streams produces an unread indicator. Interrupt the socket and reconnect to the same application to verify recovery without resending the question. Test a new chat and a saved conversation in both desktop widths and on a phone. Verify that pressing Escape closes the innermost menu or dialog first and that keyboard focus returns to the original trigger.
 
 ## Privacy
 

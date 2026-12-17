@@ -1,0 +1,142 @@
+.dock {
+  --control: max(38px, var(--ws-target, 36px));
+  flex: none;
+  max-height: calc(100% - 80px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 9px 16px 2px;
+  background: var(--as-surface);
+  color: var(--as-text);
+  container-type: inline-size;
+}
+
+.dock p { margin: 0; }
+.dock button {
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  transition: background-color var(--ws-duration-fast), color var(--ws-duration-fast);
+}
+.dock button:disabled { cursor: default; opacity: 0.55; }
+.dock button:focus-visible { outline: 2px solid var(--as-focus); outline-offset: 2px; }
+
+.composer {
+  display: flex;
+  gap: 4px;
+  align-items: flex-end;
+  padding: 7px 7px 7px 16px;
+  border: 1px solid color-mix(in srgb, var(--as-muted) 22%, var(--as-border));
+  border-radius: 24px;
+  background: var(--as-surface);
+  box-shadow: 0 2px 9px rgb(3 21 56 / 5%);
+  transition: border-color var(--ws-duration-fast), box-shadow var(--ws-duration-fast);
+}
+.composer:focus-within {
+  border-color: var(--as-focus);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--as-focus) 15%, transparent);
+}
+.composer textarea {
+  flex: 1;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: var(--control);
+  max-height: clamp(var(--control), 21dvh, 136px);
+  resize: none;
+  field-sizing: content;
+  margin: 0;
+  padding: calc((var(--control) - 1.45em) / 2) 0;
+  border: 0;
+  outline: none;
+  font: inherit;
+  font-size: var(--ws-text-base, 0.9375rem);
+  line-height: 1.45;
+  background: transparent;
+  color: inherit;
+  caret-color: var(--as-blue);
+  text-align: start;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+.composer textarea::placeholder { color: var(--as-muted); opacity: 1; }
+.composer button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--control);
+  height: var(--control);
+  border-radius: 50%;
+}
+.composer .mic { color: var(--as-muted); }
+.mic:hover:not(:disabled) { color: var(--as-text); background: var(--as-hover); }
+.composer .mic[aria-pressed="true"] { color: white; background: var(--as-danger); }
+.composer .send { color: white; background: var(--as-accent); }
+.send:hover:not(:disabled) { background: color-mix(in srgb, var(--as-accent) 90%, black); }
+.composer .send:disabled { opacity: 1; background: var(--as-soft); color: var(--as-muted); }
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  color: var(--as-muted);
+  font-size: var(--ws-text-xs, 0.75rem);
+  line-height: 1.4;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.footer button {
+  min-height: var(--ws-target);
+  color: var(--as-blue);
+  font-weight: 550;
+  text-underline-offset: 3px;
+}
+.footer button:hover { text-decoration: underline; }
+.count { color: var(--as-text); }
+
+.notices:not(:empty) {
+  display: grid;
+  gap: 6px;
+  max-height: min(30dvh, 190px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 3px;
+  margin: 0 0 9px;
+  font-size: var(--ws-text-sm, 0.8125rem);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.error { display: flex; gap: 7px; color: var(--as-error); }
+.error svg { flex: none; margin-top: 2px; }
+.limit, .listening { color: var(--as-muted); }
+.listening span { color: var(--as-blue); font-weight: 600; }
+.consent { padding: 12px; border-radius: 14px; background: var(--as-soft); }
+.choices { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 8px; }
+.choices button { padding: 0 13px; min-height: var(--ws-target); border-radius: 18px; font-weight: 600; }
+.choices button:first-child { background: var(--as-accent); color: white; }
+.choices button:last-child:hover { background: var(--as-hover); }
+
+@container (max-width: 360px) {
+  .footer { padding-top: 6px; }
+  .composer { padding-inline-start: 12px; gap: 2px; }
+}
+@media (max-width: 680px), (pointer: coarse) {
+  .dock { --control: 44px; padding-inline: 12px; }
+  .composer textarea { font-size: max(16px, 1rem); }
+  .composer { padding-block: 5px; padding-inline-end: 5px; }
+}
+@media (max-height: 500px) {
+  .dock { padding-block: 5px 0; }
+  .composer textarea { max-height: max(var(--control), 15dvh); }
+}
+@media (forced-colors: active) {
+  .composer, .composer .send, .choices button { border: 1px solid ButtonText; }
+  .composer:focus-within, .dock button:focus-visible { outline: 2px solid Highlight; }
+  .composer .send:disabled { color: GrayText; border-color: GrayText; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dock button, .composer { transition: none; }
+}

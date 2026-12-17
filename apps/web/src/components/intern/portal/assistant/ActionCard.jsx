@@ -1,71 +1,165 @@
 "use client";
 
-import { Fragment, useState } from "react";
-import { Check, CircleAlert, Clock, ExternalLink, LoaderCircle, ShieldCheck } from "lucide-react";
-import styles from "./assistant.module.css";
+import { Fragment, useRef, useState } from "react";
+import { Check, CircleAlert, CircleX, Clock, ExternalLink, RotateCcw, ShieldCheck, TriangleAlert } from "lucide-react";
+import { approvalFields, messageTime } from "@/lib/intern/assistant-ui.mjs";
+import { ActivityDots } from "./AssistantLoader";
+import styles from "./action-card.module.css";
 
 const STATUS = {
   approved: "Working on it…",
   executed: "Done",
-  failed: "Couldn't be done",
+  failed: "This change couldn’t be completed.",
   rejected: "Declined",
   expired: "Expired. Ask again for a fresh card.",
 };
-const timeOf = iso => { try { return new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }).format(new Date(iso)); } catch { return ""; } };
 
-/**
- * A change the assistant prepared. It shows exactly what the portal will do; nothing happens until
- * the person approves (serious ones also need a typed word). Editable fields can be changed first.
- */
-export default function ActionCard({ action, link, onApprove, onReject }) {
-  const [values, setValues] = useState(() => Object.fromEntries((action.editable || []).map(field => [field.name, field.value ?? ""])));
-  const [typed, setTyped] = useState("");
-  const [working, setWorking] = useState(false);
-  const [error, setError] = useState("");
-  const proposed = action.status === "proposed";
-  const serious = Boolean(action.confirmPhrase);
-  const ready = !serious || typed.trim().toUpperCase() === action.confirmPhrase;
-  const run = async fn => { setWorking(true); setError(""); const problem = await fn(); setWorking(false); if (problem) setError(problem); };
-  const approve = () => run(() => {
-    const edits = Object.fromEntries((action.editable || []).filter(field => String(values[field.name] ?? "") !== String(field.value ?? "")).map(field => [field.name, values[field.name]]));
-    return onApprove(action, { typedText: serious ? typed : undefined, edits });
-  });
+function ActionResult({ action, link, working, disabled, onRetry }) {
+  const { status, canRetry } = action;
+  const pending = status === "approved" && !canRetry;
+  const complete = status === "executed";
+  const privateLink = complete && (action.tool === "get_meeting_link" || action.tool === "get_slack_invite_link");
+  const showLink = complete && /^https:\/\//i.test(link?.url);
+  const Icon = complete ? Check : status === "expired" ? Clock : status === "rejected" ? CircleX : CircleAlert;
+  let label = STATUS[status];
+  if (complete && action.outcome) label = action.outcome;
+  if (privateLink && !showLink) label = "This private link isn’t saved in chat history. Ask again for a new link.";
+  if (status === "failed" && action.error) label = action.error;
+  if (canRetry) label = "We couldn’t confirm this went through.";
   return (
-    <div className={`${styles.card} ${serious ? styles.cardSerious : ""}`} role="group" aria-label={`Change to approve: ${action.preview?.title || action.title}`}>
-      <div className={styles.cardHead}><ShieldCheck size={15} aria-hidden="true" /> <strong>{action.preview?.title || action.title}</strong></div>
-      {action.preview?.fields?.length > 0 && (
-        <dl className={styles.cardFields}>
-          {action.preview.fields.filter(field => !(proposed && (action.editable || []).some(edit => edit.label === field.label))).map(field => <Fragment key={field.label}><dt>{field.label}</dt><dd>{field.value}</dd></Fragment>)}
+    <>
+      <div className={styles.result} role="status" data-status={status}>
+        {pending ? <ActivityDots /> : <Icon size={17} aria-hidden="true" />}
+        <span dir="auto">{label}</span>
+      </div>
+      {canRetry && (
+        <button type="button" className={styles.secondary} onClick={onRetry} disabled={disabled || Boolean(working)}>
+          {working ? <ActivityDots /> : <RotateCcw size={15} aria-hidden="true" />} Try again
+        </button>
+      )}
+      {showLink && (
+        <a className={styles.link} href={link.url} target="_blank" rel="noopener noreferrer">
+          <ExternalLink size={16} aria-hidden="true" /> {link.label}
+        </a>
+      )}
+    </>
+  );
+}
+
+function EditableField({ field, value, onChange, disabled }) {
+  const number = field.type === "number";
+  const props = { value, onChange, disabled, dir: "auto", required: !field.optional, autoComplete: "off" };
+  return (
+    <label className={styles.edit}>
+      <span>{field.label}{field.optional && !field.label.includes("(optional)") && <span className={styles.optional}> (optional)</span>}</span>
+      {field.type === "textarea"
+        ? <textarea {...props} rows={3} minLength={field.min} maxLength={field.max} />
+        : <input {...props} type={number ? "number" : field.type === "url" ? "url" : "text"}
+            min={number ? field.min : undefined} max={number ? field.max : undefined}
+            minLength={number ? undefined : field.min} maxLength={number ? undefined : field.max}
+            step={number ? (field.integer ? 1 : "any") : undefined} />}
+    </label>
+  );
+}
+
+/** Only the portal can apply a change. Preserve its preview, editable fields and confirmation phrase. */
+export default function ActionCard({ action, link, onApprove, onReject, disabled = false }) {
+  const editable = action.editable || [];
+  const [values, setValues] = useState(() => Object.fromEntries(editable.map(field => [field.name, field.value ?? ""])));
+  const [typed, setTyped] = useState("");
+  const [working, setWorking] = useState("");
+  const [error, setError] = useState("");
+  const inFlight = useRef(false);
+  const proposed = action.status === "proposed";
+  const serious = proposed && Boolean(action.confirmPhrase);
+  const ready = !serious || typed.trim().toUpperCase() === action.confirmPhrase;
+  const blocked = disabled || Boolean(working);
+  const title = action.preview?.title || action.title;
+  const expiry = proposed && action.decideBy ? messageTime(action.decideBy) : null;
+  const Icon = serious ? TriangleAlert : ShieldCheck;
+  const fields = approvalFields(action);
+
+  const run = async (operation, request) => {
+    if (disabled || inFlight.current) return;
+    inFlight.current = true;
+    setWorking(operation);
+    setError("");
+    try {
+      const problem = await request();
+      if (problem) setError(problem);
+    } catch {
+      setError("We couldn’t confirm the result. Check the portal and try again.");
+    } finally {
+      inFlight.current = false;
+      setWorking("");
+    }
+  };
+  const approve = () => {
+    if (!ready) return;
+    const edits = Object.fromEntries(editable
+      .filter(field => String(values[field.name] ?? "") !== String(field.value ?? ""))
+      .map(field => [field.name, values[field.name]]));
+    void run("approve", () => onApprove(action, { typedText: serious ? typed : undefined, edits }));
+  };
+
+  return (
+    <div className={styles.card} data-serious={serious || undefined} role="group"
+      aria-label={proposed ? `Change to approve: ${title}` : title} aria-busy={Boolean(working)}>
+      <div className={styles.heading}>
+        <Icon size={18} aria-hidden="true" />
+        <strong dir="auto">{title}</strong>
+      </div>
+
+      {proposed && action.tool === "update_my_profile" && editable.length > 0 && (
+        <p className={styles.note}>This comparison shows the original proposal. Your edits below will be used when you approve.</p>
+      )}
+      {fields.length > 0 && (
+        <dl className={styles.fields}>
+          {fields.map(field => (
+            <Fragment key={field.label}>
+              <dt>{field.label}</dt>
+              <dd dir="auto">{field.value}</dd>
+            </Fragment>
+          ))}
         </dl>
       )}
-      {proposed && (action.editable || []).map(field => (
-        <label key={field.name} className={styles.cardEdit}>{field.label}
-          {field.type === "textarea"
-            ? <textarea rows={3} maxLength={field.max} value={values[field.name] ?? ""} onChange={event => setValues(old => ({ ...old, [field.name]: event.target.value }))} />
-            : <input type={field.type === "number" ? "number" : field.type === "url" ? "url" : "text"} min={field.min} max={field.type === "number" ? field.max : undefined} maxLength={field.type === "number" ? undefined : field.max} step={field.type === "number" ? (field.integer ? 1 : "any") : undefined} value={values[field.name] ?? ""} onChange={event => setValues(old => ({ ...old, [field.name]: event.target.value }))} />}
-        </label>
+      {proposed && editable.map(field => (
+        <EditableField key={field.name} field={field} value={values[field.name] ?? ""} disabled={Boolean(working)}
+          onChange={event => setValues({ ...values, [field.name]: event.target.value })} />
       ))}
-      {action.preview?.note && <p className={styles.cardNote}>{action.preview.note}</p>}
-      {proposed && serious && (
-        <label className={styles.cardEdit}>Type <strong>{action.confirmPhrase}</strong> to confirm
-          <input value={typed} onChange={event => setTyped(event.target.value)} autoComplete="off" />
+      {action.preview?.note && <p className={styles.note} dir="auto">{action.preview.note}</p>}
+      {serious && (
+        <label className={styles.edit}>
+          <span>Type <strong className={styles.phrase}>{action.confirmPhrase}</strong> to confirm</span>
+          <input type="text" dir="ltr" autoComplete="off" autoCorrect="off" spellCheck={false} required
+            value={typed} onChange={event => setTyped(event.target.value)} disabled={Boolean(working)} />
         </label>
       )}
-      {proposed ? (
-        <div className={styles.cardActions}>
-          <button type="button" className={styles.approve} onClick={approve} disabled={working || !ready}>{working ? <LoaderCircle size={14} className={styles.spin} aria-hidden="true" /> : <Check size={14} aria-hidden="true" />} {action.approveLabel || "Approve"}</button>
-          <button type="button" className={styles.decline} onClick={() => run(() => onReject(action))} disabled={working}>Decline</button>
-          <span className={styles.cardMeta}><Clock size={12} aria-hidden="true" /> until {timeOf(action.decideBy)}</span>
-        </div>
-      ) : (
-        <p className={`${styles.cardStatus} ${styles[`status_${action.status}`] || ""}`}>
-          {action.status === "executed" ? <Check size={14} aria-hidden="true" /> : action.status === "approved" ? <LoaderCircle size={14} className={styles.spin} aria-hidden="true" /> : <CircleAlert size={14} aria-hidden="true" />}
-          {" "}{action.status === "executed" ? action.outcome || STATUS.executed : action.status === "failed" ? action.error || STATUS.failed : action.canRetry ? "We couldn't confirm this went through." : STATUS[action.status]}
-          {action.canRetry && <button type="button" className={styles.retry} onClick={() => run(() => onApprove(action, {}))} disabled={working}>Try again</button>}
-        </p>
-      )}
-      {link && <a className={styles.cardLink} href={link.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={14} aria-hidden="true" /> {link.label}</a>}
       {error && <p className={styles.error} role="alert">{error}</p>}
+
+      {proposed ? (
+        <>
+          {expiry && (
+            <p className={styles.expiry}>
+              <Clock size={14} aria-hidden="true" />
+              <span>Card expires at <time dir="ltr" dateTime={expiry.iso} title={expiry.full} aria-label={expiry.full}>{expiry.short} IST</time></span>
+            </p>
+          )}
+          <div className={styles.actions}>
+            <button type="button" className={styles.approve} onClick={approve} disabled={blocked || !ready}>
+              {working === "approve" ? <ActivityDots /> : <Check size={16} aria-hidden="true" />}
+              {action.approveLabel || "Approve"}
+            </button>
+            <button type="button" className={styles.secondary} onClick={() => run("reject", () => onReject(action))} disabled={blocked}>
+              {working === "reject" && <ActivityDots />}
+              {serious ? "Cancel" : "Decline"}
+            </button>
+          </div>
+        </>
+      ) : (
+        <ActionResult action={action} link={link} working={working} disabled={disabled}
+          onRetry={() => run("retry", () => onApprove(action, {}))} />
+      )}
     </div>
   );
 }

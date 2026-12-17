@@ -1,0 +1,156 @@
+.welcome {
+  display: grid;
+  flex: none;
+  gap: var(--ws-space-5);
+  color: var(--as-text);
+  overflow-wrap: anywhere;
+}
+
+.intro h2 {
+  margin: 0;
+  font-size: var(--ws-text-2xl);
+  font-weight: var(--ws-weight-bold);
+  line-height: var(--ws-leading-snug);
+  letter-spacing: var(--ws-tracking-display);
+}
+
+.intro p {
+  margin: var(--ws-space-1) 0 0;
+  color: var(--as-muted);
+  font-size: var(--ws-text-base);
+  line-height: var(--ws-leading-normal);
+}
+
+.section {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+}
+
+.section h3 {
+  margin: 0;
+  font-size: var(--ws-text-base);
+  font-weight: var(--ws-weight-semibold);
+  letter-spacing: var(--ws-tracking-tight);
+  line-height: var(--ws-leading-snug);
+}
+
+.cards {
+  display: grid;
+  gap: var(--ws-space-2);
+}
+
+.cards button,
+.chips button {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  text-align: start;
+  font-family: inherit;
+  line-height: var(--ws-leading-snug);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition:
+    background-color var(--ws-duration-fast) var(--ws-ease-standard),
+    border-color var(--ws-duration-fast) var(--ws-ease-standard);
+}
+
+.cards button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--ws-space-3);
+  min-height: 60px;
+  padding: 7px var(--ws-space-3);
+  border: 1px solid var(--as-border);
+  border-radius: var(--ws-radius-md);
+  background: var(--as-surface);
+  color: var(--as-text);
+  font-size: var(--ws-text-md);
+  font-weight: var(--ws-weight-semibold);
+  letter-spacing: -0.01em;
+}
+
+.art {
+  display: block;
+  width: 44px;
+  height: 44px;
+}
+
+.arrow {
+  color: var(--as-muted);
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: var(--ws-space-2);
+  min-width: 0;
+}
+
+.chips button {
+  min-height: var(--ws-target);
+  padding: var(--ws-space-2) var(--ws-space-3);
+  border: 1px solid transparent;
+  border-radius: var(--ws-radius-xl);
+  background: var(--as-soft);
+  color: color-mix(in srgb, var(--as-blue) 48%, var(--as-text));
+  font-size: var(--ws-text-sm);
+  font-weight: var(--ws-weight-medium);
+}
+
+.cards button:disabled,
+.chips button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.cards button:focus-visible,
+.chips button:focus-visible {
+  outline: 2px solid var(--as-focus);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) {
+  .cards button:enabled:hover {
+    border-color: color-mix(in srgb, var(--as-blue) 52%, var(--as-border));
+    background: var(--as-hover);
+  }
+
+  .cards button:enabled:hover .arrow {
+    color: var(--as-blue);
+  }
+
+  .chips button:enabled:hover {
+    border-color: color-mix(in srgb, var(--as-blue) 34%, transparent);
+    background: color-mix(in srgb, var(--as-blue) 8%, var(--as-soft));
+  }
+}
+
+@media (max-width: 680px) {
+  .welcome {
+    gap: var(--ws-space-6);
+  }
+
+  .cards button {
+    min-height: 66px;
+    font-size: var(--ws-text-base);
+  }
+
+  .chips button {
+    min-height: 44px;
+    font-size: var(--ws-text-md);
+  }
+}
+
+@media (forced-colors: active) {
+  .cards button,
+  .chips button {
+    border-color: ButtonText;
+  }
+
+  .art {
+    forced-color-adjust: none;
+  }
+}

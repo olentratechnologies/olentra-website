@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { answerLink, chatTranscript, filterChats, isComposingEnter, isNearBottom, lastQuestion, messageTime, pickVoice, plainText, speechChunks } from "../src/lib/intern/assistant-ui.mjs";
+import {
+  answerLink, answerProgress, approvalFields, chatTranscript, filterChats, isComposingEnter,
+  isNearBottom, lastQuestion, messageTime, pickVoice, plainText, showWelcome, speechChunks, streamRow,
+} from "../src/lib/intern/assistant-ui.mjs";
 
 test("copying and reading aloud use the answer's plain text, without Markdown marks", () => {
   const answer = "Your **next deadline** is *Sat 12 Dec*.\n\n- Build the checklist\n- Verify `keyboard` access\n\nSee [My Projects](/intern/portal/projects).";
@@ -75,4 +78,72 @@ test("searching past chats matches every word in the title", () => {
   assert.deepEqual(filterChats(chats, "next DEADLINE").map(chat => chat.title), ["When is my next deadline?"]);
   assert.equal(filterChats(chats, "").length, 2);
   assert.equal(filterChats(chats, "offer").length, 0);
+});
+
+test("only an available, fully opened, empty chat shows the welcome screen", () => {
+  const empty = { info: { available: true }, messages: [], actions: [] };
+  assert.equal(showWelcome(empty), true);
+  for (const change of [
+    { info: null }, { info: { available: false } }, { messages: [{ role: "update" }] },
+    { actions: [{ status: "proposed" }] }, { preparingHelp: true },
+    { waiting: true }, { loading: true }, { busy: { turnId: null } },
+  ]) assert.equal(showWelcome({ ...empty, ...change }), false);
+});
+
+const stream = () => ({ role: "assistant", text: "", steps: [], status: "streaming" });
+const live = { connected: true };
+
+test("approval cards keep fixed terms and avoid showing an original value beside the editable one", () => {
+  const terms = { label: "Length", value: "3 months" };
+  const preview = { fields: [terms, { label: "Reason", value: "Original" }] };
+  const action = { status: "proposed", preview, editable: [{ name: "reason", label: "Reason (optional)" }] };
+  assert.deepEqual(approvalFields(action), [terms]);
+  assert.deepEqual(approvalFields({ ...action, status: "executed" }), preview.fields);
+  const bio = { fields: [{ label: "Bio", value: "Old → New" }] };
+  assert.deepEqual(approvalFields({ status: "proposed", tool: "update_my_profile", preview: bio, editable: [{ label: "Bio" }] }), bio.fields);
+});
+
+test("parallel lookups can interrupt text and return to a single loading state until the next words", () => {
+  let row = stream();
+  const emit = (event, data) => { row = streamRow(row, "assistant." + event, { turnId: "turn", ...data }); };
+  assert.match(answerProgress(row, live), /Preparing/);
+  emit("text", { delta: "First " });
+  assert.equal(answerProgress(row, live), "");
+  emit("tool_start", { callId: "a", title: "Project plan" });
+  emit("tool_start", { callId: "b", title: "Attendance" });
+  assert.equal(answerProgress(row, live), "Project plan · Attendance");
+  emit("tool_end", { callId: "b", ok: false });
+  assert.equal(answerProgress(row, live), "Project plan");
+  emit("tool_end", { callId: "a", ok: true });
+  assert.match(answerProgress(row, live), /Preparing/);
+  emit("text", { delta: "answer" });
+  assert.equal(row.text, "First answer");
+  assert.equal(answerProgress(row, live), "");
+  assert.deepEqual(row.steps.map(step => step.ok), [true, false]);
+  emit("done", { status: "done", text: "Final answer", followUps: ["What next?"] });
+  assert.equal(row.text, "Final answer");
+  assert.equal(row.fresh, true);
+  assert.deepEqual(row.followUps, ["What next?"]);
+});
+
+test("approval before text binds to its turn, while reconnect and help take priority over typing", () => {
+  const row = streamRow(stream(), "assistant.approval", { turnId: "card" });
+  assert.equal(row.turnId, "card");
+  assert.match(answerProgress(row, { connected: false, waiting: true }), /Reconnecting/);
+  assert.match(answerProgress(row, { ...live, waiting: true }), /Waiting/);
+  assert.match(answerProgress(null, { ...live, preparingHelp: true }), /message/);
+  const user = { role: "user", text: "Please help" };
+  assert.equal(streamRow(user, "assistant.text", { delta: "Hi" }), user);
+});
+
+test("all terminal events stop the loader, including interrupted lookups", () => {
+  for (const status of ["done", "failed", "cancelled"]) {
+    const row = streamRow({ ...stream(), text: "Partial" }, "assistant.tool_start", { callId: "a", title: "Project plan" });
+    const result = streamRow(row, "assistant.done", { status, text: "Finished" }, "2026-12-17T10:00:00Z");
+    assert.equal(result.status, status);
+    assert.equal(result.text, status === "done" ? "Finished" : "Partial");
+    assert.equal(result.at, "2026-12-17T10:00:00Z");
+    assert.equal(answerProgress(result, live), "");
+    assert.equal(streamRow(result, "assistant.text", { delta: "late" }), result);
+  }
 });

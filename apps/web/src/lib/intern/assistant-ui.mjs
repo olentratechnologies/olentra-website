@@ -51,12 +51,16 @@ export function lastQuestion(messages) {
   return "";
 }
 
+const clock = { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" };
+const shortTime = new Intl.DateTimeFormat("en-GB", clock);
+const fullTime = new Intl.DateTimeFormat("en-GB", { ...clock, weekday: "short", day: "numeric", month: "short", year: "numeric" });
+
 /** "14:05" in India time, the portal's clock, plus the full date and time for a tooltip. */
 export function messageTime(iso) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return null;
-  const short = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit" }).format(date);
-  const full = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(date);
+  const short = shortTime.format(date);
+  const full = fullTime.format(date);
   return { short, full: `${full} IST`, iso: date.toISOString() };
 }
 
@@ -104,4 +108,57 @@ export function chatTranscript(messages, { title = "Olentra Assistant chat", dow
 export function filterChats(chats, query) {
   const words = String(query || "").toLowerCase().split(/\s+/).filter(Boolean);
   return (chats || []).filter(chat => words.every(word => String(chat.title || "").toLowerCase().includes(word)));
+}
+
+/** Never cover a pending answer, portal update or standalone approval with the welcome screen. */
+export function showWelcome({ info, messages, actions, loading, waiting, busy, preparingHelp }) {
+  return Boolean(info?.available && !messages.length && !actions.length && !loading && !waiting && !busy && !preparingHelp);
+}
+
+// A few command previews have shorter labels than their editable fields.
+const previewLabels = {
+  mood: "How the week felt", url: "Link", response: "My reply to staff",
+  programRating: "The program", mentorRating: "Mentoring", reason: "Reason",
+};
+
+/** Keep fixed facts and profile comparisons. For editable values, show only the live input. */
+export function approvalFields(action) {
+  const fields = action.preview?.fields || [];
+  if (action.status !== "proposed" || action.tool === "update_my_profile") return fields;
+  const editable = new Set((action.editable || []).map(edit => previewLabels[edit.name] || edit.label));
+  return fields.filter(field => !editable.has(field.label));
+}
+
+/** A lookup can begin after the first words, and several can still be outstanding. */
+export function streamRow(row, event, data, at) {
+  if (row.role !== "assistant" || row.status !== "streaming") return row;
+  switch (event) {
+    case "assistant.text":
+      return { ...row, turnId: data.turnId, text: row.text + (data.delta || ""), resuming: false };
+    case "assistant.tool_start":
+      return { ...row, turnId: data.turnId, steps: [...row.steps, { id: data.callId, title: data.title, ok: null }] };
+    case "assistant.tool_end":
+      return { ...row, resuming: true, steps: row.steps.map(step => step.id === data.callId ? { ...step, ok: data.ok } : step) };
+    case "assistant.approval":
+      return { ...row, turnId: data.turnId };
+    case "assistant.done":
+      return {
+        ...row, turnId: data.turnId, at, status: data.status,
+        text: data.status === "done" ? data.text || row.text : row.text,
+        error: data.error || null, followUps: data.followUps, fresh: data.status === "done", resuming: false,
+      };
+    default:
+      return row;
+  }
+}
+
+/** One status at a time, including when recovering a saved answer from another tab. */
+export function answerProgress(row, { connected, waiting, preparingHelp }) {
+  if (!connected) return "Reconnecting to the portal…";
+  if (waiting) return "Waiting for your answer…";
+  if (preparingHelp) return "Preparing your message…";
+  if (row?.status !== "streaming") return "";
+  const active = row.steps.filter(step => step.ok === null);
+  if (active.length) return active.map(step => step.title).join(" · ");
+  return !row.text || row.resuming ? "Preparing your answer…" : "";
 }

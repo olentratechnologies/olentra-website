@@ -4,7 +4,7 @@ import { memo, useDeferredValue } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { answerLink } from "@/lib/intern/assistant-ui.mjs";
-import styles from "./assistant.module.css";
+import styles from "./message.module.css";
 
 const PLUGINS = [remarkGfm];
 
@@ -21,7 +21,8 @@ const COMPONENTS = {
       : <a href={link.href}>{children}</a>;
   },
   img: ({ alt }) => (alt ? <span>{alt}</span> : null),
-  table: ({ node, ...props }) => <div className={styles.tableWrap}><table {...props} /></div>,
+  pre: ({ node, ...props }) => <pre tabIndex={0} {...props} />,
+  table: ({ node, ...props }) => <div className={styles.tableWrap} tabIndex={0} role="region" aria-label="Answer table"><table {...props} /></div>,
   h1: ({ node, ...props }) => <p className={styles.heading} {...props} />,
   h2: ({ node, ...props }) => <p className={styles.heading} {...props} />,
   h3: ({ node, ...props }) => <p className={styles.heading} {...props} />,

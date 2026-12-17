@@ -1,0 +1,144 @@
+.card {
+  --card-color: var(--as-blue);
+  --card-fill: var(--as-accent);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin-block-start: 10px;
+  padding: 15px;
+  border: 1px solid color-mix(in srgb, var(--card-color) 26%, var(--as-border));
+  border-radius: var(--ws-radius-md, 14px);
+  color: var(--as-text);
+  background: var(--as-surface);
+  font-size: var(--ws-text-md, 14px);
+  overflow-wrap: anywhere;
+}
+.card[data-serious] {
+  --card-color: var(--as-error);
+  --card-fill: var(--as-danger);
+}
+.card svg { flex: none; }
+.card p, .card dl, .card dd { margin: 0; }
+.heading, .result, .expiry { display: flex; align-items: flex-start; gap: 8px; }
+.heading { font-size: var(--ws-text-base, 15px); line-height: 1.4; }
+.heading strong { font-weight: var(--ws-weight-semibold, 650); }
+.heading svg { margin-block-start: 1px; color: var(--card-color); }
+
+.fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 7px 12px;
+  padding-block: 10px;
+  border-block: 1px solid var(--as-border);
+  font-size: var(--ws-text-sm, 13px);
+}
+.fields dt { color: var(--as-muted); }
+.fields dd { white-space: pre-wrap; }
+.edit {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  font-size: var(--ws-text-sm, 13px);
+  font-weight: var(--ws-weight-medium, 560);
+}
+.optional { color: var(--as-muted); font-weight: normal; }
+.edit input, .edit textarea {
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 40px;
+  padding: 9px 11px;
+  border: 1px solid var(--as-border);
+  border-radius: var(--ws-radius-sm, 10px);
+  background: var(--as-surface);
+  color: var(--as-text);
+  font: inherit;
+  font-size: var(--ws-text-md, 14px);
+  font-weight: normal;
+  line-height: 1.5;
+  resize: vertical;
+}
+.edit textarea { min-block-size: 5em; max-block-size: 15em; field-sizing: content; }
+.phrase {
+  padding: 2px 5px;
+  border-radius: 4px;
+  color: var(--as-error);
+  background: color-mix(in srgb, var(--as-error) 9%, transparent);
+  font-family: var(--ws-font-mono, monospace);
+}
+.note, .error, .result, .expiry {
+  color: var(--as-muted);
+  font-size: var(--ws-text-sm, 13px);
+  line-height: 1.5;
+}
+.note {
+  padding: 10px 12px;
+  background: var(--as-hover);
+  border-radius: var(--ws-radius-sm, 10px);
+}
+.card[data-serious] .note {
+  border-inline-start: 3px solid var(--as-error);
+  background: color-mix(in srgb, var(--as-error) 7%, transparent);
+  color: var(--as-text);
+}
+.expiry { align-items: center; font-size: var(--ws-text-xs, 12px); font-variant-numeric: tabular-nums; }
+.actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.approve, .secondary, .link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  justify-self: start;
+  gap: 7px;
+  padding: 8px 14px;
+  min-block-size: 40px;
+  border: 1px solid transparent;
+  border-radius: var(--ws-radius-sm, 10px);
+  background: var(--card-fill);
+  color: white;
+  font: inherit;
+  font-size: var(--ws-text-sm, 13px);
+  font-weight: var(--ws-weight-semibold, 650);
+  line-height: 1.35;
+  text-decoration: none;
+  cursor: pointer;
+}
+.secondary {
+  border-color: var(--as-border);
+  background: var(--as-surface);
+  color: var(--as-text);
+}
+.approve { --as-dots: white; }
+.link { background: var(--as-success); }
+.approve:hover:enabled { background: color-mix(in srgb, var(--card-fill) 88%, black); }
+.link:hover { background: color-mix(in srgb, var(--as-success) 88%, black); }
+.secondary:hover:enabled { background: var(--as-hover); }
+.card button:disabled { opacity: .5; cursor: default; }
+.card :is(button, a, input, textarea):focus-visible {
+  outline: 2px solid var(--as-focus);
+  outline-offset: 2px;
+}
+.result { align-items: center; }
+.result[data-status="executed"] { color: var(--as-text); }
+.result[data-status="executed"] svg {
+  box-sizing: content-box;
+  align-self: flex-start;
+  padding: 2px;
+  border-radius: 50%;
+  color: white;
+  background: var(--as-success);
+}
+.error, .result[data-status="failed"] { color: var(--as-error); }
+
+@media (pointer: coarse), (max-width: 680px) {
+  .edit input, .edit textarea { font-size: 16px; }
+  .edit input, .actions button, .secondary, .link { min-block-size: 44px; }
+}
+@media (max-width: 390px) {
+  .card { padding: 12px; }
+  .fields { grid-template-columns: minmax(0, 1fr); row-gap: 2px; }
+  .fields dd + dt { margin-block-start: 6px; }
+}
+@media (forced-colors: active) {
+  .card, .card button, .card .link, .card input, .card textarea { border-color: CanvasText; }
+  .card :is(button, a, input, textarea):focus-visible { outline-color: Highlight; }
+}

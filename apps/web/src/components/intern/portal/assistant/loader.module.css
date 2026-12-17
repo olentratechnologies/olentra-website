@@ -1,0 +1,60 @@
+.dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 1em;
+  vertical-align: middle;
+  flex: none;
+  color: var(--as-dots, #2265e8);
+}
+.dots i {
+  height: 6px;
+  width: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: answer 1.2s ease-in-out infinite;
+}
+.dots i:nth-child(2) { animation-delay: 150ms; }
+.dots i:nth-child(3) { animation-delay: 300ms; }
+@keyframes answer {
+  0%, 65%, 100% { opacity: .35; transform: translateY(1px); }
+  32% { opacity: 1; transform: translateY(-2px); }
+}
+.skeleton { display: grid; gap: 12px; padding: 4px 0; }
+.label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.skeleton i {
+  display: block;
+  height: 12px;
+  border-radius: 8px;
+  background: linear-gradient(100deg, transparent 35%, var(--ws-skeleton-shine) 50%, transparent 65%) var(--ws-skeleton);
+  background-size: 260% 100%;
+  animation: shine 1.5s linear infinite;
+}
+@keyframes shine { from { background-position: 100% 0; } to { background-position: -60% 0; } }
+.greeting, .questions { display: grid; gap: 10px; margin-block: 6px 18px; }
+.greeting i:first-child { width: 45%; height: 22px; }
+.greeting i:last-child { width: 62%; }
+.row {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  min-height: 58px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--as-border);
+}
+.row i:first-child { width: 36px; height: 36px; border-radius: 10px; }
+.row i:last-child { width: 55%; }
+.row:nth-child(even) i:last-child { width: 65%; }
+.questions { margin-top: 16px; }
+.questions i { width: 65%; height: 36px; border-radius: 22px; }
+.questions i:last-child { width: 80%; }
+@media (prefers-reduced-motion: reduce) {
+  .dots i, .skeleton i { animation: none; }
+  .dots i:first-child { opacity: .45; }
+  .dots i:nth-child(2) { opacity: .7; }
+}
+@media (forced-colors: active) {
+  .dots i, .skeleton i { background: CanvasText; forced-color-adjust: none; }
+  .skeleton i { opacity: .25; }
+}

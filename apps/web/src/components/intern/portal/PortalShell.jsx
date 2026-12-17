@@ -53,7 +53,6 @@ import Celebration from "@/components/intern/Celebration";
 import useMilestoneCelebrations from "./useMilestoneCelebrations";
 import usePortalPresence from "./usePortalPresence";
 import ActivityNotice, { useActivityNotice } from "./ActivityNotice";
-import AssistantPanel from "./assistant/AssistantPanel";
 import { StandingBanner, useWorkStandards } from "./WorkStandards";
 
 /** Copy and destination for each full-page milestone celebration. */
@@ -447,8 +446,6 @@ export default function PortalShell({ children }) {
       </main>
       {/* The candidate's own consent notice: only they can answer it, so it isn't shown while viewing. */}
       {!viewAs && <ActivityNotice notice={activityNotice} />}
-      {/* The Olentra Assistant: shown only when an admin has switched it on for this person. */}
-      <AssistantPanel />
       <Celebration
         open={Boolean(milestoneView) && !activityNotice.pending && !viewAs}
         replayKey={milestone.current?.key}

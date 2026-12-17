@@ -9,6 +9,7 @@
     "start": "next start",
     "lint": "eslint .",
     "test:presence": "node --test scripts/presence-client.test.mjs",
+    "test:assistant": "node --test scripts/assistant-ui.test.mjs scripts/assistant-history.test.mjs scripts/assistant-welcome.test.mjs",
     "test:milestones": "node --test scripts/intern-milestones.test.mjs",
     "test:badges": "node --test scripts/intern-badges.test.mjs",
     "test:video": "node --test scripts/video-embed.test.mjs",
