@@ -749,6 +749,8 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
       return {
         seriesId: row._id, title: row.title, description: row.description || "", startTime: row.startTime, durationMinutes: row.durationMinutes, days: row.days || [], timezone: row.timezone,
         internship: { startOn: me!.startOn, endOn: me!.endOn },
+        // A team standup can stop before the internship does, when its Zoom meeting ends first.
+        lastDate: row.teamId && row.lastDate && (!me!.endOn || row.lastDate < me!.endOn) ? row.lastDate : null,
         next, registration, canJoin: Boolean(zoom && box) && registration !== "Failed" && next.status !== "Cancelled",
       };
     }))).filter(<T,>(item: T | null): item is T => item !== null);

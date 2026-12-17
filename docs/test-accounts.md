@@ -27,7 +27,9 @@ Test accounts are pretend applicants and interns. Admins use them to try the who
   - Test accounts get **the same emails** as real applicants and interns.
 - **Open portal** works from the Selected stage, the same point at which real interns get their portal.
   - It creates a one-time sign-in link valid for 15 minutes.
-  - It opens in a **new tab** with its own sign-in, so the admin tab stays signed in.
+  - It signs in **only the tab it opens in** (the link carries `tab=own`). You stay signed in as admin in every other tab, even if the link opens in the same tab.
+  - That tab stays the test account through reloads. Signing out there, or closing it, ends only the test sign-in; after signing out, a reload shows your admin sign-in again.
+  - A link you open in another new tab from the test portal uses your admin sign-in, so stay in the one tab.
   - **Copy link** is for a private window or a phone.
   - Each opening is audited.
 - **Delete** removes everything about the test account, even while it's an active intern:

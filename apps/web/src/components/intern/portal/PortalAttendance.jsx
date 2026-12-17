@@ -15,6 +15,7 @@ const STATUSES = ["Present", "Late", "Partial", "Absent", "Excused", "Pending", 
 const clock = (iso) => (iso ? new Date(iso).toLocaleTimeString("en-IN", { timeZone: TZ, hour: "numeric", minute: "2-digit" }) : "—");
 const dayLabel = (date, today) => (today ? "Today" : new Date(`${date}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "long", day: "numeric", month: "short" }));
 const shortDay = (date) => new Date(`${date}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric" });
+const longDay = (date) => new Date(`${date}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", day: "numeric", month: "long" });
 const minutes = (seconds) => (seconds == null ? "—" : `${Math.round(seconds / 60)} min`);
 const monthEnd = (month) => { const [year, number] = month.split("-").map(Number); return `${month}-${String(new Date(Date.UTC(year, number, 0)).getUTCDate()).padStart(2, "0")}`; };
 const STATE = { Upcoming: "Upcoming", Starting: "Starting now", "In progress": "In progress", Cancelled: "Cancelled", Ended: "Ended" };
@@ -61,7 +62,7 @@ function MeetingCard({ meeting, compact = false }) {
         <strong>{meeting.title} {next && <Badge status={STATE[next.status] || next.status} />}</strong>
         <p>
           {next?.status === "Cancelled" ? "This meeting is cancelled." : next?.status === "In progress" ? "The meeting has started. Join with your own link so your attendance is recorded." : next?.status === "Starting" ? "It’s time: the host will let everyone in shortly." : `${meeting.durationMinutes} minutes. Join with your own link from here so Zoom knows it’s you.`}
-          {meeting.internship?.endOn ? ` These meetings run until ${new Date(`${meeting.internship.endOn}T00:00:00Z`).toLocaleDateString("en-IN", { timeZone: "UTC", day: "numeric", month: "long" })}, the end of your internship.` : ""}
+          {meeting.lastDate ? ` These meetings run until ${longDay(meeting.lastDate)}.` : meeting.internship?.endOn ? ` These meetings run until ${longDay(meeting.internship.endOn)}, the end of your internship.` : ""}
           {registrationNote ? ` ${registrationNote}` : ""}
         </p>
         <ErrorMessage>{error}</ErrorMessage>

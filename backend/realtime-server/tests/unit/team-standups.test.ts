@@ -130,6 +130,11 @@ test("only the team is registered, told and expected; moving teams moves the sta
   const meetingsOf = async (id: string) => (await w.run("attendance.mine", { peek: true }, internOf(id))).meetings.map((item: any) => item.seriesId);
   expect(await meetingsOf("ana")).toEqual(["ATS-T-orbit"]);
   expect(await meetingsOf("cy")).toEqual([]);
+  // The card says when the standup itself ends, unless the internship ends first.
+  const card = async (id: string) => (await w.run("attendance.mine", { peek: true }, internOf(id))).meetings[0].lastDate;
+  expect(await card("ana")).toBe("2026-12-18");
+  w.store.seed("test_offers", [{ _id: "O-ana", applicationId: "ana", status: "Accepted", startOn: "2026-12-01", endOn: "2026-12-15" }]);
+  expect(await card("ana")).toBeNull();
   await expect(w.run("attendance.join", { seriesId: "ATS-T-orbit" }, internOf("cy"))).rejects.toThrow("isn't available to you");
 
   // Monday 09:30 IST: the day's list is made. Ben moves to Nova before the 11:00 start.

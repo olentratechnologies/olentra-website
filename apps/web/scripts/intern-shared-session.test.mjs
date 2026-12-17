@@ -108,3 +108,119 @@ test("other tabs hear about sign-in and sign-out, the acting tab does not", asyn
     assert.deepEqual(heardHere, []);
   } finally { stopHere(); stopElsewhere(); }
 });
+
+// ---- A test account's portal, opened by an admin: its sign-in stays in its own tab ----
+
+const at = url => { globalThis.location = new URL(url, "https://example.test"); };
+const CONTEXT = "olentra_intern_context_v1", OWN = "olentra_intern_own_tab_v1";
+/** Records each auth call as [action, context]; the sign-in each context holds is what the server's cookies would. */
+function server() {
+  const calls = [], cookies = new Map();
+  globalThis.fetch = async (url, options) => {
+    const action = url.split("/").at(-1), context = options.headers["X-Intern-Context"];
+    calls.push([action, context]);
+    if (action === "login") cookies.set(context, "admin");
+    if (action === "verify-magic-link") cookies.set(context, "test");
+    if (action === "logout") cookies.delete(context);
+    if (action === "refresh" && !cookies.has(context)) return { ok: false, async json() { return { ok: false, error: { code: "UNAUTHENTICATED" } }; } };
+    return ok({ token: `${cookies.get(context)}-token`, who: cookies.get(context) });
+  };
+  return { calls, cookies };
+}
+async function adminAndTestPortal({ sameTab = false } = {}) {
+  reset(); at("/intern/login");
+  const { cookies } = server();
+  const admin = await openTab();
+  await admin.internAuth("login", { email: "admin@example.invalid", password: "x" });
+  const link = admin.ownTabSignInLink("https://example.test/intern/verify?token=abc.def-g_h");
+  if (!sameTab) globalThis.sessionStorage = memoryStorage();
+  at(link);
+  const portal = await openTab();
+  await assert.rejects(portal.refreshInternSession(), error => error.code === "UNAUTHENTICATED"); // never starts as the admin
+  await portal.internAuth("verify-magic-link", { token: "abc.def-g_h" });
+  return { cookies, admin, portal };
+}
+
+test("the link keeps its token and only adds the marker", async () => {
+  const { ownTabSignInLink } = await openTab();
+  const url = new URL(ownTabSignInLink("https://example.test/intern/verify?token=abc.def-g_h"));
+  assert.equal(url.searchParams.get("token"), "abc.def-g_h");
+  assert.equal(url.searchParams.get("tab"), "own");
+});
+
+for (const sameTab of [false, true]) test(`opening a test portal ${sameTab ? "in the admin's own tab" : "in a new tab"} leaves the admin's sign-in alone`, async () => {
+  const { cookies, admin, portal } = await adminAndTestPortal({ sameTab });
+  const shared = browser.getItem(CONTEXT);
+  assert.equal(cookies.get(shared), "admin");
+  assert.equal((await admin.refreshInternSession()).who, "admin");
+  assert.equal((await portal.refreshInternSession()).who, "test");
+  const portalStorage = globalThis.sessionStorage;
+  // Reloading the portal tab elsewhere in the portal keeps the test account; any other tab is the admin.
+  at("/intern/portal/attendance");
+  assert.equal((await (await openTab()).refreshInternSession()).who, "test");
+  globalThis.sessionStorage = memoryStorage(); at("/intern/dashboard");
+  assert.equal((await (await openTab()).refreshInternSession()).who, "admin");
+  assert.equal(browser.getItem(CONTEXT), shared);
+  assert.equal([...browser.map.values()].includes(portalStorage.getItem(OWN)), false);
+});
+
+test("a test portal neither tells other tabs about its sign-in nor follows theirs", async () => {
+  const { admin, portal } = await adminAndTestPortal();
+  const heardByAdmin = [], heardByPortal = [];
+  const stops = [admin.onInternSessionElsewhere(kind => heardByAdmin.push(kind)), portal.onInternSessionElsewhere(kind => heardByPortal.push(kind))];
+  try {
+    await portal.internAuth("verify-magic-link", { token: "abc.def-g_h" });
+    await admin.internAuth("login", { email: "admin@example.invalid", password: "x" });
+    await new Promise(done => setTimeout(done, 20));
+    assert.deepEqual(heardByAdmin, []);
+    assert.deepEqual(heardByPortal, []);
+  } finally { stops.forEach(stop => stop()); }
+});
+
+test("signing out of a test portal signs out only the test account, and the tab rejoins the shared sign-in", async () => {
+  const { cookies, admin, portal } = await adminAndTestPortal();
+  const own = globalThis.sessionStorage.getItem(OWN);
+  await portal.internAuth("logout");
+  assert.equal(cookies.has(own), false);
+  assert.equal(portal.internToken(), null);
+  assert.equal(globalThis.sessionStorage.getItem(OWN), null);
+  assert.equal((await admin.refreshInternSession()).who, "admin");
+  at("/intern/login");
+  assert.equal((await (await openTab()).refreshInternSession()).who, "admin");
+});
+
+test("if signing out can't reach the server, the tab stays signed out and the admin isn't affected", async () => {
+  const { admin, portal } = await adminAndTestPortal();
+  const online = globalThis.fetch;
+  globalThis.fetch = async () => { throw new TypeError("offline"); };
+  await assert.rejects(portal.internAuth("logout"), /offline/);
+  globalThis.fetch = online; at("/intern/portal");
+  await assert.rejects((await openTab()).refreshInternSession(), error => error.code === "UNAUTHENTICATED");
+  assert.equal(admin.internLogoutPending(), false);
+  assert.equal((await admin.refreshInternSession()).who, "admin");
+});
+
+test("a password sign-in or an ordinary emailed link in that tab is shared as usual", async () => {
+  const { cookies, portal } = await adminAndTestPortal();
+  const shared = browser.getItem(CONTEXT), own = globalThis.sessionStorage.getItem(OWN);
+  await portal.internAuth("login", { email: "admin@example.invalid", password: "x" });
+  assert.equal(cookies.has(own), false);
+  assert.equal(cookies.get(shared), "admin");
+
+  const again = await adminAndTestPortal();
+  at("/intern/verify?token=emailed");
+  const emailed = await openTab();
+  await emailed.internAuth("verify-magic-link", { token: "emailed" });
+  assert.equal(again.cookies.get(browser.getItem(CONTEXT)), "test");
+  assert.equal(globalThis.sessionStorage.getItem(OWN), null);
+});
+
+test("without tab storage the test sign-in still never touches the admin's", async () => {
+  reset(); at("/intern/login");
+  const { cookies } = server();
+  await (await openTab()).internAuth("login", { email: "admin@example.invalid", password: "x" });
+  globalThis.sessionStorage = undefined; at("/intern/verify?token=t&tab=own");
+  await (await openTab()).internAuth("verify-magic-link", { token: "t" });
+  assert.equal(cookies.get(browser.getItem(CONTEXT)), "admin");
+  reset();
+});

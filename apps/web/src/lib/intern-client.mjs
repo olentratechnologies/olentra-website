@@ -28,11 +28,40 @@ const CONTEXT_KEY = "olentra_intern_context_v1";
 const SESSION_CHANNEL = "olentra-intern-session";
 const validId = value => typeof value === "string" && /^[A-Za-z0-9_-]{16,64}$/.test(value);
 const randomId = () => crypto.randomUUID().replaceAll("-", "");
+// A test account's portal, opened by an admin, signs in for its own tab only: the link carries
+// tab=own (ownTabSignInLink), and the tab keeps a context of its own, so the sign-in every other
+// tab shares is never replaced. It neither announces its sign-in nor follows the others'.
+const OWN_TAB_KEY = "olentra_intern_own_tab_v1";
+let ownContext; // undefined until this page first looks, then this tab's own context or null
+const tabStorage = () => { try { return globalThis.sessionStorage || null; } catch { return null; } };
+function ownTabContext() {
+  if (ownContext !== undefined) return ownContext;
+  ownContext = null;
+  try { const stored = tabStorage()?.getItem(OWN_TAB_KEY); if (validId(stored)) ownContext = stored; } catch { /* storage blocked */ }
+  const page = globalThis.location;
+  if (page?.pathname === "/intern/verify") {
+    if (new URLSearchParams(page.search).get("tab") !== "own") leaveOwnTab(); // an ordinary emailed link
+    else if (!ownContext) {
+      ownContext = randomId();
+      try { tabStorage()?.setItem(OWN_TAB_KEY, ownContext); } catch { /* this page only, then */ }
+    }
+  }
+  return ownContext;
+}
+/** Back to the sign-in every tab shares. */
+function leaveOwnTab() {
+  if (ownContext) { context = undefined; accessToken = null; refreshAttempt = null; logoutPending = false; }
+  ownContext = null;
+  try { const store = tabStorage(); if (store?.getItem(OWN_TAB_KEY)) for (const key of [OWN_TAB_KEY, REFRESH_ATTEMPT_KEY, LOGOUT_PENDING_KEY]) store.removeItem(key); } catch { /* storage blocked */ }
+}
+/** A sign-in link that signs in only the tab it opens in. */
+export function ownTabSignInLink(link) { const url = new URL(link); url.searchParams.set("tab", "own"); return url.href; }
 // localStorage is shared by every tab; fall back to this tab's storage, then memory.
-const sharedStorage = () => { try { return globalThis.localStorage || globalThis.sessionStorage || null; } catch { return null; } };
+const sharedStorage = () => { if (ownTabContext()) return tabStorage(); try { return globalThis.localStorage || globalThis.sessionStorage || null; } catch { return null; } };
 function readShared(key) { try { return sharedStorage()?.getItem(key) ?? null; } catch { return undefined; } }
 function writeShared(key, value) { try { const store = sharedStorage(); if (!store) return false; if (value == null) store.removeItem(key); else store.setItem(key, value); return true; } catch { return false; } }
 function sessionContext() {
+  if (ownTabContext()) return ownContext;
   if (context) return context;
   const stored = readShared(CONTEXT_KEY);
   if (validId(stored)) return (context = stored);
@@ -45,19 +74,20 @@ function sessionContext() {
 }
 /** Runs a step that uses or replaces the rotating refresh cookie while no other tab does. */
 function withSessionLock(run) {
-  try { const locks = globalThis.navigator?.locks; if (locks?.request) return locks.request("olentra-intern-session", run); } catch {}
+  try { const locks = globalThis.navigator?.locks; if (locks?.request) return locks.request(ownTabContext() ? `olentra-intern-session-${ownContext}` : "olentra-intern-session", run); } catch {}
   return run();
 }
 // Messages reach every channel object, this tab's own included, so each carries its sender.
 const TAB_ID = randomId();
 function announceSession(kind) {
+  if (ownTabContext()) return;
   try { const channel = new globalThis.BroadcastChannel(SESSION_CHANNEL); channel.postMessage({ kind, from: TAB_ID }); channel.close(); } catch { /* older browser: other tabs notice on their next request */ }
 }
 /** Calls listener(kind) when another tab signs in, signs out or switches application. Returns an unsubscribe function. */
 export function onInternSessionElsewhere(listener) {
   let channel;
   try { channel = new globalThis.BroadcastChannel(SESSION_CHANNEL); } catch { return () => {}; }
-  channel.onmessage = event => { if (event?.data?.from !== TAB_ID) listener(event?.data?.kind); };
+  channel.onmessage = event => { if (event?.data?.from !== TAB_ID && !ownTabContext()) listener(event?.data?.kind); };
   return () => channel.close();
 }
 export function internEndpoint() { return endpoint(); }
@@ -88,6 +118,8 @@ function setPendingLogout(value) { logoutPending = value; writeShared(LOGOUT_PEN
 const COOKIE_ACTIONS = new Set(["login", "logout", "refresh", "verify-magic-link"]);
 export async function internAuth(action, input, options = {}) {
   if (!COOKIE_ACTIONS.has(action)) return authRequest(action, input, options);
+  // Signing in by password is an ordinary sign-in, even in a tab a test account was using.
+  if (action === "login" && ownTabContext()) { try { await internAuth("logout"); } catch { /* its session ends by itself */ } leaveOwnTab(); }
   if (action === "logout") { setPendingLogout(true); if (refreshing) { try { await refreshing; } catch {} } }
   const data = await withSessionLock(async () => {
     // Do not restore an old HttpOnly cookie after the user asked to sign out.
@@ -100,7 +132,8 @@ export async function internAuth(action, input, options = {}) {
     catch (error) { if (error.code === "UNAUTHENTICATED") clearRefreshAttempt(); throw error; }
   });
   if (action === "login" || action === "verify-magic-link") announceSession("signed-in");
-  if (action === "logout") announceSession("signed-out");
+  // The tab a test account used goes back to the shared sign-in once it's signed out.
+  if (action === "logout") { if (ownTabContext()) leaveOwnTab(); else announceSession("signed-out"); }
   return data;
 }
 async function authRequest(action, input, options = {}) {

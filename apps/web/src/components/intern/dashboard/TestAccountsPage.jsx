@@ -10,6 +10,7 @@ import { Button, EmptyState, Modal, PageHeader, Panel, SearchBox, StatusBadge } 
 import { ScheduleBadge, ScheduleBanner, ScheduleEntry, useScheduleView, useScope } from "./ScheduleSplit";
 import { scheduleLabel } from "@/lib/intern/schedule-split.mjs";
 import { viewAsHref } from "@/lib/intern/view-as.mjs";
+import { ownTabSignInLink } from "@/lib/intern-client.mjs";
 import common from "./pages.module.css";
 import offerStyles from "./offers.module.css";
 import styles from "./test-accounts.module.css";
@@ -128,7 +129,7 @@ function TestAccountsWorkspace({ view, chooseView }) {
 
 /**
  * A one-time sign-in link (15 minutes) for this test account. It opens in a new tab with its own
- * session (rel="noopener"), so the admin's tab stays signed in.
+ * sign-in (ownTabSignInLink), so the admin stays signed in in every other tab.
  */
 function OpenPortalDialog({ item, onClose }) {
   const { commands, notify } = useDashboard();
@@ -140,14 +141,14 @@ function OpenPortalDialog({ item, onClose }) {
     try {
       const result = await commands.openTestAccountPortal(item.applicationId);
       if (!result.ok) { setError(errorText(result, "Couldn't create the sign-in link.")); return; }
-      setLink(result.data.url);
+      setLink(ownTabSignInLink(result.data.url));
     } finally { setBusy(false); }
   }
   async function copy() {
     try { await navigator.clipboard.writeText(link); notify("Link copied. It works once, for 15 minutes."); } catch { notify("Couldn't copy. Open it with the button instead."); }
   }
   return (
-    <Modal open onOpenChange={(open) => { if (!open) onClose(); }} title={`Open the portal as ${item.name}`} description="You'll use the intern portal exactly as this test account sees it. It opens in a new tab with its own sign-in, so this admin tab stays signed in.">
+    <Modal open onOpenChange={(open) => { if (!open) onClose(); }} title={`Open the portal as ${item.name}`} description="You'll use the intern portal exactly as this test account sees it. It opens in a new tab with its own sign-in, so you stay signed in as admin here. Other links you open in new tabs from there use your admin sign-in.">
       {!link ? (
         <>
           {error && <p className={styles.error}>{error}</p>}
