@@ -5,14 +5,17 @@ import { id } from "../../shared/ids";
 import type { Principal } from "../../shared/principal";
 import type { InternshipRow } from "../../infrastructure/database/collections";
 import { can, isAdmin } from "../access/policy";
+import { mentorScope } from "../access/mentor-scope";
+import { resolveProjectAudiences } from "../lifecycle/link-audience";
 import { GithubError, parseGithubRepo, type GithubApp, type GithubInstallation } from "./github-app";
 import { civilToday } from "../programs/schedule.mjs";
 import { DEFAULT_ROLE, effectiveAccess, roleOf, roleRank } from "./repository-roles.mjs";
+import { grantKey } from "./team-revocations";
 
 type Row = Record<string, any>;
 /** GitHub repository invitations expire after seven days; send a fresh one after that. */
 export const INVITE_TTL_MS = 7 * 86_400_000;
-/** A single run never removes more than this many people; a larger drop is treated as a bug. */
+/** An unexplained drop larger than this is treated as a bug. */
 export const MAX_REVOCATIONS_PER_RUN = 20;
 /** How often each person's role is read back from GitHub to catch changes made there by hand. */
 export const ROLE_CHECK_MS = 30 * 60_000;
@@ -133,6 +136,36 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
     return { installed: false, ...(accountOff ? { accountOff: true } : {}) };
   }
 
+  /** Resolve exactly the same audience as the portal before acting on an invitation or grant. */
+  async function repositoryLinks(projectId: string, actor: Principal | null, applicationId?: string) {
+    const project = await projects.findOne({ _id: projectId }, { projection: { team: 1, teamIds: 1, links: 1, test: 1 } });
+    const scope = await mentorScope(actor, interns);
+    if (!project || (scope && !project.team?.some((id: string) => scope.includes(id)))) {
+      throw new DomainError("NOT_FOUND", "Project unavailable.");
+    }
+    const test = project.test === true || !!await applications.findOne({ _id: { $in: project.team || [] }, test: true }, { projection: { _id: 1 } });
+    if (applicationId !== undefined) {
+      if (!applicationId || !project.team?.includes(applicationId) || (scope && !scope.includes(applicationId))) {
+        throw new DomainError("NOT_FOUND", "This intern isn't on the project team.");
+      }
+      if (test || !await interns.findOne({ applicationId, status: "Active" }, { projection: { _id: 1 } })) {
+        throw new DomainError("CONFLICT", "GitHub access requires an active internship on a live project.");
+      }
+    }
+    const [resolved] = await resolveProjectAudiences([project], collection, undefined, scope);
+    const today = civilToday(new Date(now()));
+    const links: Row[] = (resolved.links || []).filter((link: Row) => link.kind === "repository"
+      && (applicationId === undefined || effectiveAccess(link, applicationId, today).active));
+    return { links, test };
+  }
+
+  function inviteKeys(links: Row[], applicationId: string) {
+    return links.flatMap(link => {
+      const repo = parseGithubRepo(link.url);
+      return repo ? [grantKey(repo.owner, repo.repo, applicationId)] : [];
+    });
+  }
+
   async function execute(method: string, p: Record<string, any>, actor: Principal | null) {
     if (method === "github.connectUrl") {
       const applicationId = requireIntern(actor), app = requireGithub();
@@ -241,9 +274,10 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
       if (!can(actor, "projects.manage")) throw new DomainError("FORBIDDEN", "Your internship staff role does not allow this action.");
       const app = requireGithubForStaff();
       const projectId = text(p.projectId), linkId = text(p.linkId);
-      const project = await projects.findOne({ _id: projectId }, { projection: { links: 1 } });
-      const link = (project?.links || []).find((item: Row) => item.id === linkId && item.kind === "repository");
+      const { links, test } = await repositoryLinks(projectId, actor);
+      const link = links.find(item => item.id === linkId);
       if (!link) throw new DomainError("NOT_FOUND", "This repository link was removed. Reopen the project to see the latest links.");
+      if (test) return { link: { ...link, github: { installed: false } } };
       const repo = parseGithubRepo(link.url);
       if (!repo) return { link };
       let state: Row;
@@ -252,7 +286,7 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
         logger.warn("Checking a repository link failed", { repo: `${repo.owner}/${repo.repo}`, error: String(error) });
         throw new DomainError("SERVICE_UNAVAILABLE", "GitHub couldn’t be checked right now. The sync tries again within two minutes.");
       }
-      await projects.updateOne({ _id: projectId }, { $set: { "links.$[link].github": state } }, { arrayFilters: [{ "link.id": linkId }] });
+      await projects.updateOne({ _id: projectId }, { $set: { "links.$[link].github": state } }, { arrayFilters: [{ "link.id": linkId, "link.url": link.url }] });
       return { link: { ...link, github: state } };
     }
     if (method === "github.unlinkAccount") {
@@ -269,9 +303,8 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
       if (!can(actor, "projects.manage")) throw new DomainError("FORBIDDEN", "Your internship staff role does not allow this action.");
       requireGithub();
       const applicationId = typeof p.applicationId === "string" ? p.applicationId : "", projectId = typeof p.projectId === "string" ? p.projectId : "";
-      const project = await projects.findOne({ _id: projectId, team: applicationId }, { projection: { links: 1 } });
-      if (!project) throw new DomainError("NOT_FOUND", "This intern isn't on the project team.");
-      const keys = (project.links || []).map((link: Row) => parseGithubRepo(link.url)).filter(Boolean).map((repo: any) => grantKey(repo.owner, repo.repo, applicationId));
+      const { links } = await repositoryLinks(projectId, actor, applicationId);
+      const keys = inviteKeys(links.filter(link => p.linkId === undefined || link.id === p.linkId), applicationId);
       // Clearing invitedAt makes the next run send a fresh invite.
       const result = await grants.updateMany({ _id: { $in: keys }, status: { $in: ["invited", "error"] } }, { $set: { invitedAt: new Date(0) } });
       // Someone removed on GitHub by hand is invited again only when staff ask for it.
@@ -285,11 +318,10 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
       const applicationId = requireIntern(actor);
       requireGithub();
       const projectId = typeof p.projectId === "string" ? p.projectId : "";
-      const project = await projects.findOne({ _id: projectId, team: applicationId }, { projection: { links: 1 } });
-      if (!project) throw new DomainError("NOT_FOUND", "You aren't on that project.");
+      const { links } = await repositoryLinks(projectId, actor, applicationId);
       const application = await applications.findOne({ _id: applicationId }, { projection: { githubAccount: 1 } });
       if (!application?.githubAccount?.login) throw new DomainError("CONFLICT", "Connect your GitHub account on the project page first; the invite goes to that account.");
-      const keys = (project.links || []).map((link: Row) => parseGithubRepo(link.url)).filter(Boolean).map((repo: any) => grantKey(repo.owner, repo.repo, applicationId));
+      const keys = inviteKeys(links, applicationId);
       if (!keys.length) throw new DomainError("CONFLICT", "This project has no GitHub repository.");
       const open = await grants.find({ _id: { $in: keys }, status: { $in: ["invited", "error"] } }).toArray();
       if (!open.length) throw new DomainError("CONFLICT", "There's no open invite to send again. If you lost access, message the team.");
@@ -303,9 +335,8 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
       if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Only an internship admin can manage access that was added by hand on GitHub.");
       requireGithub();
       const applicationId = text(p.applicationId), projectId = text(p.projectId), linkId = text(p.linkId);
-      const project = await projects.findOne({ _id: projectId, team: applicationId }, { projection: { links: 1 } });
-      if (!project) throw new DomainError("NOT_FOUND", "This intern isn't on the project team.");
-      const link = (project.links || []).find((item: Row) => item.id === linkId && item.kind === "repository");
+      const { links } = await repositoryLinks(projectId, actor, applicationId);
+      const link = links.find(item => item.id === linkId);
       const repo = link ? parseGithubRepo(link.url) : null;
       if (!repo) throw new DomainError("NOT_FOUND", "This repository link was removed. Reopen the project to see the latest links.");
       const key = grantKey(repo.owner, repo.repo, applicationId);
@@ -317,8 +348,6 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
     }
     throw new DomainError("INVALID_REQUEST", "Unknown GitHub action.");
   }
-
-  const grantKey = (owner: string, repo: string, applicationId: string) => `${owner}/${repo}#${applicationId}`;
 
   /** One reconciliation pass. Safe to run on several servers under a job lease. */
   async function reconcile() {
@@ -353,15 +382,25 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
       return found;
     }
 
-    const projectRows = await projects.find({ "links.kind": "repository" }, { projection: { team: 1, links: 1, name: 1 } }).toArray();
+    // Read intent before the rosters. A team change committed during this pass must
+    // not have its new marker cleared by an older view of the project.
+    const [marked, testApplications] = await Promise.all([
+      grants.find({ "teamRevocation.token": { $exists: true } }, { projection: { teamRevocation: 1 } }).toArray(),
+      applications.find({ test: true }, { projection: { _id: 1 } }).toArray(),
+    ]);
+    const marks = new Set(marked.map(row => row.teamRevocation.token));
+    const testIds = new Set(testApplications.map(row => row._id));
+    const rows = await projects.find({ "links.kind": "repository", test: { $ne: true } }, { projection: { team: 1, teamIds: 1, links: 1, name: 1 } }).toArray();
+    const projectRows = await resolveProjectAudiences(rows.filter(project => !project.team?.some((id: string) => testIds.has(id))), collection);
     const ownerTypes = await followMoves(projectRows, isInstalled, installed, stats, movedElsewhere, enabled);
 
     const memberIds = [...new Set(projectRows.flatMap(project => project.team || []))];
-    const [activeRows, accountRows, grantRows] = await Promise.all([
+    const [activeRows, accountRows, allGrants] = await Promise.all([
       interns.find({ applicationId: { $in: memberIds }, status: { $in: ["Active", "Paused"] } }, { projection: { applicationId: 1, status: 1 } }).toArray(),
       applications.find({ _id: { $in: memberIds }, githubAccount: { $exists: true } }, { projection: { githubAccount: 1 } }).toArray(),
       grants.find({}).toArray(),
     ]);
+    const grantRows = allGrants.filter(row => !testIds.has(row.applicationId));
     const active = new Set(activeRows.filter(row => row.status === "Active").map(row => row.applicationId));
     // A paused internship (work standards) loses repository access until it resumes.
     const paused = new Set(activeRows.filter(row => row.status === "Paused").map(row => row.applicationId));
@@ -380,8 +419,8 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
       for (const applicationId of project.team || []) {
         const key = grantKey(repo.owner, repo.repo, applicationId);
         const access = effectiveAccess(link, applicationId, today), account = accounts.get(applicationId);
-        if (!access.forIntern) { noteOff(key, "notSelected"); continue; }
         if (paused.has(applicationId)) { noteOff(key, "internshipPaused", true); continue; }
+        if (!access.forIntern) { noteOff(key, "notSelected"); continue; }
         if (!active.has(applicationId)) { noteOff(key, "internshipEnded"); continue; }
         if (!account?.login) { noteOff(key, "githubDisconnected"); continue; }
         if (access.paused) { noteOff(key, "paused", true); continue; }
@@ -395,8 +434,28 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
 
     const byKey = new Map(grantRows.map(row => [row._id, row]));
 
+    // A transfer, restore, direct grant or a second project can still entitle
+    // this person to the same repository. Do not let that intent linger.
+    const concurrent = new Set<string>();
+    const retained = new Map<string, string[]>();
+    for (const row of grantRows) {
+      const token = row.teamRevocation?.token;
+      if (!token) continue;
+      if (!marks.has(token)) { concurrent.add(row._id); continue; }
+      if (!desired.has(row._id)) { noteOff(row._id, "teamAccessRemoved", true); continue; }
+      const ids = retained.get(token) || [];
+      ids.push(row._id);
+      retained.set(token, ids);
+    }
+    for (const [token, ids] of retained) {
+      await grants.updateMany({ _id: { $in: ids }, "teamRevocation.token": token }, { $unset: { teamRevocation: "" } });
+    }
+
     // Remove what is no longer wanted, or what belongs to an old GitHub account.
-    const stale = grantRows.filter(row => { const want = desired.get(row._id); return !want || want.githubUserId !== row.githubUserId; });
+    const stale = grantRows.filter(row => {
+      const want = desired.get(row._id);
+      return !concurrent.has(row._id) && (!want || want.githubUserId !== row.githubUserId);
+    });
     const deliberate = (row: Row) => !desired.has(row._id) && off.get(row._id)?.deliberate === true;
     // Pausing or ending a whole cohort is a staff decision, so only unexplained removals count toward the safety limit.
     const unexplained = stale.filter(row => row.status !== "preexisting" && !deliberate(row));
@@ -408,8 +467,12 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
         if (row.status !== "preexisting") {
           // Without the app on the repository we can't remove access; keep the record and retry later.
           if (!await isInstalled(row.owner, row.repo)) continue;
-          if (row.status === "invited" && row.invitationId) await app.cancelInvite(row.owner, row.repo, row.invitationId);
-          else if (row.status === "granted") await app.removeCollaborator(row.owner, row.repo, row.login);
+          if (row.status === "granted") await app.removeCollaborator(row.owner, row.repo, row.login);
+          else if (row.status === "invited" || (row.status === "error" && row.invitationId)) {
+            if (row.invitationId) await app.cancelInvite(row.owner, row.repo, row.invitationId);
+            // They may have accepted between the last sync and removal from the team.
+            if (await app.isCollaborator(row.owner, row.repo, row.login)) await app.removeCollaborator(row.owner, row.repo, row.login);
+          }
           stats.revoked++;
           if (row.status === "invited" || row.status === "granted") {
             const reason = desired.has(row._id) ? "githubAccountChanged" : off.get(row._id)?.reason || "leftProject";
@@ -429,6 +492,7 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
 
     const newlyGranted: Desired[] = [];
     for (const want of desired.values()) {
+      if (concurrent.has(want.key)) continue;
       const row = byKey.get(want.key);
       if (row && row.githubUserId !== want.githubUserId) continue; // Old account still being removed.
       if (row?.status === "preexisting") continue; // Added by hand: never changed unless an admin adopts it.
@@ -531,7 +595,7 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
       await save();
     }
 
-    await syncProjects(projectRows, desired, accounts, isInstalled, ownerTypes, accountOff);
+    await syncProjects(projectRows, desired, accounts, isInstalled, ownerTypes, accountOff, today);
     for (const want of newlyGranted) notify(want.applicationId, "Repository access granted", `You now have ${roleOf(want.role).label} access to ${want.owner}/${want.repo} on GitHub.`);
     if (notices.length) await notifications.insertMany(notices as any);
     if (stats.errors) logger.warn("GitHub access run finished with errors", stats);
@@ -592,11 +656,11 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
   }
 
   /** Mirrors GitHub state into each repository link so the portal and dashboard show it. Writes only on change. */
-  async function syncProjects(projectRows: Row[], desired: Map<string, Desired>, accounts: Map<string, Row>, isInstalled: (owner: string, repo: string) => Promise<boolean>, ownerTypes: Map<string, string>, accountOff: (owner: string) => Promise<boolean>) {
+  async function syncProjects(projectRows: Row[], desired: Map<string, Desired>, accounts: Map<string, Row>, isInstalled: (owner: string, repo: string) => Promise<boolean>, ownerTypes: Map<string, string>, accountOff: (owner: string) => Promise<boolean>, today: string) {
     const latest = new Map((await grants.find({}).toArray()).map(row => [row._id, row]));
     for (const project of projectRows) {
       // Links are addressed by id, not position, so a link edited meanwhile is never confused with another.
-      const set: Row = {}, arrayFilters: Row[] = [];
+      const set: Row = {}, unset: Row = {}, arrayFilters: Row[] = [];
       for (const [index, link] of (project.links || []).entries()) {
         const target = `links.$[l${index}]`;
         if (typeof link.id !== "string") continue;
@@ -605,13 +669,20 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
         const appInstalled = await isInstalled(repo.owner, repo.repo);
         const ownerType = appInstalled ? ownerTypes.get(`${repo.owner}/${repo.repo}`) ?? link.github?.ownerType : undefined;
         const off = !appInstalled && await accountOff(repo.owner);
-        const before = Object.keys(set).length;
+        const before = Object.keys(set).length + Object.keys(unset).length;
         if (link.github?.installed !== appInstalled || (link.github?.ownerType ?? null) !== (ownerType ?? null) || Boolean(link.github?.accountOff) !== off) set[`${target}.github`] = { installed: appInstalled, ...(ownerType ? { ownerType } : {}), ...(off ? { accountOff: true } : {}) };
         for (const applicationId of project.team || []) {
           const key = grantKey(repo.owner, repo.repo, applicationId), grant = latest.get(key), account = accounts.get(applicationId);
           const previous = link.access?.[applicationId];
+          // A grant for this repo on a different project cannot populate an
+          // unrelated, suspended or staff-only link on this project.
+          const access = effectiveAccess(link, applicationId, today);
+          if (!access.forIntern) {
+            if (previous?.source === "github") unset[`${target}.access.${applicationId}`] = "";
+            continue;
+          }
           let next: Row | null = null;
-          if (desired.has(key) && grant) {
+          if (access.active && desired.has(key) && grant) {
             const status = grant.status === "preexisting" ? "granted" : grant.status === "error" ? "pending" : grant.status;
             next = {
               status, source: "github", login: grant.login,
@@ -633,9 +704,15 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
           const same = previous && ["status", "source", "login", "role", "actualRole", "handAdded", "error", "roleError"].every(field => (previous[field] ?? null) === (next![field] ?? null));
           if (!same) set[`${target}.access.${applicationId}`] = { ...next, updatedOn: new Date(now()).toISOString(), updatedBy: "github" };
         }
-        if (Object.keys(set).length > before) arrayFilters.push({ [`l${index}.id`]: link.id });
+        if (Object.keys(set).length + Object.keys(unset).length > before) arrayFilters.push({
+          [`l${index}.id`]: link.id, [`l${index}.url`]: link.url,
+          [`l${index}.audienceVersion`]: link.audienceVersion ?? { $exists: false },
+        });
       }
-      if (Object.keys(set).length) await projects.updateOne({ _id: project._id }, { $set: set }, { arrayFilters });
+      if (arrayFilters.length) await projects.updateOne({ _id: project._id }, {
+        ...(Object.keys(set).length ? { $set: set } : {}),
+        ...(Object.keys(unset).length ? { $unset: unset } : {}),
+      }, { arrayFilters });
     }
   }
 

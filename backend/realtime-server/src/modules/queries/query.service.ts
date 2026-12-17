@@ -1,4 +1,5 @@
 import type { Collection, Document } from "mongodb";
+import { resolveProjectAudiences } from "../lifecycle/link-audience";
 import { mentorScope } from "../access/mentor-scope";
 import { DomainError } from "../../shared/errors";
 import type { Principal } from "../../shared/principal";
@@ -172,7 +173,7 @@ export function createInternshipQueries(collection: CollectionOf, tests: TestDir
       if (method === "certificate.list" && !can(actor, "interns.read")) { delete row.application; delete row.intern; }
       return row;
     });
-    return { items, total: result?.total?.[0]?.count || 0, page, pageSize, counts: { statuses: Object.fromEntries((result?.statuses || []).filter((row: any) => row._id != null).map((row: any) => [row._id, row.count])), programs: Object.fromEntries((result?.programs || []).filter((row: any) => row._id != null).map((row: any) => [row._id, row.count])), ...(result?.schedules ? { schedules: Object.fromEntries(result.schedules.filter((row: any) => row._id).map((row: any) => [row._id, row.count])) } : {}) }, batches: (result?.batches || []).map((row: any) => row._id).filter(Boolean) };
+    return { items: method === "project.list" ? await resolveProjectAudiences(items, collection, undefined, await mentorScope(actor, collection("interns"))) : items, total: result?.total?.[0]?.count || 0, page, pageSize, counts: { statuses: Object.fromEntries((result?.statuses || []).filter((row: any) => row._id != null).map((row: any) => [row._id, row.count])), programs: Object.fromEntries((result?.programs || []).filter((row: any) => row._id != null).map((row: any) => [row._id, row.count])), ...(result?.schedules ? { schedules: Object.fromEntries(result.schedules.filter((row: any) => row._id).map((row: any) => [row._id, row.count])) } : {}) }, batches: (result?.batches || []).map((row: any) => row._id).filter(Boolean) };
   }
   return { supports: (method: string) => names.has(method), execute };
 }

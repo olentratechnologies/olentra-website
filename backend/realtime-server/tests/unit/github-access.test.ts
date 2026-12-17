@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { generateKeyPairSync, createVerify } from "node:crypto";
 import { createGithubAccess, githubLogin, MAX_REVOCATIONS_PER_RUN, ROLE_CHECK_MS } from "../../src/modules/github/github-access";
 import { createGithubApp, parseGithubRepo, readGithubConfig } from "../../src/modules/github/github-app";
+import { markTeamRevocations } from "../../src/modules/github/team-revocations";
 import { internLinks } from "../../src/modules/lifecycle/lifecycle.service";
 
 // ---- A small in-memory stand-in for the MongoDB calls the module makes. ----
@@ -28,8 +29,8 @@ function setPath(doc: any, path: string, value: any, filters: any[] = []) {
     const filtered = /^\$\[(\w+)\]$/.exec(part);
     if (filtered) {
       const name = filtered[1]!, filter = filters.find(f => Object.keys(f)[0]!.startsWith(`${name}.`));
-      const [field, wanted] = Object.entries(filter)[0] as [string, any];
-      const items = target.filter((item: any) => item[field.slice(name.length + 1)] === wanted);
+      const criteria = Object.fromEntries(Object.entries(filter).map(([field, wanted]) => [field.slice(name.length + 1), wanted]));
+      const items = target.filter((item: any) => matches(item, criteria));
       for (const item of items) setPath(item, parts.slice(i + 1).join("."), value, filters);
       return;
     }
@@ -47,12 +48,16 @@ function fakeDb() {
     const find = (filter: any) => [...rows.values()].filter(doc => matches(doc, filter));
     const update = (doc: any, update: any, options: any = {}) => {
       for (const [key, value] of Object.entries(update.$set || {})) setPath(doc, key, structuredClone(value), options.arrayFilters);
-      for (const key of Object.keys(update.$unset || {})) setPath(doc, key, undefined);
+      for (const key of Object.keys(update.$unset || {})) setPath(doc, key, undefined, options.arrayFilters);
     };
     return {
       collectionName: name,
       createIndex: async () => {},
-      find: (filter: any) => ({ toArray: async () => structuredClone(find(filter)) }),
+      find: (filter: any) => {
+        const rows = find(filter);
+        const cursor = { limit: (n: number) => { rows.splice(n); return cursor; }, toArray: async () => structuredClone(rows) };
+        return cursor;
+      },
       findOne: async (filter: any) => structuredClone(find(filter)[0] ?? null),
       insertOne: async (doc: any) => { rows.set(doc._id, structuredClone(doc)); },
       insertMany: async (docs: any[]) => { for (const doc of docs) rows.set(doc._id, structuredClone(doc)); writes.push({ name, op: "insertMany", args: [docs] }); },
@@ -343,6 +348,134 @@ test("only interns chosen for a repository link are invited", async () => {
   await db.collection("projects").updateOne({ _id: "p1" }, { $set: { "links.0.visibleToInterns": false } });
   await access.reconcile();
   expect(github.calls).toEqual(["invite olentra/api dev-p push", "cancel olentra/api 100"]);
+});
+
+async function shareWithTeam(db: ReturnType<typeof fakeDb>, members: string[], explicit: string[] = []) {
+  await db.collection("teams").insertOne({ _id: "T1", name: "Orion", status: "Active", members, projectIds: ["p1"] });
+  await db.collection("projects").updateOne({ _id: "p1" }, { $set: {
+    teamIds: ["T1"], "links.0.teamIds": ["T1"], "links.0.members": explicit, "links.0.audienceVersion": 1,
+  } });
+}
+
+test("private repository grants follow the live team roster and require project membership", async () => {
+  const { access, db, connect, github, project } = setup({ team: ["a1", "a2"] });
+  await shareWithTeam(db, ["a1"]);
+  await connect("a1", "asha-dev", 42);
+  await connect("a2", "dev-p", 7);
+  const check = await access.execute("github.checkLink", { projectId: "p1", linkId: "LNK-1" }, manager);
+  expect(check).toMatchObject({ link: { members: [], teamIds: ["T1"], resolvedMemberIds: ["a1"] } });
+  expect(project().links[0].resolvedMemberIds).toBeUndefined();
+  await access.reconcile();
+  expect(github.calls).toEqual(["invite olentra/api asha-dev push"]);
+  expect(project().links[0].access.a2).toBeUndefined();
+
+  // The initial member was added directly to the project before joining Orion.
+  // Leaving Orion takes only their team entitlement away.
+  await db.collection("teams").updateOne({ _id: "T1" }, { $set: { members: ["a2"] } });
+  await access.reconcile();
+  expect(github.calls.slice(1)).toEqual(["cancel olentra/api 100", "invite olentra/api dev-p push"]);
+  expect(project().links[0].access.a1).toBeUndefined();
+  await db.collection("teams").updateOne({ _id: "T1" }, { $set: { status: "Archived" } });
+  await access.reconcile();
+  expect(github.calls.at(-1)).toBe("cancel olentra/api 101");
+  await db.collection("teams").updateOne({ _id: "T1" }, { $set: { status: "Active" } });
+  await access.reconcile();
+  expect(github.calls.at(-1)).toBe("invite olentra/api dev-p push");
+  await db.collection("projects").updateOne({ _id: "p1" }, { $set: { team: ["a1"] } });
+  await access.reconcile();
+  expect(github.calls.at(-1)).toBe("cancel olentra/api 102");
+});
+
+test("resend, inspection by mentors, and adoption respect the resource's team audience", async () => {
+  const { db, access, connect, advance } = setup({ team: ["a1", "a2"] });
+  await shareWithTeam(db, ["a1"]);
+  await connect("a1", "asha-dev", 42);
+  await connect("a2", "dev-p", 7);
+  await access.reconcile();
+  const mentor = { ...manager, staffRole: "mentor" };
+  await db.collection("interns").updateOne({ applicationId: "a2" }, { $set: { mentorId: mentor.id } });
+  const params = { applicationId: "a1", projectId: "p1", linkId: "LNK-1" };
+  await expect(access.execute("github.checkLink", params, mentor)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(access.execute("github.resend", params, mentor)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(access.execute("github.resend", { ...params, linkId: "LNK-2" }, manager)).rejects.toMatchObject({ code: "CONFLICT" });
+  // The worker has not yet reconciled this departure.
+  advance(2 * 3600_000);
+  await db.collection("teams").updateOne({ _id: "T1" }, { $set: { members: ["a2"] } });
+  await expect(access.execute("github.resendMine", { projectId: "p1" }, intern("a1"))).rejects.toMatchObject({ code: "CONFLICT" });
+  await expect(access.execute("github.resend", params, manager)).rejects.toMatchObject({ code: "CONFLICT" });
+  const grant = db.rows("github_grants").get("olentra/api#a1");
+  expect(grant.invitedAt.getTime()).toBeGreaterThan(0);
+  grant.status = "preexisting";
+  await expect(access.execute("github.adopt", params, admin)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(grant.status).toBe("preexisting");
+});
+
+test("overlapping project access keeps the lower remaining role and consumes a team removal only once", async () => {
+  const { access, db, connect, github, project, setLink } = setup({ team: ["a1", "a2"] });
+  await shareWithTeam(db, ["a1"], ["a2"]);
+  await setLink("role", "maintain");
+  await db.collection("projects").insertOne({ _id: "p2", team: ["a1"], links: [
+    { id: "other", kind: "repository", url: "https://github.com/olentra/api.git", role: "pull", access: {} },
+  ] });
+  await connect("a1", "asha-dev", 42);
+  await connect("a2", "dev-p", 7);
+  await access.reconcile();
+  expect(github.calls).toEqual(["invite olentra/api asha-dev maintain", "invite olentra/api dev-p maintain"]);
+  await markTeamRevocations(db.collection, {} as any, project(), project().links[0], ["a1"]);
+  await db.collection("teams").updateOne({ _id: "T1" }, { $set: { status: "Archived" } });
+  await access.reconcile();
+  expect(github.calls.slice(2)).toEqual(["update-invite olentra/api 100 pull"]);
+  expect(project().links[0].access.a1).toBeUndefined();
+  expect(project().links[0].access.a2).toMatchObject({ role: "maintain" });
+  expect(db.rows("projects").get("p2").links[0].access.a1).toMatchObject({ role: "pull" });
+  expect(db.rows("github_grants").get("olentra/api#a1").teamRevocation).toBeUndefined();
+});
+
+test("50 deliberate team removals revoke collaborators and cancel invites despite unrelated unexplained drops", async () => {
+  const team = Array.from({ length: 50 }, (_, i) => `m${i}`);
+  const { access, db, github, project, logs } = setup({ team });
+  await shareWithTeam(db, team);
+  for (const [i, id] of team.entries()) {
+    await db.collection("applications").insertOne({ _id: id, githubAccount: { id: 1000 + i, login: id } });
+    await db.collection("interns").insertOne({ _id: `INT-${id}`, applicationId: id, status: "Active" });
+  }
+  expect(await access.reconcile()).toMatchObject({ invited: 50 });
+  for (const id of team.slice(0, 24)) github.accept("olentra", "api", id);
+  expect(await access.reconcile()).toMatchObject({ granted: 24 });
+  github.accept("olentra", "api", "m24"); // Accepted just before archive.
+
+  for (let i = 0; i <= MAX_REVOCATIONS_PER_RUN; i++) {
+    await db.collection("github_grants").insertOne({ _id: `olentra/api#x${i}`, owner: "olentra", repo: "api", applicationId: `x${i}`, login: `u${i}`, githubUserId: i, status: "granted" });
+  }
+  await markTeamRevocations(db.collection, {} as any, project(), project().links[0], team);
+  await db.collection("teams").updateOne({ _id: "T1" }, { $set: { status: "Archived" } });
+  // Retry while the account is disabled. The intent stays on the original grant.
+  await access.execute("github.setAccount", { account: "olentra", enabled: false }, admin);
+  expect(await access.reconcile()).toMatchObject({ revoked: 0 });
+  expect(db.rows("github_grants").get("olentra/api#m1").teamRevocation).toMatchObject({ projectId: "p1", linkId: "LNK-1" });
+  await access.execute("github.setAccount", { account: "olentra", enabled: true }, admin);
+  expect(await access.reconcile()).toMatchObject({ revoked: 50 });
+  expect(github.calls.filter(call => call.startsWith("remove "))).toHaveLength(25);
+  expect(github.members.size).toBe(0);
+  expect(github.invites.size).toBe(0);
+  expect(db.rows("github_grants").size).toBe(MAX_REVOCATIONS_PER_RUN + 1);
+  expect(logs.some(message => message.includes("too many removals"))).toBe(true);
+});
+
+test("test accounts and test projects never generate team GitHub invitations", async () => {
+  const { db, connect, access, github } = setup();
+  await shareWithTeam(db, ["a1"]);
+  await connect("a1", "asha-dev", 42);
+  await db.collection("applications").updateOne({ _id: "a1" }, { $set: { test: true } });
+  await access.reconcile();
+  const params = { projectId: "p1", applicationId: "a1", linkId: "LNK-1" };
+  expect(await access.execute("github.checkLink", params, admin)).toMatchObject({ link: { github: { installed: false } } });
+  await expect(access.execute("github.resend", params, admin)).rejects.toMatchObject({ code: "CONFLICT" });
+  await db.collection("applications").updateOne({ _id: "a1" }, { $unset: { test: "" } });
+  await db.collection("projects").updateOne({ _id: "p1" }, { $set: { test: true } });
+  await access.reconcile();
+  expect(github.calls).toEqual([]);
+  expect(db.rows("github_grants").size).toBe(0);
 });
 
 test("staff can list company repositories; results are cached until refreshed", async () => {

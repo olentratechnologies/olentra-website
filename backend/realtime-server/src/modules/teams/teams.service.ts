@@ -7,7 +7,8 @@ import type { InternshipRow } from "../../infrastructure/database/collections";
 import { can } from "../access/policy";
 import { mentorScope } from "../access/mentor-scope";
 import { auditDecision } from "../audit/decision-audit";
-import { linksWithout } from "../lifecycle/link-audience";
+import { dropAccess, linkIsFor, linksWithout, resolveProjectAudiences, withoutTeam } from "../lifecycle/link-audience";
+import { markTeamRevocations } from "../github/team-revocations";
 import { validCivilDate } from "../programs/schedule.mjs";
 import { TEAM_READ_METHODS, TEAM_WRITE_METHODS } from "./team-methods";
 import { LEFTOVERS, MIXES, TEAM_SIZE_MAX, TEAM_SIZE_MIN, planTeams, type Leftover, type Mix } from "./team-planner";
@@ -175,30 +176,48 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
    * Takes members off the team's projects, but only where the team added them; people added to a
    * project directly stay. Unfinished work blocks it, as it does when editing a project team.
    */
-  async function removeFromProjects(teamId: string, projectIds: string[], members: string[], session: ClientSession) {
-    const plans: { project: Row; removed: string[] }[] = [];
-    for (const projectId of projectIds) {
-      const project = await projects.findOne({ _id: projectId }, { session, projection: { team: 1, name: 1, links: 1, teamSources: 1 } });
-      if (!project) continue;
-      const removed = members.filter(member => project.teamSources?.[member] === teamId && (project.team || []).includes(member));
-      if (!removed.length) continue;
-      const open = await tasks.find({ projectId, applicationId: { $in: removed }, status: { $ne: "Approved" } }, { session, projection: { title: 1, applicationId: 1 } }).limit(5).toArray();
-      if (open.length) {
-        const names = await people([...new Set(open.map(task => String(task.applicationId)))], session);
-        throw new DomainError("CONFLICT", `Unfinished tasks on ${project.name} keep ${[...names.values()].map(person => person.name).join(", ")} on the project: ${open.map(task => `“${task.title}”`).join(", ")}. Approve or delete them first.`);
+  async function removeFromProjects(teamId: string, projectIds: string[], members: string[], session: ClientSession,
+    change: "leave" | "detach" | "suspend" = "leave", transfer?: Row | null) {
+    if (!projectIds.length) return;
+    const rows = await projects.find({ _id: { $in: projectIds } }, { session, projection: { team: 1, teamIds: 1, test: 1, name: 1, links: 1, teamSources: 1 } }).toArray();
+    const resolved = await resolveProjectAudiences(rows, collection, session);
+    for (const [index, project] of rows.entries()) {
+      const movingWithinProject = transfer?.projectIds?.includes(project._id);
+      const sourced = members.filter(member => project.teamSources?.[member] === teamId && project.team?.includes(member));
+      const removed = change === "suspend" || movingWithinProject ? [] : sourced;
+      if (removed.length) {
+        const open = await tasks.find({ projectId: project._id, applicationId: { $in: removed }, status: { $ne: "Approved" } }, { session, projection: { title: 1, applicationId: 1 } }).limit(5).toArray();
+        if (open.length) {
+          const names = await people([...new Set(open.map(task => String(task.applicationId)))], session);
+          throw new DomainError("CONFLICT", `Unfinished tasks on ${project.name} keep ${[...names.values()].map(person => person.name).join(", ")} on the project: ${open.map(task => `“${task.title}”`).join(", ")}. Approve or delete them first.`);
+        }
       }
-      plans.push({ project, removed });
-    }
-    for (const { project, removed } of plans) {
       const set: Record<string, unknown> = {};
-      if (Array.isArray(project.links)) set.links = linksWithout(project.links, removed);
-      await projects.updateOne({ _id: project._id }, {
-        $pull: { team: { $in: removed } },
+      if (movingWithinProject) for (const member of sourced) set[`teamSources.${member}`] = transfer!._id;
+      // Direct project members can also lose a team grant. Keep independent grants,
+      // and keep pauses, expiry dates and roles during a temporary archive.
+      if (project.links?.length && (removed.length || project.links.some((link: any) => link.teamIds?.includes(teamId)))) {
+        const links = linksWithout(project.links, removed);
+        for (const [i, link] of resolved[index].links.entries()) {
+          const losesTeam = link.teamIds?.includes(teamId) && !(movingWithinProject && link.teamIds?.includes(transfer?._id));
+          const lost = members.filter(member => project.team.includes(member) && linkIsFor(link, member) &&
+            (removed.includes(member) || (losesTeam && !link.members?.includes(member))));
+          await markTeamRevocations(collection, session, project, link, lost);
+          if (change === "detach") links[i] = withoutTeam(links[i], teamId);
+          if (lost.length) {
+            const cleaned = dropAccess(links[i], lost);
+            if (change === "suspend" && link.overrides) cleaned.overrides = link.overrides;
+            links[i] = cleaned;
+          }
+        }
+        set.links = links;
+      }
+      if (removed.length || Object.keys(set).length) await projects.updateOne({ _id: project._id }, {
+        ...(removed.length ? { $pull: { team: { $in: removed } }, $unset: Object.fromEntries(removed.map(member => [`teamSources.${member}`, ""])) } : {}),
         ...(Object.keys(set).length ? { $set: set } : {}),
-        $unset: Object.fromEntries(removed.map(member => [`teamSources.${member}`, ""])),
       } as any, { session });
     }
-    if (members.length) await interns.updateMany({ applicationId: { $in: members }, status: "Active" }, { $inc: { revision: 1 } }, { session });
+    if (members.length && change !== "suspend") await interns.updateMany({ applicationId: { $in: members }, status: "Active" }, { $inc: { revision: 1 } }, { session });
   }
 
   async function uniqueName(name: string, batch: string, exceptId: string | null, session: ClientSession) {
@@ -551,7 +570,7 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
         if (target && target._id === team._id) throw new DomainError("INVALID_REQUEST", "Choose a different team.");
         if (target && await teamIsTest(target) !== await tests.isTest(member)) throw new DomainError("CONFLICT", "Test accounts and real interns can't share a team.");
         if (target && (target.members || []).length >= TEAM_SIZE_MAX) throw new DomainError("CONFLICT", `${target.name} already has ${TEAM_SIZE_MAX} members.`);
-        await removeFromProjects(team._id, projectIds, [member], session);
+        await removeFromProjects(team._id, projectIds, [member], session, "leave", target);
         await release([member], team._id, session);
         const milestones = milestoneRows(team);
         const set: Record<string, unknown> = { updatedOn: now };
@@ -587,7 +606,7 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
           await tell(activeRows.map(row => String(row.applicationId)), "Your team has a new project", `${team.name} is now working on ${project.name}.`, `/intern/portal/projects/${encodeURIComponent(projectId)}`, session);
         } else {
           if (!projectIds.includes(projectId)) throw new DomainError("NOT_FOUND", `${team.name} isn't on ${project.name}.`);
-          await removeFromProjects(team._id, [projectId], members, session);
+          await removeFromProjects(team._id, [projectId], members, session, "detach");
           await teams.updateOne({ _id: team._id }, { $pull: { projectIds: projectId }, $set: { updatedOn: now }, $inc: { revision: 1 } } as any, opts);
           await projects.updateOne({ _id: projectId }, { $pull: { teamIds: team._id } } as any, opts);
         }
@@ -615,6 +634,7 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
       }
       if (method === "team.archive") {
         // Archiving keeps the team and its projects for the record and frees its members to join another team.
+        await removeFromProjects(team._id, projectIds, members, session, "suspend");
         await release(members, team._id, session);
         await teams.updateOne({ _id: team._id }, { $set: { status: "Archived", archivedOn: now, updatedOn: now }, $inc: { revision: 1 } }, opts);
         await auditDecision(audit, session, actor, "team.archived", team._id, { name: team.name });

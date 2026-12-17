@@ -52,6 +52,16 @@ export function roleFromGithub(name) {
  */
 export const rolesSupported = link => link?.github?.ownerType !== "User";
 
+/** A team link needs an explicit resolution. A missing roster must never grant project-wide access. */
+export function linkIsFor(link, applicationId) {
+  if (!link || link.visibleToInterns === false) return false;
+  if (link.teamIds !== undefined) {
+    const audience = Array.isArray(link.resolvedMemberIds) ? link.resolvedMemberIds : link.members;
+    return Array.isArray(audience) && audience.includes(applicationId);
+  }
+  return !Array.isArray(link.members) || link.members.includes(applicationId);
+}
+
 const civilDate = value => {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const parsed = new Date(`${value}T00:00:00Z`);
@@ -75,7 +85,7 @@ export function addDays(day, days) {
  */
 export function effectiveAccess(link, applicationId, today) {
   const override = (link?.overrides && typeof link.overrides === "object" ? link.overrides[applicationId] : null) || {};
-  const forIntern = Boolean(link) && link.visibleToInterns !== false && (!Array.isArray(link.members) || link.members.includes(applicationId));
+  const forIntern = linkIsFor(link, applicationId);
   const inherited = !isRole(override.role);
   const role = inherited ? (isRole(link?.role) ? link.role : DEFAULT_ROLE) : override.role;
   const until = civilDate(override.until) ? override.until : null;
