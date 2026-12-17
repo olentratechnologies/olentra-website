@@ -31,3 +31,41 @@ export function applyAnswer(tracks) {
   const extras = rows.length > 1 ? " Some roles also ask for a portfolio or work samples; the form shows what your role needs." : "";
   return `${intro}${schedule}. Complete the application form with your resume${linkedin ? " and LinkedIn profile" : ""}.${extras} An introduction video is optional and helps us get to know you.`;
 }
+
+const commissionPay = "Commission-based pay with no fixed stipend.";
+
+// Published roles may still contain the original unpaid template.
+export function withRolePay(role) {
+  if (role.payType !== "commission") return role;
+  const { content } = role;
+  const faq = content.faq?.map((item) =>
+    ["paid", "stipend"].includes(item.id) && /\bunpaid\b/i.test(item.answer)
+      ? { ...item, answer: commissionPay }
+      : item,
+  );
+  const description = content.description?.replace(
+    "- **Unpaid internship:** there is no stipend, salary or other payment.",
+    `- **Compensation:** ${commissionPay}`,
+  );
+  return { ...role, content: { ...content, description, faq } };
+}
+
+export function stipendAnswer(tracks) {
+  const sentences = [];
+  const unpaid = [];
+  for (const track of tracks) {
+    if (track.payType === "commission") sentences.push(`${track.name} — ${commissionPay}`);
+    else if (track.stipend === 0) unpaid.push(track.name);
+    else if (Number.isSafeInteger(track.stipend) && track.stipend > 0) {
+      sentences.push(`${track.name} pays a stipend of ₹${track.stipend.toLocaleString("en-IN")} a month.`);
+    }
+  }
+  if (unpaid.length) {
+    const subject = unpaid.length === tracks.length && unpaid.length > 1
+      ? "Every internship role is"
+      : `${sentenceList(unpaid)} ${unpaid.length > 1 ? "are" : "is"}`;
+    sentences.push(`${sentences.length ? "" : "No. "}${subject} unpaid and learning-focused.`);
+  }
+  if (!sentences.length) return "Stipend details for the program will be announced with the next intake.";
+  return `${sentences.join(" ")} The program includes practical project experience, mentorship, and a certificate on completion.`;
+}

@@ -1,3 +1,4 @@
+import { withRolePay } from "@/lib/intern/faq-answers.mjs";
 import { notFound } from "next/navigation";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
@@ -60,7 +61,8 @@ export async function generateMetadata({ params, searchParams }) {
 export default async function RoleRoute({ params, searchParams }) {
   const loaded = await loadRole(params, searchParams);
   if (!loaded) notFound();
-  const { role, media, settings, preview, others = [] } = loaded;
+  const { media, settings, preview, others = [] } = loaded;
+  const role = withRolePay(loaded.role);
   const open = roleAcceptsApplications(role, settings);
   const trackWindow = roleWindow({ status: "published", ...role }, settings);
   const opensAt = !open && isProgramAvailable(role, settings) && trackWindow.phase === "upcoming" ? trackWindow.opensAt : null;

@@ -5,25 +5,10 @@ import { Mail, Plus } from "lucide-react";
 import JsonLd from "@/components/JsonLd";
 import { deadlineTime, formatDeadline } from "@/lib/intern/application-deadline.mjs";
 import { DEFAULT_CAREERS_CONTENT, mergeFaq } from "@/lib/intern/careers-content.mjs";
-import { applyAnswer, durationAnswer } from "@/lib/intern/faq-answers.mjs";
+import { applyAnswer, durationAnswer, stipendAnswer } from "@/lib/intern/faq-answers.mjs";
 import styles from "./intern-faq.module.css";
 
 const formatMoney = (amount) => `₹${amount.toLocaleString("en-IN")}`;
-
-/**
- * One sentence per outcome rather than per role: "Every role is unpaid…", or the paid roles with
- * their stipends followed by the unpaid roles named together.
- */
-function stipendAnswer(tracks) {
-  const priced = tracks.filter((track) => Number.isSafeInteger(track.stipend));
-  if (!priced.length) return "Stipend details for the program will be announced with the next intake.";
-  const paid = priced.filter((track) => track.stipend > 0), unpaid = priced.filter((track) => track.stipend === 0);
-  const included = "The program includes practical project experience, mentorship, and a certificate on completion.";
-  if (!paid.length) return `No. ${unpaid.length > 1 ? "Every internship role is" : `${unpaid[0].name} is`} unpaid and learning-focused. ${included}`;
-  const sentences = paid.map((track) => `${track.name} pays a stipend of ${formatMoney(track.stipend)} a month.`);
-  if (unpaid.length) sentences.push(`${roleNames(unpaid)} ${unpaid.length > 1 ? "are" : "is"} unpaid and learning-focused.`);
-  return `${sentences.join(" ")} ${included}`;
-}
 
 function feeAnswer(tracks) {
   const charged = tracks.filter((track) => Number.isSafeInteger(track.fee) && track.fee > 0);

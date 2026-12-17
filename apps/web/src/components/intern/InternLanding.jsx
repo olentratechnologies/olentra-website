@@ -767,7 +767,7 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
               hideDeadline={inviteMode}
               items={page.faq.items}
               contactEmail={page.contactEmail}
-              tracks={visibleRoles.map((role) => ({ id: role.id, name: role.content.name, stipend: role.program.stipend, fee: role.program.fee, faq: role.content.faq, duration: role.program.duration, schedules: role.program.schedules, form: role.content.form }))}
+              tracks={visibleRoles.map((role) => ({ id: role.id, name: role.content.name, payType: role.program.payType, stipend: role.program.stipend, fee: role.program.fee, faq: role.content.faq, duration: role.program.duration, schedules: role.program.schedules, form: role.content.form }))}
             />
           </Feature>
 

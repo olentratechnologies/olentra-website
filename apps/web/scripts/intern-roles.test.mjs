@@ -139,3 +139,19 @@ test("every artwork name staff can pick is drawn: an illustration on the art she
   const picture = (name) => existsSync(new URL(`../public/images/intern/roles/${name.replace(/-3d$/, "")}.webp`, import.meta.url));
   for (const name of ROLE_ART) assert.ok(ROLE_PICTURES.includes(name) ? picture(name) : ROLE_ILLUSTRATIONS.includes(name) ? sheet.includes(`${name}: [`) : emblems.has(name), `no artwork for "${name}"`);
 });
+
+test("commission overrides zero stipend in role copy and mixed listings", async () => {
+  const { stipendAnswer, withRolePay } = await import("../src/lib/intern/faq-answers.mjs");
+  const role = { name: "Business Development Intern", payType: "commission", stipend: 0 };
+  const template = "- **Unpaid internship:** there is no stipend, salary or other payment.";
+  const content = { description: template, faq: [{ id: "paid", answer: "This is unpaid." }] };
+  const updated = withRolePay({ ...role, content }).content;
+  assert.match(updated.description, /Commission-based/);
+  assert.match(updated.faq[0].answer, /Commission-based/);
+  assert.equal(withRolePay({ content }).content, content);
+  assert.doesNotMatch(stipendAnswer([role]), /unpaid/i);
+  const overview = stipendAnswer([role, { name: "Design", stipend: 0 }, { name: "SEO", stipend: 5000 }]);
+  assert.match(overview, /Business Development Intern — Commission-based pay with no fixed stipend/);
+  assert.match(overview, /Design is unpaid/);
+  assert.match(overview, /₹5,000/);
+});
