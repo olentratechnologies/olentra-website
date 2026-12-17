@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildTeams, spreadMentors } from "../src/lib/intern/team-setup.mjs";
-import { joinWords, portalReady, zoomUrl } from "../src/lib/intern/team-standup.mjs";
+import { joinWords, opensLater, portalReady, zoomUrl } from "../src/lib/intern/team-standup.mjs";
 
 const person = (id, name = id) => ({ id, name });
 const plan = {
@@ -36,6 +36,12 @@ test("a missing project or mentor doesn't stop a standup being planned; a missin
   assert.match(portalReady({ ...data, team: { status: "Archived" } }), /archived/);
   assert.equal(joinWords(["a mentor"]), "a mentor");
   assert.equal(joinWords(["members", "a mentor", "a project"]), "members, a mentor and a project");
+});
+test("a closed room says when it opens, in India time", () => {
+  const next = { opensAt: "2026-12-17T11:55:00.000Z" };
+  assert.match(opensLater(next, Date.parse("2026-12-17T11:54:59Z")), /5:25\spm/i);
+  assert.equal(opensLater(next, Date.parse("2026-12-17T11:55:00Z")), "");
+  assert.equal(opensLater({ opensAt: null }), "");
 });
 test("only Zoom's own secure links are opened", () => {
   assert.equal(zoomUrl("https://us06web.zoom.us/w/1?tk=a"), "https://us06web.zoom.us/w/1?tk=a");

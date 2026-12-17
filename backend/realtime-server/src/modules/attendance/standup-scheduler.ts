@@ -5,8 +5,13 @@ import { addDays, weekdayOf, zonedTime } from "./attendance-calculator";
  * their own: which times are free, and what the Zoom meeting looks like.
  *
  * Every one of these meetings is hosted by the company's one Zoom account, which can only run one
- * meeting at a time. So no two may overlap, with a gap between them: people can join 5 minutes
- * early, and a room still open 10 minutes after its end is closed (CLOSE_AFTER + JOIN_EARLY = GAP).
+ * meeting at a time ("The host has another meeting in progress"). So no two may overlap, with a gap
+ * between them: people can join 5 minutes early, and a room still open 10 minutes after its end is
+ * closed (CLOSE_AFTER + JOIN_EARLY = GAP).
+ *
+ * Zoom ignores `jbh_time` on these meetings and lets people in at any hour, which would lock every
+ * other team out. So the portal is the only way in (Zoom doesn't email the links) and gives a link
+ * only from 5 minutes before; a room opened early anyway is closed once another team needs the account.
  */
 export const STANDUP_LIMITS = { maxMinutes: 30, minDays: 3, minDaysSolo: 2, earliest: "08:00", latest: "21:00" } as const;
 export const JOIN_EARLY_MINUTES = 5;
@@ -88,7 +93,7 @@ export function zoomMeeting({ title, slot, first, last, timezone }: { title: str
     recurrence: { type: 2, repeat_interval: 1, weekly_days: slot.days.map(day => ZOOM_DAY[day]).sort().join(","), end_date_time: new Date(zonedTime(last, "23:59", timezone)).toISOString().replace(/\.\d{3}Z$/, "Z") },
     settings: {
       join_before_host: true, jbh_time: JOIN_EARLY_MINUTES, waiting_room: false, meeting_authentication: false,
-      approval_type: 0, registration_type: 3, auto_recording: "none",
+      approval_type: 0, registration_type: 3, auto_recording: "none", registrants_email_notification: false, registrants_confirmation_email: false,
     },
   };
 }

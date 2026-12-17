@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { CalendarClock, CalendarOff, CalendarPlus, CircleAlert, RefreshCw, Video } from "lucide-react";
 import { useInternship } from "../InternshipProvider";
 import { useInternQuery } from "../useInternQuery";
-import { joinWords, portalReady, standupCounts, standupDays, standupReady, zoomUrl } from "@/lib/intern/team-standup.mjs";
+import { joinWords, opensLater, portalReady, standupCounts, standupDays, standupReady, zoomUrl } from "@/lib/intern/team-standup.mjs";
 import QueryStatus from "./QueryStatus";
 import StandupFields from "./StandupFields";
 import { Button, EmptyState, Modal, Panel, StatusBadge } from "./DashboardUI";
@@ -43,6 +43,13 @@ export default function TeamStandup({ team }) {
   }, [waiting, refresh]);
   const own = Boolean(standup) && !standup.managed;
   const plan = data?.plan;
+  const [now, setNow] = useState(() => Date.now());
+  const opens = standup?.join ? opensLater(standup.next, now) : "";
+  useEffect(() => {
+    if (!opens) return undefined;
+    const timer = setInterval(() => setNow(Date.now()), 10_000);
+    return () => clearInterval(timer);
+  }, [opens]);
   const blocked = data ? (own ? standupReady(data) : portalReady(data)) : "";
   const ownBlocked = data ? standupReady(data) : "";
 
@@ -93,7 +100,7 @@ export default function TeamStandup({ team }) {
           </p>
         </div>
         <div className={attendance.headActions}>
-          {standup.join && standup.active && <Button disabled={Boolean(busy || blocked)} onClick={() => void join()}><Video size={15} aria-hidden="true" /> {busy === "join" ? "Opening…" : "Join"}</Button>}
+          {standup.join && standup.active && <Button disabled={Boolean(busy || blocked || opens || !standup.next)} onClick={() => void join()}><Video size={15} aria-hidden="true" /> {busy === "join" ? "Opening…" : opens ? `Join opens ${standup.next.today ? "" : `${day(standup.next.date)}, `}${opens}` : "Join"}</Button>}
           {own ? <>
             <Button variant="secondary" disabled={Boolean(busy || blocked)} onClick={() => void run("refresh", "attendance.standup.save", { zoomMeetingId: standup.zoomMeetingId, title: standup.title }, "Days and time are up to date with Zoom.")}><RefreshCw size={15} aria-hidden="true" /> {busy === "refresh" ? "Updating…" : "Update from Zoom"}</Button>
             <Button variant="secondary" disabled={Boolean(busy || blocked)} onClick={() => setDialog("connect")}>Change meeting</Button>

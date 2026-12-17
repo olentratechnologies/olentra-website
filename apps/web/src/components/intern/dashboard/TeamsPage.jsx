@@ -292,7 +292,7 @@ function TeamSetupStep({ plan, choices, onChoices, busy, error, onBack, onCreate
       <QueryStatus query={mentorsQuery} label="mentors" compact />
       {mentorsQuery.data && !mentors.length ? <p className={common.muted}>There are no mentors yet. Invite them from <Link href="/intern/dashboard/staff">Staff &amp; Roles</Link>, then choose them on each team.</p> : <>
         <select aria-label="How to assign mentors" value={state.mentors} onChange={event => set({ mentors: event.target.value, ...(event.target.value === "each" ? { each: mentorOf } : {}) })}>
-          <option value="spread">Share teams evenly between all {mentors.length || ""} mentors</option>
+          <option value="spread">{mentors.length === 1 ? `${mentors[0].name} for everyone` : `Share teams evenly between all ${mentors.length || ""} mentors`}</option>
           <option value="one">One mentor for everyone</option>
           <option value="each">Choose for each team</option>
           <option value="later">Decide later</option>

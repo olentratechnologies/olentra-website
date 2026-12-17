@@ -92,12 +92,13 @@ In each case you pick days, length and a time. The portal offers times that are 
 
 **When it starts.** A standup is planned first (`standup_plans`). It's created in Zoom within a minute or two of the team having members, a mentor and a project. An intern alone can have a project of their own instead of one given to their team of one. If Zoom refuses, the reason shows on the team and the portal keeps trying.
 
-**What the portal makes:** a weekly Zoom meeting on those days, ending with the team's last internship date. Anyone with a link can join from 5 minutes before, with no host and no waiting room. Each member and the mentor gets their own link; the mentor's **Join** button is in the Standup tab. Zoom allows about 50 dates per meeting, so a longer internship is extended automatically when 10 dates are left (everyone then gets a new link).
+**What the portal makes:** a weekly Zoom meeting on those days, ending with the team's last internship date. It has no host and no waiting room. Each member and the mentor gets their own link, and the portal is the only place to get it: **Join** works from 5 minutes before (interns on their Attendance page, the mentor in the Standup tab), and Zoom doesn't email the link. Zoom allows about 50 dates per meeting, so a longer internship is extended automatically when 10 dates are left (everyone then gets a new link).
 
 **Rules**
 
 - Up to 30 minutes, at least 3 days a week (2 for a team of one), between 08:00 and 21:00 IST.
-- One Zoom account runs one meeting at a time, so standups on it are at least 15 minutes apart: 26 fifteen-minute standups fit in a day, and more on alternate days. Paused meetings keep their time. A room still open 10 minutes after its end is closed, because the next team needs the account.
+- One Zoom account runs one meeting at a time, so standups on it are at least 15 minutes apart: 26 fifteen-minute standups fit in a day, and more on alternate days. Paused meetings keep their time; an archived team's doesn't.
+- Zoom itself lets people into these rooms at any hour (it ignores the "5 minutes before" setting), and while one is open every other team sees "The host has another meeting in progress". That's why links are only given out in time. A room still open 10 minutes after its end is closed, and so is one opened early with a kept link once another meeting needs the account.
 - A mentor can only open the standup of a team they're the mentor of. A new mentor gets a new link and the old one stops working.
 - Who attends is always the team's current members. Someone who joins is registered within the hour (or when they click Join). Someone who leaves stops seeing it at once, and their Zoom link is removed within the hour.
 - **Change days or time** updates Zoom, links and calendars. Planned days move to the new time.
@@ -136,7 +137,7 @@ In each case you pick days, length and a time. The portal offers times that are 
    - `meeting:update:meeting:admin` (turn registration on; change a team standup's days or time)
    - `meeting:write:meeting:admin` (create team standups)
    - `meeting:delete:meeting:admin` (delete an archived team's standup)
-   - `meeting:update:status:admin` (close a standup still open 10 minutes after its end)
+   - `meeting:update:status:admin` (close a standup room that's in another team's way)
    - `meeting:write:registrant:admin`
    - `meeting:read:list_registrants:admin`
    - `meeting:delete:registrant:admin` (to replace a registration when an intern's dates change)
@@ -201,7 +202,7 @@ On the production box, `~/olentra-zoom-setup.sh` asks for the four Zoom values w
 ## Operations
 
 - **Background jobs** (all in MongoDB, safe across restarts and multiple instances through `job_leases`):
-  - `zoom-attendance`, every minute: creates and deletes team standups in Zoom, applies events, closes rooms that ran over, creates sessions, recovers missed meetings, runs due syncs, sends calendar invites.
+  - `zoom-attendance`, every minute: creates and deletes team standups in Zoom, applies events, closes rooms in another team's way, creates sessions, recovers missed meetings, runs due syncs, sends calendar invites.
   - `zoom-registrations`, hourly. It also extends team standups and reads mentors' own meetings again.
 - **Recovery:**
   - A meeting whose end event never arrived is found in Zoom's past instances 30 minutes after its scheduled end.

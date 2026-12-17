@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, CalendarCheck, ChevronLeft, ChevronRight, Info, Video } from "lucide-react";
-import { nextMeeting, zoomUrl } from "@/lib/intern/team-standup.mjs";
+import { nextMeeting, opensLater, zoomUrl } from "@/lib/intern/team-standup.mjs";
 import { useInternship } from "@/components/intern/InternshipProvider";
 import { useInternQuery } from "@/components/intern/useInternQuery";
 import { Button, EmptyState, ErrorMessage, Heading, Loading, Panel } from "./PortalUI";
@@ -45,6 +45,14 @@ function useJoin() {
 function MeetingCard({ meeting, compact = false }) {
   const { join, busy, error } = useJoin();
   const next = meeting.next;
+  // A standup's room opens 5 minutes before; the button follows the clock without a reload.
+  const [now, setNow] = useState(() => Date.now());
+  const opens = opensLater(next, now);
+  useEffect(() => {
+    if (!opens) return undefined;
+    const timer = setInterval(() => setNow(Date.now()), 10_000);
+    return () => clearInterval(timer);
+  }, [opens]);
   const registrationNote = meeting.registration === "Failed" ? "We couldn’t register you with Zoom yet. Your coordinator can see this and will fix it." : meeting.registration === "Pending" ? "Your personal link is being prepared; Join will finish it." : null;
   return (
     <section className={css.meeting} data-compact={compact} aria-label={meeting.title}>
@@ -60,7 +68,7 @@ function MeetingCard({ meeting, compact = false }) {
         <ErrorMessage>{error}</ErrorMessage>
       </div>
       <div className={css.meetingActions}>
-        <Button onClick={() => void join(meeting)} disabled={!meeting.canJoin || Boolean(busy)} busy={busy === meeting.seriesId}>Join meeting</Button>
+        <Button onClick={() => void join(meeting)} disabled={!meeting.canJoin || Boolean(busy || opens)} busy={busy === meeting.seriesId}>{opens ? `Opens ${next.today ? "" : `${dayLabel(next.date, false)}, `}${opens}` : "Join meeting"}</Button>
         {compact && <Link href="/intern/portal/attendance" className={css.link}>My attendance <ArrowRight size={14} /></Link>}
       </div>
     </section>

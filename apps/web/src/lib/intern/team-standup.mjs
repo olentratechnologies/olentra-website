@@ -15,6 +15,12 @@ export function zoomUrl(value) {
   } catch { return null; }
 }
 
+/** When a standup room opens, while it's still closed ("" once anyone can join). */
+export function opensLater(next, now = Date.now()) {
+  if (!next?.opensAt || Date.parse(next.opensAt) <= now) return "";
+  return new Date(next.opensAt).toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "numeric", minute: "2-digit" });
+}
+
 /** "a mentor and a project" */
 export const joinWords = (words = []) => words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
 

@@ -63,6 +63,7 @@ function world({ host = true } = {}) {
     store, domain, meetings, registrants, participants, calls, fail, rows,
     settle: () => new Promise(resolve => setTimeout(resolve, 30)),
     tick: async (at: string) => { clock = new Date(at); const result = await domain.runAttendanceTick(clock); await w.settle(); return result; },
+    setClock: (at: string) => { clock = new Date(at); },
     hourly: async (at: string) => { clock = new Date(at); await domain.runAttendanceSync(); },
     run: (method: string, params: any, actor: Principal) => domain.execute(method, params, actor, key()),
     schedule: async (actor: Principal = priya, params: any = {}) => { const view = await domain.execute("attendance.standup.schedule", { teamId: "T-orbit", days: WEEKDAYS, startTime: "10:00", durationMinutes: 15, ...params }, actor, key()); await w.settle(); return view; },
@@ -91,6 +92,11 @@ test("a mentor picks days and a time; the portal makes the meeting, and everyone
   const [meeting] = [...w.meetings.values()];
   expect(meeting).toMatchObject({ host_email: HOST, start_time: "2026-12-17T10:00:00", settings: { join_before_host: true, waiting_room: false } });
   expect(w.rows("notifications").map(row => row.applicationId).sort()).toEqual(["ana", "ben"]);
+  // Nobody gets a link before the room opens: opened early, it would lock every other team out.
+  expect(meeting.settings).toMatchObject({ registrants_confirmation_email: false, registrants_email_notification: false });
+  for (const [method, params, actor] of [["attendance.standup.join", { teamId: "T-orbit" }, priya], ["attendance.join", { seriesId: "ATS-T-orbit" }, internOf("ana")]] as const) await expect(w.run(method, params, actor)).rejects.toThrow(/opens at 9:55\sam/i);
+  w.setClock("2026-12-17T04:25:00Z"); // 09:55
+  expect((await w.run("attendance.join", { seriesId: "ATS-T-orbit" }, internOf("ana"))).joinUrl).toContain(w.link("ana@x.test")!);
   // The mentor's own link: theirs alone, and never in the page data.
   expect((await w.run("attendance.standup.join", { teamId: "T-orbit" }, priya)).joinUrl).toContain(w.link("priya@x.test")!);
   await expect(w.run("attendance.standup.join", { teamId: "T-orbit" }, admin)).rejects.toThrow("Only this team's mentor");
@@ -147,6 +153,7 @@ test("changing the time updates Zoom, makes new links and tells the team once", 
   expect(w.meetings.get(id)).toMatchObject({ start_time: "2026-12-17T16:00:00" });
   expect(w.link("ana@x.test")).not.toBe(old);
   expect(w.link("priya@x.test")).not.toBe(mentor);
+  w.setClock("2026-12-17T10:27:00Z"); // 15:57
   expect((await w.run("attendance.standup.join", { teamId: "T-orbit" }, priya)).joinUrl).toContain(w.link("priya@x.test")!);
   expect(w.rows("notifications").filter(row => row.title.includes("changed"))).toHaveLength(2);
   await w.tick("2026-12-17T09:00:00Z");
@@ -273,6 +280,36 @@ test("a room left open is closed ten minutes after its end", async () => {
   expect((await w.view("T-orbit", priya)).standup.closeError).toBeNull();
 });
 
+test("a room opened too early is closed only when another meeting needs the account", async () => {
+  const w = world();
+  w.rows("teams").find(row => row._id === "T-nova").projectIds = ["P2"];
+  await w.schedule(priya, { startTime: "12:00" }); await w.schedule(arjun, { teamId: "T-nova", startTime: "10:30" });
+  const closed = () => w.calls.filter(call => call.startsWith("end"));
+  // Ana opens Orbit's room at 10:10 with a link she kept. Nova meets at 10:30, so its room opens at 10:25.
+  await w.join("U1", "ana", "2026-12-17T04:40:00Z");
+  await w.tick("2026-12-17T04:41:00Z"); await w.tick("2026-12-17T04:54:00Z");
+  expect(closed()).toEqual([]);
+  await w.tick("2026-12-17T04:55:00Z");
+  expect(closed()).toEqual([`end ${w.row().zoomMeetingId}`]);
+  // She goes straight back in: closed again at the next pass.
+  await w.event("meeting.ended", "U1", "2026-12-17T04:55:10Z", { end_time: "2026-12-17T04:55:10Z" });
+  await w.join("U2", "ana", "2026-12-17T04:55:20Z");
+  await w.tick("2026-12-17T04:56:00Z");
+  expect(closed()).toHaveLength(2);
+  // Nova's own people, on time, are left alone.
+  await w.domain.ingestZoomEvent({ event: "meeting.started", eventTs: 9, payload: { object: { id: w.row("T-nova").zoomMeetingId, uuid: "N1", start_time: "2026-12-17T04:57:00Z" } } });
+  await w.tick("2026-12-17T05:05:00Z");
+  expect(closed().filter(call => call.includes(w.row("T-nova").zoomMeetingId))).toEqual([]);
+});
+
+test("an archived team's own Zoom meeting doesn't hold a time", async () => {
+  const w = world();
+  w.store.seed("test_teams", [{ _id: "T-old", name: "Old", members: [], status: "Archived" }]);
+  w.store.seed("test_attendance_series", [{ _id: "ATS-T-old", teamId: "T-old", hostEmail: HOST, zoomMeetingId: "700000003", days: WEEKDAYS, startTime: "10:00", durationMinutes: 60, active: true, timezone: "Asia/Kolkata" }]);
+  await w.schedule(priya, { startTime: "10:00" });
+  expect(w.row().startTime).toBe("10:00");
+});
+
 test("the mentor's own Zoom meeting and the portal's can replace each other", async () => {
   const w = world();
   await w.schedule();
@@ -307,6 +344,7 @@ test("the mentor gets a calendar invite to a standup the portal runs, and it fol
   Object.assign(w.rows("teams").find(row => row._id === "T-orbit"), { mentorId: "arjun", mentorName: "Arjun" });
   await w.tick("2026-12-17T03:06:00Z");
   expect(w.rows("standup_invites").filter(row => row.staff).map(row => [row.applicationId, row.status]).sort()).toEqual([["staff-arjun", "invited"], ["staff-priya", "cancelled"]]);
+  w.setClock("2026-12-17T04:30:00Z");
   expect((await w.run("attendance.standup.join", { teamId: "T-orbit" }, arjun)).joinUrl).toContain("arjun");
   expect(w.link("priya@x.test")).toBeUndefined();
 });

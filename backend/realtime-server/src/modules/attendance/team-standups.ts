@@ -134,15 +134,15 @@ export function createTeamStandups({ collection, transact, zoom, linksReady, rec
   /**
    * Every time already used on the company's Zoom account: all meetings the portal knows there
    * (paused ones too, since they still exist in Zoom) and standups waiting to be created. A meeting
-   * whose host the portal doesn't know is assumed to be on it.
+   * whose host the portal doesn't know is assumed to be on it. Archived teams don't meet.
    */
   async function takenSlots(host: string, exceptTeams: string[] = [], session?: ClientSession): Promise<Slot[]> {
     const options = session ? { session } : {};
     // One after the other: a transaction can't run two reads at once.
     const rows = await series.find({}, options).toArray(), waiting = await plans.find({ status: { $ne: "applied" } }, options).toArray();
-    const active = new Set((await teams.find({ _id: { $in: waiting.map(plan => plan._id) }, status: "Active" }, { ...options, projection: { _id: 1 } }).toArray()).map(team => team._id));
+    const active = new Set((await teams.find({ _id: { $in: [...waiting.map(plan => plan._id), ...rows.map(row => String(row.teamId || "")).filter(Boolean)] }, status: "Active" }, { ...options, projection: { _id: 1 } }).toArray()).map(team => team._id));
     return [
-      ...rows.filter(row => !exceptTeams.includes(String(row.teamId)) && !row.zoomDeletedAt && (!row.hostEmail || lower(row.hostEmail) === host)),
+      ...rows.filter(row => !exceptTeams.includes(String(row.teamId)) && (!row.teamId || active.has(String(row.teamId))) && !row.zoomDeletedAt && (!row.hostEmail || lower(row.hostEmail) === host)),
       ...waiting.filter(plan => !exceptTeams.includes(plan._id) && active.has(plan._id)),
     ].map(row => ({ days: row.days || [], startTime: String(row.startTime), durationMinutes: Number(row.durationMinutes) }));
   }
@@ -577,7 +577,8 @@ export function createTeamStandups({ collection, transact, zoom, linksReady, rec
     // The mentor's own link. Nobody hosts a standup the portal runs, so they join like everyone else.
     if (method === "attendance.standup.join") {
       if (!row.managed || team.mentorId !== who.id) throw new DomainError("FORBIDDEN", "Only this team's mentor has a link for its standup.");
-      if (row.zoomDeletedAt || team.status !== "Active") throw new DomainError("CONFLICT", "This team's standup isn't running.");
+      if (row.zoomDeletedAt || !row.active || team.status !== "Active") throw new DomainError("CONFLICT", "This team's standup isn't running.");
+      await records.assertOpen(row, { startOn: null, endOn: null });
       if (row.mentorLink?.mentorId !== who.id || !row.mentorLink?.joinUrl) await mentorLink(row._id);
       const link = (await series.findOne({ _id: row._id }))?.mentorLink;
       if (link?.mentorId !== who.id || !link?.joinUrl) throw new DomainError("CONFLICT", link?.error ? `Zoom couldn't make your link: ${link.error}` : "Your link is being prepared. Please try again in a minute.");

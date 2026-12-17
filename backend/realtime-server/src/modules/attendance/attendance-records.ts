@@ -17,7 +17,7 @@ import {
   buildIdentityIndex, nameSuggestions, reportRows, resolveIdentity, sharedLinkSuspected, webhookRows, type ParticipantRow, type Resolution,
 } from "./attendance-identity";
 import type { AttendanceMember } from "./attendance-setup";
-import { CLOSE_AFTER_MINUTES } from "./standup-scheduler";
+import { CLOSE_AFTER_MINUTES, JOIN_EARLY_MINUTES } from "./standup-scheduler";
 
 /**
  * Zoom attendance, part two: meeting sessions, live (provisional) attendance, the final sync after
@@ -35,8 +35,10 @@ import { CLOSE_AFTER_MINUTES } from "./standup-scheduler";
  *   or incomplete sync never marks anyone absent.
  * - Admin corrections (with a reason, audited) are never overwritten by a later sync.
  * - Standups the portal runs (`openRoom`) have no host. Someone can join early, leave and so end the
- *   Zoom meeting before the standup begins, so nothing is final until the scheduled end; and a room
- *   still open 10 minutes after that is closed, because the next team needs the same Zoom account.
+ *   Zoom meeting before the standup begins, so nothing is final until the scheduled end. All of them
+ *   share one Zoom account that runs one meeting at a time, so links are given out from 5 minutes
+ *   before, a room still open 10 minutes after its end is closed, and so is one opened too early
+ *   when another meeting needs the account.
  */
 export const SYNC_DELAYS_MINUTES = [2, 5, 10, 20, 30, 60, 120, 180];
 const MINUTE = 60_000;
@@ -220,7 +222,7 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
         const early = session.scheduled !== false && endedAt < session.scheduledEndAt && (session.openRoom || endedAt < session.scheduledStartAt);
         const settledAt = early ? String(session.scheduledEndAt) : endedAt;
         await sessions.updateOne({ _id: session._id }, { $set: {
-          status: "Ended", cancel: null, actualStartAt: firstStart || null, actualEndAt: endedAt, syncStatus: "Pending", syncAttempts: 0, syncBaseAt: settledAt,
+          status: "Ended", cancel: null, closeTriedAt: null, actualStartAt: firstStart || null, actualEndAt: endedAt, syncStatus: "Pending", syncAttempts: 0, syncBaseAt: settledAt,
           nextSyncAt: iso((parse(settledAt) ?? now().getTime()) + SYNC_DELAYS_MINUTES[0] * MINUTE), syncMessage: null, updatedAt: nowIso,
         } });
       }
@@ -768,9 +770,20 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
       const status = session?.status === "Cancelled" ? "Cancelled" : session?.status === "In progress" ? "In progress" : over || nowMs > end ? "Ended" : nowMs >= start ? "Starting" : "Upcoming";
       // Today's meeting stays on the card until it's over; then the next one shows.
       if (date === today && status === "Ended") continue;
-      return { date, startAt: iso(start), endAt: iso(end), status, today: date === today, sessionId: session?._id || null, openRoom: row.managed === true };
+      return { date, startAt: iso(start), endAt: iso(end), status, today: date === today, sessionId: session?._id || null, openRoom: row.managed === true, opensAt: row.managed ? iso(start - JOIN_EARLY_MINUTES * MINUTE) : null };
     }
     return null;
+  }
+
+  /** A standup room opens 5 minutes before: until then nobody gets a link, because opening it early would lock other teams out. */
+  async function assertOpen(row: Row, member: Pick<AttendanceMember, "startOn" | "endOn">) {
+    if (!row.managed) return;
+    const next = await nextOccurrence(row, now().getTime(), member);
+    if (!next || next.status === "Cancelled") throw new DomainError("CONFLICT", next ? "Today's standup is cancelled." : "There are no more standups to join.");
+    if (now().getTime() >= parse(next.opensAt)!) return;
+    const at = (value: string, options: Intl.DateTimeFormatOptions) => new Date(value).toLocaleString("en-IN", { timeZone: row.timezone, ...options });
+    const opens = at(next.opensAt!, { hour: "numeric", minute: "2-digit" });
+    throw new DomainError("CONFLICT", next.today ? `The room opens at ${opens} IST, ${JOIN_EARLY_MINUTES} minutes before the standup.` : `The next standup is on ${at(next.startAt, { weekday: "long", day: "numeric", month: "long" })}. The room opens at ${opens} IST.`);
   }
 
   async function mine(actor: Principal, p: Record<string, any>) {
@@ -831,6 +844,7 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
     if (!row || !me || !eligibleFor(row, me)) throw new DomainError("NOT_FOUND", "This meeting isn't available to you.");
     if (me.endOn && me.endOn < localDate(now(), row.timezone)) throw new DomainError("NOT_FOUND", "Your internship's meetings have ended.");
     if (!zoom || !box) throw new DomainError("SERVICE_UNAVAILABLE", "Meeting links aren't available yet. Please try again later.");
+    await assertOpen(row, me);
     const regFilter = { seriesId: row._id, applicationId };
     let reg = await registrations.findOne(regFilter);
     const wanted = lower(reg?.emailOverride) || me.email;
@@ -983,12 +997,28 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
     throw new DomainError("NOT_IMPLEMENTED", "This action is not available.");
   }
 
-  /** Closes open rooms that are still running well after their end (a forgotten laptop would block the next team). */
-  async function closeOverruns(at = now()) {
+  /**
+   * Closes standup rooms that are in the way: still open well after their end (a forgotten laptop), or
+   * opened long before their time while another meeting on the account is on or about to start.
+   */
+  async function closeRooms(at = now()) {
     if (!zoom) return { closed: 0 };
-    const nowMs = at.getTime();
+    const nowMs = at.getTime(), before = JOIN_EARLY_MINUTES * MINUTE, after = CLOSE_AFTER_MINUTES * MINUTE;
+    const open = await sessions.find({ openRoom: true, status: "In progress" }).limit(200).toArray();
+    if (!open.length) return { closed: 0 };
+    // Which meetings have the account now. A meeting whose host isn't known may be on it.
+    const busy = (await series.find({ active: true }).toArray()).filter(row => {
+      const date = localDate(nowMs, row.timezone), start = zonedTime(date, row.startTime, row.timezone);
+      return !row.zoomDeletedAt && (row.days || []).includes(weekdayOf(date)) && nowMs >= start - before && nowMs < start + Number(row.durationMinutes) * MINUTE + after;
+    });
     let closed = 0;
-    for (const session of await sessions.find({ openRoom: true, status: "In progress", scheduledEndAt: { $lte: iso(nowMs - CLOSE_AFTER_MINUTES * MINUTE) } }).limit(50).toArray()) {
+    for (const session of open) {
+      const over = nowMs >= parse(session.scheduledEndAt)! + after, early = nowMs < parse(session.scheduledStartAt)! - before;
+      if (!over) {
+        if (!early) continue;
+        const host = lower((await series.findOne({ _id: session.seriesId }, { projection: { hostEmail: 1 } }))?.hostEmail);
+        if (!busy.some(row => row._id !== session.seriesId && (!row.hostEmail || lower(row.hostEmail) === host))) continue;
+      }
       if ((parse(session.closeTriedAt) ?? 0) > nowMs - CLOSE_RETRY_MS) continue;
       await sessions.updateOne({ _id: session._id }, { $set: { closeTriedAt: iso(nowMs) } });
       try {
@@ -998,16 +1028,16 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
       } catch (error) {
         const message = error instanceof ZoomError ? error.message : "Zoom request failed.";
         await series.updateOne({ _id: session.seriesId }, { $set: { closeError: message } });
-        logger?.warn("Closing a standup room that overran failed", { sessionId: session._id, message });
+        logger?.warn("Closing a standup room failed", { sessionId: session._id, message });
       }
     }
     return { closed };
   }
 
-  /** One background pass: apply events, close overruns, plan sessions, recover missed ones, run due syncs. */
+  /** One background pass: apply events, close rooms in the way, plan sessions, recover missed ones, run due syncs. */
   async function tick(at = now()) {
     const events = await processEvents();
-    await closeOverruns(at);
+    await closeRooms(at);
     const planned = await planSessions(at);
     const recovered = await recover(at);
     const synced = await runDueSyncs(at);
@@ -1028,6 +1058,7 @@ export function createAttendanceRecords({ collection, transact, zoom, box, membe
     switchMeetings,
     replan,
     nextOccurrence,
+    assertOpen,
     sessionDetail,
     shapeSession,
   };
