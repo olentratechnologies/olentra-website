@@ -29,7 +29,8 @@ The issuer and effective date are a reviewed source change, not an environment s
   - policy version, policy IDs and digest;
   - the exact acknowledgement wording;
   - the authenticated account ID and typed name;
-  - a server UTC timestamp;
+  - a server UTC timestamp (shown to people in IST);
+  - the IP address and browser of the connection, set by the server for `offer.accept`, `offer.revision.accept` and `offer.confirmPolicy` (any value the browser sends is dropped);
   - `method: "portal"`.
 - The server rejects:
   - a missing checkbox or a name that doesn't match the offer;
@@ -37,7 +38,8 @@ The issuer and effective date are a reviewed source change, not an environment s
   - another candidate's offer;
   - a staff account acting for the candidate.
 - **Revisions.** An admin may keep the original terms or choose a new profile. The candidate must accept a revision that carries policy terms with a fresh signature. The accepted terms stay in force until then; decline, expiry and withdrawal leave them unchanged.
-- **In-person (direct) enrolment.** The agreement note stays on the enrolment record. The intern must still confirm the versioned terms in My application (`offer.confirmPolicy`) before onboarding can be submitted or approved. An onboarding draft or acknowledgement is never treated as contractual acceptance.
+- **In-person (direct) enrolment.** The agreement note stays on the enrolment record. The intern must still confirm the versioned terms in My application (`offer.confirmPolicy`) before onboarding can be submitted or approved. An onboarding draft or acknowledgement is never treated as contractual acceptance. Confirming sends the "Internship terms confirmed & letter" email with the signed offer letter attached. A revision the intern later accepts keeps the record that they enrolled in person.
+- **Links.** Letters and emails link to each document's version permalink for the edition in the offer, on the website named by `INTERNSHIP_SITE_ORIGIN` (letters downloaded in the browser use that site's own address).
 - **Assistant.** The Olentra Assistant cannot accept an offer or a revision that carries policy terms; it directs the candidate to My application.
 
 ## Operational handbook

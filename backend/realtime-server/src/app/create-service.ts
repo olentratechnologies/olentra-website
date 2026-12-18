@@ -51,6 +51,8 @@ import { MEDIA_READ_PATTERN, MEDIA_UPLOAD_PATH, createMediaRoutes } from "../int
 import { MAX_AGENT_BODY_BYTES, createAgentRoutes } from "../interfaces/http/agent.routes";
 
 type Domain = ReturnType<typeof createInternshipDomain>;
+/** Portal actions that record an intern's agreement to offer terms; their receipts note the connection's IP address and browser. */
+const SIGNING_METHODS = new Set(["offer.accept", "offer.revision.accept", "offer.confirmPolicy"]);
 type RealtimeSocketData = PresenceSocketData | InternSocketData;
 
 type InternshipRuntime = {
@@ -204,7 +206,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
           : undefined;
         let portalUrl = `${siteOrigin}/intern/portal${notice.status.startsWith("offer-revi")?"/application#schedule-revision":""}`;
         if (notice.status === "offer-manual-reminder" || notice.status === "offer-extended") portalUrl = `${siteOrigin}/intern/portal/application`;
-        if (notice.status === "onboarding-reminder") portalUrl = `${siteOrigin}/intern/portal/onboarding`;
+        if (notice.status === "onboarding-reminder" || notice.status === "offer-terms-confirmed") portalUrl = `${siteOrigin}/intern/portal/onboarding`;
         // A public assignment's personal link (a new token for every email; the page sends it back in a POST body).
         if (notice.status.startsWith("public-assignment-")) portalUrl = notice.assignmentToken ? `${siteOrigin}/careers/intern/assignment?token=${encodeURIComponent(notice.assignmentToken)}` : `${siteOrigin}/careers/intern`;
         if (notice.status.startsWith("handbook-")) portalUrl = `${siteOrigin}/intern/portal/handbook`;
@@ -524,7 +526,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
         if (url.pathname === "/intern/health") return runtime ? sendJson(internshipHealthResponse(), origin) : unavailable(origin, sendJson);
         if (url.pathname === "/ws/intern") {
           if (!runtime) return unavailable(origin, sendJson);
-          if (instance.upgrade(request, { data: { kind: "intern", id: crypto.randomUUID(), token: null, principal: null, address: clientAddress(request, instance.requestIP(request)?.address, /^(true|1)$/i.test(process.env.REALTIME_TRUST_PROXY || "")) } })) return;
+          if (instance.upgrade(request, { data: { kind: "intern", id: crypto.randomUUID(), token: null, principal: null, address: clientAddress(request, instance.requestIP(request)?.address, /^(true|1)$/i.test(process.env.REALTIME_TRUST_PROXY || "")), userAgent: (request.headers.get("user-agent") || "").slice(0, 500) } })) return;
           return sendJson({ ok: false, error: { code: "BAD_UPGRADE", message: "WebSocket upgrade failed." } }, origin, 400);
         }
         if (!runtime) return unavailable(origin, sendJson);
@@ -718,7 +720,10 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
             if (request.method === "assistant.feedback" && principal) await runtime.limiter.consume("assistantFeedback", null, principal.id);
             if (request.method === "assistant.help" && principal) await runtime.limiter.consume("assistantHelp", null, principal.id);
             if (request.method === "assistant.speak" && principal) await runtime.limiter.consume("assistantSpeak", null, principal.id);
-            result = await runtime.domain.execute(request.method, request.params || {}, principal, request.idempotencyKey);
+            // Consent evidence comes from this connection only, never from the browser's own params.
+            const { signedFrom: _ignored, ...params } = request.params || {};
+            if (principal?.role === "intern" && SIGNING_METHODS.has(request.method)) params.signedFrom = { ip: socket.data.address, userAgent: socket.data.userAgent };
+            result = await runtime.domain.execute(request.method, params, principal, request.idempotencyKey);
             if (principal?.role === "company" && socket.data.token) await runtime.auth.verify(socket.data.token);
             // Portal actions on the allow-list go into the intern activity log; logging never fails the request.
             if (principal?.role === "intern") void runtime.domain.activity?.recordAction(principal, request.method, request.params || {}).catch(error => logger.warn("Intern activity could not be saved", { error }));

@@ -133,6 +133,8 @@ test("in-person acceptance stays distinct from a personal signature and blocks p
   await expect(run("onboarding.approve")).rejects.toThrow(/policies/);
   const attempts = await Promise.allSettled([run("offer.confirmPolicy", decide(direct), intern), run("offer.confirmPolicy", decide(direct), intern)]);
   expect(attempts.filter(result => result.status === "fulfilled")).toHaveLength(1);
+  // One copy of the signed letter, for the one confirmation that succeeded.
+  expect(await domain.collection("outbox").countDocuments({ type: "applicantStatus", "payload.applicationId": intern.applicationId, "payload.status": "offer-terms-confirmed" })).toBe(1);
   const snapshot = await run("intern.snapshot", {}, intern);
   expect(snapshot.my.offer).toMatchObject({ acceptedBy: admin.id, decidedOn: direct.decidedOn, policyAcceptance: { actorId: intern.id } });
   expect((await run("onboarding.approve")).status).toBe("Approved");

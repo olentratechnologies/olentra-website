@@ -453,7 +453,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         project = check;
       }
       let pdfAttachment: { filename: string; content: Buffer; contentType: string } | undefined;
-      if (["offer-accepted","offer-revision-accepted","direct-enrolled"].includes(status)) {
+      if (["offer-accepted","offer-revision-accepted","direct-enrolled","offer-terms-confirmed"].includes(status)) {
         const offer = schedule;
         const pdf = generateOfferLetterPdf({
           name: str(offer?.name||application.name),
@@ -472,6 +472,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
           stipend: typeof offer?.stipend === "number" ? offer.stipend : 0,
           stipendPeriod: offer?.stipendPeriod ? str(offer.stipendPeriod) : "month",
           applicationId,
+          siteOrigin: internshipEnv("INTERNSHIP_SITE_ORIGIN", "INTERN_SITE_ORIGIN") || undefined,
         });
         pdfAttachment = {
           filename: `Olentra_Offer_Letter_${applicationId.slice(0, 15)}.pdf`,

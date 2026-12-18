@@ -177,8 +177,21 @@ export function policyClauses(policy) {
 export function policyAcknowledgement(policy) {
   return policyClauses(policy).length ? editions[policy.version].acknowledgement : "";
 }
-export function policyUrl(slug, version) {
-  return "https://www.olentratechnologies.com" + policyPath(slug, version);
+export const POLICY_SITE_ORIGIN = "https://www.olentratechnologies.com";
+/** `origin` lets emails and letters from a staging server link to that server's own website. */
+export function policyUrl(slug, version, origin = POLICY_SITE_ORIGIN) {
+  return String(origin || POLICY_SITE_ORIGIN).replace(/\/+$/, "") + policyPath(slug, version);
+}
+
+const istParts = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Kolkata", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+});
+/** A signing time as interns and staff read it, e.g. "18 December 2026, 14:05 IST". */
+export function istTimestamp(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const part = Object.fromEntries(istParts.formatToParts(date).map(({ type, value: text }) => [type, text]));
+  return `${part.day} ${part.month} ${part.year}, ${part.hour}:${part.minute} IST`;
 }
 export function compensationLabel(offer) {
   if (offer?.payType === "commission") return "Commission-based (no fixed stipend)";

@@ -3,7 +3,8 @@ import { buildOfferLetterPdfBytes } from "../../../../../backend/realtime-server
 export { buildOfferLetterPdfBytes };
 
 export function downloadOfferLetterPdf(details) {
-  const bytes = buildOfferLetterPdfBytes(details);
+  // Policy links point at the site the letter was downloaded from (production, staging or local).
+  const bytes = buildOfferLetterPdfBytes({ siteOrigin: window.location.origin, ...details });
   const blob = new Blob([bytes], { type: "application/pdf" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

@@ -18,6 +18,8 @@ export type OfferLetterDetails = {
   payType?: string;
   policy?: OfferPolicy;
   policyAcceptance?: PolicyAcceptance;
+  /** Website the policy links point to (INTERNSHIP_SITE_ORIGIN); production when unset. */
+  siteOrigin?: string;
 };
 
 export function generateOfferLetterPdf(details: OfferLetterDetails): Buffer {

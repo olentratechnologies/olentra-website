@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { ArrowUpRight, CheckCircle2, FileText } from "lucide-react";
 import { agreementKey, needsPolicyConfirmation, policyConsent } from "@/lib/intern/offer-agreement.mjs";
-import { policyAcknowledgement, policyClauses, policyDocuments, policyMatches, policyPath } from "@/lib/intern/internship-policies.mjs";
+import { istTimestamp, policyAcknowledgement, policyClauses, policyDocuments, policyMatches, policyPath } from "@/lib/intern/internship-policies.mjs";
 import { displayDate } from "@/lib/intern/schedule.mjs";
 import styles from "./offer-agreement.module.css";
 
@@ -76,7 +76,7 @@ function VersionReview({ offer, sign = false, busy, children }) {
               <p className={styles.accepted}>
                 <CheckCircle2 size={16} aria-hidden="true" />
                 <span>Confirmed by <strong>{policyAcceptance.typedName}</strong> on{" "}
-                  <time dateTime={policyAcceptance.acceptedAt}>{new Date(policyAcceptance.acceptedAt).toUTCString()}</time>
+                  <time dateTime={policyAcceptance.acceptedAt}>{istTimestamp(policyAcceptance.acceptedAt)}</time>
                 </span>
               </p>
             )}

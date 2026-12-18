@@ -150,15 +150,18 @@ export function createOfferSchedules(collection:any) {
       if(old.status!=='Accepted'||!['Selected','Joined'].includes(app.status)||!needsPolicyConfirmation(old)) {
         fail('No accepted offer is awaiting digital confirmation of its terms.');
       }
-      const policyAcceptance=await acceptanceReceipt(old,p.policyConsent,actor,old._id,version,now);
+      const policyAcceptance=await acceptanceReceipt(old,p.policyConsent,actor,old._id,version,now,p.signedFrom);
       const recorded=await versions.updateOne(
         {_id:key(applicationId,version),policyAcceptance:{$exists:false},'policy.digest':old.policy.digest},
         {$set:{policyAcceptance}},opts,
       );
       if(!recorded.matchedCount)fail('The agreement changed. Refresh your portal.');
-      await offers.updateOne({_id:old._id,currentVersion:version},{$set:{policyAcceptance},$inc:{revision:1}},opts);
+      // Both records or neither: a receipt on the version row alone would block every later attempt.
+      const current=await offers.updateOne({_id:old._id,currentVersion:version},{$set:{policyAcceptance},$inc:{revision:1}},opts);
+      if(!current.matchedCount)fail('The agreement changed. Refresh your portal.');
       await history('Internship policies confirmed',`Confirmed policy version ${old.policy.version} for offer version ${version}.`);
-      return {...old,id:old._id,revision:Number(old.revision||0)+1,policyAcceptance};
+      // The intern gets a copy of the letter showing exactly what they confirmed, and when.
+      return {...old,id:old._id,applicationId,revision:Number(old.revision||0)+1,policyAcceptance,emailSnapshot:{...old,policyAcceptance,version},emailStatus:'offer-terms-confirmed'};
     }
     if(!revisionAction&&(old.status!=='Sent'||app.status!=='Selected'))fail('This offer is no longer awaiting a decision.');
     if(target.expiresOn&&target.expiresOn<=now)throw new DomainError('OFFER_EXPIRED','The decision deadline has passed. Contact the Olentra team.');
@@ -166,7 +169,7 @@ export function createOfferSchedules(collection:any) {
     // No backdated starts: an acceptance can't land after the day the internship was due to begin.
     if(accepted&&(!revisionAction||target.startOn!==old.startOn)&&target.startOn<civilToday())throw new DomainError('START_PASSED','Your start date has passed. The Olentra team will send you a revised schedule.');
     const receipt=accepted&&target.policy
-      ? {policyAcceptance:await acceptanceReceipt(target,p.policyConsent,actor,old._id,version,now)}
+      ? {policyAcceptance:await acceptanceReceipt(target,p.policyConsent,actor,old._id,version,now,p.signedFrom)}
       : {};
     // The version row is also the permanent acceptance record. Insert its
     // receipt once, in the same transaction as the current offer and outbox.
@@ -177,7 +180,9 @@ export function createOfferSchedules(collection:any) {
     if(receipt.policyAcceptance&&!recorded.matchedCount)fail('The agreement changed. Refresh your portal.');
     let result:any;
     if(revisionAction) {
-      if(accepted){result={...target,...receipt,_id:old._id,currentVersion:version,latestVersion:old.latestVersion,status:'Accepted',decidedOn:now,revision:Number(old.revision||0)+1};await offers.replaceOne({_id:old._id},result,opts);await collection('interns').updateOne({applicationId},{$set:{startOn:target.startOn,endOn:target.endOn,offerVersion:version,duration:target.duration,durationLabel:target.durationLabel}},opts);}
+      // A revision replaces the terms, not how the intern joined: keep the in-person enrolment on record.
+      const enrolment=old.route==='direct'?{route:'direct',...(old.agreementNote?{agreementNote:old.agreementNote}:{})}:{};
+      if(accepted){result={...target,...enrolment,...receipt,_id:old._id,currentVersion:version,latestVersion:old.latestVersion,status:'Accepted',decidedOn:now,revision:Number(old.revision||0)+1};await offers.replaceOne({_id:old._id},result,opts);await collection('interns').updateOne({applicationId},{$set:{startOn:target.startOn,endOn:target.endOn,offerVersion:version,duration:target.duration,durationLabel:target.durationLabel}},opts);}
       else {await offers.updateOne({_id:old._id},{$unset:{pendingRevision:''},$inc:{revision:1}},opts);result={...old,pendingRevision:null};}
     } else {
       const changes={currentVersion:version,status:decision,decidedOn:now,decisionReason:String(p.reason||'').slice(0,2000),...receipt};

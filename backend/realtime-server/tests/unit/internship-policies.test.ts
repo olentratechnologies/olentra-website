@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import {
-  policyClauses, policyDigest, policyMatches, policyDocuments, policyUrl, compensationLabel, documentDigest, policyRegistry,
+  policyClauses, policyDigest, policyMatches, policyDocuments, policyUrl, compensationLabel, documentDigest, policyRegistry, istTimestamp,
 } from "../../src/modules/programs/internship-policies.mjs";
 import { buildOfferLetterPdfBytes } from "../../src/modules/offer-letter/offer-letter-layout.mjs";
 import { createInternshipMailer } from "../../src/infrastructure/email/mailer";
@@ -69,7 +69,7 @@ test("historical letters keep their original bytes on both sides of the legacy w
   expect(hash("2026-12-03")).toBe("04a848ad5b9bf8927fc666fb6cec7f6d4964bd926b17bc89c7c77ccb475ed363");
 });
 
-test("new letters distinguish compensation and include five permanent document links, the current exit policy and the correct notice", () => {
+test("new letters distinguish compensation and include five permanent document links, the signed exit policy and the correct notice", () => {
   for (const profile of ["standard", "extended"]) {
     const details = { ...letter, policy: { ...policy, profile }, payType: "commission", issueDate: "2026-12-01" };
     const pdf = Buffer.from(buildOfferLetterPdfBytes(details)).toString();
@@ -79,7 +79,9 @@ test("new letters distinguish compensation and include five permanent document l
     expect(pdf).not.toContain("Pvt. Ltd.");
     expect(pdf).not.toContain("CIN:");
     expect(pdf.match(/\/Subtype \/Link/g)).toHaveLength(6);
-    expect(pdf).toContain("/URI (" + policyUrl("exit-and-termination") + ")");
+    // Every link names the edition this offer incorporates, never the latest one.
+    expect(pdf).not.toContain("/URI (" + policyUrl("exit-and-termination") + ")");
+    expect(pdf.match(new RegExp("/URI \\(" + policyUrl("exit-and-termination", policy.version).replace(/[.]/g, "\\.") + "\\)", "g"))).toHaveLength(2);
     for (const doc of policyDocuments(policy.version)) expect(pdf).toContain("/URI (" + policyUrl(doc.slug, policy.version) + ")");
     const words = [...pdf.matchAll(/\((.+?)\) Tj/g)].map(m => m[1]).join(" ");
     expect(words.includes("15 calendar days")).toBe(profile === "extended");
@@ -105,9 +107,51 @@ test("versioned offers include the issuer and permanent exit link in email and p
     for (const content of [payload.html, payload.text]) {
       expect(content).toContain(policy.issuer);
       expect(content).toContain("Commission-based");
-      expect(content).toContain(policyUrl("exit-and-termination", policy.version));
+      // The link follows the site the email's portal links use, not production.
+      expect(content).toContain(policyUrl("exit-and-termination", policy.version, "https://example.test"));
+      expect(content).not.toContain(policyUrl("exit-and-termination", policy.version));
     }
   } finally {
     globalThis.fetch = original;
   }
+});
+
+test("only emails that issue or record versioned terms restate them, and a confirmation carries the signed letter", async () => {
+  const original = globalThis.fetch;
+  const sent: any[] = [];
+  globalThis.fetch = (async (_input, init) => {
+    sent.push(JSON.parse(String(init?.body)));
+    return Response.json({ success: true, id: "mail" });
+  }) as typeof fetch;
+  const mailer = createInternshipMailer("test-only", "http://email-server.test");
+  const base = { to: letter.email, name: letter.name, programName: letter.program, portalUrl: "https://example.test/intern/portal" };
+  try {
+    for (const status of ["offer-expired", "offer-revision-declined", "offer-revision-withdrawn"] as const) {
+      await mailer.sendApplicantStatus({ ...base, status, schedule: { policy, payType: "commission" } });
+      expect(sent.at(-1).text).not.toContain("Exit and termination terms");
+      expect(sent.at(-1).text).not.toContain("Review all five documents");
+    }
+    const acceptedAt = "2026-12-18T08:35:00.000Z";
+    await mailer.sendApplicantStatus({
+      ...base, status: "offer-terms-confirmed", schedule: { policy, payType: "commission", policyAcceptance: { acceptedAt } },
+      pdfAttachment: { filename: "letter.pdf", content: Buffer.from("%PDF-1.4"), contentType: "application/pdf" },
+    });
+    const confirmation = sent.at(-1);
+    expect(confirmation.text).toContain("Exit and termination terms");
+    expect(confirmation.text).toContain("18 December 2026, 14:05 IST");
+    expect(JSON.stringify(confirmation)).toContain("letter.pdf");
+  } finally {
+    globalThis.fetch = original;
+  }
+});
+
+test("signing times read in India time and policy links can follow a staging site", () => {
+  expect(istTimestamp("2026-12-18T20:00:00.000Z")).toBe("19 December 2026, 01:30 IST");
+  expect(istTimestamp("not a date")).toBe("");
+  expect(policyUrl("program", "1.0", "https://staging.example.test/")).toBe("https://staging.example.test/policies/internship/program/versions/1.0");
+  expect(policyUrl("program", "1.0")).toBe("https://www.olentratechnologies.com/policies/internship/program/versions/1.0");
+  const pdf = Buffer.from(buildOfferLetterPdfBytes({ ...letter, policy, siteOrigin: "https://staging.example.test", policyAcceptance: { acceptedAt: "2026-12-18T08:35:00.000Z" } })).toString();
+  expect(pdf).toContain("/URI (https://staging.example.test/policies/internship/exit-and-termination/versions/1.0)");
+  expect(pdf).not.toContain("olentratechnologies.com/policies");
+  expect(pdf).toContain("18 December 2026, 14:05 IST");
 });

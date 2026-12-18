@@ -1,4 +1,4 @@
-import { compensationLabel, policyUrl } from "../../modules/programs/internship-policies.mjs";
+import { compensationLabel, istTimestamp, policyUrl } from "../../modules/programs/internship-policies.mjs";
 import { scheduleDisplay, displayDate } from "../../modules/programs/schedule.mjs";
 import { formatDeadline } from "../../modules/programs/offer-policy.mjs";
 import { hoursLabel } from "../../modules/public-assignments/public-assignment-config.mjs";
@@ -7,8 +7,12 @@ import { interviewIcs, interviewTimeLabel } from "../../modules/interviews/ics";
 import type { SigninEmailTemplateVariant } from "../../modules/email-templates/signin-template-settings";
 import { emailAction, emailMessage, emailOfferHelp, emailPanel, emailParagraph, emailSignOff, escapeEmailHtml as escapeHtml, offerHelpText, renderInternshipEmail, renderInternshipTextEmail } from "../../modules/email-templates/internship-email-layout.mjs";
 
+const POLICY_TERMS_EMAILS = new Set<string>(["offer", "instant-offer", "direct-enrolled", "offer-reminder", "offer-manual-reminder", "offer-extended", "offer-accepted", "offer-revised", "offer-revision-accepted", "offer-terms-confirmed"]);
+/** Policy links go to the website these emails link to (INTERNSHIP_SITE_ORIGIN), so staging mail never points at production. */
+const originOf = (url: string | undefined) => { try { return url ? new URL(url).origin : undefined; } catch { return undefined; } };
+
 type SendResult = { ok: boolean; delivered: boolean; id?: string; error?: string };
-type ApplicantStatus = "instant-offer" | "direct-enrolled" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "public-assignment-sent" | "public-assignment-reminder" | "public-assignment-not-opened" | "public-assignment-halfway" | "public-assignment-last-hour" | "public-assignment-start-nudge" | "public-assignment-extended" | "public-assignment-second-chance" | "public-assignment-received" | "handbook-published" | "handbook-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate" | "slack-invite" | "warning-first" | "warning-second" | "warning-final" | "internship-paused" | "internship-resumed" | "project-assigned";
+type ApplicantStatus = "instant-offer" | "direct-enrolled" | "offer-terms-confirmed" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "public-assignment-sent" | "public-assignment-reminder" | "public-assignment-not-opened" | "public-assignment-halfway" | "public-assignment-last-hour" | "public-assignment-start-nudge" | "public-assignment-extended" | "public-assignment-second-chance" | "public-assignment-received" | "handbook-published" | "handbook-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate" | "slack-invite" | "warning-first" | "warning-second" | "warning-final" | "internship-paused" | "internship-resumed" | "project-assigned";
 
 interface ApplicantStatusEmailOptions {
   to: string;
@@ -318,7 +322,7 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
       buttons.push({ label: "Open candidate portal", url: options.portalUrl });
       details.push("Single-use link · Expires in 24 hours. If it expires, request a new sign-in link.");
     }
-    if (["offer", "offer-reminder", "offer-accepted", "onboarding", "certificate", "offer-revised", "offer-revision-accepted", "offer-revision-declined", "offer-revision-withdrawn"].includes(id)) buttons.push({ label: "Open candidate portal", url: options.portalUrl });
+    if (["offer", "offer-reminder", "offer-accepted", "offer-terms-confirmed", "onboarding", "certificate", "offer-revised", "offer-revision-accepted", "offer-revision-declined", "offer-revision-withdrawn"].includes(id)) buttons.push({ label: "Open candidate portal", url: options.portalUrl });
     if (id === "offer-manual-reminder") buttons.push({ label: "Review my offer", url: options.portalUrl });
     // One button only: straight to the offer.
     if (id === "offer-extended") buttons.push({ label: "Review & accept my offer", url: options.portalUrl });
@@ -332,7 +336,7 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
     if (id === "offer-accepted" && options.linkedinShareUrl) {
       buttons.push({ label: "Share on LinkedIn (optional)", url: options.linkedinShareUrl });
     }
-    if (["offer-accepted","offer-revision-accepted","direct-enrolled"].includes(id) && options.pdfAttachment) {
+    if (["offer-accepted","offer-revision-accepted","direct-enrolled","offer-terms-confirmed"].includes(id) && options.pdfAttachment) {
       attachments.push(options.pdfAttachment);
     }
     if (id === "certificate") {
@@ -344,7 +348,9 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
       details.push("Single-use link · Expires in 24 hours", "This single-use link expires in 24 hours. If you didn’t request this link, you can safely ignore this email.");
     }
     if (id === "signin" || id === "selected" || id === "direct-enrolled") details.push(ACCOUNT_SECURITY_NOTICE);
-    if ((id.startsWith("offer") || id === "instant-offer" || id === "direct-enrolled") && options.schedule?.policy) {
+    // Only emails that issue, remind about or record agreement to versioned terms. Expired, declined
+    // and withdrawn offers don't restate terms the candidate never took up.
+    if (POLICY_TERMS_EMAILS.has(id) && options.schedule?.policy) {
       const { policy } = options.schedule;
       details.push(
         `Issuer: ${policy.issuer}`,
@@ -352,7 +358,9 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
         `${policy.profile === "extended" ? "Extended / Team Lead" : "Standard"} internship policies, version ${policy.version}. Review all five documents in your portal.`,
       );
       if (id === "direct-enrolled") details.push("Please confirm your agreement in the portal before completing onboarding.");
-      buttons.push({ label: "Exit and termination terms (v" + policy.version + ")", url: policyUrl("exit-and-termination", policy.version) });
+      const acceptedAt = options.schedule.policyAcceptance?.acceptedAt;
+      if (id === "offer-terms-confirmed" && acceptedAt) details.push(`Confirmed in your portal on ${istTimestamp(acceptedAt)}. Your offer letter with these terms is attached.`);
+      buttons.push({ label: "Exit and termination terms (v" + policy.version + ")", url: policyUrl("exit-and-termination", policy.version, originOf(options.portalUrl)) });
     }
     const panelContent = customPanelHtml || (details.length
       ? emailPanel(details.map(item => `<p style="margin:4px 0;font-size:14px;line-height:22px;overflow-wrap:break-word;word-wrap:break-word;">${escapeHtml(item)}</p>`).join(""))

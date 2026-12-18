@@ -54,6 +54,7 @@ export async function acceptanceReceipt(
   offerId: string,
   version: number,
   acceptedAt: string,
+  signedFrom?: unknown,
 ) {
   const { policy } = target;
   if (consent?.agreed !== true) {
@@ -71,7 +72,17 @@ export async function acceptanceReceipt(
     method: "portal", acceptedAt, typedName, policyVersion: policy.version,
     policyIds: policyDocuments(policy.version).map((document: { id: string }) => document.id),
     digest: policy.digest, acknowledgement: policyAcknowledgement(policy),
+    ...clientEvidence(signedFrom),
   };
+}
+
+/** Where the consent came from, as the server saw the connection (see SIGNING_METHODS in
+ * create-service.ts, which sets it and drops any value a browser sends). */
+function clientEvidence(signedFrom: unknown) {
+  const from = signedFrom && typeof signedFrom === "object" ? signedFrom as Record<string, unknown> : {};
+  const ip = typeof from.ip === "string" ? from.ip.slice(0, 100) : "";
+  const userAgent = typeof from.userAgent === "string" ? from.userAgent.slice(0, 500) : "";
+  return { ...(ip ? { ip } : {}), ...(userAgent ? { userAgent } : {}) };
 }
 
 export type PolicyAcceptance = Awaited<ReturnType<typeof acceptanceReceipt>>;

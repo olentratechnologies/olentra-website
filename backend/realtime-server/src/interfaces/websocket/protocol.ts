@@ -1,7 +1,7 @@
 import type { Principal } from "../../shared/principal";
 
 /** `id` names the socket for intern presence; `activity` is set while a staff dashboard watches intern activity. */
-export type InternSocketData = { kind: "intern"; id: string; token: string | null; principal: Principal | null; uploadSubscriptions?: Set<string>; insights?: boolean; activity?: boolean; verifyWindow?: { start: number; count: number }; address?: string };
+export type InternSocketData = { kind: "intern"; id: string; token: string | null; principal: Principal | null; uploadSubscriptions?: Set<string>; insights?: boolean; activity?: boolean; verifyWindow?: { start: number; count: number }; address?: string; userAgent?: string };
 export type InternRpcRequest = { id?: string; type?: string; method?: string; params?: Record<string, any>; idempotencyKey?: string };
 /**
  * A portal tab's presence report, sent by intern sockets without an id and never answered:

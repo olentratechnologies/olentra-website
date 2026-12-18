@@ -1,5 +1,5 @@
 // One renderer for emailed attachments, portal downloads and administrator previews.
-import { compensationLabel, policyAcknowledgement, policyClauses, policyDocuments, policyUrl } from "../programs/internship-policies.mjs";
+import { compensationLabel, istTimestamp, policyAcknowledgement, policyClauses, policyDocuments, policyUrl } from "../programs/internship-policies.mjs";
 const navy = '0.02 0.055 0.17', blue = '0 0.31 0.94', gray = '0.1 0.14 0.2';
 const clean = (value) => String(value ?? '').normalize('NFKD').replace(/[^\x20-\x7e]/g, ' ').replace(/\s+/g, ' ').trim();
 const escape = (value) => clean(value).replace(/[\\()]/g, '\\$&');
@@ -150,17 +150,18 @@ export function buildOfferLetterPdfBytes(details) {
     }
     y = ensure(y, 210);
     text("Exit and Termination Policy", 32, y, 10, true);
-    const exit = policyUrl("exit-and-termination");
+    // The exact edition incorporated into this offer, never the latest one.
+    const exit = policyUrl("exit-and-termination", policy.version, details.siteOrigin);
     link(exit, exit, 32, y - 15);
     text(`Policies incorporated into this offer (version ${policy.version})`, 32, y - 41, 10, true);
     y -= 58;
     for (const doc of policyDocuments(policy.version)) {
-      link(`${doc.id}   /   ${doc.title}`, policyUrl(doc.slug, policy.version), 32, y, 9.5);
+      link(`${doc.id}   /   ${doc.title}`, policyUrl(doc.slug, policy.version, details.siteOrigin), 32, y, 9.5);
       y -= 16;
     }
     y = para(policyAcknowledgement(policy), 32, y - 9, 526, 10, true) - 8;
     if (details.policyAcceptance?.acceptedAt) {
-      text(`Confirmed in the candidate portal on ${new Date(details.policyAcceptance.acceptedAt).toUTCString()}`, 32, y, 9);
+      text(`Confirmed in the candidate portal on ${istTimestamp(details.policyAcceptance.acceptedAt)}`, 32, y, 9);
       y -= 15;
     }
   } else {
