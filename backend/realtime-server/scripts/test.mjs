@@ -1,12 +1,14 @@
-import { spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
+import { spawnBunTest } from "./bun-test.mjs";
 
 function run(paths) {
-  const result = spawnSync("bun", ["test", ...paths], { stdio: "inherit" });
+  const result = spawnBunTest(paths);
   if (result.error) throw result.error;
   return result.status ?? 1;
 }
 
+// The unit pass includes tests/unit/test-runner-env.test.ts, which fails if Bun
+// still loads .env files, so the integration pass below never starts unguarded.
 const presenceIntegration = "tests/integration/presence-realtime.test.ts";
 const unitStatus = run(["tests/unit", "tests/contract", presenceIntegration]);
 if (unitStatus !== 0) process.exit(unitStatus);
