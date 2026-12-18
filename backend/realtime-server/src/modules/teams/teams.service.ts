@@ -461,8 +461,9 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
       return { items: visible.slice((page - 1) * pageSize, page * pageSize), total: visible.length, page, pageSize };
     }
     if (method === "team.batches") {
-      // A mentor's tiles count only their own interns.
-      const rows = await interns.aggregate([{ $match: { status: "Active", ...(scope ? { applicationId: { $in: scope } } : {}) } }, { $group: { _id: "$batch", ids: { $push: "$applicationId" } } }]).toArray();
+      // Like the list: real interns, or test accounts only in Test mode; a mentor's tiles count only their own interns.
+      const testIds = [...await tests.ids()], kind = dataScope(p, actor) === "test" ? { $in: testIds } : { $nin: testIds };
+      const rows = await interns.aggregate([{ $match: { status: "Active", $and: [{ applicationId: kind }, ...(scope ? [{ applicationId: { $in: scope } }] : [])] } }, { $group: { _id: "$batch", ids: { $push: "$applicationId" } } }]).toArray();
       const taken = new Set((await memberships.find({}, { projection: { _id: 1 } }).toArray()).map(row => row._id));
       return { batches: rows.map((row: any) => ({ batch: row._id || "", active: row.ids.length, unassigned: row.ids.filter((member: string) => !taken.has(member)).length })).sort((a, b) => a.batch.localeCompare(b.batch)) };
     }

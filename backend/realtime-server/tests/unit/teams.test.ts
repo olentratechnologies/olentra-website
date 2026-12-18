@@ -352,3 +352,10 @@ test("a mentor sees only their own interns in teams, tasks, the export and the b
   // Admins still see everyone.
   expect((await run("team.get", { id: orion }) as any).members.map((member: any) => member.id).sort()).toEqual(["A001", "A002"]);
 });
+
+test("the batch tiles count real interns, or test accounts only in Test mode, like the list", async () => {
+  const { run, db } = setup(12);
+  await db.collection("applications").updateOne({ _id: "A012" }, { $set: { test: true } });
+  expect((await run("team.batches", {}) as any).batches).toEqual([{ batch: "Batch 1", active: 11, unassigned: 11 }]);
+  expect((await run("team.batches", { testMode: true }) as any).batches).toEqual([{ batch: "Batch 1", active: 1, unassigned: 1 }]);
+});
