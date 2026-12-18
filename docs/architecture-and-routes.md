@@ -83,6 +83,14 @@ backend/
                                  applications are open (feature-gated).
 /careers/intern/[roleSlug]     One internship role: details, gallery, FAQ, JobPosting (server-rendered from the role catalog)
 /contact-preview               Contact preview
+/policies                      Policy Center (internship and website policies)
+/policies/internship           Internship policy index (POL-INT-001 to 005)
+/policies/internship/[slug]    Current text of one internship policy
+/policies/internship/[slug]/versions/[version]
+                               Permanent text of an edition (noindex; cited by offers)
+                                 All /policies routes return 404 in production until the
+                                 edition has an issuer and effective date. See
+                                 docs/internship-policies.md.
 /accessibility                 Accessibility statement
 /privacy-policy                Privacy policy
 /terms-of-service              Terms of service

@@ -1,5 +1,6 @@
 import { DomainError } from "../../shared/errors";
 import { batchOf, batchParam } from "../programs/batches";
+import { needsPolicyConfirmation, type OfferPolicy, type PolicyAcceptance } from "./offer-agreement";
 
 /**
  * Every offer the program has generated, one row per offer version, for the
@@ -10,6 +11,15 @@ export type OfferType = "formal" | "instant" | "direct";
 export type OfferStatus = "Open" | "Accepted" | "Declined" | "Expired" | "Withdrawn" | "Superseded";
 export const OFFER_STATUSES: OfferStatus[] = ["Open", "Accepted", "Declined", "Expired", "Withdrawn", "Superseded"];
 export const OFFER_TYPES: OfferType[] = ["formal", "instant", "direct"];
+/**
+ * Agreements that need the intern's consent again:
+ * - `confirmation-due`: the accepted version in effect carries a policy, and the offer has no
+ *   receipt for that policy and version (the rule that blocks onboarding).
+ * - `revision-pending`: an open schedule revision of an accepted offer carries a different
+ *   policy than the one accepted, so accepting it means agreeing to new terms.
+ */
+export type OfferAgreement = "confirmation-due" | "revision-pending";
+export const OFFER_AGREEMENTS: OfferAgreement[] = ["confirmation-due", "revision-pending"];
 
 export type OfferRow = {
   id: string;
@@ -33,6 +43,11 @@ export type OfferRow = {
   schedule: string;
   stipend: number;
   stipendPeriod: string;
+  payType?: "stipend" | "commission";
+  policy?: OfferPolicy;
+  policyAcceptance?: PolicyAcceptance;
+  /** Set on the one row of an applicant's offer that needs renewed consent; see OFFER_AGREEMENTS. */
+  agreement?: OfferAgreement;
   sentOn: string | null;
   issueDate: string | null;
   expiresOn: string | null;
@@ -81,6 +96,9 @@ export function offerRows(offers: any[], versions: any[], applications: Map<stri
       schedule: text(source.schedule),
       stipend: typeof source.stipend === "number" ? source.stipend : 0,
       stipendPeriod: text(source.stipendPeriod) || "month",
+      ...(source.payType ? { payType: source.payType } : {}),
+      ...(source.policy ? { policy: source.policy } : {}),
+      ...(source.policyAcceptance ? { policyAcceptance: source.policyAcceptance } : {}),
       sentOn: text(source.sentOn) || text(source.issueDate) || null,
       issueDate: text(source.issueDate) || text(source.sentOn) || null,
       expiresOn: text(source.expiresOn) || null,
@@ -109,15 +127,37 @@ export function offerRows(offers: any[], versions: any[], applications: Map<stri
     } else {
       status = "Superseded";
     }
-    rows.push(build({ ...version, ...(current && offer && !version.decision ? { decidedOn: offer.decidedOn } : {}) }, applicationId, number, status, current));
+    const row = build({ ...version, ...(current && offer && !version.decision ? { decidedOn: offer.decidedOn } : {}) }, applicationId, number, status, current);
+    const agreement = agreementOf(offer, number, status);
+    if (agreement) row.agreement = agreement;
+    rows.push(row);
   }
   // Offers from before versions were recorded have only their offers document.
   for (const offer of offers) {
     const applicationId = String(offer.applicationId || ""), number = Number(offer.currentVersion || 1);
     if (!applicationId || seen.has(`${applicationId}:${number}`)) continue;
-    rows.push(build(offer, applicationId, number, liveStatus(offer.status, offer.expiresOn, now), true));
+    const status = liveStatus(offer.status, offer.expiresOn, now);
+    const row = build(offer, applicationId, number, status, true);
+    const agreement = agreementOf(offer, number, status);
+    if (agreement) row.agreement = agreement;
+    rows.push(row);
   }
   return rows;
+}
+
+const digestOf = (holder: any) => (typeof holder?.policy?.digest === "string" ? holder.policy.digest : null);
+
+/**
+ * Which row of an accepted offer, if any, needs renewed consent: the accepted version in effect
+ * (`confirmation-due`, judged on the offers document exactly as onboarding is), or the open
+ * revision whose policy differs from the accepted one (`revision-pending`).
+ */
+function agreementOf(offer: any, version: number, status: OfferStatus): OfferAgreement | null {
+  if (offer?.status !== "Accepted") return null;
+  if (status === "Accepted" && version === Number(offer.currentVersion || 1) && needsPolicyConfirmation(offer)) return "confirmation-due";
+  const pending = offer.pendingRevision;
+  if (status === "Open" && pending && version === Number(pending.version || 0) && digestOf(pending) !== digestOf(offer)) return "revision-pending";
+  return null;
 }
 
 const SORTS: Record<string, (a: OfferRow, b: OfferRow) => number> = {
@@ -127,7 +167,7 @@ const SORTS: Record<string, (a: OfferRow, b: OfferRow) => number> = {
   start: (a, b) => String(a.startOn || "").localeCompare(String(b.startOn || "")) || a.name.localeCompare(b.name),
 };
 
-/** Filters, counts, sorts and pages offer rows. Counts ignore the status/type being filtered on. */
+/** Filters, counts, sorts and pages offer rows. Counts ignore the status/type/agreement being filtered on. */
 export function pageOfferRows(rows: OfferRow[], params: Record<string, any>) {
   const query = (typeof params.search === "string" ? params.search : "").trim().toLowerCase().slice(0, 120);
   const terms = query.split(/\s+/).filter(Boolean);
@@ -135,6 +175,7 @@ export function pageOfferRows(rows: OfferRow[], params: Record<string, any>) {
   const wanted = (Array.isArray(params.status) ? params.status : [params.status]).filter((value: unknown): value is OfferStatus => OFFER_STATUSES.includes(value as OfferStatus));
   const status = wanted.length ? new Set<OfferStatus>(wanted) : null;
   const type = OFFER_TYPES.includes(params.type) ? params.type as OfferType : null;
+  const agreement = OFFER_AGREEMENTS.includes(params.agreement) ? params.agreement as OfferAgreement : null;
   const currentOnly = params.currentOnly === true || params.currentOnly === "true";
   const schedule = params.schedule === "full_time" || params.schedule === "part_time" ? params.schedule : null;
   // A page scoped to one batch never sees or counts another batch's offers.
@@ -149,16 +190,20 @@ export function pageOfferRows(rows: OfferRow[], params: Record<string, any>) {
     const haystack = `${row.name} ${row.email} ${row.college} ${row.program} ${row.applicationId}`.toLowerCase();
     return terms.every((term) => haystack.includes(term));
   });
-  const statuses: Record<string, number> = {}, types: Record<string, number> = {};
+  const statuses: Record<string, number> = {}, types: Record<string, number> = {}, agreements: Record<string, number> = {};
+  const inStatus = (row: OfferRow) => !status || status.has(row.status);
+  const inType = (row: OfferRow) => !type || row.type === type;
+  const inAgreement = (row: OfferRow) => !agreement || row.agreement === agreement;
   for (const row of matching) {
-    if (!type || row.type === type) statuses[row.status] = (statuses[row.status] || 0) + 1;
-    if (!status || status.has(row.status)) types[row.type] = (types[row.type] || 0) + 1;
+    if (inType(row) && inAgreement(row)) statuses[row.status] = (statuses[row.status] || 0) + 1;
+    if (inStatus(row) && inAgreement(row)) types[row.type] = (types[row.type] || 0) + 1;
+    if (row.agreement && inStatus(row) && inType(row)) agreements[row.agreement] = (agreements[row.agreement] || 0) + 1;
   }
-  const filtered = matching.filter((row) => (!status || status.has(row.status)) && (!type || row.type === type));
+  const filtered = matching.filter((row) => inStatus(row) && inType(row) && inAgreement(row));
   filtered.sort(SORTS[params.sort] || SORTS.newest);
   const pageSize = Math.max(1, Math.min(100, Math.floor(Number(params.pageSize) || 25)));
   const page = Math.max(1, Math.floor(Number(params.page) || 1));
-  return { items: filtered.slice((page - 1) * pageSize, page * pageSize), total: filtered.length, page, pageSize, counts: { statuses, types, schedules, all: matching.length } };
+  return { items: filtered.slice((page - 1) * pageSize, page * pageSize), total: filtered.length, page, pageSize, counts: { statuses, types, schedules, agreements, all: matching.length } };
 }
 
 /** `offer.list`: admin only. */

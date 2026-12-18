@@ -39,6 +39,13 @@
   text-wrap: pretty;
 }
 
+.intro .policyLinks a {
+  color: #003bc9;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .contact {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);

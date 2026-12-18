@@ -127,6 +127,16 @@
 .navActive svg {
   filter: drop-shadow(0 0 4px #9cc9ff);
 }
+.policyNavItem {
+  margin-top: auto;
+}
+.policyNavExternal {
+  margin-left: auto;
+  opacity: 0.7;
+}
+.policyNavItem + .sidebarFooter {
+  margin-top: 0;
+}
 .sidebarFooter {
   /* Pinned to the bottom and indented like the nav items above it. */
   margin-top: auto;

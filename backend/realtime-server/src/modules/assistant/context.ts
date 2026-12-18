@@ -10,7 +10,7 @@ const KEEP = new Set([
   "dueOn", "dueAt", "startOn", "endOn", "startedOn", "completedOn", "createdOn", "updatedOn", "submittedOn", "sentOn", "decidedOn",
   "issuedAt", "issueDate", "expiresOn", "scheduledAt", "endsAt", "day", "today", "at", "date", "nextAt", "nextOn",
   "durationMinutes", "durationLabel", "mode", "workMode", "schedule", "batch", "program", "programId", "role", "track",
-  "progress", "priority", "required", "projectId", "taskId", "version", "stipend", "stipendPeriod",
+  "progress", "priority", "required", "projectId", "taskId", "version", "stipend", "stipendPeriod", "payType",
   "grade", "score", "rating", "feedback", "note", "reason", "message", "text", "body", "summary", "description", "reply",
   "from", "sender", "senderName", "senderRole", "direction", "read", "readAt", "unread", "acknowledged", "acknowledgedAt",
   "hours", "minutes", "count", "total", "attended", "missed", "present", "absent", "registration", "level", "points",

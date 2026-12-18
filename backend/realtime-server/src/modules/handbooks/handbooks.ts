@@ -1,3 +1,4 @@
+import { projectHandoverTemplate } from "./project-handover";
 import { dataScope, rowInScope, type DataScope } from "../../shared/test-scope";
 import { createHash, randomUUID } from "node:crypto";
 import type { ClientSession, Collection, Document } from "mongodb";
@@ -378,6 +379,7 @@ export function createHandbooks({ collection, transact, enqueue }: {
       });
       const live = items.filter(item => item.status === "Published");
       return {
+        ...(p.includeTemplate === true ? { projectHandoverTemplate } : {}),
         items, total: items.length, published: live.length, acknowledged: live.reduce((sum, item) => sum + (item.acknowledgedCount || 0), 0),
         batches: await knownBatches(everyone), schedules: HANDBOOK_SCHEDULES, limit: MAX_HANDBOOKS, count: all.length,
       };

@@ -125,7 +125,9 @@ export function productSwitchForPath(value = "/") {
 
 export function siteRouteStatus(path, raw) {
   const clean = path.split(/[?#]/)[0];
-  if (/^\/(dashboard|api|_next|health)(\/|$)/.test(clean) || /^\/intern\/(dashboard|login|reset-password)(\/|$)/.test(clean) || /\.[a-z\d]+$/i.test(clean)) return 200;
+  // Dotted policy versions (e.g. /versions/1.0) are documents, not static files.
+  const asset = !clean.startsWith("/policies/") && /\.[a-z\d]+$/i.test(clean);
+  if (/^\/(dashboard|api|_next|health)(\/|$)/.test(clean) || /^\/intern\/(dashboard|login|reset-password)(\/|$)/.test(clean) || asset) return 200;
   const feature = featureForPath(clean), flags = effectiveSiteFeatures(raw);
   if (feature === "portal") return flags.portal ? 200 : 404;
   if (flags.maintenance) return 503;

@@ -108,6 +108,7 @@ import { createMedia } from "../modules/media/media.service";
 import { DEFAULT_ONBOARDING_LEAD_DAYS, normalizeLeadDays } from "../modules/programs/offer-policy.mjs";
 import { backfillBatches, INITIAL_BATCH } from "../modules/programs/batch-backfill";
 import { batchParam, listBatches } from "../modules/programs/batches";
+import { policyForIssue } from "../modules/programs/internship-policy-release";
 import { runReminders } from "../modules/reminders/reminders";
 import { FINAL_STATUSES, eraseApplicant, expiredApplicationIds } from "../modules/privacy/erase";
 import { createInternActivity } from "../modules/activity/activity.service";
@@ -461,6 +462,10 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
           program: str(offer?.program||application.program),
           durationLabel: offer?.durationLabel || (offer?.duration ? durationLabel(offer.duration) : legacyDuration(offer?.startOn, offer?.endOn)),
           offerVersion: offer?.version || offer?.currentVersion,
+          payType: offer?.payType,
+          policy: offer?.policy,
+          policyAcceptance: offer?.policyAcceptance,
+          ...(offer?.policy ? { workMode: offer.workMode } : {}),
           issueDate: offer?.issueDate || offer?.sentOn,
           startOn: offer?.startOn ? str(offer.startOn) : undefined,
           endOn: offer?.endOn ? str(offer.endOn) : undefined,
@@ -756,6 +761,9 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       ]);
       const data: Record<string, any> = { ...info, user: actor, applications: [], accounts: actor ? [actor] : [], interns: [], projects: [], tasks: [], submissions: [], offers: [], onboarding: [], certificates: [], interviews: [], messages: [], notifications: [], resources: [], activity: [], metrics: [] };
       Object.assign(data, lifecycleData, communicationData);
+      // Don't mutate the cached public settings or break the dashboard if a
+      // release is misconfigured. The issuance command performs its own check.
+      if (isAdmin(actor)) data.settings = { ...data.settings, offerPoliciesEnabled: Boolean(await policyForIssue().catch(() => null)) };
       const learning = await resourcesPromise;
       if (actor?.role === "company") data.resources = learning;
       if (applicationItems) {

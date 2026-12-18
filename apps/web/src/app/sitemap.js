@@ -1,3 +1,5 @@
+import { policyEffectiveDate } from "@/lib/intern/policy-manifest.mjs";
+import { policyVisibility, publicPolicyPaths } from "@/lib/intern/policy-routes.mjs";
 import { blogs } from "@/data/blogs";
 import { servicePages } from "@/data/service-pages";
 import { absoluteUrl } from "@/lib/site";
@@ -25,7 +27,13 @@ export default async function sitemap() {
     "/accessibility",
   ];
 
+  const effectiveDate = policyEffectiveDate();
   const entries = [
+    // Only canonical, approved documents. Historical and draft URLs stay out.
+    ...(policyVisibility() === "published" ? publicPolicyPaths().map((path) => ({
+      url: absoluteUrl(path),
+      lastModified: new Date(effectiveDate),
+    })) : []),
     ...staticRoutes.map((path) => ({
       url: absoluteUrl(path || "/"),
       lastModified: new Date(),

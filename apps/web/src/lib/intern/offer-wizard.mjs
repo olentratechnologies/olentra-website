@@ -1,3 +1,4 @@
+import { reviewedPolicy } from "./offer-agreement.mjs";
 import { earliestStartDate } from "./offer-policy.mjs";
 
 /**
@@ -70,8 +71,8 @@ export function previewParams(kind, applicationId, startOn, expiresInDays) {
  * so its applicationId is dropped: each request names its own applicant.
  */
 export function offerTerms(kind, preview, { stipend, message, expiresInDays, agreementNote }) {
-  const { applicationId: _previewApplicant, ...schedule } = preview || {};
-  const common = { stipend: Number(stipend), message: String(message || "").trim() };
+  const { applicationId: _previewApplicant, policy: _policy, ...schedule } = preview || {};
+  const common = { ...reviewedPolicy(preview), stipend: Number(stipend), message: String(message || "").trim() };
   if (kind === "instant") return { ...schedule, ...common, route: "instant" };
   if (kind === "direct") return { ...schedule, ...common, agreementNote: String(agreementNote || "").trim() };
   return { startOn: schedule.startOn, endOn: schedule.endOn, configRevision: schedule.configRevision, expiresInDays: Number(expiresInDays), ...common };

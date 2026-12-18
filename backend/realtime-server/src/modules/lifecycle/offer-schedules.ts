@@ -8,12 +8,17 @@ import { internScheduleLabel } from '../programs/opportunities.mjs';
 import { decisionDeadline, endOfDayIst, maxOpenDays, normalizeLeadDays, offerWindowProblem, MAX_OPEN_DAYS } from '../programs/offer-policy.mjs';
 import { auditDecision } from '../audit/decision-audit';
 import { joiningBatchFor } from '../programs/batches';
+import { acceptanceReceipt, needsPolicyConfirmation, reviewedPolicy } from './offer-agreement';
 const fail=(message:string):never=>{throw new DomainError('CONFLICT',message);};
 const key=(id:string,version:number)=>`${id}:v${version}`;
 const validStart=(value:unknown)=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value);
+function validateStipend(program:any,payType:string,stipend:number) {
+  if(payType==='commission'&&stipend!==0)throw new DomainError('INVALID_REQUEST','A commission-based role has no fixed stipend.');
+  if(!program||!Number.isSafeInteger(stipend)||stipend<0||stipend>Number(program.stipend))throw new DomainError('INVALID_REQUEST','Choose a stipend within the program limit.');
+}
 export function createOfferSchedules(collection:any) {
   const offers=collection('offers'), versions=collection('offer_versions'), apps=collection('applications'), settings=collection('settings');
-  const methods=new Set(['offer.enrollDirect','offer.preview','offer.versions','offer.send','offer.accept','offer.decline','offer.revise','offer.revision.accept','offer.revision.decline','offer.revision.withdraw']);
+  const methods=new Set(['offer.enrollDirect','offer.preview','offer.versions','offer.send','offer.accept','offer.confirmPolicy','offer.decline','offer.revise','offer.revision.accept','offer.revision.decline','offer.revision.withdraw']);
   async function execute(method:string,p:any,actor:Principal|null,session?:ClientSession) {
     const opts=session?{session}:{}, applicationId=String(p.applicationId||'');
     if(['offer.preview','offer.send','offer.revise','offer.revision.withdraw','offer.enrollDirect'].includes(method)) requireAdmin(actor);
@@ -46,7 +51,7 @@ export function createOfferSchedules(collection:any) {
       const agreementNote=String(p.agreementNote||'').trim().slice(0,500);
       if(agreementNote.length<5)throw new DomainError('INVALID_REQUEST','Record how and when the student agreed to the internship.');
       const program=await collection('programs').findOne({_id:app.programId},opts),stipend=Number(p.stipend??0);
-      if(!program||!Number.isSafeInteger(stipend)||stipend<0||stipend>Number(program.stipend))throw new DomainError('INVALID_REQUEST','Choose a stipend within the program limit.');
+      validateStipend(program,preview.payType,stipend);
       await archive();
       const version=Number(old?.latestVersion||old?.currentVersion||(old?1:0))+1;
       if(old?.status==='Sent')await versions.updateOne({_id:key(applicationId,Number(old.currentVersion||1))},{$set:{decision:'Superseded',decidedOn:now}},opts);
@@ -67,7 +72,7 @@ export function createOfferSchedules(collection:any) {
       // Instant offer: staff pick the start date and the offer stays open until that day ends (no lead time).
       const instant=(['offer.preview','offer.send'].includes(method)&&!p.revising&&p.route==='instant')||((method==='offer.revise'||(method==='offer.preview'&&p.revising))&&old?.status==='Sent'&&old?.route==='instant');
       // A role's own duration (and its revision) wins over the shared one.
-      const role=await collection('programs').findOne({_id:app.programId},{...opts,projection:{terms:1}});
+      const role=await collection('programs').findOne({_id:app.programId},{...opts,projection:{terms:1,payType:1}});
       const roleSpec=parseDuration(role?.terms?.durationSpec);
       const duration=parseDuration(p.durationOverride||roleSpec||config?.durationSpec||config?.duration);
       if(!duration)throw new DomainError('INVALID_REQUEST','Set a precise program duration in Settings before preparing an offer.');
@@ -81,8 +86,12 @@ export function createOfferSchedules(collection:any) {
       const leadDays=normalizeLeadDays(config?.onboardingLeadDays),expiresOn=direct?null:instant?(validStart(p.startOn)?endOfDayIst(p.startOn):null):decisionDeadline(now,days);
       const revising=method==='offer.revise'||(method==='offer.preview'&&p.revising&&old);
       if(!direct&&!instant&&(!revising||p.startOn!==old?.startOn)){const problem=offerWindowProblem({startOn:p.startOn,deadlineIso:expiresOn!,leadDays});if(problem)throw new DomainError('INVALID_REQUEST',problem);}
-      const configRevision=String((roleSpec&&role?.terms?.scheduleRevision)||config?.scheduleRevision||config?.duration||'');
-      const preview={applicationId,startOn:p.startOn,endOn,duration,durationLabel:durationLabel(duration),configRevision,workMode:app.workMode||'remote',schedule:internScheduleLabel(app.schedule),expiresOn,leadDays,maxOpenDays:direct||instant?0:maxOpenDays(p.startOn,civilToday(),leadDays),direct,...(instant?{route:'instant'}:{})};
+      const agreement=await reviewedPolicy(p,method==='offer.preview',revising?old:null);
+      const payType=(revising && old?.payType || role?.payType)==='commission'?'commission':'stipend';
+      const scheduleRevision=String((roleSpec&&role?.terms?.scheduleRevision)||config?.scheduleRevision||config?.duration||'');
+      // Changing how the role is paid invalidates a stale preview too.
+      const configRevision=payType==='commission'?`${scheduleRevision}:commission`:scheduleRevision;
+      const preview={applicationId,startOn:p.startOn,endOn,duration,durationLabel:durationLabel(duration),configRevision,workMode:app.workMode||'remote',schedule:internScheduleLabel(app.schedule),expiresOn,leadDays,maxOpenDays:direct||instant?0:maxOpenDays(p.startOn,civilToday(),leadDays),direct,payType,...agreement,...(instant?{route:'instant'}:{})};
       if(method==='offer.preview')return preview;
       if(String(p.configRevision)!==configRevision)fail('Program duration changed or the preview is missing. Review the schedule again.');
       if(p.endOn&&p.endOn!==endOn)fail('The submitted completion date differs from the calculated schedule. Refresh the preview.');
@@ -105,7 +114,7 @@ export function createOfferSchedules(collection:any) {
         if(await collection('interns').findOne({applicationId,status:{$in:['Completed','Dropped']}},opts)||await collection('certificates').findOne({applicationId},opts))fail('Completed internships and issued certificates cannot be revised.');
       }
       const program=await collection('programs').findOne({_id:app.programId},opts),stipend=Number(p.stipend??old?.stipend??0);
-      if(!program||!Number.isSafeInteger(stipend)||stipend<0||stipend>Number(program.stipend))throw new DomainError('INVALID_REQUEST','Choose a stipend within the program limit.');
+      validateStipend(program,payType,stipend);
       await archive();
       const version=Number(old?.latestVersion||old?.currentVersion|| (old?1:0))+1;
       const snapshot={...preview,_id:key(applicationId,version),version,name:app.name,email:app.email,college:app.college||'',program:app.program,stipend,stipendPeriod:'month',message:String(p.message??old?.message??'').slice(0,2000),reason,sentOn:now,issueDate:civilToday(new Date(now)),expiresOn,createdBy:actor!.id,status:'Sent'};
@@ -134,22 +143,52 @@ export function createOfferSchedules(collection:any) {
       return {...old,pendingRevision:null,applicationId,emailSnapshot:{...old,version:old.currentVersion||1,reason:target.reason},emailStatus:'offer-revision-withdrawn'};
     }
     if(!(actor?.role==='intern'&&actor.applicationId===applicationId))throw new DomainError('FORBIDDEN','Only the applicant can decide on this offer.');
+    if(method==='offer.confirmPolicy') {
+      // Normally only an in-person (direct) enrolment reaches here. Any other accepted offer
+      // that lacks a receipt for its exact terms gets the same route, so onboarding never
+      // dead-ends. An existing receipt on the version row is never overwritten (below).
+      if(old.status!=='Accepted'||!['Selected','Joined'].includes(app.status)||!needsPolicyConfirmation(old)) {
+        fail('No accepted offer is awaiting digital confirmation of its terms.');
+      }
+      const policyAcceptance=await acceptanceReceipt(old,p.policyConsent,actor,old._id,version,now);
+      const recorded=await versions.updateOne(
+        {_id:key(applicationId,version),policyAcceptance:{$exists:false},'policy.digest':old.policy.digest},
+        {$set:{policyAcceptance}},opts,
+      );
+      if(!recorded.matchedCount)fail('The agreement changed. Refresh your portal.');
+      await offers.updateOne({_id:old._id,currentVersion:version},{$set:{policyAcceptance},$inc:{revision:1}},opts);
+      await history('Internship policies confirmed',`Confirmed policy version ${old.policy.version} for offer version ${version}.`);
+      return {...old,id:old._id,revision:Number(old.revision||0)+1,policyAcceptance};
+    }
     if(!revisionAction&&(old.status!=='Sent'||app.status!=='Selected'))fail('This offer is no longer awaiting a decision.');
     if(target.expiresOn&&target.expiresOn<=now)throw new DomainError('OFFER_EXPIRED','The decision deadline has passed. Contact the Olentra team.');
     const accepted=method.endsWith('.accept'),decision=accepted?'Accepted':'Declined';
     // No backdated starts: an acceptance can't land after the day the internship was due to begin.
     if(accepted&&(!revisionAction||target.startOn!==old.startOn)&&target.startOn<civilToday())throw new DomainError('START_PASSED','Your start date has passed. The Olentra team will send you a revised schedule.');
+    const receipt=accepted&&target.policy
+      ? {policyAcceptance:await acceptanceReceipt(target,p.policyConsent,actor,old._id,version,now)}
+      : {};
+    // The version row is also the permanent acceptance record. Insert its
+    // receipt once, in the same transaction as the current offer and outbox.
+    const recorded=await versions.updateOne(
+      {_id:key(applicationId,version),...(receipt.policyAcceptance?{policyAcceptance:{$exists:false},'policy.digest':target.policy.digest}:{})},
+      {$set:{decision,decidedOn:now,decisionReason:String(p.reason||'').slice(0,2000),...receipt}},opts,
+    );
+    if(receipt.policyAcceptance&&!recorded.matchedCount)fail('The agreement changed. Refresh your portal.');
     let result:any;
     if(revisionAction) {
-      if(accepted){result={...target,_id:old._id,currentVersion:version,latestVersion:old.latestVersion,status:'Accepted',decidedOn:now,revision:Number(old.revision||0)+1};await offers.replaceOne({_id:old._id},result,opts);await collection('interns').updateOne({applicationId},{$set:{startOn:target.startOn,endOn:target.endOn,offerVersion:version,duration:target.duration,durationLabel:target.durationLabel}},opts);}
+      if(accepted){result={...target,...receipt,_id:old._id,currentVersion:version,latestVersion:old.latestVersion,status:'Accepted',decidedOn:now,revision:Number(old.revision||0)+1};await offers.replaceOne({_id:old._id},result,opts);await collection('interns').updateOne({applicationId},{$set:{startOn:target.startOn,endOn:target.endOn,offerVersion:version,duration:target.duration,durationLabel:target.durationLabel}},opts);}
       else {await offers.updateOne({_id:old._id},{$unset:{pendingRevision:''},$inc:{revision:1}},opts);result={...old,pendingRevision:null};}
-    } else {result={...old,revision:Number(old.revision||0)+1,currentVersion:version,status:decision,decidedOn:now,decisionReason:String(p.reason||'').slice(0,2000)};
-await offers.updateOne({_id:old._id,status:'Sent'},{$set:{currentVersion:version,status:decision,decidedOn:now,decisionReason:String(p.reason||'').slice(0,2000)},$inc:{revision:1}},opts);if(!accepted)await apps.updateOne({_id:applicationId},{$set:{status:'Declined',statusChangedOn:now}},opts);}
-    await versions.updateOne({_id:key(applicationId,version)},{$set:{decision,decidedOn:now,decisionReason:String(p.reason||'').slice(0,2000)}},opts);
+    } else {
+      const changes={currentVersion:version,status:decision,decidedOn:now,decisionReason:String(p.reason||'').slice(0,2000),...receipt};
+      result={...old,...changes,revision:Number(old.revision||0)+1};
+      await offers.updateOne({_id:old._id,status:'Sent'},{$set:changes,$inc:{revision:1}},opts);
+      if(!accepted)await apps.updateOne({_id:applicationId},{$set:{status:'Declined',statusChangedOn:now}},opts);
+    }
     await history(revisionAction?`Offer revision ${decision.toLowerCase()}`:`Offer ${decision.toLowerCase()}`,`${target.startOn} to ${target.endOn}. ${accepted?'Schedule confirmed.':'Previous accepted terms remain effective when applicable.'}`);
     // Accepting an instant offer makes the student an intern straight away.
     if(!revisionAction&&accepted&&old.route==='instant')result.intern=await joinAsIntern(old,version,'instant',[{title:'Joined',detail:`Instant offer accepted. ${old.durationLabel}: ${old.startOn} to ${old.endOn}. Upload your onboarding documents in the portal.`}]);
-    return {...result,id:old._id,applicationId,emailSnapshot:revisionAction&&!accepted?{...old,version:old.currentVersion||1,reason:target.reason}:{...target,version,decidedOn:now},emailStatus:revisionAction?(accepted?'offer-revision-accepted':'offer-revision-declined'):(accepted?'offer-accepted':undefined)};
+    return {...result,id:old._id,applicationId,emailSnapshot:revisionAction&&!accepted?{...old,version:old.currentVersion||1,reason:target.reason}:{...target,...receipt,version,decidedOn:now},emailStatus:revisionAction?(accepted?'offer-revision-accepted':'offer-revision-declined'):(accepted?'offer-accepted':undefined)};
   }
   return {supports:(method:string)=>methods.has(method),execute,initialize:()=>versions.createIndex({applicationId:1,version:1},{unique:true})};
 }

@@ -1,5 +1,8 @@
 "use client";
 
+import OfferPolicyReview from "../OfferPolicyReview";
+import { needsPolicyConfirmation } from "@/lib/intern/offer-agreement.mjs";
+import { compensationLabel } from "@/lib/intern/internship-policies.mjs";
 import OfferScheduleRevision from "../OfferScheduleRevision";
 import { displayDate } from "@/lib/intern/schedule.mjs";
 import { useState } from "react";
@@ -74,9 +77,10 @@ export default function PortalApplication() {
       </>
     );
 
-  async function accept() {
+  const confirmDirect = needsPolicyConfirmation(offer);
+  async function accept(consent) {
     await action.run(
-      () => commands.acceptOffer(application.id, offer.currentVersion || 1),
+      () => commands.acceptOffer(application.id, offer.currentVersion || 1, consent),
       () => setCelebrating(true),
     );
   }
@@ -181,7 +185,7 @@ export default function PortalApplication() {
           <div><span>Duration</span><strong>{offer?.durationLabel || applicationDurationLabel(application)}</strong></div>
         </div>
       </Panel>
-      {offer && <OfferScheduleRevision application={application} offer={offer} />}
+      {offer && <OfferScheduleRevision key={application.id} application={application} offer={offer} />}
       {offer && (
         <section id="internship-offer" style={{ scrollMarginTop: 90 }}><Panel className={styles.offerPanel}>
           <div className={styles.panelHeader}>
@@ -209,7 +213,7 @@ export default function PortalApplication() {
           <div className={styles.offerDetails}>
             <div>
               <span>Program</span>
-              <strong>{application.program}</strong>
+              <strong>{offer.program || application.program}</strong>
             </div>
             <div>
               <span>Start date</span>
@@ -220,42 +224,56 @@ export default function PortalApplication() {
               <strong>{displayDate(offer.endOn)}</strong>
             </div>
             <div>
-              <span>Stipend</span>
-              <strong>
-                {Number(offer.stipend) > 0
-                  ? `₹${Number(offer.stipend).toLocaleString("en-IN")}${offer.stipendPeriod ? ` / ${offer.stipendPeriod}` : " / month"}`
-                  : "No stipend"}
-              </strong>
+              <span>Compensation</span>
+              <strong>{compensationLabel(offer)}</strong>
             </div>
           </div>
           {offer.status === "Sent" ? (
-            <div className={styles.offerActions}>
-              <Button
-                busy={action.busy}
-                disabled={action.busy || Boolean(timeLeft?.expired)}
-                onClick={accept}
-              >
-                <Check size={15} />
-                Accept offer
-              </Button>
-              <Button
-                variant="ghost"
-                disabled={action.busy}
-                onClick={() => {
-                  action.setError("");
-                  setDeclining(true);
-                }}
-              >
-                Decline offer
-              </Button>
-              <small>Accepting opens your onboarding checklist.</small>
-              {timeLeft && <small className={timeLeft.urgent || timeLeft.expired ? styles.offerUrgent : ""} role="status">{timeLeft.label}{offer.expiresOn ? ` · respond by ${formatDeadline(offer.expiresOn)}` : ""}</small>}
-            </div>
+            <OfferPolicyReview offer={offer} sign={!timeLeft?.expired} busy={action.busy}>
+              {({ ready, policyConsent }) => (
+                <div className={styles.offerActions}>
+                  <Button
+                    busy={action.busy}
+                    disabled={action.busy || Boolean(timeLeft?.expired) || !ready}
+                    onClick={() => accept(policyConsent)}
+                  >
+                    <Check size={15} />
+                    Accept offer
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    disabled={action.busy}
+                    onClick={() => {
+                      action.setError("");
+                      setDeclining(true);
+                    }}
+                  >
+                    Decline offer
+                  </Button>
+                  <small>Accepting opens your onboarding checklist.</small>
+                  {timeLeft && <small className={timeLeft.urgent || timeLeft.expired ? styles.offerUrgent : ""} role="status">{timeLeft.label}{offer.expiresOn ? ` · respond by ${formatDeadline(offer.expiresOn)}` : ""}</small>}
+                </div>
+              )}
+            </OfferPolicyReview>
           ) : offer.status === "Accepted" ? (
             <section className={styles.acceptedOffer} aria-labelledby="accepted-offer-title">
+              <OfferPolicyReview offer={offer} sign={confirmDirect} busy={action.busy}>
+                {({ ready, policyConsent }) => confirmDirect && (
+                  <Button
+                    disabled={!ready || action.busy}
+                    busy={action.busy}
+                    onClick={() => action.run(
+                      () => commands.confirmPolicy(application.id, offer.currentVersion || 1, policyConsent),
+                      () => notify("Your digital confirmation has been recorded."),
+                    )}
+                  >
+                    <Check size={15} /> Confirm internship terms
+                  </Button>
+                )}
+              </OfferPolicyReview>
               <div className={styles.acceptedOfferHeading}>
                 <Check size={19} aria-hidden="true" />
-                <h3 id="accepted-offer-title">Offer accepted</h3>
+                <h3 id="accepted-offer-title">{offer.route === "direct" ? "Enrolment recorded" : "Offer accepted"}</h3>
                 {offer.decidedOn && <span>{formatDate(offer.decidedOn)}</span>}
               </div>
               <p>Your official offer letter is available in Certificates &amp; Documents. {my.onboarding?.status === "Approved" ? "Your onboarding has been approved." : "Complete your onboarding checklist to continue."}</p>

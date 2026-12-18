@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
-  ArrowDownToLine, ArrowUpDown, Check, Copy, Download, FileSpreadsheet, FileText, Info, Layers, MoreHorizontal, Rows3, Rows4, SearchX, Send, UserRound, X,
+  ArrowDownToLine, ArrowUpDown, Check, Copy, Download, FileSpreadsheet, FileText, Info, Layers, MoreHorizontal, Rows3, Rows4, SearchX, Send, ShieldCheck, UserRound, X,
 } from "lucide-react";
 import { useDashboard } from "../DashboardProvider";
 import { useInternQuery, useInternSearch } from "../../useInternQuery";
@@ -17,8 +17,9 @@ import { downloadOfferLetterPdf } from "@/lib/intern/offer-letter-pdf.js";
 import { pageSummary } from "@/lib/intern/applications-model.mjs";
 import { internQueryScope } from "@/lib/intern-query-scope.mjs";
 import {
-  EXPORT_COLUMNS, OFFER_SORTS, OFFER_TYPES, PAGE_SIZES, STATUS_HELP, clearedFilters, deadlineInfo, exportRow, filterChips, letterDetails, listParams,
-  lookupParams, money, offerTiles, outsideNotice, parseOfferId, pickListing, readListState, resolveOffer, statusTabs, typeItems, writeListState,
+  AGREEMENT_FILTERS, AGREEMENT_HELP, EXPORT_COLUMNS, OFFER_SORTS, OFFER_TYPES, PAGE_SIZES, STATUS_HELP, agreementItems, clearedFilters, deadlineInfo, exportRow, filterChips,
+  letterDetails, listParams, lookupParams, money, offerTiles, outsideNotice, parseOfferId, pickListing, readListState, resolveOffer, statusTabs, termsInfo, termsTile,
+  typeItems, writeListState,
 } from "@/lib/intern/offers-model.mjs";
 import {
   Avatar, Button, EmptyState, ErrorState, FilterChip, IconButton, KitProvider, KpiTile, Menu, Pager, Pill, RelativeTime, SearchField, Segmented, Skeleton,
@@ -34,6 +35,7 @@ const TILE_HINTS = {
   Accepted: "Accepted by the student. Onboarding comes next.",
   closed: "Declined by the student, or the deadline passed without an answer.",
   rate: "Accepted offers as a share of every offer that was accepted, declined or expired. Offers still waiting, withdrawn or replaced aren't counted.",
+  "confirmation-due": `${AGREEMENT_HELP["confirmation-due"]} The footnote counts revisions waiting with different terms (Terms filter: New terms pending).`,
 };
 const IST_DAY = { day: "numeric", month: "short", timeZone: "Asia/Kolkata" };
 /** Keeps menu labels lined up beside the ticked one. */
@@ -197,9 +199,11 @@ export default function OffersWorkspace({ view, chooseView, reset = null, onSett
   const counts = listing?.counts;
   const tabs = statusTabs(counts);
   const types = typeItems(counts);
+  const agreements = agreementItems(counts);
   const chips = filterChips(state);
   const totalStatuses = totalData?.counts?.statuses || {};
-  const tiles = offerTiles(totalStatuses, totalData?.counts?.all || 0);
+  // The outcome tiles filter on status; "Needs confirmation" (last) filters on terms.
+  const tiles = [...offerTiles(totalStatuses, totalData?.counts?.all || 0), termsTile(totalData?.counts?.agreements)];
   const sortLabel = OFFER_SORTS.find((sort) => sort.id === state.sort)?.label || "Newest first";
   const title = view === "all" ? "Offers" : `${scheduleLabel(view)} offers`;
   const noOffersAtAll = totalData && !totalData.counts?.all;
@@ -241,7 +245,8 @@ export default function OffersWorkspace({ view, chooseView, reset = null, onSett
           {tiles.map((tile, index) => totalData ? (
             <KpiTile key={tile.id} label={tile.label} value={tile.value} tone={tile.tone} hint={TILE_HINTS[tile.id]} stagger={index} footnote={tile.footnote}
               format={tile.percent ? (value) => `${value}%` : undefined} empty={tile.empty}
-              {...(tile.filter ? { selected: state.status === tile.filter, onSelect: () => update({ status: state.status === tile.filter && tile.filter !== "all" ? "all" : tile.filter }) } : {})} />
+              {...(tile.filter ? { selected: state.status === tile.filter, onSelect: () => update({ status: state.status === tile.filter && tile.filter !== "all" ? "all" : tile.filter }) } : {})}
+              {...(tile.agreement ? { selected: state.agreement === tile.agreement, onSelect: () => update({ agreement: state.agreement === tile.agreement ? "all" : tile.agreement }) } : {})} />
           ) : <Skeleton key={tile.id} height={104} radius={18} />)}
         </section>
         {totals.error && !totalData && <ErrorState message="The offer totals couldn't load." onRetry={totals.refresh} />}
@@ -272,6 +277,13 @@ export default function OffersWorkspace({ view, chooseView, reset = null, onSett
               <Segmented label="Offer type" value={state.type} onChange={(type) => update({ type })} items={types} />
             </div>
             <div className={styles.toolbarRight}>
+              <Menu label="Filter by terms" trigger={<Button icon={ShieldCheck}>{AGREEMENT_FILTERS[state.agreement] || "All terms"}</Button>} items={[
+                { heading: "Terms" },
+                ...agreements.map((item) => ({
+                  label: item.count === undefined ? item.label : `${item.label} (${formatNumber(item.count)})`,
+                  icon: item.value === state.agreement ? Check : NoIcon, onSelect: () => update({ agreement: item.value }),
+                })),
+              ]} />
               <button type="button" className={styles.toggle} aria-pressed={state.current} onClick={() => update({ current: !state.current })} title="Hide older versions that were replaced by a newer offer">
                 <Layers size={14} aria-hidden="true" />Current versions only
               </button>
@@ -311,7 +323,7 @@ export default function OffersWorkspace({ view, chooseView, reset = null, onSett
               </EmptyState>
             ) : (
               <EmptyState icon={SearchX} title="No offers match" action={chips.length ? <Button onClick={resetFilters}>Clear filters</Button> : null}>
-                Try another status, type or search.
+                Try another status, type, terms or search.
               </EmptyState>
             )
           ) : (
@@ -328,18 +340,20 @@ export default function OffersWorkspace({ view, chooseView, reset = null, onSett
                     <th scope="col" className={styles.stickyStart}>Applicant</th>
                     <th scope="col">Offer</th>
                     <th scope="col">Status</th>
+                    <th scope="col">Terms</th>
                     <th scope="col">Respond by / decided</th>
                     <th scope="col">Internship</th>
-                    <th scope="col">Stipend</th>
+                    <th scope="col">Compensation</th>
                     <th scope="col">Sent</th>
                     <th scope="col" className={cx(styles.actionsCell, styles.stickyEnd)}><SrOnly>Actions</SrOnly></th>
                   </tr>
                 </thead>
                 <tbody>
                   {loadingFirst ? Array.from({ length: 8 }, (_, index) => (
-                    <tr key={`loading-${index}`} aria-hidden="true">{Array.from({ length: 9 }, (__, cell) => <td key={cell}><Skeleton height={cell === 1 ? 32 : 14} width={cell === 0 ? 16 : `${76 - (cell % 3) * 14}%`} /></td>)}</tr>
+                    <tr key={`loading-${index}`} aria-hidden="true">{Array.from({ length: 10 }, (__, cell) => <td key={cell}><Skeleton height={cell === 1 ? 32 : 14} width={cell === 0 ? 16 : `${76 - (cell % 3) * 14}%`} /></td>)}</tr>
                   )) : rows.map((row) => {
                     const info = deadlineInfo(row, now, loadedAt.current);
+                    const terms = termsInfo(row);
                     const open = ["Open", "Expired"].includes(row.status);
                     return (
                       <tr key={row.id} data-selected={selected.has(row.id) || undefined} data-active={state.offer === row.id || undefined} data-replaced={!row.current || undefined}
@@ -364,6 +378,12 @@ export default function OffersWorkspace({ view, chooseView, reset = null, onSett
                           <small className={styles.secondary}>v{row.version}{row.current ? " · current" : " · replaced"}</small>
                         </td>
                         <td><span title={STATUS_HELP[row.status]}><StatusPill status={row.status} /></span></td>
+                        <td className={styles.nowrap} data-label="Terms">
+                          {terms.state === "legacy" ? <span className={styles.muted} title="Sent before versioned internship terms">Legacy</span> : <span className={styles.dateText}>{terms.label}</span>}
+                          {terms.state === "due" || terms.state === "new-terms" ? <span className={cx(kitStyles.toned, styles.countdown)} data-tone={terms.tone} title={AGREEMENT_HELP[row.agreement]}>{terms.stateLabel}</span>
+                            : terms.state === "confirmed" ? <small className={styles.secondary} title={terms.at ? `Confirmed in the portal ${formatExact(terms.at)}` : undefined}>Confirmed{terms.at ? ` ${shortDay(terms.at)}` : ""}</small>
+                              : null}
+                        </td>
                         <td className={styles.nowrap}>
                           {info.at ? <Tip content={formatExact(info.at)}><span className={styles.dateText}>{shortDay(info.at)}</span></Tip> : <span className={styles.muted}>—</span>}
                           {row.status === "Open" && info.at ? <span className={cx(kitStyles.toned, styles.countdown)} data-tone={info.tone}>{info.label}</span>
@@ -373,7 +393,7 @@ export default function OffersWorkspace({ view, chooseView, reset = null, onSett
                           {row.startOn ? <span className={styles.dateText}>{formatDay(row.startOn)} → {row.endOn ? formatDay(row.endOn) : "—"}</span> : <span className={styles.muted}>—</span>}
                           {row.durationLabel && <small className={styles.secondary}>{row.durationLabel}{row.schedule ? ` · ${row.schedule}` : ""}</small>}
                         </td>
-                        <td className={cx(styles.nowrap, styles.number)}>{row.stipend ? money(row.stipend, row.stipendPeriod) : <span className={styles.muted}>Unpaid</span>}</td>
+                        <td className={cx(styles.nowrap, styles.number)}>{row.payType === "commission" ? "Commission" : row.stipend ? money(row.stipend, row.stipendPeriod) : <span className={styles.muted}>Unpaid</span>}</td>
                         <td className={styles.nowrap} data-label="Sent">{row.sentOn ? <RelativeTime value={row.sentOn} /> : <span className={styles.muted}>—</span>}</td>
                         <td className={cx(styles.actionsCell, styles.stickyEnd)}>
                           <div className={styles.rowActions}>

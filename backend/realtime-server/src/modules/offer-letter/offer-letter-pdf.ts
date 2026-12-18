@@ -1,3 +1,4 @@
+import type { OfferPolicy, PolicyAcceptance } from "../lifecycle/offer-agreement";
 import { buildOfferLetterPdfBytes } from "./offer-letter-layout.mjs";
 
 export type OfferLetterDetails = {
@@ -13,6 +14,10 @@ export type OfferLetterDetails = {
   issueDate?: string;
   durationLabel?: string;
   offerVersion?: number;
+  workMode?: string;
+  payType?: string;
+  policy?: OfferPolicy;
+  policyAcceptance?: PolicyAcceptance;
 };
 
 export function generateOfferLetterPdf(details: OfferLetterDetails): Buffer {

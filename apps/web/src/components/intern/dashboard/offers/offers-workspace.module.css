@@ -16,7 +16,7 @@
 /* Two columns: the odd tile out spans the row. */
 @container offers (max-width: 639px) { .tiles > :last-child:nth-child(odd) { grid-column: 1 / -1; } }
 @container offers (min-width: 640px) { .tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-@container offers (min-width: 1080px) { .tiles { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--ws-space-4); } }
+@container offers (min-width: 1080px) { .tiles { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--ws-space-4); } }
 
 /* ---- Follow-ups ------------------------------------------------------------------------------ */
 .followUps { display: grid; gap: var(--ws-space-3); }

@@ -355,6 +355,92 @@
   text-align: center;
   letter-spacing: -0.2px;
 }
+.policies {
+  display: grid;
+  align-items: center;
+  gap: 28px 56px;
+  margin-top: 72px;
+  padding: clamp(18px, 4vw, 40px);
+  border: 1px solid #c9dafa;
+  border-radius: 24px;
+  background: linear-gradient(120deg, #ffffffef, #eef5ffde);
+}
+@media (min-width: 900px) {
+  .policies { grid-template-columns: 1fr 1.2fr; }
+}
+.policies h2 {
+  font-size: clamp(24px, 3vw, 32px);
+  line-height: 1.2;
+  font-weight: 750;
+  letter-spacing: -0.8px;
+}
+.policies p, .policyNote {
+  margin-top: 14px;
+  color: var(--muted);
+  line-height: 1.65;
+}
+.policies p {
+  font-size: 15px;
+}
+.policies a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #003bc9;
+  font-weight: 650;
+}
+.policies svg {
+  flex: none;
+}
+.policies div > a {
+  margin-top: 18px;
+}
+.policies ul a {
+  padding: 13px 12px;
+  border-radius: 10px;
+  color: var(--ink);
+}
+.policies ul a svg {
+  color: #0045dc;
+}
+.policies ul a svg:last-child {
+  margin-left: auto;
+}
+.policies .policyDutiesTitle {
+  margin-top: 20px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.policies .policyDuties {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+  padding-left: 20px;
+  list-style: disc;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.55;
+}
+.policies .policyDuties li::marker {
+  color: #0045dc;
+}
+.policies ul .exitPolicy {
+  background: #dae9ff;
+  color: #002c9f;
+}
+.policies ul a:hover {
+  background: white;
+}
+.policies a:hover, .page .policyNote a {
+  color: #003bc9;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.page .policyNote {
+  margin-top: 24px;
+  font-size: 13px;
+}
 .application {
   position: relative;
   display: grid;

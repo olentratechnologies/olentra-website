@@ -5,6 +5,7 @@ import { ArrowRight, Rocket } from "lucide-react";
 import { DEFAULT_ACCENT, roleAccentStyle } from "@/lib/intern/roles.mjs";
 import { mediaImage } from "@/lib/intern/media-upload.mjs";
 import { applicantCountries, isRemoteRole, listNames } from "@/lib/intern/job-posting.mjs";
+import { draftingPolicies, INTERNSHIP_POLICIES, showPolicyLinks } from "@/lib/intern/policy-routes.mjs";
 import RoleCard from "./RoleCard";
 import RoleArt from "./RoleArt";
 import { PREREQUISITE_ICONS as ICONS } from "./InternPrerequisites";
@@ -149,6 +150,11 @@ export default function RolePage({ role, media = {}, duration, open, opensAt = n
           <div>
             <h2>{open ? `Ready to apply for ${content.name}?` : "Applications for this role are closed"}</h2>
             <p>{open ? "It takes a few minutes: your details, your resume and a schedule that suits you." : "See the other internship roles, or check back for the next intake."}</p>
+            {showPolicyLinks && (
+              <Link className={styles.policyLink} href={INTERNSHIP_POLICIES}>
+                {draftingPolicies ? "Review draft internship policies" : "Review internship policies and terms"}
+              </Link>
+            )}
           </div>
           {open ? applyButton : <Link href="/careers/intern#internship-tracks" className={styles.apply}>See all roles <ArrowRight size={17} aria-hidden="true" /></Link>}
         </section>

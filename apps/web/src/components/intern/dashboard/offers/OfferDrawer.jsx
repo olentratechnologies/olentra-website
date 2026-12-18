@@ -3,10 +3,12 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowDownToLine, ArrowUpRight, ChevronDown, ChevronUp, Copy, ExternalLink } from "lucide-react";
+import OfferPolicyReview from "../../OfferPolicyReview";
+import { compensationLabel } from "@/lib/intern/internship-policies.mjs";
 import { useDashboard } from "../DashboardProvider";
 import { ScheduleBadge } from "../ScheduleSplit";
 import { buildOfferLetterPdfBytes, downloadOfferLetterPdf } from "@/lib/intern/offer-letter-pdf.js";
-import { OFFER_TYPES, STATUS_HELP, deadlineInfo, letterDetails, money } from "@/lib/intern/offers-model.mjs";
+import { AGREEMENT_HELP, OFFER_TYPES, STATUS_HELP, deadlineInfo, letterDetails, termsInfo } from "@/lib/intern/offers-model.mjs";
 import { Avatar, Button, Drawer, ErrorState, IconButton, Pill, SkeletonRows, StatusPill, TabSet, cx, formatDay, formatExact, kitStyles, useHotkeys, useNow } from "../kit";
 import styles from "./offers-workspace.module.css";
 
@@ -32,7 +34,7 @@ export default function OfferDrawer({ offerId, row, versions, confirmed, loading
   // The letter is built only when its tab is open, and released when it closes.
   const [letterUrl, setLetterUrl] = useState(null);
   const letterRow = panel === "letter" && confirmed ? row : null;
-  const letterKey = letterRow ? `${letterRow.id}|${letterRow.status}` : "";
+  const letterKey = letterRow ? `${letterRow.id}|${letterRow.status}|${letterRow.policy?.digest || ""}|${letterRow.policyAcceptance?.acceptedAt || ""}` : "";
   useEffect(() => {
     if (!letterRow) { setLetterUrl(null); return undefined; }
     const url = URL.createObjectURL(new Blob([buildOfferLetterPdfBytes(letterDetails(letterRow))], { type: "application/pdf" }));
@@ -77,7 +79,7 @@ export default function OfferDrawer({ offerId, row, versions, confirmed, loading
               <span className={styles.versionTag}>Version {row.version}{row.current ? " · current" : ""}</span>
               <ScheduleBadge schedule={row.scheduleId} />
             </div>
-            <p className={styles.summaryText}>{STATUS_HELP[row.status]}</p>
+            <p className={styles.summaryText}>{row.type === "direct" && row.status === "Accepted" ? "Enrolment recorded in person." : STATUS_HELP[row.status]}</p>
             {row.status === "Open" && (info?.at || info?.stale) && (
               <p className={cx(kitStyles.toned, styles.deadlineBanner)} data-tone={info.tone}>
                 {info.stale ? <><strong>Deadline extended.</strong> The new date is on the applicant’s page; the original was {formatExact(row.expiresOn)}.</>
@@ -97,7 +99,7 @@ export default function OfferDrawer({ offerId, row, versions, confirmed, loading
                     <div><dt>Internship</dt><dd>{row.startOn ? `${formatDay(row.startOn)} → ${row.endOn ? formatDay(row.endOn) : "—"}` : "—"}</dd></div>
                     <div><dt>Duration</dt><dd>{row.durationLabel || "—"}</dd></div>
                     <div><dt>Schedule</dt><dd>{row.schedule || "—"}{row.workMode ? ` · ${row.workMode === "remote" ? "Remote" : row.workMode}` : ""}</dd></div>
-                    <div><dt>Stipend</dt><dd>{money(row.stipend, row.stipendPeriod)}</dd></div>
+                    <div><dt>Compensation</dt><dd>{compensationLabel(row)}</dd></div>
                     <div><dt>Sent</dt><dd>{row.sentOn ? formatExact(row.sentOn) : "—"}</dd></div>
                     <div><dt>{["Open", "Expired"].includes(row.status) ? "Respond by" : "Decided"}</dt><dd>{info?.stale ? "Extended (see the applicant’s page)" : ["Open", "Expired"].includes(row.status) ? (row.expiresOn ? formatExact(row.expiresOn) : "—") : row.decidedOn ? formatExact(row.decidedOn) : "—"}</dd></div>
                     <div className={styles.factWide}>
@@ -105,22 +107,35 @@ export default function OfferDrawer({ offerId, row, versions, confirmed, loading
                       <dd className={styles.idLine}><code>{row.applicationId}</code><IconButton label="Copy application ID" icon={Copy} size="sm" disabled={!confirmed} onClick={() => void copyId()} /></dd>
                     </div>
                   </dl>
+                  {confirmed && <OfferPolicyReview offer={row} />}
                   <section aria-labelledby="offer-versions-title">
                     <h3 id="offer-versions-title" className={styles.subhead}>Versions sent to {row.name?.split(" ")[0] || "this applicant"}</h3>
                     {loading && !versions.length ? <SkeletonRows rows={2} height={44} /> : (
                       <ol className={styles.versions}>
-                        {versions.map((version) => (
-                          <li key={version.id}>
-                            <button type="button" className={styles.versionRow} aria-current={version.id === row.id ? "true" : undefined} onClick={() => onSelect(version.id)}>
-                              <span className={styles.versionNumber}>v{version.version}</span>
-                              <span className={styles.versionText}>
-                                <strong>{OFFER_TYPES[version.type]}{version.current ? " · current" : ""}</strong>
-                                <small>Sent {version.sentOn ? formatExact(version.sentOn) : "—"}{version.startOn ? ` · starts ${formatDay(version.startOn)}` : ""}</small>
-                              </span>
-                              <StatusPill status={version.status} />
-                            </button>
-                          </li>
-                        ))}
+                        {versions.map((version) => {
+                          // Each version's own terms, and whether the intern confirmed exactly those.
+                          const terms = termsInfo(version);
+                          const flagged = terms.state === "due" || terms.state === "new-terms";
+                          return (
+                            <li key={version.id}>
+                              <button type="button" className={styles.versionRow} aria-current={version.id === row.id ? "true" : undefined} onClick={() => onSelect(version.id)}>
+                                <span className={styles.versionNumber}>v{version.version}</span>
+                                <span className={styles.versionText}>
+                                  <strong>{OFFER_TYPES[version.type]}{version.current ? " · current" : ""}</strong>
+                                  <small>Sent {version.sentOn ? formatExact(version.sentOn) : "—"}{version.startOn ? ` · starts ${formatDay(version.startOn)}` : ""}</small>
+                                  <small title={terms.state === "confirmed" && terms.at ? `Confirmed in the portal ${formatExact(terms.at)}` : flagged ? AGREEMENT_HELP[version.agreement] : undefined}>
+                                    {terms.state === "legacy" ? "Legacy terms (before versioned policies)"
+                                      : `Terms ${terms.label} · ${terms.state === "confirmed" && terms.at ? `Confirmed ${formatExact(terms.at)}` : terms.stateLabel}`}
+                                  </small>
+                                </span>
+                                <span className={styles.summaryPills}>
+                                  {flagged && <Pill tone={terms.tone} dot={false}>{terms.stateLabel}</Pill>}
+                                  <StatusPill status={version.status} />
+                                </span>
+                              </button>
+                            </li>
+                          );
+                        })}
                         {!versions.length && <li className={styles.muted}>Only this version.</li>}
                       </ol>
                     )}

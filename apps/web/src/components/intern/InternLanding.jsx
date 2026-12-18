@@ -37,6 +37,7 @@ import styles from "./intern.module.css";
 import ExtendedWindowBanner from "./ExtendedWindowBanner";
 import InternInsights from "./InternInsights";
 import SuccessStories from "./SuccessStories";
+import { draftingPolicies, INTERNSHIP_POLICIES, showPolicyLinks } from "@/lib/intern/policy-routes.mjs";
 import InternFaq from "./InternFaq";
 import { durationSummary } from "@/lib/intern/faq-answers.mjs";
 import InternPrerequisites from "./InternPrerequisites";
@@ -122,7 +123,7 @@ function BackgroundWaves() {
 
 const INVITE_ERRORS = { INVITE_USED: "used", INVITE_EXPIRED: "expired", INVITE_INVALID: "invalid" };
 
-export default function InternLanding({ inviteToken = "", initialCatalog = null, preview = false }) {
+export default function InternLanding({ inviteToken = "", initialCatalog = null, preview = false, policyLinks }) {
   const { commands, ready, sessionReady, connected, data } = useInternship();
   const { features, ready: featuresReady } = useSiteFeatures();
   // A personal invite link shows only the program and the form: no countdown, closed or extended-window notices.
@@ -137,12 +138,13 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
   const page = careersPage(catalog);
   const heroImageRef = page.hero.imageId ? catalog?.media?.[page.hero.imageId] : null;
   const heroImage = heroImageRef ? mediaImage(heroImageRef) : null;
-  const internshipDuration = (data.settings.duration || catalog?.settings?.duration || opportunities.duration || INTERNSHIP_OPPORTUNITIES.duration).replace(/\bcalendar\s+/gi, "").trim();
+  const internshipDuration = (data.settings.duration || catalog?.settings?.duration || data.opportunities?.duration || "").replace(/\bcalendar\s+/gi, "").trim();
   const cardPrograms = useMemo(() => data.programs.length ? data.programs : (catalog?.roles || []).map(({ id, name, fee, stipend, payType, enabled, order, duration, schedules }) => ({ id, name, fee, stipend, payType, enabled, order, duration, schedules, status: "published" })), [data.programs, catalog]);
   const roles = useMemo(() => rolesForPrograms(cardPrograms, catalog?.roles), [cardPrograms, catalog]);
   const visibleRoles = roles.filter((role) => matchesCompensationMode(role.program, data.programs.length ? data.settings.compensationMode : catalog?.settings?.compensationMode));
   // Several roles show as compact cards that open each role's own page; one role keeps its full card.
   const compactRoles = visibleRoles.length > 1 && Boolean(features["careers.roles"]);
+  const publishedDuration = durationSummary(visibleRoles.map(role => role.program), internshipDuration);
   const roleDuration = (role) => (role.program.duration || internshipDuration).replace(/\bcalendar\s+/gi, "");
   // Each track has its own window (opening time and deadline, or the program's). The clock re-renders
   // the page when one opens or closes by itself.
@@ -652,7 +654,7 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
               <ul className={styles.programFacts} aria-label="Internship details">
                 {visibleRoles.length > 1 && <li><BriefcaseBusiness size={15} aria-hidden="true" /><span>{visibleRoles.length} roles</span></li>}
                 {page.hero.workMode && <li><Globe2 size={15} aria-hidden="true" /><span>{page.hero.workMode}</span></li>}
-                <li><CalendarDays size={15} aria-hidden="true" /><span>{durationSummary(visibleRoles.map((role) => role.program), internshipDuration)}</span></li>
+                {publishedDuration && <li><CalendarDays size={15} aria-hidden="true" /><span>{publishedDuration}</span></li>}
                 {page.hero.schedule && <li><Clock3 size={15} aria-hidden="true" /><span>{page.hero.schedule}</span></li>}
               </ul>
             </div>
@@ -770,6 +772,8 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
               tracks={visibleRoles.map((role) => ({ id: role.id, name: role.content.name, payType: role.program.payType, stipend: role.program.stipend, fee: role.program.fee, faq: role.content.faq, duration: role.program.duration, schedules: role.program.schedules, form: role.content.form }))}
             />
           </Feature>
+
+          {policyLinks}
 
           {canApply ? <div className={styles.application} id="internship-application">
             <div className={styles.applicationContent}>
@@ -1102,6 +1106,11 @@ export default function InternLanding({ inviteToken = "", initialCatalog = null,
                     )}
                   </div>
                 </fieldset>
+                {showPolicyLinks && (
+                  <p className={styles.policyNote}>
+                    Review the <Link href={INTERNSHIP_POLICIES} target="_blank" rel="noopener noreferrer">{draftingPolicies ? "draft internship policies" : "internship policies"} (opens in a new tab)</Link>. Applying does not commit you to an offer.
+                  </p>
+                )}
                 <ResumeSecurityCheck />
                 <button
                   ref={submitButtonRef}

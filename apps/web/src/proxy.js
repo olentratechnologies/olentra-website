@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import { readSiteFeatures } from "@olentra/site-features/server/store";
 import { siteRouteStatus } from "@olentra/site-features/rules";
 import { featureRequestOrigin } from "@olentra/site-features/server/auth";
+import { visiblePolicyPaths } from "./lib/intern/policy-routes.mjs";
+
+const policyPaths = visiblePolicyPaths();
 
 // Published role ids, so an unknown /careers/intern/<role> answers 404 before the page starts streaming.
 const ROLE_PATH = /^\/careers\/intern\/([^/]+)\/?$/;
@@ -32,8 +35,10 @@ export async function proxy(request) {
   let state;
   try { state = await readSiteFeatures(); } catch { return new NextResponse("Website settings are temporarily unavailable.", { status: 503, headers: { "Cache-Control": "no-store" } }); }
   let status = siteRouteStatus(request.nextUrl.pathname, state.environments.Production);
+  const path = request.nextUrl.pathname.replace(/\/+$/, "");
+  if (status === 200 && (path === "/policies" || path.startsWith("/policies/")) && !policyPaths.has(path)) status = 404;
   if (status === 200 && await unknownRole(request)) status = 404;
-  if (status === 200 && request.nextUrl.pathname.replace(/\/+$/, "") === "/intern") {
+  if (status === 200 && path === "/intern") {
     const destination = new URL("/careers/intern", featureRequestOrigin(request));
     destination.search = request.nextUrl.search;
     const response = NextResponse.redirect(destination, 308);

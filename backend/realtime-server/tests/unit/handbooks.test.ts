@@ -259,3 +259,14 @@ test("a handbook can be aimed at internship roles; none chosen means every role"
   expect(inAudience(sales, { batch: "Batch 1", scheduleId: "full_time", programId: "software-engineer" })).toBe(false);
   expect(inAudience(validateHandbook({ title: "All", body: "x" }), { batch: "Batch 1", scheduleId: "full_time", programId: "software-engineer" })).toBe(true);
 });
+
+test("the handover template is opt-in, admin-only and does not publish a handbook", async () => {
+  const { domain } = setup();
+  const params = { includeTemplate: true };
+  const draft = await domain.execute("handbook.list", params, admin, "");
+  expect(draft.projectHandoverTemplate.body).toContain("Access closure");
+  expect(draft.items).toEqual([]);
+  expect(await domain.execute("handbook.list", {}, admin, "")).not.toHaveProperty("projectHandoverTemplate");
+  await expect(domain.execute("handbook.list", params, intern("formal"), "")).rejects.toMatchObject({ code: "FORBIDDEN" });
+  expect(await domain.execute("handbook.mine", params, intern("formal"), "")).not.toHaveProperty("projectHandoverTemplate");
+});

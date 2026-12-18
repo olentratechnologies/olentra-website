@@ -1,5 +1,6 @@
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
+import InternPolicyLinks from "@/components/intern/InternPolicyLinks";
 import InternLanding from "@/components/intern/InternLanding";
 import { buildMetadata } from "@/lib/seo";
 import { getCareersPreview, getRoleCatalog } from "@/lib/intern/role-catalog.server.mjs";
@@ -49,7 +50,7 @@ export default async function InternPage({ searchParams }) {
   return (
     <div className={dockStyles.page}>
       <Navbar />
-      <InternLanding inviteToken={inviteToken} initialCatalog={catalog} preview={preview} />
+      <InternLanding inviteToken={inviteToken} initialCatalog={catalog} preview={preview} policyLinks={<InternPolicyLinks />} />
       <Footer />
     </div>
   );

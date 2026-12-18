@@ -2,6 +2,8 @@
 
 import { useEffect, useId, useState } from "react";
 import { Mail, Plus } from "lucide-react";
+import Link from "next/link";
+import { draftingPolicies, EXIT_POLICY, INTERNSHIP_POLICIES, showPolicyLinks } from "@/lib/intern/policy-routes.mjs";
 import JsonLd from "@/components/JsonLd";
 import { deadlineTime, formatDeadline } from "@/lib/intern/application-deadline.mjs";
 import { DEFAULT_CAREERS_CONTENT, mergeFaq } from "@/lib/intern/careers-content.mjs";
@@ -127,6 +129,11 @@ export default function InternFaq({ duration, tracks, deadline, hideDeadline = f
         <span className={styles.eyebrow}>FAQ</span>
         <h2 id="internship-faq-title">Frequently asked questions</h2>
         <p>Find details about the program, eligibility, and application process.</p>
+        {showPolicyLinks && (
+          <p className={styles.policyLinks}>
+            Read the <Link href={INTERNSHIP_POLICIES}>{draftingPolicies ? "draft internship policies" : "internship policies"}</Link>, including the <Link href={EXIT_POLICY}>exit and termination policy</Link>.
+          </p>
+        )}
         <div className={styles.contact}>
           <span className={styles.contactIcon} aria-hidden="true"><Mail size={18} /></span>
           <div>

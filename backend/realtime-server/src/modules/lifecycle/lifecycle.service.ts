@@ -1,6 +1,7 @@
 import { applicationScope, createTestDirectory, dataScope, rowInScope, type DataScope, type TestDirectory } from "../../shared/test-scope";
 import { listOffers } from "./offer-list";
 import { createOfferSchedules } from "./offer-schedules";
+import { needsPolicyConfirmation } from "./offer-agreement";
 import type { Outbox } from "../outbox/outbox";
 import { randomUUID } from "node:crypto";
 import type { ClientSession, Collection, Document } from "mongodb";
@@ -270,7 +271,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
     const appIds = forms.map(row => String(row.applicationId));
     const [apps, acceptedOffers, internRows] = await Promise.all([
       applications.find({ _id: { $in: appIds } }, { projection: { name: 1, email: 1, schedule: 1, status: 1, program: 1, college: 1, test: 1, batch: 1 } }).toArray(),
-      offers.find({ applicationId: { $in: appIds }, status: "Accepted" }, { projection: { applicationId: 1, startOn: 1, endOn: 1, route: 1 } }).toArray(),
+      offers.find({ applicationId: { $in: appIds }, status: "Accepted" }, { projection: { applicationId: 1, startOn: 1, endOn: 1, route: 1, currentVersion: 1, "policy.digest": 1, "policyAcceptance.digest": 1, "policyAcceptance.version": 1 } }).toArray(),
       interns.find({ applicationId: { $in: appIds } }, { projection: { applicationId: 1, status: 1, batch: 1 } }).toArray(),
     ]);
     const appBy = new Map(apps.map(row => [String(row._id), row])), offerBy = new Map(acceptedOffers.map(row => [String(row.applicationId), row])), internBy = new Map(internRows.map(row => [String(row.applicationId), row]));
@@ -290,7 +291,8 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
       const pendingDocs = checklist.filter(item => documents[item.id] && documents[item.id].status !== "Approved").map(item => item.id);
       const changesRequested = checklist.filter(item => documents[item.id]?.status === "Changes requested").map(item => item.label);
       const startPassed = !joinedPending && typeof offer.startOn === "string" && offer.startOn < today;
-      const blocked = missing.length ? `Missing: ${missing.join(", ")}.`
+      const blocked = needsPolicyConfirmation(offer) ? "Waiting for the intern to confirm the offer policies."
+        : missing.length ? `Missing: ${missing.join(", ")}.`
         : changesRequested.length ? `Waiting for a new upload: ${changesRequested.join(", ")}.`
         : startPassed ? "The start date has passed. Use Revise schedule first." : null;
       return [{
@@ -533,6 +535,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         // Instant and direct offers mark the application Joined before onboarding is filled in.
         const app = await applications.findOne({ _id: applicationId, status: { $in: ["Selected", "Joined"] } }, opts); const offer = await offers.findOne({ applicationId, status: "Accepted" }, opts); const old = await onboarding.findOne({ applicationId }, opts);
         if (!app || !offer || ["Submitted", "Approved"].includes(old?.status)) throw new DomainError("CONFLICT", "Accept your offer before completing onboarding.");
+        if (method === "onboarding.submit" && needsPolicyConfirmation(offer)) throw new DomainError("CONFLICT", "Confirm your internship policies in My Application before submitting onboarding.");
         const details = method === "onboarding.save" && p.details && typeof p.details === "object" ? p.details : {};
         const data: Row = { _id: old?._id || newId("ONB"), applicationId, phone: text(details.phone ?? old?.phone ?? app.phone).slice(0, 100), college: text(details.college ?? old?.college ?? app.college).slice(0, 200), location: text(details.location ?? old?.location ?? app.location).slice(0, 200), skills: Array.isArray(details.skills) ? details.skills.map(text).filter(Boolean).slice(0, 50) : old?.skills ?? app.skills ?? [], resumeAttachmentId: text(details.resumeAttachmentId ?? old?.resumeAttachmentId ?? app.resumeAttachmentId), acknowledged: details.acknowledged === undefined ? !!old?.acknowledged : details.acknowledged === true, status: method === "onboarding.submit" ? "Submitted" : "Draft" };
         if (data.resumeAttachmentId !== app.resumeAttachmentId) { const file = await files.findOne({ _id: data.resumeAttachmentId, kind: "resume", status: "ready", ownerApplicationId: applicationId }, opts); if (!file) throw new DomainError("FORBIDDEN", "Resume does not belong to this account."); await files.updateOne({ _id: data.resumeAttachmentId }, { $set: { applicationId } }, opts); }
@@ -585,6 +588,8 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
       }
       if (method === "onboarding.approve") {
         staff(actor); const applicationId = required(p.applicationId, "application");
+        const offer = await offers.findOne({ applicationId, status: "Accepted" }, opts);
+        if (needsPolicyConfirmation(offer)) throw new DomainError("CONFLICT", "The intern must confirm the offer policies before onboarding approval.");
         // Interns enrolled directly are already active: completing onboarding only signs off their documents.
         const joined = await applications.findOne({ _id: applicationId, status: "Joined" }, opts);
         if (joined && await interns.findOne({ applicationId }, opts)) {
@@ -596,7 +601,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
           await applications.updateOne({ _id: applicationId }, { $inc: { version: 1 }, $push: { history: { id: newId("HST"), title: "Onboarding complete", detail: "Your onboarding documents have been approved.", date: now } } as any }, opts);
           return plain(completed);
         }
-        const app = await applications.findOne({ _id: applicationId, status: "Selected" }, opts); const offer = await offers.findOne({ applicationId, status: "Accepted" }, opts);
+        const app = await applications.findOne({ _id: applicationId, status: "Selected" }, opts);
         if (!app || !offer) throw new DomainError("CONFLICT", "Only selected applicants with an accepted offer can be onboarded.");
         // Interns are never backdated: a missed start date needs a revised schedule first.
         if (offer.startOn && offer.startOn < civilToday()) throw new DomainError("CONFLICT", "This start date has passed. Use Revise schedule to set a new start date before approving onboarding.");
@@ -1100,11 +1105,13 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         const interview = result as Record<string, any>;
         await outbox.enqueue("interview", { applicationId: String(interview.applicationId), interviewId: String(interview.id), scheduledAt: String(interview.scheduledAt), meetingUrl: String(interview.meetingUrl), sequence: String(interview.sequence || 0), status: String(interview.status), cancelReason: String(interview.cancelReason || "") }, session);
       }
-      if (method.startsWith("offer.revi")) await auditDecision(audit, session, actor, method, String(scheduledResult.applicationId), {version: p.version||scheduledResult.emailSnapshot?.version, reason: String(p.reason||""), startOn:scheduledResult.emailSnapshot?.startOn, endOn:scheduledResult.emailSnapshot?.endOn});
+      const issued = scheduledResult.emailSnapshot;
+      const policyAudit = issued?.policy ? { policyVersion: issued.policy.version, policyProfile: issued.policy.profile, policyDigest: issued.policy.digest, offerVersion: issued.version } : {};
+      if (method.startsWith("offer.revi")) await auditDecision(audit, session, actor, method, String(scheduledResult.applicationId), {version: p.version||issued?.version, reason: String(p.reason||""), startOn:issued?.startOn, endOn:issued?.endOn, ...policyAudit});
       // Decisions are audited in the same transaction as the change itself.
-      if (method === "offer.send" && result && !Array.isArray(result)) await auditDecision(audit, session, actor, "offer.sent", String((result as any).applicationId), { startOn: (result as any).startOn, endOn: (result as any).endOn, stipend: (result as any).stipend });
+      if (method === "offer.send") await auditDecision(audit, session, actor, "offer.sent", String(scheduledResult.applicationId), { startOn: scheduledResult.startOn, endOn: scheduledResult.endOn, stipend: scheduledResult.stipend, ...policyAudit });
       if (method === "onboarding.approve" && result && !Array.isArray(result)) await auditDecision(audit, session, actor, "onboarding.approved", String((result as any).applicationId));
-      if (method === "offer.enrollDirect") await auditDecision(audit, session, actor, "application.enrolledDirectly", String(scheduledResult.applicationId), { startOn: scheduledResult.startOn, endOn: scheduledResult.endOn, stipend: scheduledResult.stipend, agreementNote: scheduledResult.agreementNote });
+      if (method === "offer.enrollDirect") await auditDecision(audit, session, actor, "application.enrolledDirectly", String(scheduledResult.applicationId), { startOn: scheduledResult.startOn, endOn: scheduledResult.endOn, stipend: scheduledResult.stipend, agreementNote: scheduledResult.agreementNote, ...policyAudit });
       const rows = Array.isArray(result) ? result : [result];
       const applicationIds = [...new Set(rows.flatMap((row: any) => [row.applicationId, ...(row.team || []), ...(row.affectedApplications || [])]).filter(Boolean))];
       if (actor?.applicationId && !applicationIds.includes(actor.applicationId)) applicationIds.push(actor.applicationId);
@@ -1210,5 +1217,5 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
     }
     return { interns: i.map(row => ({ ...plain(row), projectIds: projectIdsByApplication.get(row.applicationId) || [] })), offers: o.map(plain), onboarding: on.map(plain), projects: projectRows, tasks: t.map(row => intern ? { ...plain(row), links: internLinks(row.links, actor.applicationId!) } : plain(row)), submissions: s.map(plain), certificates: c.map(plain), interviews: iv.map(plain), truncated };
   }
-  return { initialize, supports: (method: string) => names.has(method), execute, snapshot };
+  return { initialize, supports: (method: string) => names.has(method) || schedules.supports(method), execute, snapshot };
 }

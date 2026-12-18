@@ -4,6 +4,7 @@ import { Mail, Phone, MapPin, MessageSquare, Linkedin, Youtube, Instagram, Faceb
 import Image from 'next/image';
 import Link from 'next/link';
 
+import { POLICY_CENTER, showPolicyLinks } from '@/lib/intern/policy-routes.mjs';
 import { servicePages } from '../data/service-pages';
 import { footerLinks } from '../data/navigation';
 import { contactInfo } from '../data/contact';
@@ -162,6 +163,7 @@ export default function Footer() {
             <p>© 2026 Olentra Ltd. All rights reserved.</p>
             <div className="flex flex-wrap items-center gap-4">
               {[
+                ...(showPolicyLinks ? [{ label: 'Policy Center', href: POLICY_CENTER }] : []),
                 { label: 'Privacy Policy', href: '/privacy-policy' },
                 { label: 'Terms of Service', href: '/terms-of-service' },
                 { label: 'Cookie Policy', href: '/cookie-policy' },

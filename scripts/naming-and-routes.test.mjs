@@ -328,6 +328,10 @@ test("public route invariants and normalized route segments are preserved", () =
     "/intern/register",
     "/intern/reset-password",
     "/intern/verify",
+    "/policies",
+    "/policies/internship",
+    "/policies/internship/:param",
+    "/policies/internship/:param/versions/:param",
     "/privacy-policy",
     "/products",
     "/products/dailysupply",
@@ -369,4 +373,33 @@ test("canonical frontend environment names and compatibility fallbacks are wired
   assert.match(internshipClient, /\/ws\/intern/);
   const visitorTracker = readText(path.join(root, "packages/realtime/src/VisitorTracker.jsx"));
   assert.doesNotMatch(visitorTracker, /usePathname|startsWith\("\/dashboard"\)/);
+});
+
+test("the public internship policy routes match the registry and preserve offer permalinks", async () => {
+  const { POLICY_VERSION, POLICY_VERSIONS, policyDocuments, policyPath, policyEffectiveDate, policyIssuer } = await import("../apps/web/src/lib/intern/internship-policies.mjs");
+  const { publicPolicyPaths, visiblePolicyPaths, policyVisibility } = await import("../apps/web/src/lib/intern/policy-routes.mjs");
+  const slugs = ["program", "exit-and-termination", "code-of-conduct", "confidentiality-and-ip", "information-security"];
+  const canonical = ["/policies", "/policies/internship", ...slugs.map(slug => "/policies/internship/" + slug)];
+  assert.deepEqual(publicPolicyPaths(), canonical);
+  const preview = visiblePolicyPaths(true);
+  const production = visiblePolicyPaths(false);
+  for (const version of POLICY_VERSIONS) {
+    assert.deepEqual(policyDocuments(version).map(document => document.slug), slugs);
+    const approved = Boolean(policyEffectiveDate(version) && policyIssuer(version));
+    assert.equal(policyVisibility(version, false), approved ? "published" : "hidden");
+    assert.equal(policyVisibility(version, true), approved ? "published" : "draft");
+    for (const slug of slugs) {
+      const permalink = "/policies/internship/" + slug + "/versions/" + version;
+      assert.equal(policyPath(slug, version), permalink);
+      assert.ok(preview.has(permalink));
+      assert.equal(production.has(permalink), approved);
+    }
+  }
+  for (const href of canonical) {
+    assert.ok(preview.has(href));
+    assert.equal(production.has(href), policyVisibility(POLICY_VERSION, false) === "published");
+  }
+  for (const unknown of ["/policies/exit-policy", "/policies/internship/unlisted", "/policies/internship/program/versions/unknown"]) {
+    assert.ok(!production.has(unknown) && !preview.has(unknown));
+  }
 });

@@ -176,6 +176,14 @@ test("direct route prefixes cover nested controlled pages without matching unrel
   assert.equal(siteRouteStatus("/intern/portal/projects/example", { ...flags, portal: false }), 404);
 });
 
+test("policy pages remain available between intakes and respect maintenance, including dotted version numbers", () => {
+  const closed = { ...rawFlags(), internships: false, "careers.roles": false, applications: false, portal: false };
+  for (const path of ["/policies", "/policies/internship", "/policies/internship/program", "/policies/internship/program/versions/1.0"]) {
+    assert.equal(siteRouteStatus(path, closed), 200);
+    assert.equal(siteRouteStatus(path, { ...closed, maintenance: true }), 503);
+  }
+});
+
 test("each role's page follows the Intern roles switch, and internships", () => {
   const enabled = rawFlags();
   for (const url of ["/careers/intern/sales-executive", "/careers/intern/sales-executive/", "/careers/intern/sales-executive?preview=x#apply"]) {

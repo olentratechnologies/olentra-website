@@ -2,6 +2,7 @@
 // Everything here reads the snapshot's `my` plus the small per-feature answers the page already
 // loads (handbook, daily update, weekly check-in); nothing new is fetched.
 
+import { needsPolicyConfirmation } from "./offer-agreement.mjs";
 import { displayDate } from "./schedule.mjs";
 
 const DAY = 86_400_000;
@@ -102,6 +103,9 @@ export function nextSteps({ my = {}, journey = {}, handbook, worklog, checkin, r
   const steps = [];
   const application = my.application, intern = my.intern, active = application?.status === "Joined" && intern?.status === "Active";
   const add = (step) => steps.push(step);
+  if (needsPolicyConfirmation(my.offer)) {
+    add({ id: "offer-confirmation", tone: "warning", title: "Confirm your internship terms", detail: "Review your offer and confirm the policies before submitting onboarding.", href: "/intern/portal/application#internship-offer", cta: "Review terms" });
+  }
   if (handbook?.pending > 0 && handbook.next) {
     add({ id: "handbook", tone: handbook.locked ? "danger" : "warning", title: handbook.next.status === "Needs re-acknowledging" ? `Review the updated ${handbook.next.title}` : `Read the ${handbook.next.title}`, detail: handbook.locked ? "Your tasks and hand-ins unlock once you acknowledge it." : "Read it, then confirm at the end.", href: "/intern/portal/handbook", cta: "Open handbook" });
   }

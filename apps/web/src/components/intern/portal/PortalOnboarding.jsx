@@ -12,6 +12,7 @@ import {
   Save,
   Upload,
 } from "lucide-react";
+import { needsPolicyConfirmation } from "@/lib/intern/offer-agreement.mjs";
 import { useInternship } from "@/components/intern/InternshipProvider";
 import {
   Button,
@@ -41,7 +42,8 @@ function encouragement(done, total, status) {
   return "Let’s get you ready for day one.";
 }
 
-function OnboardingForm({ application, onboarding }) {
+function OnboardingForm({ application, onboarding, offer }) {
+  const needsConfirmation = needsPolicyConfirmation(offer);
   const { commands, notify } = useInternship();
   const [values, setValues] = useState({
     phone: onboarding?.phone || application.phone || "",
@@ -66,7 +68,8 @@ function OnboardingForm({ application, onboarding }) {
     onboarding?.status === "Approved" && !values.resumeAttachmentId;
   const submitted = ["Submitted", "Approved"].includes(onboarding?.status);
   const steps = [
-    { label: "Accept your digital internship agreement", done: values.acknowledged },
+    ...(offer?.policy ? [{ label: "Confirm your offer terms", done: Boolean(offer.policyAcceptance) }] : []),
+    { label: offer?.policy ? "Check your onboarding details" : "Accept your digital internship agreement", done: values.acknowledged },
     { label: "Confirm your personal details", done: Boolean(values.phone && values.college && values.location) },
     { label: "Confirm your technical skills", done: Boolean(values.skills.trim()) },
     { label: "Verify your uploaded resume", done: Boolean(values.resumeAttachmentId) || reviewedResume },
@@ -147,6 +150,7 @@ function OnboardingForm({ application, onboarding }) {
   }
   async function submit(event) {
     event.preventDefault();
+    if (needsConfirmation) return;
     const trigger = event.nativeEvent?.submitter || event.currentTarget;
     await action.run(
       async () => {
@@ -291,15 +295,29 @@ function OnboardingForm({ application, onboarding }) {
             </div>
           </div>
           <div className={styles.agreement}>
-            <h4 className={styles.agreementTitle} id="agreement-title">
-              Olentra Internship Terms &amp; Digital Agreement
-            </h4>
-            <div className={styles.agreementTerms} tabIndex={0} role="region" aria-labelledby="agreement-title">
-              <p><strong>1. Remote Professional Conduct:</strong> As a verified Olentra intern, you agree to engage professionally, attend scheduled mentor syncs, and collaborate with integrity.</p>
-              <p><strong>2. Confidentiality:</strong> All internal work (including any source code, designs, content and research), data, and discussions shared during your internship remain strictly confidential and property of Olentra Technologies Pvt. Ltd.</p>
-              <p><strong>3. Original Work &amp; IP:</strong> You certify that all deliverables and work submitted, including any source code, designs, content and research, are your original work, created for Olentra Technologies.</p>
-              <p><strong>4. Program Milestones:</strong> Completion certificates are awarded upon satisfactory completion of assigned milestones, peer/mentor reviews, and program criteria.</p>
-            </div>
+            {offer?.policy ? (
+              <>
+                <h4 className={styles.agreementTitle}>Internship terms · v{offer.policy.version}</h4>
+                <p>{needsConfirmation
+                  ? "Confirm the internship terms in My application before submitting onboarding. You can still save a draft."
+                  : "Your offer and policy acknowledgement are recorded separately from your onboarding details."}</p>
+                <Link href="/intern/portal/application#internship-offer" className={styles.textLink}>
+                  {needsConfirmation ? "Review and confirm your terms" : "View offer and policies"} <ArrowRight size={14} />
+                </Link>
+              </>
+            ) : (
+              <>
+                <h4 className={styles.agreementTitle} id="agreement-title">
+                  Olentra Internship Terms &amp; Digital Agreement
+                </h4>
+                <div className={styles.agreementTerms} tabIndex={0} role="region" aria-labelledby="agreement-title">
+                  <p><strong>1. Remote Professional Conduct:</strong> As a verified Olentra intern, you agree to engage professionally, attend scheduled mentor syncs, and collaborate with integrity.</p>
+                  <p><strong>2. Confidentiality:</strong> All internal work (including any source code, designs, content and research), data, and discussions shared during your internship remain strictly confidential and property of Olentra Technologies Pvt. Ltd.</p>
+                  <p><strong>3. Original Work &amp; IP:</strong> You certify that all deliverables and work submitted, including any source code, designs, content and research, are your original work, created for Olentra Technologies.</p>
+                  <p><strong>4. Program Milestones:</strong> Completion certificates are awarded upon satisfactory completion of assigned milestones, peer/mentor reviews, and program criteria.</p>
+                </div>
+              </>
+            )}
             <label className={`${styles.checkboxLabel} ${styles.agreementCheck}`}>
               <input
                 type="checkbox"
@@ -309,7 +327,9 @@ function OnboardingForm({ application, onboarding }) {
                 onChange={(event) => update("acknowledged", event.target.checked)}
               />
               <span>
-                I have read and accept the Olentra Digital Internship Agreement and agree to abide by all program guidelines.
+                {offer?.policy
+                  ? "I confirm that my onboarding information is accurate."
+                  : "I have read and accept the Olentra Digital Internship Agreement and agree to abide by all program guidelines."}
               </span>
             </label>
           </div>
@@ -328,8 +348,8 @@ function OnboardingForm({ application, onboarding }) {
               <Button
                 type="submit"
                 busy={action.busy}
-                disabled={action.busy || uploading || handbook.locked}
-                title={handbook.locked ? "Read and acknowledge the handbook first" : undefined}
+                disabled={action.busy || uploading || handbook.locked || needsConfirmation}
+                title={needsConfirmation ? "Confirm your internship terms first" : handbook.locked ? "Read and acknowledge the handbook first" : undefined}
                 className={readyToSubmit && celebrateReady ? progress.submitPulse : ""}
               >
                 Submit onboarding <ArrowRight size={14} />
@@ -395,6 +415,7 @@ export default function PortalOnboarding() {
             key={my.application.id}
             application={my.application}
             onboarding={my.onboarding}
+            offer={my.offer}
           />
           <OnboardingDocuments
             applicationId={my.application.id}

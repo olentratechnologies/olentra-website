@@ -401,6 +401,14 @@
   margin-top: 4px !important;
   color: #d6e2ff;
 }
+.band .policyLink {
+  display: inline-block;
+  margin-top: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
 .band .apply {
   background: white;
   color: #0b1f5c;

@@ -12,7 +12,7 @@ import styles from "./extended-window.module.css";
 
 const DISMISSED_KEY = "olentra.applicationsExtendedBar.dismissed";
 // The careers page has its own large banner; dashboards and the portal are for staff and interns.
-const HIDDEN_ON = ["/careers/intern", "/intern", "/dashboard"];
+const HIDDEN_ON = ["/careers/intern", "/intern", "/dashboard", "/policies"];
 
 /**
  * A slim notice on every page of the website while an extended application

@@ -97,7 +97,7 @@ export default function PortalDashboard() {
         </section>
 
         {my.offer?.pendingRevision && (
-          <Notice><div><strong>Internship schedule revision {Date.parse(my.offer.pendingRevision.expiresOn) <= now ? "deadline passed" : "awaiting your decision"}</strong><p>Your currently accepted dates remain effective. Review the proposed correction and its reason in My application.</p></div><Link href="/intern/portal/application#schedule-revision">Review schedule revision <ArrowRight size={14} /></Link></Notice>
+          <Notice><div><strong>Internship offer revision {Date.parse(my.offer.pendingRevision.expiresOn) <= now ? "deadline passed" : "awaiting your decision"}</strong><p>Your accepted offer remains in effect. Review the proposed changes in My application.</p></div><Link href="/intern/portal/application#schedule-revision">Review revised offer <ArrowRight size={14} /></Link></Notice>
         )}
 
         <TodayMeetingCard />

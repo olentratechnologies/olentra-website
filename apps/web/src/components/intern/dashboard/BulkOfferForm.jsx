@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Check, FileText, Search } from "lucide-react";
+import OfferPolicyReview from "../OfferPolicyReview";
+import { compensationLabel } from "@/lib/intern/internship-policies.mjs";
 import { Button } from "./DashboardUI";
 import { ScheduleBadge } from "./ScheduleSplit";
 import { completionDate, displayDate, durationLabel, civilToday } from "@/lib/intern/schedule.mjs";
@@ -38,7 +40,8 @@ const errorText = (error, fallback) => (typeof error === "string" ? error : erro
 export default function BulkOfferForm({ rows, commands, data, notify, onDone, onClose, onBack, closeLabel = "Cancel", schedule }) {
   const settings = data?.settings || {};
   const programs = data?.programs || [];
-  const maxStipend = programs.find((program) => program.id === rows[0]?.programId)?.stipend ?? 0;
+  const programFor = row => programs.find(program => program.id === row?.programId);
+  const defaultStipend = programFor(rows[0])?.stipend ?? 0;
   const leadDays = normalizeLeadDays(settings.onboardingLeadDays);
   const today = civilToday();
 
@@ -48,7 +51,7 @@ export default function BulkOfferForm({ rows, commands, data, notify, onDone, on
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState("formal");
   const [startOn, setStartOn] = useState("");
-  const [stipend, setStipend] = useState(maxStipend);
+  const [stipend, setStipend] = useState(defaultStipend);
   const [expiresInDays, setExpiresInDays] = useState(7);
   const [messages, setMessages] = useState(DEFAULT_MESSAGES);
   const [agreementNote, setAgreementNote] = useState("");
@@ -63,6 +66,9 @@ export default function BulkOfferForm({ rows, commands, data, notify, onDone, on
 
   const message = messages[kind];
   const chosen = useMemo(() => people.filter((row) => chosenIds.has(row.id)), [people, chosenIds]);
+  const commission = programFor(chosen[0])?.payType === "commission";
+  const mixedPay = chosen.some(row => (programFor(row)?.payType === "commission") !== commission);
+  const maxStipend = commission ? 0 : programFor(chosen[0])?.stipend ?? 0;
   const shown = useMemo(() => {
     const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
     return terms.length ? people.filter((row) => terms.every((term) => `${row.name} ${row.email} ${row.college || ""}`.toLowerCase().includes(term))) : people;
@@ -74,11 +80,11 @@ export default function BulkOfferForm({ rows, commands, data, notify, onDone, on
   const mixedLengths = new Set(chosen.map((row) => JSON.stringify(roleSpec(row)))).size > 1;
   const batchSpec = (chosen.length && roleSpec(chosen[0])) || settings.durationSpec || settings.duration;
   const endOn = useMemo(() => { try { return startOn ? completionDate(startOn, batchSpec) : ""; } catch { return ""; } }, [startOn, batchSpec]);
-  const problem = termsProblem({ kind, startOn, stipend, maxStipend, message, agreementNote, today, leadDays });
+  const problem = mixedPay ? "Send commission-based offers separately so everyone sees the correct compensation." : termsProblem({ kind, startOn, stipend, maxStipend, message, agreementNote, today, leadDays });
   const mixed = new Set(chosen.map((row) => row.schedule).filter(Boolean)).size > 1;
 
   // Changing anything that affects the offer needs a fresh server check.
-  useEffect(() => { setPreview(null); setPhrase(""); }, [kind, startOn, stipend, expiresInDays, message, agreementNote, chosenIds]);
+  useEffect(() => { setPreview(null); setPhrase(""); }, [kind, startOn, stipend, expiresInDays, message, agreementNote, chosenIds, settings.offerPoliciesEnabled, commission]);
   useEffect(() => {
     if (kind === "formal" && startOn && longestWindow >= 1 && expiresInDays > longestWindow) setExpiresInDays([...OPEN_FOR_OPTIONS].reverse().find((days) => days <= longestWindow) || 1);
   }, [kind, startOn, longestWindow, expiresInDays]);
@@ -95,7 +101,7 @@ export default function BulkOfferForm({ rows, commands, data, notify, onDone, on
       // The schedule is the same for everyone, so one server check covers the batch.
       let lastError = "";
       for (const row of chosen.slice(0, 5)) {
-        const reply = await commands.previewOffer(previewParams(kind, row.id, startOn, expiresInDays));
+        const reply = await commands.previewOffer({ ...previewParams(kind, row.id, startOn, expiresInDays), ...(settings.offerPoliciesEnabled ? { policyProfile: "standard" } : {}) });
         if (reply?.ok) { setPreview(reply.data); setLetterFor(chosen[0].id); setLetterUrl(""); setStep("review"); return; }
         lastError = errorText(reply?.error, "Couldn’t check the offer schedule.");
       }
@@ -109,6 +115,7 @@ export default function BulkOfferForm({ rows, commands, data, notify, onDone, on
     const row = chosen.find((item) => item.id === letterFor) || chosen[0];
     if (!row || !preview) return;
     const bytes = buildOfferLetterPdfBytes({
+      ...preview,
       name: row.name, email: row.email, college: row.college, program: row.program,
       startOn: preview.startOn, endOn: preview.endOn, stipend: Number(stipend), stipendPeriod: "month",
       applicationId: row.id, durationLabel: preview.durationLabel, offerVersion: 1, issueDate: new Date().toISOString(),
@@ -171,7 +178,7 @@ export default function BulkOfferForm({ rows, commands, data, notify, onDone, on
   const back = () => (stepIndex === 0 ? (onBack ? onBack() : onClose()) : setStep(STEPS[stepIndex - 1].id));
 
   return (
-    <form className={`${styles.modalForm} ${own.modal}`} onSubmit={step === "review" ? send : (event) => { event.preventDefault(); }}>
+    <form className={`${styles.modalForm} ${own.modal}`} inert={checking} onSubmit={step === "review" ? send : (event) => { event.preventDefault(); }}>
       <ol className={wiz.steps} aria-label="Steps">
         {STEPS.map((item, index) => (
           <li key={item.id} data-state={index < stepIndex ? "done" : index === stepIndex ? "current" : "next"}>
@@ -229,10 +236,11 @@ export default function BulkOfferForm({ rows, commands, data, notify, onDone, on
             {kind === "instant" && `Students must accept by ${startOn ? formatDeadline(endOfDayIst(startOn)) : "the end of the start day"}.`}
             {kind === "direct" && "No decision step: they become active interns now."}
           </p>
-          <label>
+          {settings.offerPoliciesEnabled && <p className={own.note}>Batch offers use standard internship policies. Issue Extended / Team Lead offers from the individual applicant’s page.</p>}
+          {commission ? <p className={own.note}>Commission-based (no fixed stipend)</p> : <label>
             Monthly stipend (₹), up to ₹{Number(maxStipend).toLocaleString("en-IN")}
             <input type="number" required min="0" max={maxStipend} step="1" value={stipend} onChange={(event) => setStipend(event.target.value)} />
-          </label>
+          </label>}
           {kind === "formal" && (
             <label>
               Open for
@@ -261,12 +269,14 @@ export default function BulkOfferForm({ rows, commands, data, notify, onDone, on
             <strong>{offerKind(kind).title} · {describeApplicants(chosen)}</strong>
             <dl>
               <div><dt>Internship</dt><dd>{preview.durationLabel} · {displayDate(preview.startOn)} → {displayDate(preview.endOn)}</dd></div>
-              <div><dt>Stipend</dt><dd>{Number(stipend) ? `₹${Number(stipend).toLocaleString("en-IN")}/month` : "Unpaid"}</dd></div>
+              <div><dt>Compensation</dt><dd>{compensationLabel({ ...preview, stipend })}</dd></div>
               <div><dt>{kind === "direct" ? "Decision" : "Respond by"}</dt><dd>{kind === "direct" ? "None: enrolled now" : formatDeadline(preview.expiresOn)}</dd></div>
               <div><dt>Email</dt><dd>{offerKind(kind).email}</dd></div>
               {kind === "direct" && <div><dt>Agreement</dt><dd>{agreementNote.trim()}</dd></div>}
             </dl>
           </div>
+          {preview.policy && kind === "direct" && <p>Each intern confirms the policies in their own portal before onboarding can be completed.</p>}
+          <OfferPolicyReview offer={preview} />
           <div className={wiz.letterRow}>
             <label>
               Preview the offer letter for
@@ -294,7 +304,7 @@ export default function BulkOfferForm({ rows, commands, data, notify, onDone, on
         <Button variant="secondary" type="button" disabled={running} onClick={stepIndex === 0 && !onBack ? onClose : back}>
           {stepIndex === 0 && !onBack ? closeLabel : <><ArrowLeft size={14} /> Back</>}
         </Button>
-        {step === "who" && <Button type="button" disabled={!chosen.length} onClick={() => setStep("kind")}>Next <ArrowRight size={14} /></Button>}
+        {step === "who" && <Button type="button" disabled={!chosen.length} onClick={() => { if (commission) setStipend(0); setStep("kind"); }}>Next <ArrowRight size={14} /></Button>}
         {step === "kind" && <Button type="button" onClick={() => { if (!startOn || startOn < earliestStartFor(kind, today, leadDays)) setStartOn(earliestStartFor(kind, today, leadDays)); setStep("terms"); }}>Next <ArrowRight size={14} /></Button>}
         {step === "terms" && <Button type="button" disabled={checking || Boolean(problem)} onClick={() => void checkAndReview()}>{checking ? "Checking…" : <>Review <ArrowRight size={14} /></>}</Button>}
         {step === "review" && (

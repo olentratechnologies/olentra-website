@@ -77,7 +77,7 @@ function HandbookWorkspace({ view, chooseView }) {
   const searchParams = useSearchParams();
   const [openId, setOpenIdState] = useState(() => (searchParams.get("handbook") || "").slice(0, 120) || null);
   const setOpenId = (next) => { setOpenIdState(next); setParam("handbook", next); if (!next) setParam("tab", null); };
-  const list = useInternQuery("handbook.list", scoped);
+  const list = useInternQuery("handbook.list", { ...scoped, includeTemplate: openId === "new" });
   if (openId) {
     return <HandbookDetail key={openId} id={openId === "new" ? null : openId} view={view} list={list} onBack={() => { setOpenId(null); void list.refresh(); }} onCreated={(id) => { setOpenId(id); void list.refresh(); }} onOpen={(id) => { setOpenId(id); void list.refresh(); }} />;
   }
@@ -216,6 +216,7 @@ function HandbookDetail({ id, view, list, onBack, onCreated, onOpen }) {
         <HandbookEditor
           key={handbook?.id || "new"}
           handbook={handbook}
+          template={list.data?.projectHandoverTemplate}
           defaultSchedule={view === "full_time" || view === "part_time" ? view : "all"}
           defaultBatch={topBatch === ALL_BATCHES ? "" : topBatch}
           batches={list.data?.batches || []}
@@ -235,7 +236,7 @@ function HandbookDetail({ id, view, list, onBack, onCreated, onOpen }) {
 /** What the server stores, so "unsaved changes" ignores spacing and batch order. */
 const normalized = (form) => JSON.stringify({ ...form, title: form.title.trim(), summary: form.summary.trim(), batches: [...form.batches].sort(), programIds: [...form.programIds].sort() });
 
-function HandbookEditor({ handbook, defaultSchedule = "all", defaultBatch = "", batches, audienceCount, onSaved, onPublish }) {
+function HandbookEditor({ handbook, template, defaultSchedule = "all", defaultBatch = "", batches, audienceCount, onSaved, onPublish }) {
   const { commands, notify, data } = useDashboard();
   // Roles a handbook can be aimed at (drafts have no interns yet).
   const roles = (data?.programs || []).filter((program) => program.status !== "draft");
@@ -309,6 +310,14 @@ function HandbookEditor({ handbook, defaultSchedule = "all", defaultBatch = "", 
   return (
     <div className={styles.editorLayout}>
       <Panel className={styles.editorMain}>
+        {!handbook && template && !dirty && (
+          <Button variant="secondary" disabled={busy} onClick={() => {
+            setForm(current => ({ ...current, title: template.title, summary: template.summary, body: template.body, lockWork: false }));
+            setMode("preview");
+          }}>
+            <BookOpen size={16} /> Use project handover template
+          </Button>
+        )}
         <div className={styles.fieldRow}>
           <label className={styles.field}>Title
             <input value={form.title} maxLength={160} onChange={(event) => set("title")(event.target.value)} disabled={archived} />

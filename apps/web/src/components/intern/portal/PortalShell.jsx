@@ -30,7 +30,11 @@ import {
   Users,
   UsersRound,
   X,
+  ScrollText,
+  ArrowUpRight,
 } from "lucide-react";
+import { POLICY_VERSION, POLICY_VERSIONS, policyPath } from "@/lib/intern/policy-manifest.mjs";
+import { INTERNSHIP_POLICIES, showPolicyLinks } from "@/lib/intern/policy-routes.mjs";
 import { useInternship } from "@/components/intern/InternshipProvider";
 import { useInternQuery } from "@/components/intern/useInternQuery";
 import {
@@ -95,6 +99,13 @@ const navigation = [
   { href: "/intern/portal/certificates", label: "Certificates & Documents", icon: Award },
   { href: "/intern/portal/profile", label: "My Profile", icon: UserRound },
 ];
+
+// The edition in the person's offer is the one that binds them. Its versioned Program Terms
+// page links to the other four documents of the same edition. Otherwise show the current set.
+function internPolicyHref(offer) {
+  const version = offer?.policy?.version;
+  return POLICY_VERSIONS.includes(version) && version !== POLICY_VERSION ? policyPath("program", version) : INTERNSHIP_POLICIES;
+}
 
 export default function PortalShell({ children }) {
   const {
@@ -307,6 +318,19 @@ export default function PortalShell({ children }) {
             </Link>
           ))}
         </nav>
+        {showPolicyLinks && (
+          <a
+            className={`${styles.navItem} ${styles.policyNavItem}`}
+            href={internPolicyHref(my?.offer)}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <ScrollText size={21} strokeWidth={1.7} aria-hidden="true" />
+            <span>Internship policies</span>
+            <ArrowUpRight size={14} aria-hidden="true" className={styles.policyNavExternal} />
+            <span className="sr-only">(opens in a new tab)</span>
+          </a>
+        )}
         <small className={styles.sidebarFooter}>
           {data.organization?.legalName || "Olentra Technologies Pvt. Ltd."}
           <br />

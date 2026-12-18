@@ -22,6 +22,9 @@ import {
   UserRound,
 } from "lucide-react";
 import { completionDate, displayDate, durationLabel, civilToday } from "@/lib/intern/schedule.mjs";
+import OfferPolicyReview, { PolicyProfileField } from "../OfferPolicyReview";
+import { needsPolicyConfirmation, reviewedPolicy } from "@/lib/intern/offer-agreement.mjs";
+import { compensationLabel } from "@/lib/intern/internship-policies.mjs";
 import OfferScheduleRevision from "../OfferScheduleRevision";
 import DirectEnrolForm from "./DirectEnrolForm";
 import { useInternship } from "@/components/intern/InternshipProvider";
@@ -222,6 +225,7 @@ export function ApplicantWorkflow({ applicationId }) {
     message:
       "We’re excited to welcome you to the Olentra internship program. Review your offer and take the next step in your journey.",
   });
+  const [profile, setProfile] = useState("standard");
   const [offerPreview, setOfferPreview] = useState(null);
   // Two ways to give an internship: send an offer the student accepts online, or enrol directly.
   const [route, setRoute] = useState("offer");
@@ -239,7 +243,8 @@ export function ApplicantWorkflow({ applicationId }) {
     setOfferForm(previous => ({ ...previous, expiresInDays: fallback }));
   }, [offerForm.startOn, offerForm.expiresInDays, longestWindow]);
   // A role's own length, when it has one, is what its offers use (the server checks the same).
-  const roleDurationSpec=data.programs.find(program=>program.id===application?.programId)?.durationSpec||null;
+  const role = data.programs.find(program => program.id === application?.programId);
+  const roleDurationSpec = role?.durationSpec || null;
   const offerDuration=roleDurationSpec||data.settings.durationSpec||data.settings.duration;
   const [durationException,setDurationException]=useState(false);
   const [exceptionQuantity,setExceptionQuantity]=useState(1),[exceptionUnit,setExceptionUnit]=useState("months"),[exceptionReason,setExceptionReason]=useState("");
@@ -247,10 +252,12 @@ export function ApplicantWorkflow({ applicationId }) {
     setOfferPreview(null);
     setOfferForm(previous=>{let endOn="";try{endOn=completionDate(previous.startOn,durationException?{quantity:Number(exceptionQuantity),unit:exceptionUnit}:offerDuration);}catch{}return {...previous,endOn};});
   },[offerForm.startOn,offerForm.expiresInDays,JSON.stringify(offerDuration),data.settings.scheduleRevision,durationException,exceptionQuantity,exceptionUnit,exceptionReason]);
+  useEffect(() => { setOfferPreview(null); }, [profile, route, offerForm.stipend, offerForm.message, data.settings.offerPoliciesEnabled]);
   const [subject, setSubject] = useState("");
   const [body, setBody] = useState("");
   useEffect(() => {
     setTab(isAdmin ? "offer" : "messages");
+    setProfile("standard");
     setOfferPreview(null);
     setDurationException(false);setExceptionReason("");
     setOfferForm(previous=>({...previous,startOn:"",endOn:""}));
@@ -260,9 +267,9 @@ export function ApplicantWorkflow({ applicationId }) {
   useEffect(() => {
     setOfferForm((previous) => ({
       ...previous,
-      stipend: data.programs.find((program) => program.id === application?.programId)?.stipend ?? 0,
+      stipend: role?.payType === "commission" ? 0 : role?.stipend ?? 0,
     }));
-  }, [applicationId, application?.programId, data.programs]);
+  }, [applicationId, application?.programId, role?.stipend, role?.payType]);
   const history = useInternHistory("messages", { applicationId, enabled: canMessage && tab === "messages", revision: data.messages });
   const messages = [...history.items].sort((first, second) => new Date(first.createdOn) - new Date(second.createdOn));
   if (!application || account?.role !== "company") return null;
@@ -278,10 +285,11 @@ export function ApplicantWorkflow({ applicationId }) {
   const joinedPendingOnboarding =
     isAdmin && application.status === "Joined" && offer?.status === "Accepted" &&
     onboarding?.status !== "Approved";
-  const canApprove =
+  const needsConfirmation = needsPolicyConfirmation(offer);
+  const canApprove = !needsConfirmation && (
     (isAdmin && offer?.status === "Accepted" &&
     onboarding?.status === "Submitted" &&
-    application.status === "Selected") || joinedPendingOnboarding;
+    application.status === "Selected") || joinedPendingOnboarding);
 
   async function sendOffer(event) {
     event.preventDefault();
@@ -298,7 +306,7 @@ export function ApplicantWorkflow({ applicationId }) {
     setBusy(true);
     try {
       if(!offerPreview) {
-        const preview=await commands.previewOffer({applicationId,startOn:offerForm.startOn,expiresInDays:Number(offerForm.expiresInDays),...(durationException?{durationOverride:{quantity:Number(exceptionQuantity),unit:exceptionUnit},reason:exceptionReason}:{})});
+        const preview=await commands.previewOffer({applicationId,...(data.settings.offerPoliciesEnabled?{policyProfile:profile}:{}),startOn:offerForm.startOn,expiresInDays:Number(offerForm.expiresInDays),...(durationException?{durationOverride:{quantity:Number(exceptionQuantity),unit:exceptionUnit},reason:exceptionReason}:{})});
         if(!preview.ok){notify(preview.error);return;}
         setOfferPreview(preview.data);return;
       }
@@ -306,6 +314,7 @@ export function ApplicantWorkflow({ applicationId }) {
         () =>
           commands.sendOffer(applicationId, {
             ...offerForm,
+            ...reviewedPolicy(offerPreview),
             configRevision: offerPreview.configRevision,
             ...(durationException?{durationOverride:{quantity:Number(exceptionQuantity),unit:exceptionUnit},reason:exceptionReason}:{}),
             stipend: Number(offerForm.stipend),
@@ -316,6 +325,7 @@ export function ApplicantWorkflow({ applicationId }) {
         "Offer sent to the applicant’s portal.",
       );
       if (sent) burstFrom(trigger, { count: 60 });
+      else setOfferPreview(null);
     } finally {
       setBusy(false);
     }
@@ -404,8 +414,8 @@ export function ApplicantWorkflow({ applicationId }) {
                   <dd>{formatDate(offer.endOn)}</dd>
                 </div>
                 <div>
-                  <dt>Monthly stipend</dt>
-                  <dd>₹{Number(offer.stipend || 0).toLocaleString("en-IN")}</dd>
+                  <dt>Compensation</dt>
+                  <dd>{compensationLabel(offer)}</dd>
                 </div>
                 {offer.status === "Sent" && offer.expiresOn && <div>
                   <dt>Respond by</dt>
@@ -434,13 +444,13 @@ export function ApplicantWorkflow({ applicationId }) {
               {offer.message && <p>{offer.message}</p>}
               {(offer.respondedOn || offer.decidedOn) && (
                 <small>
-                  Response received{" "}
+                  {offer.route === "direct" ? "Enrolment recorded" : "Response received"}{" "}
                   {timestamp(offer.respondedOn || offer.decidedOn)}
                 </small>
               )}
             </div>
           )}
-          {offer && isAdmin && <OfferScheduleRevision application={application} offer={offer} admin />}
+          {offer && isAdmin && <OfferScheduleRevision key={applicationId} application={application} offer={offer} admin />}
           {(canEnrollDirect || canOffer) && scheduleLabel(application.schedule) && (
             <p className={styles.scheduleNotice} data-schedule={application.schedule}>
               <ScheduleBadge schedule={application.schedule} /> This applicant applied for a <strong>{scheduleLabel(application.schedule).toLowerCase()}</strong> internship. The offer and letter use this schedule.
@@ -465,6 +475,7 @@ export function ApplicantWorkflow({ applicationId }) {
           )}
           {canInstantOffer && route === "instant" ? (
             <DirectEnrolForm
+              key={applicationId + "-instant"}
               mode="instant"
               application={application}
               settings={data.settings}
@@ -475,6 +486,7 @@ export function ApplicantWorkflow({ applicationId }) {
             />
           ) : canEnrollDirect && route === "direct" ? (
             <DirectEnrolForm
+              key={applicationId + "-direct"}
               application={application}
               settings={data.settings}
               data={data}
@@ -483,7 +495,8 @@ export function ApplicantWorkflow({ applicationId }) {
               notify={notify}
             />
           ) : canOffer ? (
-            <form className={styles.form} onSubmit={sendOffer}>
+            <form className={styles.form} onSubmit={sendOffer} inert={busy}>
+              {data.settings.offerPoliciesEnabled && <PolicyProfileField value={profile} disabled={busy} onChange={setProfile} />}
               <div className={styles.formGrid}>
                 <label>
                   Start date
@@ -513,22 +526,26 @@ export function ApplicantWorkflow({ applicationId }) {
                     aria-describedby="calculated-offer-dates"
                   />
                 </label>
-                <label className={styles.fullWidth}>
-                  Monthly stipend (₹)
-                  <input
-                    required
-                    type="number"
-                    min="0"
-                    max={data.programs.find((program) => program.id === application?.programId)?.stipend ?? 0}
-                    value={offerForm.stipend}
-                    onChange={(event) =>
-                      setOfferForm({
-                        ...offerForm,
-                        stipend: event.target.value,
-                      })
-                    }
-                  />
-                </label>
+                {role?.payType === "commission" ? (
+                  <p className={styles.fullWidth}>{compensationLabel(role)}</p>
+                ) : (
+                  <label className={styles.fullWidth}>
+                    Monthly stipend (₹)
+                    <input
+                      required
+                      type="number"
+                      min="0"
+                      max={data.programs.find((program) => program.id === application?.programId)?.stipend ?? 0}
+                      value={offerForm.stipend}
+                      onChange={(event) =>
+                        setOfferForm({
+                          ...offerForm,
+                          stipend: event.target.value,
+                        })
+                      }
+                    />
+                  </label>
+                )}
                 <label>
                   Open for
                   <select value={offerForm.expiresInDays} aria-describedby="offer-deadline-hint" onChange={(event) => setOfferForm({ ...offerForm, expiresInDays: Number(event.target.value) })}>
@@ -558,8 +575,9 @@ export function ApplicantWorkflow({ applicationId }) {
               </div>
               <label><input type="checkbox" checked={durationException} onChange={event=>setDurationException(event.target.checked)}/>Use a duration exception for this student</label>
               {durationException&&<div className={styles.formGrid}><label>Duration quantity<input type="number" min="1" step="1" required value={exceptionQuantity} onChange={event=>setExceptionQuantity(event.target.value)}/></label><label>Unit<select value={exceptionUnit} onChange={event=>setExceptionUnit(event.target.value)}><option value="months">Calendar months</option><option value="weeks">Weeks</option><option value="days">Days</option></select></label><label>Reason for exception<textarea required value={exceptionReason} onChange={event=>setExceptionReason(event.target.value)}/></label></div>}
-              <p id="calculated-offer-dates">Duration: {durationLabel(offerDuration)}. Completion is calculated from the program settings.</p>
-              {offerPreview && <div role="status"><strong>Confirm the schedule before sending</strong><p>{offerPreview.durationLabel} · {displayDate(offerPreview.startOn)} to {displayDate(offerPreview.endOn)}</p><p>Application originally recorded: {application.duration || "Not recorded"}. This offer uses the current configured duration.</p>{offerPreview.expiresOn && <p>Respond by {formatDeadline(offerPreview.expiresOn)}.</p>}</div>}
+              <p id="calculated-offer-dates">Duration: {durationLabel(durationException ? {quantity:Number(exceptionQuantity), unit:exceptionUnit} : offerDuration)}. Completion is calculated from the selected duration.</p>
+              {offerPreview && <div role="status"><strong>Confirm the schedule before sending</strong><p>{offerPreview.durationLabel} · {displayDate(offerPreview.startOn)} to {displayDate(offerPreview.endOn)}</p><p>Application originally recorded: {application.duration || "Not recorded"}. Compensation: {compensationLabel({ ...offerPreview, stipend: offerForm.stipend })}.</p>{offerPreview.expiresOn && <p>Respond by {formatDeadline(offerPreview.expiresOn)}.</p>}</div>}
+              <OfferPolicyReview offer={offerPreview} />
               <div className={styles.formActions}>
                 <Button type="submit" disabled={busy || startTooSoon}>
                   <Send size={15} />
@@ -616,13 +634,20 @@ export function ApplicantWorkflow({ applicationId }) {
                 </span>
               </div>
             </li>
+            {offer?.policy && <li data-complete={Boolean(offer.policyAcceptance)}>
+              <CheckCircle2 size={17} />
+              <div>
+                <strong>Digital policy confirmation · v{offer.policy.version}</strong>
+                <span>{offer.policyAcceptance ? "Confirmed " + timestamp(offer.policyAcceptance.acceptedAt) : "Waiting for the applicant to confirm their terms in My application."}</span>
+              </div>
+            </li>}
             <li data-complete={Boolean(onboarding?.acknowledged)}>
               <CheckCircle2 size={17} />
               <div>
-                <strong>Program acknowledgement</strong>
+                <strong>{offer?.policy ? "Onboarding details" : "Program acknowledgement"}</strong>
                 <span>
                   {onboarding?.acknowledged
-                    ? "Program guidelines and responsibilities acknowledged."
+                    ? offer?.policy ? "Onboarding details checked." : "Program guidelines and responsibilities acknowledged."
                     : "Waiting for the applicant’s acknowledgement."}
                 </span>
               </div>
@@ -630,16 +655,20 @@ export function ApplicantWorkflow({ applicationId }) {
             <li
               data-complete={
                 onboarding?.status === "Approved" ||
-                application.status === "Joined"
+                (!offer?.policy && application.status === "Joined")
               }
             >
               <ShieldCheck size={17} />
               <div>
                 <strong>Company approval</strong>
                 <span>
-                  {application.status === "Joined"
-                    ? "Enrollment approved. Intern workspace is active."
-                    : "Review the submitted details before approving."}
+                  {needsConfirmation
+                    ? "Approval awaits the intern’s digital policy confirmation."
+                    : joinedPendingOnboarding && offer?.policy
+                      ? "The intern has joined. Review their details before completing onboarding."
+                      : application.status === "Joined"
+                        ? "Enrollment approved. Intern workspace is active."
+                        : "Review the submitted details before approving."}
                 </span>
               </div>
             </li>

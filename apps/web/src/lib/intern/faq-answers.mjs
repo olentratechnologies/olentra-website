@@ -17,6 +17,7 @@ export function durationAnswer(tracks, shared) {
   const rows = lengths(tracks, shared).filter((row) => row.duration);
   const distinct = [...new Set(rows.map((row) => row.duration))];
   const rest = "It combines structured learning, regular mentor check-ins and a real project you complete by the end.";
+  if (!distinct.length && !tidy(shared)) return "Check the current role listing for the duration. Your offer confirms your start and completion dates.";
   if (distinct.length < 2) return `Each internship runs for ${distinct[0] || tidy(shared)}. ${rest}`;
   return `It depends on the role: ${sentenceList(rows.map((row) => `${row.name} runs for ${row.duration}`))}. Each one ${rest.replace(/^It c/, "c")}`;
 }

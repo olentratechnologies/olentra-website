@@ -55,7 +55,7 @@ test("filtering, counting, searching and paging", () => {
   );
   const all = pageOfferRows(rows, {});
   expect(all.items.map((row) => row.id)).toEqual(["B:v1", "A:v1"]); // newest first
-  expect(all.counts).toEqual({ statuses: { Open: 1, Accepted: 1 }, types: { formal: 1, instant: 1 }, schedules: {}, all: 2 });
+  expect(all.counts).toEqual({ statuses: { Open: 1, Accepted: 1 }, types: { formal: 1, instant: 1 }, schedules: {}, agreements: {}, all: 2 });
   const instant = pageOfferRows(rows, { type: "instant" });
   expect(instant.items.map((row) => row.id)).toEqual(["B:v1"]);
   expect(instant.counts.statuses).toEqual({ Accepted: 1 });

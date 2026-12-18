@@ -27,9 +27,21 @@ export const STATUS_HELP = {
   Superseded: "Replaced by a newer version of this applicant’s offer.",
 };
 
+/**
+ * The `offer.list` agreement filter: which agreements need the intern's consent again. The server
+ * flags one row per applicant (`row.agreement`) and counts them in `counts.agreements`.
+ */
+export const AGREEMENT_FILTERS = { "confirmation-due": "Needs confirmation", "revision-pending": "New terms pending" };
+export const AGREEMENT_HELP = {
+  "confirmation-due": "Accepted, but the intern hasn’t confirmed these exact terms for this version in the portal. Onboarding can’t be approved until they do.",
+  "revision-pending": "A schedule revision is waiting for the intern, and it carries different terms from the ones they accepted.",
+};
+export const POLICY_PROFILES = { standard: "Standard", extended: "Extended" };
+
 const FIELDS = {
   status: { param: "status", fallback: "all", values: ["all", ...OFFER_STATUSES, "closed"] },
   type: { param: "type", fallback: "all", values: ["all", ...Object.keys(OFFER_TYPES)] },
+  agreement: { param: "terms", fallback: "all", values: ["all", ...Object.keys(AGREEMENT_FILTERS)] },
   search: { param: "q", fallback: "" },
   sort: { param: "sort", fallback: "newest", values: OFFER_SORTS.map((sort) => sort.id) },
   current: { param: "current", fallback: false, type: "bool" },
@@ -73,6 +85,7 @@ export function listParams(state, view, search = state.search, batch = null) {
     ...scheduleParams(view), ...batchParams(batch), search,
     ...(state.status === "all" ? {} : { status: state.status === "closed" ? CLOSED : state.status }),
     ...(state.type === "all" ? {} : { type: state.type }),
+    ...(AGREEMENT_FILTERS[state.agreement] ? { agreement: state.agreement } : {}),
     sort: state.sort, currentOnly: Boolean(state.current),
   };
 }
@@ -85,12 +98,65 @@ export function filterChips(state) {
   if (state.search?.trim()) chips.push({ key: "search", label: `“${state.search.trim()}”`, patch: { search: "" } });
   if (state.status !== "all") chips.push({ key: "status", label: statusLabel(state.status), patch: { status: "all" } });
   if (state.type !== "all") chips.push({ key: "type", label: OFFER_TYPES[state.type], patch: { type: "all" } });
+  if (AGREEMENT_FILTERS[state.agreement]) chips.push({ key: "agreement", label: AGREEMENT_FILTERS[state.agreement], patch: { agreement: "all" } });
   if (state.current) chips.push({ key: "current", label: "Current versions only", patch: { current: false } });
   return chips;
 }
 
 /** Every filter back to its default (sorting and page size stay). */
-export const clearedFilters = () => ({ status: "all", type: "all", search: "", current: false, page: 1 });
+export const clearedFilters = () => ({ status: "all", type: "all", agreement: "all", search: "", current: false, page: 1 });
+
+/** Agreement-filter choices with their counts (which leave the agreement filter itself out). */
+export function agreementItems(counts) {
+  const agreements = counts?.agreements || {};
+  return [{ value: "all", label: "All terms" }, ...Object.entries(AGREEMENT_FILTERS).map(([value, label]) => ({ value, label, count: counts ? agreements[value] || 0 : undefined }))];
+}
+
+/**
+ * The "Needs confirmation" tile, from the unfiltered totals' `counts.agreements`. It filters on
+ * `agreement` rather than status; its footnote counts revisions waiting with new terms.
+ */
+export function termsTile(agreements = {}) {
+  const due = agreements["confirmation-due"] || 0, revisions = agreements["revision-pending"] || 0;
+  return {
+    id: "confirmation-due", agreement: "confirmation-due", label: "Needs confirmation", value: due, tone: due ? "warning" : "green",
+    footnote: revisions ? `${revisions} ${revisions === 1 ? "revision" : "revisions"} with new terms` : due ? "accepted, terms not confirmed" : "all accepted terms confirmed",
+  };
+}
+
+/**
+ * The candidate's receipt when it covers this row's own policy and version, else null. A receipt
+ * for an earlier version or another edition doesn't count (as on the server).
+ */
+export function termsReceipt(row) {
+  const receipt = row?.policyAcceptance;
+  if (!row?.policy || !receipt) return null;
+  return receipt.digest === row.policy.digest && receipt.version === (row.currentVersion ?? row.version) ? receipt : null;
+}
+
+/** "Extended · v1.0", "Standard · v1.0", or "Legacy" for an offer from before versioned terms. */
+export function termsLabel(row) {
+  const policy = row?.policy;
+  if (!policy) return "Legacy";
+  const profile = POLICY_PROFILES[policy.profile] || policy.profile || "Terms";
+  return policy.version ? `${profile} · v${policy.version}` : profile;
+}
+
+/**
+ * The terms column and the panel's version list: { label, state, stateLabel, tone, at? }. `state` is
+ * "legacy", "confirmed" (`at`: when), "due" (the server's confirmation-due row), "new-terms" (an open
+ * revision with different terms) or "unconfirmed" (a version the intern never confirmed: not
+ * accepted, replaced, or agreed in person and since revised).
+ */
+export function termsInfo(row) {
+  const label = termsLabel(row);
+  if (!row?.policy) return { label, state: "legacy", stateLabel: "No versioned terms", tone: "neutral" };
+  const receipt = termsReceipt(row);
+  if (receipt) return { label, state: "confirmed", stateLabel: "Confirmed", tone: "green", at: receipt.acceptedAt || null };
+  if (row.agreement === "confirmation-due") return { label, state: "due", stateLabel: "Confirmation due", tone: "warning" };
+  if (row.agreement === "revision-pending") return { label, state: "new-terms", stateLabel: "New terms pending", tone: "warning" };
+  return { label, state: "unconfirmed", stateLabel: "Not confirmed", tone: "neutral" };
+}
 
 /** Status tabs with their counts (counts leave the status filter out, so each tab keeps its own). */
 export function statusTabs(counts) {
@@ -166,12 +232,29 @@ export function letterDetails(row) {
     startOn: row.startOn, endOn: row.endOn, stipend: row.stipend, stipendPeriod: row.stipendPeriod,
     applicationId: row.applicationId, durationLabel: row.durationLabel, offerVersion: row.version,
     issueDate: row.issueDate || row.sentOn,
+    payType: row.payType, policy: row.policy, policyAcceptance: row.policyAcceptance,
   };
 }
 
-export const EXPORT_COLUMNS = ["Applicant", "Email", "Application ID", "Schedule", "Type", "Version", "Current", "Status", "Start", "End", "Duration", "Stipend", "Sent", "Respond by", "Decided"];
+/** "2026-12-18 04:30:00" (UTC), or "" when missing or unreadable. */
+const utcStamp = (iso) => {
+  const time = Date.parse(iso || "");
+  return Number.isFinite(time) ? new Date(time).toISOString().slice(0, 19).replace("T", " ") : "";
+};
+const CONFIRMATION_METHODS = { portal: "Intern portal (typed name)" };
+
+export const EXPORT_COLUMNS = [
+  "Applicant", "Email", "Application ID", "Schedule", "Type", "Version", "Current", "Status", "Start", "End", "Duration", "Compensation", "Sent", "Respond by", "Decided",
+  "Policy profile", "Policy version", "Policy digest", "Terms confirmed (UTC)", "Confirmation method",
+];
+/** One CSV row. The terms columns are blank for legacy offers; the confirmation ones only count a receipt for this row's own terms. */
 export function exportRow(row) {
-  return [row.name, row.email, row.applicationId, scheduleLabel(row.scheduleId), OFFER_TYPES[row.type], row.version, row.current ? "Yes" : "No", row.status, row.startOn || "", row.endOn || "", row.durationLabel || "", row.stipend || 0, row.sentOn || "", row.expiresOn || "", row.decidedOn || ""];
+  const receipt = termsReceipt(row);
+  return [
+    row.name, row.email, row.applicationId, scheduleLabel(row.scheduleId), OFFER_TYPES[row.type], row.version, row.current ? "Yes" : "No", row.status, row.startOn || "", row.endOn || "", row.durationLabel || "", row.payType === "commission" ? "Commission" : row.stipend || 0, row.sentOn || "", row.expiresOn || "", row.decidedOn || "",
+    row.policy ? POLICY_PROFILES[row.policy.profile] || row.policy.profile || "" : "Legacy", row.policy?.version || "", row.policy?.digest || "",
+    receipt ? utcStamp(receipt.acceptedAt) : "", receipt ? CONFIRMATION_METHODS[receipt.method] || receipt.method || "" : "",
+  ];
 }
 
 /** "OL-123:v2" → { applicationId: "OL-123", version: 2 }; null for anything that isn't an offer ID. */

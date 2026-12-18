@@ -1,3 +1,4 @@
+import { compensationLabel, policyUrl } from "../../modules/programs/internship-policies.mjs";
 import { scheduleDisplay, displayDate } from "../../modules/programs/schedule.mjs";
 import { formatDeadline } from "../../modules/programs/offer-policy.mjs";
 import { hoursLabel } from "../../modules/public-assignments/public-assignment-config.mjs";
@@ -343,6 +344,16 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
       details.push("Single-use link · Expires in 24 hours", "This single-use link expires in 24 hours. If you didn’t request this link, you can safely ignore this email.");
     }
     if (id === "signin" || id === "selected" || id === "direct-enrolled") details.push(ACCOUNT_SECURITY_NOTICE);
+    if ((id.startsWith("offer") || id === "instant-offer" || id === "direct-enrolled") && options.schedule?.policy) {
+      const { policy } = options.schedule;
+      details.push(
+        `Issuer: ${policy.issuer}`,
+        `Compensation: ${compensationLabel(options.schedule)}`,
+        `${policy.profile === "extended" ? "Extended / Team Lead" : "Standard"} internship policies, version ${policy.version}. Review all five documents in your portal.`,
+      );
+      if (id === "direct-enrolled") details.push("Please confirm your agreement in the portal before completing onboarding.");
+      buttons.push({ label: "Exit and termination terms (v" + policy.version + ")", url: policyUrl("exit-and-termination", policy.version) });
+    }
     const panelContent = customPanelHtml || (details.length
       ? emailPanel(details.map(item => `<p style="margin:4px 0;font-size:14px;line-height:22px;overflow-wrap:break-word;word-wrap:break-word;">${escapeHtml(item)}</p>`).join(""))
       : "");

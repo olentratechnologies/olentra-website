@@ -51,6 +51,7 @@ export const ACTION_LABELS: Record<string, (context: ActionContext) => string> =
   "onboarding.submit": () => "Submitted onboarding",
   "onboarding.document": () => "Uploaded an onboarding document",
   "offer.accept": () => "Accepted the internship offer",
+  "offer.confirmPolicy": () => "Confirmed the internship policies",
   "offer.decline": () => "Declined the internship offer",
   "offer.revision.accept": () => "Accepted a schedule change",
   "offer.revision.decline": () => "Declined a schedule change",

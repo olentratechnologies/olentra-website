@@ -39,11 +39,12 @@ const pendingOffer = (my: any) => {
   return offer;
 };
 /** Only the terms of an offer are kept with an action (never the name, email or college on it). */
-const terms = (o: any) => ({ version: o?.version, startOn: o?.startOn, endOn: o?.endOn, durationLabel: o?.durationLabel, stipend: o?.stipend, stipendPeriod: o?.stipendPeriod, workMode: o?.workMode, expiresOn: o?.expiresOn });
+const terms = (o: any) => ({ version: o?.version, startOn: o?.startOn, endOn: o?.endOn, durationLabel: o?.durationLabel, payType: o?.payType, stipend: o?.stipend, stipendPeriod: o?.stipendPeriod, workMode: o?.workMode, expiresOn: o?.expiresOn });
 const offerFields = (o: Record<string, any>): Preview["fields"] => [
   { label: "Dates", value: `${day(o.startOn)} to ${day(o.endOn)}` },
   ...(o.durationLabel ? [{ label: "Length", value: String(o.durationLabel) }] : []),
-  ...(o.stipend !== undefined ? [{ label: "Stipend", value: Number(o.stipend) ? `₹${Number(o.stipend).toLocaleString("en-IN")} a ${o.stipendPeriod || "month"}` : "Unpaid" }] : []),
+  ...(o.payType === "commission" ? [{ label: "Compensation", value: "Commission-based" }]
+    : o.stipend !== undefined ? [{ label: "Stipend", value: Number(o.stipend) ? `₹${Number(o.stipend).toLocaleString("en-IN")} a ${o.stipendPeriod || "month"}` : "Unpaid" }] : []),
   ...(o.workMode ? [{ label: "Work mode", value: String(o.workMode) }] : []),
   ...(o.expiresOn ? [{ label: "Decide by", value: day(o.expiresOn) }] : []),
 ];
@@ -316,6 +317,7 @@ export const ACTION_TOOLS: ActionTool[] = [
     prepare: async (_input, actor, read) => {
       const offer = pendingOffer(await snapshot(read));
       if (offer.pendingRevision) fail("Your offer has a schedule change waiting. Accept or decline that change instead.");
+      if (offer.policy) fail("Review the policies and confirm your name in My Application at /intern/portal/application#internship-offer.");
       return { params: { applicationId: actor.applicationId, version: Number(offer.currentVersion || offer.version || 1) }, context: { terms: terms(offer) } };
     },
     preview: (_p, c) => ({ title: "Accept your internship offer", fields: offerFields(c.terms as Record<string, unknown>), note: "This is your formal acceptance of the offer and its terms." }),
@@ -340,6 +342,7 @@ export const ACTION_TOOLS: ActionTool[] = [
     prepare: async (_input, actor, read) => {
       const offer = (await snapshot(read)).offer, change = offer?.pendingRevision;
       if (!change) fail("There's no change to your offer waiting for a decision.");
+      if (change.policy) fail("Review the revised policies and confirm your name in My Application at /intern/portal/application#schedule-revision.");
       return { params: { applicationId: actor.applicationId, version: Number(change.version) }, context: { terms: terms(change), current: terms(offer) } };
     },
     preview: (_p, c) => ({ title: "Accept the change to your offer", fields: [{ label: "Now", value: `${day((c.current as any)?.startOn)} to ${day((c.current as any)?.endOn)}` }, ...offerFields(c.terms as Record<string, unknown>)], note: "The new schedule replaces the current one." }),
