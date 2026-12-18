@@ -12,6 +12,8 @@ export type Principal = {
   staffRole?: string | null;
   staffRoleName?: string | null;
   permissions?: string[];
+  /** Staff in a mentor role (the built-in Mentor, or a custom role marked as one) work only with the interns assigned to them. */
+  mentoring?: boolean;
 };
 
 /** Side effects owned by the application composition root. */

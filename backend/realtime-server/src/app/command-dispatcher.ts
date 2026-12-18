@@ -100,7 +100,7 @@ import { linkedinKey } from "../modules/applications/duplicates";
 import { auditDecision, auditEvent } from "../modules/audit/decision-audit";
 import { statusPath } from "../modules/applications/status-path";
 import { createEmailLog } from "../modules/email-log/email-log";
-import { mentorScope } from "../modules/access/mentor-scope";
+import { mentoringRoleIds, mentorScope } from "../modules/access/mentor-scope";
 import { migrateLegacyPrograms, PROGRAM_ID, PROGRAM_NAME } from "../modules/programs/legacy-program-migration";
 import { createPrograms, roleStatus, roleTerms, type RoleStatus } from "../modules/programs/programs.service";
 import { accountApplicationIds } from "../shared/account-applications";
@@ -266,7 +266,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     if (account.role !== "company") return account;
     if (typeof row.staffRole !== "string") return null;
     const role = await staffManagement.resolveRole(row.staffRole);
-    return role ? { ...account, staffRole: role.id, ...(role.name ? { staffRoleName: role.name } : {}), permissions: role.permissions || [] } : null;
+    return role ? { ...account, staffRole: role.id, ...(role.name ? { staffRoleName: role.name } : {}), permissions: role.permissions || [], ...(role.mentoring ? { mentoring: true } : {}) } : null;
   }
   async function account(userId: string): Promise<Principal | null> {
     const row = await users.findOne({ _id: userId, disabled: { $ne: true } });
@@ -901,7 +901,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     if (method === "staff.mentors") {
       // Who can be assigned as an intern's mentor (admins assign them).
       company(actor);
-      return (await users.find({ role: "company", staffRole: "mentor", disabled: { $ne: true } }, { projection: { name: 1 } }).sort({ name: 1 }).limit(200).toArray()).map(row => ({ id: String(row._id), name: String(row.name || "Mentor") }));
+      return (await users.find({ role: "company", staffRole: { $in: await mentoringRoleIds(collection("staff_roles")) }, disabled: { $ne: true } }, { projection: { name: 1 } }).sort({ name: 1 }).limit(200).toArray()).map(row => ({ id: String(row._id), name: String(row.name || "Mentor") }));
     }
     if (method === "staff.reviewers") {
       // Who an application can be assigned to: active staff who can read applications.

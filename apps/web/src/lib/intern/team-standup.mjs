@@ -1,3 +1,4 @@
+import { isMentorAccount } from "./mentoring.mjs";
 const DAYS = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
 const WEEKDAYS = "mon,tue,wed,thu,fri";
 
@@ -54,7 +55,7 @@ export function standupCounts({ status, cancelReason, final, syncStatus, calcula
 }
 
 /** Who sees a team's Standup tab: admins, and the mentor assigned to that team. */
-export const canRunStandup = (account, team) => account?.role === "company" && (account.staffRole === "admin" || (account.staffRole === "mentor" && Boolean(team?.mentorId) && team.mentorId === account.id));
+export const canRunStandup = (account, team) => account?.role === "company" && (account.staffRole === "admin" || (isMentorAccount(account) && Boolean(team?.mentorId) && team.mentorId === account.id));
 
 /** The meeting to show first: one running or starting now, then the soonest. */
 export function nextMeeting(meetings = []) {

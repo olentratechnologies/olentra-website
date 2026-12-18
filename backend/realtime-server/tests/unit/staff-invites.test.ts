@@ -79,3 +79,26 @@ test("an invite that was disabled or sent again before it left isn't emailed", a
   expect(w.rows("outbox")[0].status).toBe("superseded");
   await expect(w.run("staff.resendInvite", { id: person.id })).rejects.toThrow("Reactivate");
 });
+
+test("a custom role marked as a mentor role is isolated like the built-in Mentor and can be chosen as a mentor", async () => {
+  const w = await world();
+  const role: any = await w.run("role.create", { name: "Senior mentor", permissions: ["projects.summary", "interns.read", "projects.read", "teams.read"], mentoring: true });
+  expect(role.mentoring).toBe(true);
+  const plain: any = await w.run("role.create", { name: "Coordinator", permissions: ["projects.summary", "interns.read"] });
+  expect(plain.mentoring).toBe(false);
+  const senior: any = await w.run("staff.invite", { name: "Sona", email: "sona@x.test", staffRole: role.id });
+  expect(senior.id).toBeTruthy();
+  await w.run("staff.invite", { name: "Cora", email: "cora@x.test", staffRole: plain.id });
+  // The signed-in account carries the flag, so the same isolation rules apply to it.
+  expect((await (w.domain as any).resolveRole(role.id)).mentoring).toBe(true);
+  expect((await (w.domain as any).resolveRole(plain.id)).mentoring).toBe(false);
+  // The built-in Mentor always is one, even on a role row saved before the setting existed.
+  expect((await (w.domain as any).resolveRole("mentor")).mentoring).toBe(true);
+  const mentors: any[] = await w.run("staff.mentors", {});
+  expect(mentors.map(row => row.name)).toContain("Sona");
+  expect(mentors.map(row => row.name)).not.toContain("Cora");
+  // Unticking it makes them ordinary staff again.
+  await w.run("role.update", { id: role.id, name: "Senior mentor", permissions: role.permissions, mentoring: false, expectedVersion: role.version });
+  expect((await (w.domain as any).resolveRole(role.id)).mentoring).toBe(false);
+  expect(((await w.run("staff.mentors", {})) as any[]).map(row => row.id)).not.toContain(senior.id);
+});

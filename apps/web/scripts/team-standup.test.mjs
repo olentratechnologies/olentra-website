@@ -12,6 +12,9 @@ test("only admins and the team's own mentor see the Standup tab", () => {
   assert.equal(canRunStandup({ role: "company", staffRole: "mentor", id: "m1" }, team), true);
   assert.equal(canRunStandup({ role: "company", staffRole: "mentor", id: "m2" }, team), false);
   assert.equal(canRunStandup({ role: "company", staffRole: "manager", id: "m1" }, team), false);
+  // A custom role an admin marked as a mentor role runs its team's standup like the built-in Mentor.
+  assert.equal(canRunStandup({ role: "company", staffRole: "ROLE-senior", mentoring: true, id: "m1" }, team), true);
+  assert.equal(canRunStandup({ role: "company", staffRole: "ROLE-senior", mentoring: true, id: "m2" }, team), false);
   assert.equal(canRunStandup({ role: "company", staffRole: "mentor" }, {}), false);
 });
 test("a standup waits for a project and Zoom", () => {

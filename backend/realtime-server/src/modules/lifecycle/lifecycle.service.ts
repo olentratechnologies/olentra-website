@@ -23,7 +23,7 @@ import { DEFAULT_ROLE, MAX_ACCESS_DAYS, addDays, effectiveAccess, isRole, validA
 import { parseGithubRepo } from "../github/github-app";
 import { civilToday } from "../programs/schedule.mjs";
 import { decisionDeadline, extendedDeadline, formatDeadline, normalizeLeadDays, offerWindowProblem } from "../programs/offer-policy.mjs";
-import { mentorProjectFilter, mentorScope, requireMentorProject, trimProjectForMentor } from "../access/mentor-scope";
+import { mentoringRoleIds, mentorProjectFilter, mentorScope, requireMentorProject, trimProjectForMentor } from "../access/mentor-scope";
 import { missingDocuments, type ChecklistItem } from "../onboarding/documents";
 import { batchOf, batchParam, inBatch, joiningBatchFor } from "../programs/batches";
 /** The moment an offer stops accepting answers: 11:59 PM IST, `days` calendar days after `fromIso`. */
@@ -556,8 +556,8 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         const mentorId = p.mentorId === null || p.mentorId === "" ? null : required(p.mentorId, "mentor");
         let mentor: Row | null = null;
         if (mentorId) {
-          mentor = await accounts.findOne({ _id: mentorId, role: "company", staffRole: "mentor", disabled: { $ne: true } }, { ...opts, projection: { name: 1 } });
-          if (!mentor) throw new DomainError("INVALID_REQUEST", "Choose an active staff member with the Mentor role.");
+          mentor = await accounts.findOne({ _id: mentorId, role: "company", staffRole: { $in: await mentoringRoleIds(collection("staff_roles")) }, disabled: { $ne: true } }, { ...opts, projection: { name: 1 } });
+          if (!mentor) throw new DomainError("INVALID_REQUEST", "Choose an active staff member in a mentor role.");
         }
         const updated = await interns.findOneAndUpdate({ _id: internId }, mentor ? { $set: { mentorId, mentorName: String(mentor.name || "") }, $inc: { revision: 1 } } : { $unset: { mentorId: "", mentorName: "" }, $inc: { revision: 1 } }, { ...opts, returnDocument: "after" });
         if (!updated) throw new DomainError("NOT_FOUND", "Intern not found.");

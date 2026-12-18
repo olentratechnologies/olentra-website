@@ -15,6 +15,7 @@ import QueryStatus from "./QueryStatus";
 import common from "./pages.module.css";
 import teams from "./teams.module.css";
 import styles from "./team-resources.module.css";
+import { isMentorAccount } from "@/lib/intern/mentoring.mjs";
 
 const quantity = (count, noun) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 const kindOf = link => LINK_KINDS.find(item => item.value === link.kind) || LINK_KINDS.at(-1);
@@ -55,7 +56,7 @@ function ProjectResources({ project, team, canManage }) {
   const { shared, available, recipients, disconnected, remaining } = view;
   const active = team.status === "Active";
   const scoped = project.resourceTeams?.find(item => item.id === team.id);
-  const editable = canManage && (account.staffRole !== "mentor" || scoped?.canShare === true);
+  const editable = canManage && (!isMentorAccount(account) || scoped?.canShare === true);
   const github = !testMode && Boolean(data.githubIntegration?.enabled);
   const full = remaining <= 0 && !available.length;
 

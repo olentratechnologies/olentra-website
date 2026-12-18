@@ -56,7 +56,8 @@ const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
 const id = (prefix: string) => `${prefix}-${randomUUID()}`;
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 const safeAccount = (row: Row) => ({ id: row._id, name: row.name, email: row.email, role: "company", staffRole: row.staffRole ?? null, disabled: row.disabled === true, sessionVersion: row.sessionVersion ?? 1, createdAt: row.createdAt, invite: row.invite ? { sentAt: row.invite.sentAt, expiresAt: row.invite.expiresAt } : null });
-const safeRole = (row: Row) => ({ id: row._id, name: row.name, permissions: row._id === "admin" ? [] : row.permissions, builtin: row.builtin === true, version: row.version });
+// `mentoring`: staff in this role work only with the interns assigned to them and can be chosen as mentors. Always on for the built-in Mentor.
+const safeRole = (row: Row) => ({ id: row._id, name: row.name, permissions: row._id === "admin" ? [] : row.permissions, mentoring: row._id === "mentor" || (row._id !== "admin" && row.mentoring === true), builtin: row.builtin === true, version: row.version });
 const validEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 const requirePassword = (value: unknown) => { if (typeof value !== "string" || value.length < 12 || value.length > 256) throw new DomainError("INVALID_REQUEST", "Use a password between 12 and 256 characters."); return value; };
 const validatePermissions = (value: unknown): string[] => {
@@ -74,6 +75,7 @@ export function createStaffManagement({ collection, transact, client, enqueueInv
   async function initialize() {
     await Promise.all([roles.createIndex({ nameKey: 1 }, { unique: true }), audit.createIndex({ createdAt: -1, _id: -1 }), accounts.createIndex({ role: 1, staffRole: 1, disabled: 1 })]);
     for (const role of defaults) await roles.updateOne({ _id: role.id }, { $setOnInsert: { name: role.name, nameKey: role.name.toLowerCase(), permissions: role.permissions, builtin: true, version: 1, createdAt: new Date() } }, { upsert: true });
+    await roles.updateOne({ _id: "mentor" }, { $set: { mentoring: true } });
     await guard.updateOne({ _id: "staff_admin_guard" }, { $setOnInsert: { revision: 0 } }, { upsert: true });
   }
   // Other server instances can edit the same role. Always read the committed
@@ -163,6 +165,8 @@ export function createStaffManagement({ collection, transact, client, enqueueInv
     if (method === "role.create" || method === "role.update") {
       const roleId = method === "role.create" ? id("ROLE") : text(params.id);
       const name = text(params.name), permissions = validatePermissions(params.permissions);
+      // A mentor role: its staff see only the interns assigned to them. The built-in Mentor always is one.
+      const mentoring = roleId === "mentor" || params.mentoring === true;
       if (!name || name.length > 100) throw new DomainError("INVALID_REQUEST", "Enter a role name of up to 100 characters.");
       if (roleId === "admin") throw new DomainError("FORBIDDEN", "The admin role cannot be edited.");
       const expectedVersion = Number(params.expectedVersion);
@@ -172,16 +176,16 @@ export function createStaffManagement({ collection, transact, client, enqueueInv
         await adminLock(session);
         await currentAdmin(admin, session);
         if (method === "role.create") {
-          const role: Row = { _id: roleId, name, nameKey: name.toLowerCase(), permissions, builtin: false, version: 1, createdAt: new Date() };
+          const role: Row = { _id: roleId, name, nameKey: name.toLowerCase(), permissions, mentoring, builtin: false, version: 1, createdAt: new Date() };
           await roles.insertOne(role, { session });
-          await record(session, admin, "role.created", roleId, { name, permissions });
+          await record(session, admin, "role.created", roleId, { name, permissions, mentoring });
           return safeRole(role);
         }
-        const updated = await roles.findOneAndUpdate({ _id: roleId, version: expectedVersion }, { $set: { name, nameKey: name.toLowerCase(), permissions, updatedAt: new Date() }, $inc: { version: 1 } }, { session, returnDocument: "after" });
+        const updated = await roles.findOneAndUpdate({ _id: roleId, version: expectedVersion }, { $set: { name, nameKey: name.toLowerCase(), permissions, mentoring, updatedAt: new Date() }, $inc: { version: 1 } }, { session, returnDocument: "after" });
         if (!updated) throw new DomainError("CONFLICT", "The role changed or no longer exists. Refresh and try again.");
         const members = await accounts.find({ role: "company", staffRole: roleId }, { session }).project({ _id: 1 }).toArray();
         await accounts.updateMany({ role: "company", staffRole: roleId }, [{ $set: { sessionVersion: { $add: [{ $ifNull: ["$sessionVersion", 1] }, 1] } } }], { session });
-        await record(session, admin, "role.updated", roleId, { name, permissions }, members.map(row => row._id));
+        await record(session, admin, "role.updated", roleId, { name, permissions, mentoring }, members.map(row => row._id));
         return safeRole(updated);
       });
     }

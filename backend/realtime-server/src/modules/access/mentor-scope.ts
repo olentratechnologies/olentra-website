@@ -2,13 +2,26 @@ import type { Collection, Document } from "mongodb";
 import { DomainError } from "../../shared/errors";
 import type { Principal } from "../../shared/principal";
 
+/** The built-in Mentor role; custom roles can be marked as mentor roles too (`mentoring` on the role). */
+export const MENTOR_ROLE = "mentor";
+
+/** Staff in a mentor role: the built-in Mentor, or a custom role an admin marked as one. Admins never are. */
+export const isMentoring = (actor: Principal | null | undefined): boolean =>
+  actor?.role === "company" && actor.staffRole !== "admin" && (actor.staffRole === MENTOR_ROLE || actor.mentoring === true);
+
+/** Every role whose staff can be chosen as a mentor: the built-in Mentor and custom mentor roles. */
+export async function mentoringRoleIds(roles: Collection<Document & { _id: string }>): Promise<string[]> {
+  const rows = await roles.find({ mentoring: true }, { projection: { _id: 1 } }).limit(200).toArray();
+  return [...new Set([MENTOR_ROLE, ...rows.map(row => String(row._id)).filter(id => id !== "admin")])];
+}
+
 /**
- * Staff with the built-in "mentor" role only see the interns assigned to
- * them. Returns their interns' application ids, or null when the person
- * isn't limited this way (admins and every other role).
+ * Staff in a mentor role only see the interns assigned to them. Returns their
+ * interns' application ids, or null when the person isn't limited this way
+ * (admins and every other role).
  */
 export async function mentorScope(actor: Principal | null, interns: Collection<Document & { _id: string }>): Promise<string[] | null> {
-  if (actor?.role !== "company" || (actor as Principal & { staffRole?: string }).staffRole !== "mentor") return null;
+  if (!actor || !isMentoring(actor)) return null;
   const rows = await interns.find({ mentorId: actor.id }, { projection: { applicationId: 1 } }).limit(1000).toArray();
   return rows.map(row => String(row.applicationId));
 }

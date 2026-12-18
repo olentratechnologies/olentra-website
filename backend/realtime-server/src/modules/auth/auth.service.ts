@@ -43,7 +43,7 @@ export function createInternshipAuth(domain: ReturnType<typeof createInternshipD
     if (!row) return null;
     const user = row.account;
     if (!user || (user.role !== "intern" && user.role !== "company")) return { row, account: null };
-    let staffRole: { id: string; name?: string; permissions?: readonly string[] } | null = null;
+    let staffRole: { id: string; name?: string; permissions?: readonly string[]; mentoring?: boolean } | null = null;
     if (user.role === "company") {
       if (typeof user.staffRole !== "string") return { row, account: null };
       staffRole = await domain.resolveRole(user.staffRole);
@@ -52,7 +52,7 @@ export function createInternshipAuth(domain: ReturnType<typeof createInternshipD
     // An intern's sign-in works on one of their applications: the session's choice, else the account's main one.
     const applicationIds = user.role === "intern" ? accountApplicationIds(user) : [];
     const activeApplication = user.role === "intern" && typeof row.applicationId === "string" && applicationIds.includes(row.applicationId) ? row.applicationId : user.applicationId ?? null;
-    const account: Principal = { id: user._id, name: user.name, email: user.email, role: user.role, applicationId: activeApplication, ...(user.role === "intern" ? { applicationIds } : {}), sessionVersion: user.sessionVersion ?? 1, ...(user.role === "company" && staffRole ? { staffRole: user.staffRole, ...(staffRole.name ? { staffRoleName: staffRole.name } : {}), permissions: [...(staffRole.permissions || [])] } : {}) };
+    const account: Principal = { id: user._id, name: user.name, email: user.email, role: user.role, applicationId: activeApplication, ...(user.role === "intern" ? { applicationIds } : {}), sessionVersion: user.sessionVersion ?? 1, ...(user.role === "company" && staffRole ? { staffRole: user.staffRole, ...(staffRole.name ? { staffRoleName: staffRole.name } : {}), permissions: [...(staffRole.permissions || [])], ...(staffRole.mentoring ? { mentoring: true } : {}) } : {}) };
     return { row, account };
   }
   async function access(account: Principal, sid: string) {

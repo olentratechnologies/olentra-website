@@ -5,7 +5,7 @@ import { id } from "../../shared/ids";
 import type { Principal } from "../../shared/principal";
 import type { InternshipRow } from "../../infrastructure/database/collections";
 import { can } from "../access/policy";
-import { mentorScope } from "../access/mentor-scope";
+import { mentoringRoleIds, mentorScope } from "../access/mentor-scope";
 import { auditDecision } from "../audit/decision-audit";
 import { dropAccess, linkIsFor, linksWithout, resolveProjectAudiences, withoutTeam } from "../lifecycle/link-audience";
 import { markTeamRevocations } from "../github/team-revocations";
@@ -257,10 +257,10 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
     await interns.updateMany({ applicationId: { $in: members } }, { $set: { mentorId: team.mentorId, mentorName: team.mentorName || "" }, $inc: { revision: 1 } }, { session });
   }
 
-  /** An active staff member with the Mentor role. */
+  /** An active staff member in a mentor role (the built-in Mentor or a custom mentor role). */
   async function requireMentor(mentorId: string, session: ClientSession) {
-    const mentor = await accounts.findOne({ _id: mentorId, role: "company", staffRole: "mentor", disabled: { $ne: true } }, { session, projection: { name: 1 } });
-    if (!mentor) throw new DomainError("INVALID_REQUEST", "Choose an active staff member with the Mentor role.");
+    const mentor = await accounts.findOne({ _id: mentorId, role: "company", staffRole: { $in: await mentoringRoleIds(collection("staff_roles")) }, disabled: { $ne: true } }, { session, projection: { name: 1 } });
+    if (!mentor) throw new DomainError("INVALID_REQUEST", "Choose an active staff member in a mentor role.");
     return String(mentor.name || "");
   }
 

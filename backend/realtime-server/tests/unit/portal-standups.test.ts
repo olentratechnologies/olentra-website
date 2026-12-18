@@ -422,7 +422,7 @@ test("building teams sets mentors, projects and standups in one go, or not at al
   const manager = { ...admin, id: "mgr", staffRole: "manager", permissions: ["interns.read", "teams.read", "teams.manage"] } as unknown as Principal;
   w.store.seed("test_accounts", [{ _id: "mgr", role: "company", staffRole: "manager", sessionVersion: 1, email: "m@x.test", name: "M" }]);
   await expect(w.run("team.createMany", { batch: "Batch 2", teams }, manager)).rejects.toThrow("Only an admin");
-  await expect(w.run("team.createMany", { batch: "Batch 2", teams: [{ ...teams[0], mentorId: "admin" }] }, admin)).rejects.toThrow("Mentor role");
+  await expect(w.run("team.createMany", { batch: "Batch 2", teams: [{ ...teams[0], mentorId: "admin" }] }, admin)).rejects.toThrow("mentor role");
   await expect(w.run("team.createMany", { batch: "Batch 2", teams: [{ ...teams[0], solo: true }] }, admin)).rejects.toThrow("exactly one");
 
   const result = await w.run("team.createMany", { batch: "Batch 2", teams }, admin);

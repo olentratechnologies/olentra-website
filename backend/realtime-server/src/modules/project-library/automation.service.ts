@@ -3,6 +3,7 @@ import { DomainError } from "../../shared/errors";
 import { id } from "../../shared/ids";
 import type { Principal } from "../../shared/principal";
 import { can, isAdmin, requirePermission } from "../access/policy";
+import { isMentoring } from "../access/mentor-scope";
 import { auditEvent } from "../audit/decision-audit";
 import { addDays, istDate, istDayStart, istHour, isWorkingDay, RUN_HOUR_IST } from "../warnings/policy";
 import type { Assignments, AutomationMode, AutomationSetting } from "./assignments.service";
@@ -107,7 +108,7 @@ export function createAutomation({ collection, transact, assignments, account, n
   async function runAsCheck(userId: string | null): Promise<{ actor: Principal; why: null } | { actor: null; why: string }> {
     if (!userId) return { actor: null, why: "No one is chosen to assign projects under." };
     const row = await accounts.findOne({ _id: userId }, { projection: { name: 1, testAccount: 1, staffRole: 1 } });
-    const actor = row && row.testAccount !== true && row.staffRole !== "mentor" ? await account(userId) : null;
+    const resolved = row && row.testAccount !== true ? await account(userId) : null, actor = resolved && !isMentoring(resolved) ? resolved : null;
     if (!actor || actor.role !== "company" || !qualifies(actor)) return { actor: null, why: `${String(row?.name || "The chosen staff member")} can no longer assign projects.` };
     return { actor, why: null };
   }
@@ -117,9 +118,9 @@ export function createAutomation({ collection, transact, assignments, account, n
     const rows = await accounts.find({ role: "company", disabled: { $ne: true }, testAccount: { $ne: true } }, { projection: { name: 1, email: 1, staffRole: 1 } }).limit(500).toArray();
     const options: { id: string; name: string; email: string; role: string }[] = [];
     for (const row of rows) {
-      if (row.staffRole === "mentor") continue;
+      // Mentors only see their own interns, so they can't run assignments for everyone.
       const actor = await account(row._id);
-      if (actor && actor.role === "company" && qualifies(actor)) options.push({ id: row._id, name: actor.name, email: actor.email, role: String(actor.staffRole || "") });
+      if (actor && actor.role === "company" && !isMentoring(actor) && qualifies(actor)) options.push({ id: row._id, name: actor.name, email: actor.email, role: String(actor.staffRole || "") });
     }
     return options.sort((a, b) => a.name.localeCompare(b.name));
   }

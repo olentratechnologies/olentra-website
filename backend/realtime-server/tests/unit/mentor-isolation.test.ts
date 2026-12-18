@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { memoryDb } from "./memory-db";
-import { mentorProjectFilter, requireMentorIntern, requireMentorProject, trimProjectForMentor } from "../../src/modules/access/mentor-scope";
+import { isMentoring, mentoringRoleIds, mentorProjectFilter, mentorScope, requireMentorIntern, requireMentorProject, trimProjectForMentor } from "../../src/modules/access/mentor-scope";
 import { createCheckins } from "../../src/modules/checkins/checkins.service";
 import { createCommunications } from "../../src/modules/communications/communications.service";
 import { createInternshipQueries } from "../../src/modules/queries/query.service";
@@ -24,6 +24,15 @@ test("the shared rules: a mentor's projects, one intern, one project, and trimmi
   expect(await requireMentorIntern(mentor(), db.collection("interns"), "A1")).toEqual(["A1"]);
   await expect(requireMentorIntern(mentor(), db.collection("interns"), "A2")).rejects.toMatchObject({ code: "FORBIDDEN" });
   expect(await requireMentorIntern(admin, db.collection("interns"), "A2")).toBeNull();
+  // A custom role an admin marked as a mentor role is limited the same way; other custom roles and admins aren't.
+  const senior: Principal = { ...admin, id: "M1", staffRole: "ROLE-senior", mentoring: true, permissions: ["interns.read"] };
+  expect(isMentoring(senior)).toBe(true);
+  expect(await mentorScope(senior, db.collection("interns"))).toEqual(["A1"]);
+  expect(await mentorScope({ ...senior, mentoring: false }, db.collection("interns"))).toBeNull();
+  expect(isMentoring({ ...admin, mentoring: true })).toBe(false);
+  await db.collection("staff_roles").insertOne({ _id: "ROLE-senior", mentoring: true });
+  await db.collection("staff_roles").insertOne({ _id: "ROLE-plain" });
+  expect((await mentoringRoleIds(db.collection("staff_roles"))).sort()).toEqual(["ROLE-senior", "mentor"]);
   expect(() => requireMentorProject({ team: ["A1", "A2"] }, ["A1"])).not.toThrow();
   expect(() => requireMentorProject({ team: ["A2"] }, ["A1"])).toThrow();
   expect(() => requireMentorProject({ team: ["A2"] }, null)).not.toThrow();

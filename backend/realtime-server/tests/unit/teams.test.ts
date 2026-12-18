@@ -216,6 +216,11 @@ test("a team mentor becomes every member's mentor, including people who join lat
   await expect(run("team.setMentor", { id: teamId, mentorId: "M1" }, manager)).rejects.toMatchObject({ code: "FORBIDDEN" });
   expect(() => authorizeStaff("team.setMentor", {}, manager as any)).toThrow();
   await expect(run("team.setMentor", { id: teamId, mentorId: "R1" })).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  // Staff in a custom role marked as a mentor role can be a team's mentor too.
+  await db.collection("staff_roles").insertOne({ _id: "ROLE-senior", mentoring: true });
+  await db.collection("accounts").insertOne({ _id: "S1", role: "company", staffRole: "ROLE-senior", name: "Sona Senior" });
+  await run("team.setMentor", { id: teamId, mentorId: "S1" });
+  expect(db.rows("teams").get(teamId).mentorId).toBe("S1");
   await run("team.setMentor", { id: teamId, mentorId: "M1" });
   expect(db.rows("interns").get("INT-A001")).toMatchObject({ mentorId: "M1", mentorName: "Meera Mentor" });
   await run("team.addMembers", { id: teamId, members: ["A003"] });

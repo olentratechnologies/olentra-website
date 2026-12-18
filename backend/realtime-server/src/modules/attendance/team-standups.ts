@@ -4,6 +4,7 @@ import { DomainError } from "../../shared/errors";
 import type { Principal } from "../../shared/principal";
 import type { DataScope } from "../../shared/test-scope";
 import { can, isAdmin } from "../access/policy";
+import { isMentoring } from "../access/mentor-scope";
 import { auditDecision } from "../audit/decision-audit";
 import { ZoomError, meetingGone, type ZoomClient, type ZoomMeeting } from "../zoom/zoom-client";
 import { addDays, localDate, weekdayOf } from "./attendance-calculator";
@@ -110,7 +111,7 @@ export function createTeamStandups({ collection, transact, zoom, linksReady, rec
   /** The team, if this person may run its standup: an admin, or the mentor assigned to this team. */
   async function teamFor(actor: Principal | null, teamId: unknown) {
     const team = await teams.findOne({ _id: text(teamId) });
-    const mentor = actor?.role === "company" && actor.staffRole === "mentor" && (can(actor, "teams.read") || can(actor, "projects.read"));
+    const mentor = isMentoring(actor) && (can(actor, "teams.read") || can(actor, "projects.read"));
     if (!actor || !(isAdmin(actor) || (mentor && team?.mentorId === actor.id))) throw new DomainError("FORBIDDEN", "Only this team's mentor or an admin can open its standup.");
     if (!team) throw new DomainError("NOT_FOUND", "This team no longer exists.");
     return (await withProjects([team]))[0]!;
