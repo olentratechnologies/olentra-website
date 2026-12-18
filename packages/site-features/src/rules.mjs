@@ -5,7 +5,8 @@ export const ENVIRONMENTS = ["Production", "Staging"];
  * Page sections and their subsections, each with its own on/off switch.
  * A subsection shows only when its section does; `requires` ties a section
  * to a feature switch (e.g. the homepage Products section follows Products).
- * New switches default to visible, so older saved settings keep working.
+ * New switches default to visible, so older saved settings keep working,
+ * except those listed as off in FEATURE_DEFAULTS.
  */
 export const SECTION_CATALOG = [
   { page: "Homepage", id: "home.hero", label: "Hero", children: [
@@ -19,7 +20,11 @@ export const SECTION_CATALOG = [
   { page: "Homepage", id: "home.process", label: "Creative process" },
   { page: "Homepage", id: "home.engagement", label: "How we engage (steps)" },
   { page: "Homepage", id: "home.services", label: "Services", requires: "services" },
-  { page: "Homepage", id: "home.stats", label: "Impact stats" },
+  { page: "Homepage", id: "home.stats", label: "Impact stats", children: [
+    { id: "home.stats.satisfaction", label: "Client satisfaction" },
+    { id: "home.stats.projects", label: "Successful projects" },
+    { id: "home.stats.experience", label: "Years of experience" },
+  ] },
   { page: "Homepage", id: "home.products", label: "Products", requires: "products" },
   { page: "Homepage", id: "home.projects", label: "Latest projects" },
   { page: "Homepage", id: "home.blogs", label: "Blog & insights", requires: "blog" },
@@ -67,7 +72,7 @@ export const productSwitchId = product => "product." + product;
 const SECTION_ENTRIES = SECTION_CATALOG.flatMap(section => [{ ...section, parent: null }, ...(section.children || []).map(child => ({ ...child, page: section.page, parent: section.id }))]);
 export const SECTION_IDS = SECTION_ENTRIES.map(entry => entry.id);
 export const SWITCH_IDS = [...FEATURE_IDS, ...PRODUCT_SWITCH_IDS, ...SECTION_IDS];
-const FEATURE_DEFAULTS = { services: true, products: true, internships: true, blog: true, assistant: false, maintenance: false, applications: true, portal: true };
+const FEATURE_DEFAULTS = { services: true, products: true, internships: true, blog: true, assistant: false, maintenance: false, applications: true, portal: true, "home.stats.experience": false };
 
 /** A readable name for any switch, for messages and the audit log. */
 export function switchLabel(id) {

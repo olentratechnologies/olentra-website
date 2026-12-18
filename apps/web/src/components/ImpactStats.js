@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { useInView, motion, useReducedMotion } from 'framer-motion';
 import { gsap } from 'gsap';
 import { useGSAP } from '@gsap/react';
+import { useSiteFeatures } from '@olentra/site-features/react';
 
 import { stats } from '../data/stats';
 
@@ -33,7 +34,12 @@ function RollingNumber({ value, suffix }) {
   );
 }
 
+const GRID_COLUMNS = { 1: 'md:grid-cols-1 max-w-md', 2: 'md:grid-cols-2', 3: 'md:grid-cols-3' };
+
 export default function ImpactStats() {
+  const { features } = useSiteFeatures();
+  const visible = stats.filter((item) => features[item.feature] !== false);
+  if (!visible.length) return null;
   return (
     <section data-testid="impact-section" data-theme="light" className="py-16 md:py-24 bg-white relative overflow-hidden transition-colors duration-500">
       {/* Background Decor */}
@@ -49,8 +55,8 @@ export default function ImpactStats() {
           </h2>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-          {stats.map((item) => (
+        <div className={`grid grid-cols-1 ${GRID_COLUMNS[visible.length] || 'md:grid-cols-3'} gap-5`}>
+          {visible.map((item, index) => (
             <article
               key={item.title}
               data-testid={`stat-${item.title.toLowerCase().replace(/\s/g, '-')}`}
@@ -72,10 +78,10 @@ export default function ImpactStats() {
                     <RollingNumber value={item.value} suffix={item.suffix} />
                   </span>
                   <div className="flex shrink-0 items-center gap-2 pb-2">
-                    {[0, 1, 2].map((dot) => (
+                    {visible.map((_, dot) => (
                       <span
                         key={dot}
-                        className={`w-1.5 h-1.5 rounded-full transition-all duration-500 ${dot === item.activeDot
+                        className={`w-1.5 h-1.5 rounded-full transition-all duration-500 ${dot === index
                           ? 'bg-primary scale-125'
                           : 'bg-slate-200 group-hover:bg-slate-300'
                           }`}

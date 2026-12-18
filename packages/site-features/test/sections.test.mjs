@@ -8,7 +8,7 @@ const legacy = { services: true, products: true, internships: true, blog: true, 
 test("settings saved before sections existed keep working, with every section visible", () => {
   const flags = normalizeFlags(legacy);
   assert.equal(Object.keys(flags).length, SWITCH_IDS.length);
-  for (const id of SECTION_IDS) assert.equal(flags[id], true);
+  for (const id of SECTION_IDS) assert.equal(flags[id], id !== "home.stats.experience");
   const state = validateSiteFeatureState({ schemaVersion: 1, revision: 4, environments: { Production: { ...legacy, retired: true }, Staging: legacy } });
   assert.equal(state.environments.Production["home.testimonials"], true);
   assert.equal("retired" in state.environments.Production, false);
@@ -24,6 +24,15 @@ test("a subsection hides with its section, and sections follow their feature and
   const maintenance = off({ maintenance: true });
   assert.equal(maintenance["home.testimonials"], false);
   assert.equal(maintenance.footer, false);
+});
+
+test("each impact stat has its own switch; years of experience starts off", () => {
+  const flags = effectiveSiteFeatures(legacy);
+  assert.equal(flags["home.stats.satisfaction"], true);
+  assert.equal(flags["home.stats.experience"], false);
+  assert.equal(effectiveSiteFeatures({ ...legacy, "home.stats.experience": true })["home.stats.experience"], true);
+  assert.equal(effectiveSiteFeatures({ ...legacy, "home.stats": false })["home.stats.projects"], false);
+  assert.equal(switchLabel("home.stats.experience"), "Homepage · Impact stats › Years of experience");
 });
 
 test("switches have readable names for messages and the audit log", () => {
