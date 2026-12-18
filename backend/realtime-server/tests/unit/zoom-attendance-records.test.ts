@@ -110,6 +110,24 @@ test("identity: registrant ID, then a known Zoom account, then registered email,
   expect(sharedLinkSuspected([shared[0], { ...shared[1], joinedAt: 10 }])).toBe(false);
 });
 
+test("identity: a staff member who connects twice is one group; guests stay separate", () => {
+  const index = buildIdentityIndex([{ applicationId: "ana", registrantId: "R-ana" }], ["mentor@x.test"], ["R-mentor"]);
+  const base = { id: "1", source: "report" as const, instanceUuid: "U", connectionKey: "c", name: "", email: "", registrantId: "", participantUserId: "", joinedAt: 0, leftAt: 1, waitingRoom: false };
+  const none = new Map();
+  // Signed in to Zoom once, then again from a browser: different Zoom IDs, same staff account.
+  const a = resolveIdentity({ ...base, name: "Mentor", email: "mentor@x.test", registrantId: "R-mentor", participantUserId: "Z-1" }, index, none);
+  const b = resolveIdentity({ ...base, name: "Mentor", email: "mentor@x.test", registrantId: "R-mentor", connectionKey: "c2" }, index, none);
+  expect(a).toMatchObject({ by: "staff", guest: true });
+  expect(a.groupKey).toBe(b.groupKey);
+  // Only the mentor's join link (no email): grouped by the link.
+  const c = resolveIdentity({ ...base, name: "Mentor", registrantId: "R-mentor", participantUserId: "Z-2" }, index, none);
+  const d = resolveIdentity({ ...base, name: "Mentor phone", registrantId: "R-mentor", connectionKey: "c3" }, index, none);
+  expect(c.groupKey).toBe(d.groupKey);
+  // Two different guests marked by an admin keep their own rows.
+  const decided = new Map([["name:visitor one", { applicationId: null, guest: true }], ["name:visitor two", { applicationId: null, guest: true }]]);
+  expect(resolveIdentity({ ...base, name: "Visitor One" }, index, decided).groupKey).not.toBe(resolveIdentity({ ...base, name: "Visitor Two" }, index, decided).groupKey);
+});
+
 // ---- The whole flow, with an in-memory database and a fake Zoom ----
 
 const KEY = Buffer.alloc(32, 7);

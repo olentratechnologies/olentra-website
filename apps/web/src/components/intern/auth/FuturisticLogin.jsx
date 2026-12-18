@@ -134,7 +134,10 @@ export default function FuturisticLogin({
   const [visible, setVisible] = useState(false);
   const [remember, setRemember] = useState(false);
   const [demoProvider, setDemoProvider] = useState(null);
-  const [magicMode, setMagicMode] = useState(false);
+  // Sign-in links are for interns only (they're tied to an application); staff use their password.
+  const magicAllowed = resetRole !== "company";
+  const [magicChosen, setMagicMode] = useState(false);
+  const magicMode = magicAllowed && magicChosen;
   const [magicSent, setMagicSent] = useState(false);
   const [magicBusy, setMagicBusy] = useState(false);
   const [magicError, setMagicError] = useState("");
@@ -234,6 +237,7 @@ export default function FuturisticLogin({
           )}
           <form className={styles.form} onSubmit={submit}>
             <fieldset disabled={disabled}>
+              {magicAllowed && (
               <div style={{ display: "flex", gap: "8px", marginBottom: "18px" }}>
                 <button
                   type="button"
@@ -270,6 +274,7 @@ export default function FuturisticLogin({
                   ✨ Magic Link (1-Click)
                 </button>
               </div>
+              )}
 
               <label className={styles.inputControl} htmlFor="login-email">
                 <span className={styles.srOnly}>Email address</span>

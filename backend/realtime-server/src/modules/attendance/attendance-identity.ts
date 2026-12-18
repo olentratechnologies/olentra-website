@@ -125,7 +125,10 @@ export function resolveIdentity(row: ParticipantRow, index: IdentityIndex, resol
   if (byEmail) return { applicationId: byEmail, by: "registered email", guest: false, groupKey: key };
   const decided = resolutions.get(key);
   if (decided) return { applicationId: decided.guest ? null : decided.applicationId, by: decided.guest ? null : "admin", guest: decided.guest, groupKey: key };
-  if ((row.registrantId && index.staffRegistrants.has(row.registrantId)) || (row.email && index.staffEmails.has(row.email))) return { applicationId: null, by: "staff", guest: true, groupKey: key };
+  // Staff are grouped by their account (email, else their join link), so someone who connects twice
+  // from different devices or Zoom sign-ins is listed once.
+  if (row.email && index.staffEmails.has(row.email)) return { applicationId: null, by: "staff", guest: true, groupKey: `staff:email:${row.email}` };
+  if (row.registrantId && index.staffRegistrants.has(row.registrantId)) return { applicationId: null, by: "staff", guest: true, groupKey: `staff:registrant:${row.registrantId}` };
   return { applicationId: null, by: null, guest: false, groupKey: key };
 }
 

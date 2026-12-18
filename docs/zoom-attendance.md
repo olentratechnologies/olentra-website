@@ -97,7 +97,7 @@ In each case you pick days, length and a time. The portal offers times that are 
 **Rules**
 
 - Up to 30 minutes, at least 3 days a week (2 for a team of one), between 08:00 and 21:00 IST.
-- One Zoom account runs one meeting at a time, so standups on it are at least 15 minutes apart: 26 fifteen-minute standups fit in a day, and more on alternate days. Paused meetings keep their time; an archived team's doesn't.
+- One Zoom account runs one meeting at a time, so standups on it are at least 15 minutes apart: 26 fifteen-minute standups fit in a day, and more on alternate days. Paused standups keep their time; an archived team's doesn't, and nor does a batch meeting whose Meetings switch is off.
 - Zoom itself lets people into these rooms at any hour (it ignores the "5 minutes before" setting), and while one is open every other team sees "The host has another meeting in progress". That's why links are only given out in time. A room still open 10 minutes after its end is closed, and so is one opened early with a kept link once another meeting needs the account.
 - A mentor can only open the standup of a team they're the mentor of. A new mentor gets a new link and the old one stops working.
 - Who attends is always the team's current members. Someone who joins is registered within the hour (or when they click Join). Someone who leaves stops seeing it at once, and their Zoom link is removed within the hour.

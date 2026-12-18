@@ -137,9 +137,15 @@ test("no two standups share a time on the company's account, planned ones includ
   // Moving a little isn't a clash with itself.
   await w.schedule(priya, { startTime: "10:35" });
   await expect(w.run("attendance.standup.free", { teamId: "T-orbit", days: WEEKDAYS, startTime: "10:35", durationMinutes: 15 }, arjun)).rejects.toThrow("Only this team's mentor");
-  // A batch meeting on that account counts too, even while it's paused; a mentor's own Zoom account doesn't.
-  w.store.seed("test_attendance_series", [{ _id: "ATS-daily", title: "Daily", zoomMeetingId: "700000001", days: WEEKDAYS, startTime: "15:00", durationMinutes: 60, active: false, timezone: "Asia/Kolkata" }, { _id: "ATS-own", teamId: "T-x", hostEmail: "someone@x.test", zoomMeetingId: "700000002", days: WEEKDAYS, startTime: "17:00", durationMinutes: 15, active: false, timezone: "Asia/Kolkata" }]);
+  // A batch meeting on that account counts too while its Meetings switch is on; one switched off
+  // doesn't, and nor does a mentor's own Zoom account.
+  w.store.seed("test_attendance_series", [
+    { _id: "ATS-daily", title: "Daily", zoomMeetingId: "700000001", days: WEEKDAYS, startTime: "15:00", durationMinutes: 60, active: true, timezone: "Asia/Kolkata" },
+    { _id: "ATS-off", title: "Switched off", zoomMeetingId: "700000004", days: WEEKDAYS, startTime: "12:00", durationMinutes: 30, active: false, timezone: "Asia/Kolkata" },
+    { _id: "ATS-own", teamId: "T-x", hostEmail: "someone@x.test", zoomMeetingId: "700000002", days: WEEKDAYS, startTime: "17:00", durationMinutes: 15, active: false, timezone: "Asia/Kolkata" },
+  ]);
   await expect(w.schedule(priya, { startTime: "15:30" })).rejects.toThrow("next free time is 16:15");
+  await w.schedule(priya, { startTime: "12:00" });
   await w.schedule(priya, { startTime: "17:00" });
 });
 

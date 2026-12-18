@@ -134,8 +134,9 @@ export function createTeamStandups({ collection, transact, zoom, linksReady, rec
 
   /**
    * Every time already used on the company's Zoom account: all meetings the portal knows there
-   * (paused ones too, since they still exist in Zoom) and standups waiting to be created. A meeting
-   * whose host the portal doesn't know is assumed to be on it. Archived teams don't meet.
+   * (paused standups too, since they still exist in Zoom) and standups waiting to be created. A
+   * meeting whose host the portal doesn't know is assumed to be on it. Archived teams don't meet,
+   * and nor does a batch meeting whose Meetings switch is off.
    */
   async function takenSlots(host: string, exceptTeams: string[] = [], session?: ClientSession): Promise<Slot[]> {
     const options = session ? { session } : {};
@@ -143,7 +144,7 @@ export function createTeamStandups({ collection, transact, zoom, linksReady, rec
     const rows = await series.find({}, options).toArray(), waiting = await plans.find({ status: { $ne: "applied" } }, options).toArray();
     const active = new Set((await teams.find({ _id: { $in: [...waiting.map(plan => plan._id), ...rows.map(row => String(row.teamId || "")).filter(Boolean)] }, status: "Active" }, { ...options, projection: { _id: 1 } }).toArray()).map(team => team._id));
     return [
-      ...rows.filter(row => !exceptTeams.includes(String(row.teamId)) && (!row.teamId || active.has(String(row.teamId))) && !row.zoomDeletedAt && (!row.hostEmail || lower(row.hostEmail) === host)),
+      ...rows.filter(row => !exceptTeams.includes(String(row.teamId)) && (row.teamId ? active.has(String(row.teamId)) : Boolean(row.active)) && !row.zoomDeletedAt && (!row.hostEmail || lower(row.hostEmail) === host)),
       ...waiting.filter(plan => !exceptTeams.includes(plan._id) && active.has(plan._id)),
     ].map(row => ({ days: row.days || [], startTime: String(row.startTime), durationMinutes: Number(row.durationMinutes) }));
   }
