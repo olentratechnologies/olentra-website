@@ -5,6 +5,7 @@ import type { Principal } from "../../shared/principal";
 import type { SecretBox } from "../../shared/secret-box";
 import { dataScope, type DataScope } from "../../shared/test-scope";
 import { isAdmin, requirePermission } from "../access/policy";
+import { mentorScope, requireMentorIntern } from "../access/mentor-scope";
 import { auditEvent } from "../audit/decision-audit";
 import { lengthDays } from "../agent-access/agent-api";
 import type { AgentKey } from "../agent-access/agent-keys";
@@ -221,6 +222,7 @@ export function createProjectRequests({ collection, transact, assignments, libra
   async function options(p: Record<string, any>, actor: Principal) {
     const scope = dataScope(p, actor), applicationId = text(p.applicationId);
     if (!applicationId) throw new DomainError("INVALID_REQUEST", "Choose an intern.");
+    await requireMentorIntern(actor, collection("interns"), applicationId);
     const open = await requests.findOne({ applicationId, scope, open: true });
     const candidate = await assignments.requestCandidate(scope, applicationId);
     if (!candidate) return { eligible: false, why: "Only active interns can get a requested project.", open: open ? shape(open) : null, groups: [] };
@@ -303,7 +305,10 @@ export function createProjectRequests({ collection, transact, assignments, libra
   async function list(p: Record<string, any>, actor: Principal) {
     const scope = dataScope(p, actor), filter: Document = { scope };
     const applicationId = text(p.applicationId);
+    // Mentors: one of their interns, or all of their interns' requests.
+    const mentored = applicationId ? await requireMentorIntern(actor, collection("interns"), applicationId) : await mentorScope(actor, collection("interns"));
     if (applicationId) filter.applicationId = applicationId;
+    else if (mentored) filter.applicationId = { $in: mentored };
     const status = text(p.status);
     if (status === "open") filter.status = { $in: OPEN };
     else if (status && status !== "all") {
@@ -319,6 +324,7 @@ export function createProjectRequests({ collection, transact, assignments, libra
 
   async function get(p: Record<string, any>, actor: Principal) {
     const row = await loadOwn(p.id, actor);
+    await requireMentorIntern(actor, collection("interns"), String(row.applicationId));
     const app = await applications.findOne({ _id: row.applicationId }, { projection: { name: 1 } });
     return shape(row, app ? String(app.name || "Intern") : undefined);
   }

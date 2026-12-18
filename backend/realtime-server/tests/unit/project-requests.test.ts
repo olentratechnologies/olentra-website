@@ -339,3 +339,27 @@ test("an intern whose role two programs serve can choose either program's direct
   expect(labels).toContain("Social Media Interns: let the program director choose");
   expect(new Set(labels).size).toBe(labels.length);
 });
+
+test("a mentor sees requests, and who a requested project was for, only for the interns they mentor", async () => {
+  const { run, connect, settle, api, c } = await setup();
+  await connect();
+  const made = await run("projectRequest.create", { applicationId: "A2", categoryId: "software-engineer.ai-updates-lab", lengthDays: 14 }, manager);
+  await settle();
+  const libraryId = ((await api.submit(seKey, [project(made.id)])) as any).results[0].libraryId;
+  const mentor = { ...admin, id: "men", staffRole: "mentor", name: "Mo Mentor", permissions: ["interns.read", "projects.read", "projects.summary", "tasks.read"] };
+  const mentors = (applicationId: string) => c("interns").updateOne({ applicationId }, { $set: { mentorId: "men" } });
+  await mentors("A1");
+  // Arjun (A2) is someone else's intern: his request and its project's "requested for" stay hidden.
+  await fails(run("projectRequest.options", { applicationId: "A2" }, mentor), "FORBIDDEN");
+  await fails(run("projectRequest.get", { id: made.id }, mentor), "FORBIDDEN");
+  await fails(run("projectRequest.list", { applicationId: "A2" }, mentor), "FORBIDDEN");
+  expect((await run("projectRequest.list", {}, mentor)).items).toEqual([]);
+  expect((await run("library.get", { id: libraryId }, mentor)).request).toBeNull();
+  expect((await run("library.list", { status: "all" }, mentor)).items.find((item: any) => item.id === libraryId).request).toBeNull();
+  expect((await run("library.get", { id: libraryId }, manager)).request).toMatchObject({ internName: "Arjun Rao" });
+  // Once Arjun is theirs, they see both.
+  await mentors("A2");
+  expect((await run("projectRequest.get", { id: made.id }, mentor)).id).toBe(made.id);
+  expect((await run("projectRequest.list", {}, mentor)).items.map((item: any) => item.id)).toEqual([made.id]);
+  expect((await run("library.get", { id: libraryId }, mentor)).request).toMatchObject({ internName: "Arjun Rao" });
+});

@@ -343,8 +343,10 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
       .sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
   }
 
-  async function summaries(rows: Row[]) {
-    const memberIds = [...new Set(rows.flatMap(row => row.members || []))];
+  /** Team cards. `scope`: a mentor's interns; other mentors' members are left out (overall progress stays). */
+  async function summaries(rows: Row[], scope: string[] | null = null) {
+    const shown = (row: Row): string[] => (row.members || []).filter((member: string) => !scope || scope.includes(member));
+    const memberIds = [...new Set(rows.flatMap(shown))];
     const projectIds = [...new Set(rows.flatMap(row => row.projectIds || []))];
     const [names, projectRows, progress] = await Promise.all([
       people(memberIds),
@@ -353,10 +355,10 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
     ]);
     const projectNames = new Map(projectRows.map(row => [row._id, { id: row._id, name: row.name, status: row.status }]));
     return rows.map(row => ({
-      id: row._id, name: row.name, batch: row.batch || "", program: row.program || "", status: row.status, leadId: row.leadId || null,
-      memberCount: (row.members || []).length, createdOn: row.createdOn, archivedOn: row.archivedOn || null,
+      id: row._id, name: row.name, batch: row.batch || "", program: row.program || "", status: row.status, leadId: row.leadId && shown(row).includes(row.leadId) ? row.leadId : null,
+      memberCount: shown(row).length, createdOn: row.createdOn, archivedOn: row.archivedOn || null,
       mentorId: row.mentorId || null, mentorName: row.mentorName || null, progress: progress.get(row._id) || { approved: 0, total: 0 },
-      members: (row.members || []).map((memberId: string) => { const person = names.get(memberId); return { id: memberId, name: person?.name || "Intern", initials: person?.initials, avatarColor: person?.avatarColor }; }),
+      members: shown(row).map((memberId: string) => { const person = names.get(memberId); return { id: memberId, name: person?.name || "Intern", initials: person?.initials, avatarColor: person?.avatarColor }; }),
       projects: (row.projectIds || []).map((projectId: string) => projectNames.get(projectId)).filter(Boolean),
     }));
   }
@@ -366,7 +368,8 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
     const scope = await mentorScope(actor, interns as any);
     if (method === "team.list") {
       const status = p.status === "Archived" ? "Archived" : p.status === "all" ? null : "Active";
-      const filter: Record<string, any> = { ...(status ? { status } : {}) };
+      // Everything but the status: the Active / Archived counts use the same batch, mode and search as the list.
+      const filter: Record<string, any> = {};
       if (text(p.batch) && p.batch !== "all") filter.batch = text(p.batch);
       if (text(p.program) && p.program !== "all") filter.program = text(p.program);
       if (p.noProject === true) filter["projectIds.0"] = { $exists: false };
@@ -379,18 +382,19 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
         filter.$or = [{ name: { $regex: escaped(search), $options: "i" } }, { members: { $in: matches.map(row => row._id) } }];
       }
       const page = Math.max(1, Math.min(10000, Number(p.page) || 1)), pageSize = Math.max(1, Math.min(100, Number(p.pageSize) || 24));
+      const listed = status ? { ...filter, status } : filter;
       const [rows, total, counts] = await Promise.all([
-        teams.find(filter).sort({ createdOn: -1, nameKey: 1, _id: 1 }).skip((page - 1) * pageSize).limit(pageSize).toArray(),
-        teams.countDocuments(filter),
-        teams.aggregate([{ $match: { ...(scope ? { members: { $in: scope } } : {}) } }, { $group: { _id: "$status", count: { $sum: 1 } } }]).toArray(),
+        teams.find(listed).sort({ createdOn: -1, nameKey: 1, _id: 1 }).skip((page - 1) * pageSize).limit(pageSize).toArray(),
+        teams.countDocuments(listed),
+        teams.aggregate([{ $match: filter }, { $group: { _id: "$status", count: { $sum: 1 } } }]).toArray(),
       ]);
-      return { items: await summaries(rows), total, page, pageSize, counts: Object.fromEntries(counts.map((row: any) => [row._id, row.count])) };
+      return { items: await summaries(rows, scope), total, page, pageSize, counts: Object.fromEntries(counts.map((row: any) => [row._id, row.count])) };
     }
     if (method === "team.get") {
       const team = await teams.findOne({ _id: text(p.id) });
       if (!team || (scope && !(team.members || []).some((member: string) => scope.includes(member)))) throw new DomainError("NOT_FOUND", "This team no longer exists.");
-      const members: string[] = team.members || [];
-      const [summary] = await summaries([team]);
+      const members: string[] = (team.members || []).filter((member: string) => !scope || scope.includes(member));
+      const [summary] = await summaries([team], scope);
       const [details, internRows, projectRows, openTasks] = await Promise.all([
         people(members),
         interns.find({ applicationId: { $in: members } }, { projection: { applicationId: 1, status: 1, mentorName: 1 } }).toArray(),
@@ -410,7 +414,7 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
     if (method === "team.tasks") {
       const team = await teams.findOne({ _id: text(p.id) }, { projection: { members: 1 } });
       if (!team || (scope && !(team.members || []).some((member: string) => scope.includes(member)))) throw new DomainError("NOT_FOUND", "This team no longer exists.");
-      const rows = await tasks.find({ teamId: team._id }, { projection: { title: 1, projectId: 1, applicationId: 1, status: 1, dueOn: 1, required: 1, createdOn: 1, teamTaskId: 1 } }).limit(5000).toArray();
+      const rows = await tasks.find({ teamId: team._id, ...(scope ? { applicationId: { $in: scope } } : {}) }, { projection: { title: 1, projectId: 1, applicationId: 1, status: 1, dueOn: 1, required: 1, createdOn: 1, teamTaskId: 1 } }).limit(5000).toArray();
       const [names, projectRows] = await Promise.all([
         people([...new Set(rows.map(row => String(row.applicationId)))], undefined, false),
         projects.find({ _id: { $in: [...new Set(rows.map(row => String(row.projectId)))] } }, { projection: { name: 1 } }).toArray(),
@@ -434,14 +438,14 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
       filter.$and = [await teamScope(dataScope(p, actor))];
       const rows = await teams.find(filter).sort({ batch: 1, nameKey: 1 }).limit(2000).toArray();
       const [names, projectRows] = await Promise.all([
-        people([...new Set(rows.flatMap(row => row.members || []))]),
+        people([...new Set(rows.flatMap(row => (row.members || []).filter((member: string) => !scope || scope.includes(member))))]),
         projects.find({ _id: { $in: [...new Set(rows.flatMap(row => row.projectIds || []))] } }, { projection: { name: 1 } }).toArray(),
       ]);
       const projectNames = new Map(projectRows.map(row => [row._id, row.name]));
       const lines: Record<string, string>[] = [];
       for (const row of rows) {
         const base = { team: row.name, batch: row.batch || "", program: row.program || "", status: row.status, mentor: row.mentorName || "", projects: (row.projectIds || []).map((projectId: string) => projectNames.get(projectId)).filter(Boolean).join("; ") };
-        const members: string[] = row.members || [];
+        const members: string[] = (row.members || []).filter((member: string) => !scope || scope.includes(member));
         if (!members.length) lines.push({ ...base, member: "", email: "", college: "", github: "", lead: "" });
         for (const member of members) {
           const person = names.get(member);
@@ -457,11 +461,14 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
       return { items: visible.slice((page - 1) * pageSize, page * pageSize), total: visible.length, page, pageSize };
     }
     if (method === "team.batches") {
-      const rows = await interns.aggregate([{ $match: { status: "Active" } }, { $group: { _id: "$batch", ids: { $push: "$applicationId" } } }]).toArray();
+      // A mentor's tiles count only their own interns.
+      const rows = await interns.aggregate([{ $match: { status: "Active", ...(scope ? { applicationId: { $in: scope } } : {}) } }, { $group: { _id: "$batch", ids: { $push: "$applicationId" } } }]).toArray();
       const taken = new Set((await memberships.find({}, { projection: { _id: 1 } }).toArray()).map(row => row._id));
       return { batches: rows.map((row: any) => ({ batch: row._id || "", active: row.ids.length, unassigned: row.ids.filter((member: string) => !taken.has(member)).length })).sort((a, b) => a.batch.localeCompare(b.batch)) };
     }
     if (method === "team.plan") {
+      // Planning lists every unassigned intern and only feeds Build teams, which mentors can't use.
+      if (scope) throw new DomainError("FORBIDDEN", "Only staff who manage teams can plan them.");
       const defaults = await readSettings();
       const size = p.size === undefined ? defaults.size : Number(p.size);
       if (!Number.isInteger(size) || size < TEAM_SIZE_MIN || size > TEAM_SIZE_MAX) throw new DomainError("INVALID_REQUEST", `Choose a team size from ${TEAM_SIZE_MIN} to ${TEAM_SIZE_MAX}.`);

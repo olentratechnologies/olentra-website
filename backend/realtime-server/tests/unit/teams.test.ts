@@ -42,6 +42,20 @@ test("build teams for a batch: preview, then create exactly what was shown", asy
   expect(list.counts).toEqual({ Active: 10 });
 });
 
+test("the Active / Archived counts match the list: same batch, mode and search", async () => {
+  const { run, db } = setup(12);
+  await run("team.create", { name: "Orion", batch: "Batch 1", members: ["A001"] });
+  const { ids: [vega] }: any = await run("team.create", { name: "Vega", batch: "Batch 1", members: ["A002"] });
+  await run("team.archive", { id: vega });
+  await db.collection("teams").insertOne({ _id: "TEAM-test", test: true, name: "Test team", nameKey: "test team", batch: "Batch 1", members: [], projectIds: [], status: "Active", createdOn: new Date().toISOString(), revision: 1 });
+  await db.collection("teams").insertOne({ _id: "TEAM-b2", name: "Other batch", nameKey: "other batch", batch: "Batch 2", members: [], projectIds: [], status: "Active", createdOn: new Date().toISOString(), revision: 1 });
+  const list: any = await run("team.list", { batch: "Batch 1" });
+  expect(list.items.map((team: any) => team.name)).toEqual(["Orion"]);
+  expect(list.counts).toEqual({ Active: 1, Archived: 1 });
+  expect((await run("team.list", { batch: "Batch 1", search: "vega" }) as any).counts).toEqual({ Archived: 1 });
+  expect((await run("team.list", { batch: "all" }) as any).counts).toEqual({ Active: 2, Archived: 1 });
+});
+
 test("an intern can be in only one active team, and only active interns can join", async () => {
   const { run, db } = setup(12);
   await run("team.create", { name: "Orion", batch: "Batch 1", members: ["A001", "A002"] });
@@ -312,4 +326,29 @@ test("staff publish announcements and milestones to their team, with normal edit
   await run("team.announcement.delete", { id: teamId, announcementId: savedAnnouncement.id });
   await run("team.milestone.delete", { id: teamId, milestoneId: savedMilestone.id });
   expect(await teams.myTeam("A001")).toMatchObject({ announcements: [], milestones: [] });
+});
+
+test("a mentor sees only their own interns in teams, tasks, the export and the batch tiles, and can't plan teams", async () => {
+  const { run, db } = setup(12);
+  const mentor = { ...admin, id: "M1", staffRole: "mentor", permissions: ["interns.read", "projects.read", "teams.read", "tasks.read"] };
+  for (const id of ["INT-A001", "INT-A004"]) await db.collection("interns").updateOne({ _id: id }, { $set: { mentorId: "M1" } });
+  // Orion mixes the mentor's A001 with someone else's A002; Vega is only someone else's.
+  const { ids: [orion] }: any = await run("team.create", { name: "Orion", batch: "Batch 1", members: ["A001", "A002"] });
+  await run("team.create", { name: "Vega", batch: "Batch 1", members: ["A003"] });
+  await run("team.update", { id: orion, patch: { leadId: "A002" } });
+  const list: any = await run("team.list", { batch: "Batch 1" }, mentor);
+  expect(list.items.map((team: any) => team.name)).toEqual(["Orion"]);
+  expect(list.items[0]).toMatchObject({ memberCount: 1, members: [{ id: "A001" }], leadId: null });
+  expect(list.counts).toEqual({ Active: 1 });
+  const team: any = await run("team.get", { id: orion }, mentor);
+  expect(team.members.map((member: any) => member.id)).toEqual(["A001"]);
+  expect(JSON.stringify(team)).not.toContain("A002");
+  const vega = (await db.collection("teams").findOne({ name: "Vega" }))!._id;
+  await expect(run("team.get", { id: vega }, mentor)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  const exported: any = await run("team.export", { status: "Active" }, mentor);
+  expect(exported.rows.map((row: any) => [row.team, row.member])).toEqual([["Orion", "Intern 001"]]);
+  await expect(run("team.plan", { batch: "Batch 1" }, mentor)).rejects.toMatchObject({ code: "FORBIDDEN" });
+  expect((await run("team.batches", {}, mentor) as any).batches).toEqual([{ batch: "Batch 1", active: 2, unassigned: 1 }]);
+  // Admins still see everyone.
+  expect((await run("team.get", { id: orion }) as any).members.map((member: any) => member.id).sort()).toEqual(["A001", "A002"]);
 });

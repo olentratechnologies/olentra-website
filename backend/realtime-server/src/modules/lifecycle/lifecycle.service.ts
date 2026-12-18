@@ -23,7 +23,7 @@ import { DEFAULT_ROLE, MAX_ACCESS_DAYS, addDays, effectiveAccess, isRole, validA
 import { parseGithubRepo } from "../github/github-app";
 import { civilToday } from "../programs/schedule.mjs";
 import { decisionDeadline, extendedDeadline, formatDeadline, normalizeLeadDays, offerWindowProblem } from "../programs/offer-policy.mjs";
-import { mentorScope } from "../access/mentor-scope";
+import { mentorProjectFilter, mentorScope, requireMentorProject, trimProjectForMentor } from "../access/mentor-scope";
 import { missingDocuments, type ChecklistItem } from "../onboarding/documents";
 import { batchOf, batchParam, inBatch, joiningBatchFor } from "../programs/batches";
 /** The moment an offer stops accepting answers: 11:59 PM IST, `days` calendar days after `fromIso`. */
@@ -335,6 +335,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
       const projectId = required(p.projectId, "project"), linkId = required(p.linkId, "link", 100);
       const raw = await projects.findOne({ _id: projectId }, { projection: { links: 1, team: 1, teamIds: 1 } });
       const scope = await mentorScope(actor, interns);
+      requireMentorProject(raw, scope);
       const [project] = await resolveProjectAudiences(raw ? [raw] : [], collection, undefined, scope);
       const link = (project?.links || []).find((item: any) => item.id === linkId);
       if (!project || !link) throw new DomainError("NOT_FOUND", "This link was removed. Reopen the project to see the latest links.");
@@ -355,9 +356,10 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
       const [project] = await projects.aggregate([
         { $match: { _id: required(p.projectId, "project"), ...(actor.role === "intern" ? { team: actor.applicationId, planHidden: { $ne: true } } : {}) } },
         { $lookup: { from: plans.collectionName, localField: "_id", foreignField: "_id", as: "plan" } },
-        { $project: { planHidden: 1, plan: { $arrayElemAt: ["$plan", 0] } } },
+        { $project: { planHidden: 1, team: 1, plan: { $arrayElemAt: ["$plan", 0] } } },
       ]).toArray();
       if (!project) throw new DomainError("NOT_FOUND", "Project unavailable.");
+      if (actor.role === "company") requireMentorProject(project, await mentorScope(actor, interns));
       return { markdown: project.plan?.markdown ?? "", revision: project.plan?.revision ?? 0, ...(actor.role === "intern" ? {} : { visibleToInterns: project.planHidden !== true }) };
     }
     if (method === "offer.list") return listOffers(collection, p, isAdmin(actor), await tests.idFilter(dataScope(p, actor)));
@@ -1171,9 +1173,9 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
     const filter: Record<string, unknown> = intern ? { applicationId: actor.applicationId }
       : scope ? { applicationId: { $in: scope.filter(inScope) } }
       : { applicationId: view === "test" ? { $in: testIds } : { $nin: testIds } };
-    const projectFilter = intern ? { team: actor.applicationId }
-      : view === "test" ? { $or: [{ test: true }, { team: { $in: testIds } }] }
-      : { test: { $ne: true }, team: { $nin: testIds } };
+    const modeFilter = view === "test" ? { $or: [{ test: true }, { team: { $in: testIds } }] } : { test: { $ne: true }, team: { $nin: testIds } };
+    // Mentors: only projects with one of their interns on them.
+    const projectFilter = intern ? { team: actor.applicationId } : scope ? { $and: [modeFilter, mentorProjectFilter(scope)] } : modeFilter;
     const read = (permission: string) => intern || can(actor, permission);
     const projectDetails = read("projects.read");
     const projectSummary = !projectDetails && can(actor, "projects.summary");
@@ -1197,7 +1199,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
     // A plan hidden from interns is not even announced to them.
     const resolvedProjects = await resolveProjectAudiences(p, collection, undefined, scope);
     const projectRows: any[] = resolvedProjects.map(row => {
-      if (!intern) return plain(row);
+      if (!intern) return plain(trimProjectForMentor(row, scope));
       const { planHidden, resourceTeams, teamIds, teamSources, ...visible } = plain(row) as any;
       return { ...visible, links: internLinks(visible.links, actor.applicationId!), hasPlan: Boolean(visible.hasPlan) && planHidden !== true, memberCount: (row.team || []).length, team: [actor.applicationId] };
     });

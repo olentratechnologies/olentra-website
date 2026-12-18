@@ -7,7 +7,8 @@ import { civilToday } from "../../src/modules/programs/schedule.mjs";
 import type { Principal } from "../../src/shared/principal";
 
 const admin: Principal = { id: "admin", role: "company", staffRole: "admin", name: "Admin", email: "admin@example.test", applicationId: null, sessionVersion: 1 };
-function fixture(team = ["intern1"]) {
+/** `mentees`: mentor account id → the interns they mentor. */
+function fixture(team = ["intern1"], mentees: Record<string, string[]> = {}) {
   let project: any = { _id: "p1", name: "Original project", description: "Original description", program: "Software Engineer Intern", team, progress: 0, status: "In progress" };
   const writes: any[] = [];
   const session = {};
@@ -45,13 +46,13 @@ function fixture(team = ["intern1"]) {
     aggregate: (pipeline: any[]) => ({ toArray: async () => {
       const match = pipeline[0].$match;
       if (!project || match._id !== project._id || (match.team && !project.team.includes(match.team)) || (match.planHidden && project.planHidden === true)) return [];
-      return [{ _id: project._id, planHidden: project.planHidden, plan: plans.get(project._id) }];
+      return [{ _id: project._id, planHidden: project.planHidden, team: project.team, plan: plans.get(project._id) }];
     } }),
     findOneAndUpdate: async (_filter: any, update: any, options: any) => { expect(options.session).toBe(session); project = { ...project, ...update.$set }; return project; },
     findOneAndDelete: async (_filter: any, options: any) => { expect(options.session).toBe(session); const value = project; project = null; return value; },
     // toArray: the test-account lookup (no test accounts here). Audit rows come from the writes, for link history.
     find: (filter: any = {}) => {
-      const rows = name !== "staff_audit" ? [] : writes.filter(w => w.name === name).map(w => w.row).filter(row => row.targetId === filter.targetId
+      const rows = name === "interns" ? (mentees[filter.mentorId] || []).map(applicationId => ({ applicationId })) : name !== "staff_audit" ? [] : writes.filter(w => w.name === name).map(w => w.row).filter(row => row.targetId === filter.targetId
         && (filter["detail.linkId"] === undefined || row.detail?.linkId === filter["detail.linkId"])
         && (!filter.action || new RegExp(filter.action.$regex).test(row.action)));
       // Mongo returns the audit newest first; rows written in the same millisecond keep that order too.
@@ -494,4 +495,16 @@ test("interns don't see a note made by hand as access on a repository the dashbo
   expect(internLinks([managed], "i1")[0]).toMatchObject({ myAccess: "pending", automatic: true });
   expect(internLinks([managed], "i2")[0]).toMatchObject({ myAccess: "invited", automatic: true });
   expect(internLinks([byHand], "i1")[0]).toMatchObject({ myAccess: "granted", automatic: false });
+});
+
+test("a mentor reads the plan and link history only of projects their interns are on", async () => {
+  const { lifecycle } = fixture(["intern1", "intern2"], { M1: ["intern1"], M2: ["intern9"] });
+  const mentor = (id: string) => ({ ...admin, id, staffRole: "mentor", permissions: ["projects.read", "interns.read"] }) as Principal;
+  await lifecycle.execute("project.plan.save", { projectId: "p1", markdown: "# Plan", revision: 0 }, admin, "save");
+  const { link }: any = await lifecycle.execute("project.link.save", { projectId: "p1", link: repo }, admin, "add");
+  expect(await lifecycle.execute("project.plan.get", { projectId: "p1" }, mentor("M1"), "get")).toMatchObject({ markdown: "# Plan" });
+  expect(((await lifecycle.execute("project.link.history", { projectId: "p1", linkId: link.id }, mentor("M1"), "")) as any).items.length).toBeGreaterThan(0);
+  // M2's intern isn't on p1.
+  await expect(lifecycle.execute("project.plan.get", { projectId: "p1" }, mentor("M2"), "get")).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(lifecycle.execute("project.link.history", { projectId: "p1", linkId: link.id }, mentor("M2"), "")).rejects.toMatchObject({ code: "FORBIDDEN" });
 });

@@ -517,16 +517,18 @@ export function createAssignments({ collection, execute, account, library, catal
     const [rows, total, counts] = await Promise.all([
       assignments.find(filter, { projection: { "final.plan": 0, "final.description": 0 } }).sort({ createdAt: -1 }).skip((page - 1) * pageSize).limit(pageSize).toArray(),
       assignments.countDocuments(filter),
-      assignments.aggregate([{ $match: { scope } }, { $group: { _id: "$status", count: { $sum: 1 } } }]).toArray(),
+      assignments.aggregate([{ $match: { scope, ...(allowed ? { "target.applicationIds": { $in: allowed } } : {}) } }, { $group: { _id: "$status", count: { $sum: 1 } } }]).toArray(),
     ]);
-    const ids = [...new Set(rows.flatMap(row => row.target?.applicationIds || []))];
+    // A mentor sees only their own interns on a team assignment, never another mentor's.
+    const shown = (row: Document): string[] => (row.target?.applicationIds || []).filter((applicationId: string) => !allowed || allowed.includes(applicationId));
+    const ids = [...new Set(rows.flatMap(shown))];
     const nameRows = ids.length ? await applications.find({ _id: { $in: ids } }, { projection: { name: 1 } }).toArray() : [];
     const nameOf = new Map(nameRows.map(row => [row._id, String(row.name || "Intern")]));
     return {
       total, page, pageSize, scope, counts: Object.fromEntries(["approving", "assigned", "cancelled"].map(name => [name, counts.find(row => row._id === name)?.count ?? 0])),
       items: rows.map(row => ({
         id: row._id, libraryId: row.libraryId, title: row.final?.name, status: row.status, batch: row.batch, score: row.score, reasons: row.reasons, automatic: row.source === "automatic",
-        target: { kind: row.target?.kind, teamId: row.target?.teamId ?? null, teamName: row.target?.teamName ?? null, people: (row.target?.applicationIds || []).map((applicationId: string) => ({ id: applicationId, name: nameOf.get(applicationId) ?? "Removed intern" })) },
+        target: { kind: row.target?.kind, teamId: row.target?.teamId ?? null, teamName: row.target?.teamName ?? null, people: shown(row).map((applicationId: string) => ({ id: applicationId, name: nameOf.get(applicationId) ?? "Removed intern" })) },
         start: row.final?.start, dueOn: row.final?.dueOn, shortened: Boolean(row.final?.shortened), createdAt: row.createdAt, assignedAt: row.assignedAt ?? null, cancelledReason: row.cancelledReason ?? null,
         approval: row.approval ? {
           by: row.approval.claimedByName, mine: row.approval.runAs === actor.id, projectId: row.approval.projectId ?? null, teamAssigned: Boolean(row.approval.teamAssigned),

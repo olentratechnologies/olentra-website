@@ -37,3 +37,31 @@ test("manager snapshot queries only authorized workflow collections", async () =
   await lifecycle.snapshot(account("manager", ["interns.read", "projects.read", "tasks.read"]));
   expect(calls.map(call => call.name).sort()).toEqual(["applications", "interns", "projects", "tasks"]);
 });
+
+test("a mentor's snapshot asks only for their interns' projects and leaves other mentors' interns out of them", async () => {
+  const projectFilters: any[] = [];
+  const shared = { _id: "p1", name: "Shared", team: ["intern1", "intern2"], teamSources: { intern1: "TEAM-a", intern2: "TEAM-b" },
+    links: [{ id: "L1", kind: "repository", url: "https://github.com/o/r", members: ["intern1", "intern2"], access: { intern1: { status: "granted" }, intern2: { status: "granted" } }, overrides: { intern2: { paused: true } } }] };
+  const collection = (name: string) => ({
+    find(filter: any) {
+      if (name === "projects") projectFilters.push(filter);
+      const cursor = {
+        limit() { return cursor; }, sort() { return cursor; }, project() { return cursor; },
+        async toArray() {
+          if (name === "interns" && filter?.mentorId === "M1") return [{ applicationId: "intern1" }];
+          return name === "projects" ? [shared] : [];
+        },
+      };
+      return cursor;
+    },
+  });
+  const lifecycle = createLifecycle({ outbox: { enqueue: async () => {}, enqueueMany: async () => {} }, collection: collection as any, transact: (async () => { throw new Error("Unexpected write"); }) as any });
+  const result = await lifecycle.snapshot({ ...account("mentor", ["interns.read", "projects.read", "tasks.read"]), id: "M1" });
+  expect(JSON.stringify(projectFilters[0])).toContain('"team":{"$in":["intern1"]}');
+  const [project] = result.projects as any[];
+  expect(project.team).toEqual(["intern1"]);
+  expect(project.teamSources).toEqual({ intern1: "TEAM-a" });
+  expect(project.links[0].members).toEqual(["intern1"]);
+  expect(Object.keys(project.links[0].access)).toEqual(["intern1"]);
+  expect(project.links[0].overrides).toEqual({});
+});

@@ -3,7 +3,7 @@ import type { ClientSession, Collection, Document } from "mongodb";
 import { DomainError } from "../../shared/errors";
 import type { Principal } from "../../shared/principal";
 import { can, isAdmin } from "../access/policy";
-import { mentorScope } from "../access/mentor-scope";
+import { mentorScope, requireMentorIntern } from "../access/mentor-scope";
 import { batchParam, inBatch } from "../programs/batches";
 import { auditDecision } from "../audit/decision-audit";
 import { isoWeek } from "../checkins/weeks";
@@ -252,10 +252,7 @@ export function createWarnings({ collection, transact, enqueue, notice, tests = 
   const company = (actor: Principal | null): Principal => { if (actor?.role !== "company") throw new DomainError("FORBIDDEN", "Company access is required."); return actor; };
   const intern = (actor: Principal | null) => { if (actor?.role !== "intern" || !actor.applicationId) throw new DomainError("FORBIDDEN", "Sign in to your intern account."); return actor.applicationId; };
   const manager = (actor: Principal | null) => { const staff = company(actor); if (!isAdmin(staff) && !can(staff, "warnings.manage")) throw new DomainError("FORBIDDEN", "Your role can't issue warnings or pause internships."); return staff; };
-  async function inMentorScope(actor: Principal, applicationId: string) {
-    const scope = await mentorScope(actor, interns);
-    if (scope && !scope.includes(applicationId)) throw new DomainError("FORBIDDEN", "You can only manage interns you mentor.");
-  }
+  const inMentorScope = (actor: Principal, applicationId: string) => requireMentorIntern(actor, interns, applicationId, "You can only manage interns you mentor.");
   async function recount(applicationId: string, session: ClientSession) {
     const level = await warnings.countDocuments({ applicationId, kind: "warning", status: "active" }, { session });
     await interns.updateOne({ applicationId }, { $set: { "standing.level": level }, $inc: { revision: 1 } }, { session });

@@ -55,10 +55,11 @@ export function joiningBatchFor(config: ProgramConfig, application?: WithBatch):
  * (real records, or test accounts in Test mode). The current batch is always listed, even
  * before anyone has applied in it.
  */
-export async function listBatches({ applications, interns, settings }: { applications: Collection<any>; interns: Collection<any>; settings: Collection<any> }, scope: DataScope) {
+export async function listBatches({ applications, interns, settings }: { applications: Collection<any>; interns: Collection<any>; settings: Collection<any> }, scope: DataScope, only: string[] | null = null) {
   const [config, apps, internRows] = await Promise.all([
     settings.findOne({ _id: "program" }, { projection: { defaultBatch: 1, joiningBatch: 1, batches: 1 } }),
-    applications.find(applicationScope(scope), { projection: { batch: 1 } }).limit(200_000).toArray(),
+    // `only`: a mentor's interns, so their counts cover nobody else. Batch names stay.
+    applications.find({ ...applicationScope(scope), ...(only ? { _id: { $in: only } } : {}) }, { projection: { batch: 1 } }).limit(200_000).toArray(),
     interns.find({}, { projection: { batch: 1, applicationId: 1 } }).limit(200_000).toArray(),
   ]);
   const current = name(config?.defaultBatch) || INITIAL_BATCH;

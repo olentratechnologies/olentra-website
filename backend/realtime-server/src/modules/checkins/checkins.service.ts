@@ -3,6 +3,7 @@ import type { ClientSession, Collection, Document } from "mongodb";
 import { DomainError } from "../../shared/errors";
 import type { Principal } from "../../shared/principal";
 import { can, isAdmin } from "../access/policy";
+import { mentorScope, requireMentorIntern } from "../access/mentor-scope";
 import { checkinStreak, isoWeek } from "./weeks";
 
 type Row = Document & { _id: string };
@@ -48,15 +49,18 @@ export function createCheckins({ collection, transact, now = () => new Date() }:
     if (method === "checkin.list") {
       const applicationId = text(params.applicationId, 120) || actor?.applicationId || "";
       if (actor?.role === "intern" ? actor.applicationId !== applicationId : !(actor?.role === "company" && (isAdmin(actor) || can(actor, "interns.read")))) throw new DomainError("FORBIDDEN", "You can't view these check-ins.");
+      if (actor?.role === "company") await requireMentorIntern(actor, interns, applicationId);
       return { ...(await summary(applicationId)), canReply: actor?.role === "company" && canReply(actor) };
     }
     // checkin.reply
     if (actor?.role !== "company" || !canReply(actor)) throw new DomainError("FORBIDDEN", "Your role can't reply to check-ins.");
     const reply = text(params.reply, 2000);
     if (!reply) throw new DomainError("INVALID_REQUEST", "Write a reply.");
+    // Mentors reply only to their own interns' check-ins; anyone else's reads as not found.
+    const scope = await mentorScope(actor, interns);
     return transact(key, actor, { method, params }, async session => {
       const at = now().toISOString();
-      const row = await checkins.findOneAndUpdate({ _id: text(params.id, 120) }, { $set: { reply, repliedBy: actor.id, repliedByName: actor.name, repliedOn: at } }, { session, returnDocument: "after" });
+      const row = await checkins.findOneAndUpdate({ _id: text(params.id, 120), ...(scope ? { applicationId: { $in: scope } } : {}) }, { $set: { reply, repliedBy: actor.id, repliedByName: actor.name, repliedOn: at } }, { session, returnDocument: "after" });
       if (!row) throw new DomainError("NOT_FOUND", "Check-in not found.");
       await notifications.insertOne({ _id: `NTF-${randomUUID()}`, recipientRole: "intern", applicationId: row.applicationId, title: "Reply to your weekly check-in", body: reply.slice(0, 200), href: "/intern/portal", createdOn: at }, { session });
       await events.insertOne({ _id: `EVT-${randomUUID()}`, type: "checkin.replied", applicationIds: [row.applicationId], createdAt: new Date() }, { session });

@@ -1,6 +1,6 @@
 import type { Collection, Document } from "mongodb";
 import { resolveProjectAudiences } from "../lifecycle/link-audience";
-import { mentorScope } from "../access/mentor-scope";
+import { mentorProjectFilter, mentorScope, trimProjectForMentor } from "../access/mentor-scope";
 import { DomainError } from "../../shared/errors";
 import type { Principal } from "../../shared/principal";
 import { can } from "../access/policy";
@@ -56,6 +56,9 @@ export function createInternshipQueries(collection: CollectionOf, tests: TestDir
       // A batch's projects: those with at least one of its interns on the team.
       const batch = batchParam(params.batch);
       if (batch && !str(params.id)) filter.team = { $in: (await collection("interns").find({ batch }, { projection: { applicationId: 1 } }).limit(20_000).toArray()).map(row => String(row.applicationId)) };
+      // Mentors only see projects their interns are on, the list and one project alike.
+      const mentored = mentorProjectFilter(await mentorScope(actor, collection("interns") as any));
+      if (mentored.team) filter.$and = [...(filter.$and || []), mentored];
       const allowedSort = ["name", "status", "program", "dueOn", "createdOn", "progress"];
       const sortField = allowedSort.includes(str(params.sortField)) ? str(params.sortField) : "createdOn", direction = params.sortDirection === "asc" ? 1 : -1;
       const [rows, total, statuses] = await Promise.all([
@@ -73,6 +76,9 @@ export function createInternshipQueries(collection: CollectionOf, tests: TestDir
     // Mentors only see their assigned interns and those interns' work.
     const scope = ["intern.list", "task.list", "submission.list"].includes(method) ? await mentorScope(actor, collection("interns") as any) : null;
     if (scope) initialFilters.push({ applicationId: { $in: scope } });
+    // …and only the projects those interns are on, including one project opened by id.
+    const projectScope = method === "project.list" ? await mentorScope(actor, collection("interns") as any) : null;
+    if (projectScope) initialFilters.push(mentorProjectFilter(projectScope));
     // Real interns normally; test accounts only for an admin in Test mode.
     const view = dataScope(params, actor), testIds = [...await tests.ids()];
     const people = { applicationId: view === "test" ? { $in: testIds } : { $nin: testIds } };
@@ -105,7 +111,9 @@ export function createInternshipQueries(collection: CollectionOf, tests: TestDir
       // One project by id, for the project page.
       if (str(params.id)) initialFilters.push({ _id: str(params.id) });
       if (initialFilters.length) pipeline.push({ $match: { $and: initialFilters } });
-      pipeline.push({ $lookup: { from: name("applications"), localField: "team", foreignField: "_id", pipeline: [{ $project: { ...personProjection, github: 1, githubAccount: { login: 1 } } }], as: "members" } }, { $lookup: { from: name("interns"), localField: "team", foreignField: "applicationId", pipeline: [{ $project: { _id: 1, applicationId: 1, status: 1, batch: 1, endOn: 1 } }], as: "teamInterns" } });
+      // A mentor's view of a shared project lists, searches and sorts by their own interns only.
+      const ownMembers = projectScope ? [{ $match: { _id: { $in: projectScope } } }] : [], ownInterns = projectScope ? [{ $match: { applicationId: { $in: projectScope } } }] : [];
+      pipeline.push({ $lookup: { from: name("applications"), localField: "team", foreignField: "_id", pipeline: [...ownMembers, { $project: { ...personProjection, github: 1, githubAccount: { login: 1 } } }], as: "members" } }, { $lookup: { from: name("interns"), localField: "team", foreignField: "applicationId", pipeline: [...ownInterns, { $project: { _id: 1, applicationId: 1, status: 1, batch: 1, endOn: 1 } }], as: "teamInterns" } });
       // A batch's projects: those with at least one of its interns on the team. One project opened by id isn't narrowed.
       if (batch && !single) filters.push({ "teamInterns.batch": batch });
       searchFields = ["name", "description", "program", "status", "members.name", "members.email"];
@@ -173,7 +181,7 @@ export function createInternshipQueries(collection: CollectionOf, tests: TestDir
       if (method === "certificate.list" && !can(actor, "interns.read")) { delete row.application; delete row.intern; }
       return row;
     });
-    return { items: method === "project.list" ? await resolveProjectAudiences(items, collection, undefined, await mentorScope(actor, collection("interns"))) : items, total: result?.total?.[0]?.count || 0, page, pageSize, counts: { statuses: Object.fromEntries((result?.statuses || []).filter((row: any) => row._id != null).map((row: any) => [row._id, row.count])), programs: Object.fromEntries((result?.programs || []).filter((row: any) => row._id != null).map((row: any) => [row._id, row.count])), ...(result?.schedules ? { schedules: Object.fromEntries(result.schedules.filter((row: any) => row._id).map((row: any) => [row._id, row.count])) } : {}) }, batches: (result?.batches || []).map((row: any) => row._id).filter(Boolean) };
+    return { items: method === "project.list" ? (await resolveProjectAudiences(items, collection, undefined, projectScope)).map(row => trimProjectForMentor(row, projectScope)) : items, total: result?.total?.[0]?.count || 0, page, pageSize, counts: { statuses: Object.fromEntries((result?.statuses || []).filter((row: any) => row._id != null).map((row: any) => [row._id, row.count])), programs: Object.fromEntries((result?.programs || []).filter((row: any) => row._id != null).map((row: any) => [row._id, row.count])), ...(result?.schedules ? { schedules: Object.fromEntries(result.schedules.filter((row: any) => row._id).map((row: any) => [row._id, row.count])) } : {}) }, batches: (result?.batches || []).map((row: any) => row._id).filter(Boolean) };
   }
   return { supports: (method: string) => names.has(method), execute };
 }

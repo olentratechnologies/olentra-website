@@ -3,6 +3,7 @@ import type { ClientSession, Collection, Document } from "mongodb";
 import { DomainError } from "../../shared/errors";
 import type { Principal } from "../../shared/principal";
 import { can, isAdmin } from "../access/policy";
+import { mentorScope } from "../access/mentor-scope";
 
 type Row = Document & { _id: string };
 type Tx = <T>(key: string, actor: Principal | null, input: unknown, fn: (session: ClientSession) => Promise<T>) => Promise<T>;
@@ -58,7 +59,9 @@ export function createFeedback({ collection, transact }: { collection: (name: st
     }
     // feedback.summary
     if (actor?.role !== "company" || !(isAdmin(actor) || can(actor, "overview.read"))) throw new DomainError("FORBIDDEN", "Your role can't view feedback.");
-    const rows = await feedback.find({}).sort({ submittedOn: -1 }).limit(1000).toArray() as any[];
+    // A mentor's summary covers only the interns they mentor.
+    const mentored = await mentorScope(actor, interns);
+    const rows = await feedback.find(mentored ? { applicationId: { $in: mentored } } : {}).sort({ submittedOn: -1 }).limit(1000).toArray() as any[];
     const summary = summarizeFeedback(rows);
     if (!isAdmin(actor)) return { ...summary, comments: [] };
     const withComments = rows.filter(row => row.comment).slice(0, 50);

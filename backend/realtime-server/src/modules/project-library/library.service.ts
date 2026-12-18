@@ -4,6 +4,7 @@ import { id } from "../../shared/ids";
 import type { Principal } from "../../shared/principal";
 import { dataScope } from "../../shared/test-scope";
 import { isAdmin, requirePermission } from "../access/policy";
+import { mentorScope } from "../access/mentor-scope";
 import { auditEvent } from "../audit/decision-audit";
 import { roleStatus } from "../programs/programs.service";
 import { civilToday } from "../programs/schedule.mjs";
@@ -200,11 +201,12 @@ export function createProjectLibrary({ collection, catalog, now = () => new Date
     reviewerName: row.review?.byName ?? null, decidedAt: row.review?.at ?? null, reason: row.review?.reason ?? null, createdAt: row.createdAt, updatedAt: row.updatedAt, expiresAt: row.expiresAt ?? null,
   });
 
-  /** Staff-only: who a requested project was written for, and in which category. */
-  async function requestsFor(rows: Row[]) {
+  /** Staff-only: who a requested project was written for, and in which category. A mentor only learns this for their own interns. */
+  async function requestsFor(rows: Row[], actor: Principal) {
     const ids = [...new Set(rows.map(row => row.source?.requestId).filter(Boolean))] as string[];
     if (!ids.length) return new Map<string, Record<string, unknown>>();
-    const found = await requestRows.find({ _id: { $in: ids } }, { projection: { applicationId: 1, categoryLabel: 1, status: 1, lengthDays: 1 } }).toArray();
+    const mentored = await mentorScope(actor, collection("interns"));
+    const found = await requestRows.find({ _id: { $in: ids }, ...(mentored ? { applicationId: { $in: mentored } } : {}) }, { projection: { applicationId: 1, categoryLabel: 1, status: 1, lengthDays: 1 } }).toArray();
     const names = await applications.find({ _id: { $in: found.map(row => row.applicationId) } }, { projection: { name: 1 } }).toArray();
     const nameOf = new Map(names.map(row => [row._id, String(row.name || "Intern")]));
     return new Map(found.map(row => [row._id, { id: row._id, applicationId: row.applicationId, internName: nameOf.get(row.applicationId) ?? "Intern", category: row.categoryLabel ?? "Director's choice", status: row.status, lengthDays: row.lengthDays }]));
@@ -235,13 +237,13 @@ export function createProjectLibrary({ collection, catalog, now = () => new Date
       library.aggregate([{ $match: base }, { $group: { _id: "$status", count: { $sum: 1 } } }]).toArray(),
     ]);
     const counts = Object.fromEntries(LIBRARY_STATUSES.map(name => [name, statusCounts.find(row => row._id === name)?.count ?? 0]));
-    const [usage, requests] = await Promise.all([usageOf(rows.map(row => row._id)), requestsFor(rows)]);
+    const [usage, requests] = await Promise.all([usageOf(rows.map(row => row._id)), requestsFor(rows, actor)]);
     return { items: rows.map(row => withRequest(summary(row, usage.get(row._id) ?? 0), requests)), total, page, pageSize, counts, scope };
   }
 
   async function get(p: Record<string, any>, actor: Principal) {
     const row = await load(p.id, actor);
-    const [usage, requests] = await Promise.all([usageOf([row._id]), requestsFor([row])]);
+    const [usage, requests] = await Promise.all([usageOf([row._id]), requestsFor([row], actor)]);
     return { ...withRequest(summary(row, usage.get(row._id) ?? 0), requests), summary: row.summary, plan: row.plan || "", links: row.links || [], tasks: row.tasks || [] };
   }
 

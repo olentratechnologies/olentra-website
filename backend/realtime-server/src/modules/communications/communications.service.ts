@@ -9,6 +9,7 @@ import { isInternshipDuration, MAX_DURATION_LENGTH } from "../programs/opportuni
 import { DomainError } from "../../shared/errors";
 import type { Principal } from "../../shared/principal";
 import { can, isAdmin } from "../access/policy";
+import { mentorScope } from "../access/mentor-scope";
 import { isCompensationMode } from "../programs/compensation";
 import { applicationScope, createTestDirectory, dataScope, type DataScope, type TestDirectory } from "../../shared/test-scope";
 import { batchOf, batchParam, listBatches } from "../programs/batches";
@@ -123,18 +124,20 @@ export function createCommunications({ collection, transact, tests = createTestD
     if (can(actor, "messages.applicants") && can(actor, "messages.interns")) return {};
     return can(actor, "messages.interns") ? { "_application.status": "Joined" } : { "_application.status": { $ne: "Joined" } };
   }
-  function staffScopedPipeline(actor: Principal, filter: Document): Document[] {
+  // …and a mentor's only reach the interns they mentor.
+  async function staffScopedPipeline(actor: Principal, filter: Document): Promise<Document[]> {
     const scope = staffApplicationScope(actor);
     if (!scope) return [{ $match: { _id: "__no_access__" } }];
+    const mentored = await mentorScope(actor, interns);
     return [
-      { $match: filter },
+      { $match: mentored ? { $and: [filter, { applicationId: { $in: mentored } }] } : filter },
       { $lookup: { from: applications.collectionName, localField: "applicationId", foreignField: "_id", pipeline: [{ $project: { status: 1 } }], as: "_application" } },
       { $unwind: "$_application" }, { $match: scope }, { $project: { _application: 0 } },
     ];
   }
   async function staffNotificationPage(actor: Principal, offset = 0, limit = 100) {
     if (!can(actor, "notifications.read")) return { items: [], total: 0 };
-    const pipeline = staffScopedPipeline(actor, { recipientRole: "company", applicationId: { $type: "string" } });
+    const pipeline = await staffScopedPipeline(actor, { recipientRole: "company", applicationId: { $type: "string" } });
     pipeline.push({ $facet: { rows: [{ $sort: { createdOn: -1, _id: -1 } }, { $skip: offset }, { $limit: limit }], total: [{ $count: "count" }] } });
     const [result] = await notifications.aggregate(pipeline).toArray();
     const rows = (result?.rows || []) as Row[];
@@ -225,7 +228,13 @@ export function createCommunications({ collection, transact, tests = createTestD
   // insights.staff: the same numbers per (mode, batch, schedule), cached and invalidated like `analytics`.
   const cachedStaffInsights = new Map<string, { value: Analytics; expires: number }>();
   const pendingStaffInsights = new Map<string, Promise<Analytics>>();
-  async function staffInsights(scope: DataScope, batch: string | null, schedule: string | null): Promise<Analytics> {
+  async function staffInsights(scope: DataScope, batch: string | null, schedule: string | null, actor: Principal | null = null): Promise<Analytics> {
+    // A mentor's numbers cover only the interns they mentor: worked out per call, never shared through the cache.
+    const mentored = await mentorScope(actor, interns);
+    if (mentored) {
+      const audience = await audienceMatch(batch, schedule);
+      return calculateAnalytics(scope, { $and: [audience, { _id: { $in: mentored } }] });
+    }
     if (!batch && !schedule) return analytics(scope);
     const key = `${scope}\0${batch || ""}\0${schedule || ""}`;
     const cached = cachedStaffInsights.get(key);
@@ -250,17 +259,17 @@ export function createCommunications({ collection, transact, tests = createTestD
     const activityFilter = { applicationId: await tests.idFilter(scope) };
     const filter = actor.role === "company" ? {} : { applicationId: actor.applicationId || "no-application" };
     const messageQuery = actor.role === "company" && !isAdmin(actor)
-      ? staffApplicationScope(actor) ? messages.aggregate([...staffScopedPipeline(actor, {}), { $sort: { createdOn: -1, _id: -1 } }, { $limit: 100 }]).toArray() : Promise.resolve([])
+      ? staffApplicationScope(actor) ? staffScopedPipeline(actor, {}).then(pipeline => messages.aggregate([...pipeline, { $sort: { createdOn: -1, _id: -1 } }, { $limit: 100 }]).toArray()) : Promise.resolve([])
       : messages.find(filter).sort({ createdOn: -1, _id: -1 }).limit(100).toArray();
     const [messageRows, noticeRows, activityRows, stats] = await Promise.all([
       messageQuery, notificationList(actor, 0, 100, knownApplication),
       isAdmin(actor) ? activity.find(activityFilter).sort({ occurredOn: -1, _id: -1 }).limit(100).toArray() : Promise.resolve([]),
-      actor.role === "company" && can(actor, "overview.read") ? analytics(scope) : Promise.resolve(null),
+      actor.role === "company" && can(actor, "overview.read") ? staffInsights(scope, null, null, actor) : Promise.resolve(null),
     ]);
     return { messages: (messageRows as Row[]).map(publicRow), notifications: noticeRows, activity: activityRows.map(publicRow), analytics: stats };
   }
   async function execute(method: string, params: Record<string, any>, actor: Principal | null, key: string): Promise<any> {
-    if (method === "analytics.get") { staff(actor); return analytics(dataScope(params, actor)); }
+    if (method === "analytics.get") { staff(actor); return staffInsights(dataScope(params, actor), null, null, actor); }
     if (method === "message.list" || method === "notification.list") {
       const account = signedIn(actor);
       const page = Math.max(1, Math.min(100000, Math.floor(Number(params.page) || 1)));
@@ -275,7 +284,7 @@ export function createCommunications({ collection, transact, tests = createTestD
       if (!applicationId) throw new DomainError("INVALID_REQUEST", "Choose an application.");
       if (account.role === "intern" && account.applicationId !== applicationId) throw new DomainError("FORBIDDEN", "This application belongs to another account.");
       if (account.role === "company" && !isAdmin(account)) {
-        const pipeline = staffScopedPipeline(account, { applicationId });
+        const pipeline = await staffScopedPipeline(account, { applicationId });
         pipeline.push({ $facet: { rows: [{ $sort: { createdOn: -1, _id: -1 } }, { $skip: (page - 1) * pageSize }, { $limit: pageSize }], total: [{ $count: "count" }] } });
         const [result] = await messages.aggregate(pipeline).toArray();
         return { items: ((result?.rows || []) as Row[]).map(publicRow), total: result?.total?.[0]?.count || 0, page, pageSize };
@@ -326,7 +335,7 @@ export function createCommunications({ collection, transact, tests = createTestD
       const scope = await notificationFilter(account);
       return transact(key, account, { method, params: { ids } }, async session => {
         const permitted = account.role === "company" && !isAdmin(account)
-          ? await notifications.aggregate([...staffScopedPipeline(account, { recipientRole: "company", _id: { $in: ids }, applicationId: { $type: "string" } }), { $project: { _id: 1 } }], { session }).toArray()
+          ? await notifications.aggregate([...await staffScopedPipeline(account, { recipientRole: "company", _id: { $in: ids }, applicationId: { $type: "string" } }), { $project: { _id: 1 } }], { session }).toArray()
           : await notifications.find({ ...scope, _id: { $in: ids } }, { session }).project({ _id: 1 }).toArray();
         if (permitted.length) await reads.bulkWrite(permitted.map(notice => ({ updateOne: { filter: { accountId: account.id, notificationId: notice._id }, update: { $setOnInsert: { _id: makeId("READ"), accountId: account.id, notificationId: notice._id, readAt: new Date() } }, upsert: true } })), { session, ordered: false });
         await changed(session, account.applicationId ? [account.applicationId] : []);
