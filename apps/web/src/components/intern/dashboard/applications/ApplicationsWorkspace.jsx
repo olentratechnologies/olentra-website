@@ -27,7 +27,7 @@ import { internScheduleLabel } from "@/lib/intern/opportunities.mjs";
 import { receivedAt } from "@/lib/intern/overview-model.mjs";
 import { BROWSE_KEY } from "@/lib/intern/applicant-model.mjs";
 import {
-  AI_RECOMMENDATIONS, AI_REVIEW_STATUSES, APP_STATUSES, PAGE_SIZES, aiBadge, clearedFilters, filterChips, filterCount, invalidDateRange,
+  AI_RECOMMENDATIONS, AI_REVIEW_STATUSES, APP_STATUSES, ASSIGNMENT_FILTERS, PAGE_SIZES, aiBadge, clearedFilters, filterChips, filterCount, invalidDateRange,
   listParams, pageSummary, readListState, scopeFromView, stateFromView, statusTiles, viewFilters, writeListState,
 } from "@/lib/intern/applications-model.mjs";
 import { hasStaffPermission } from "../staffAccess";
@@ -861,6 +861,17 @@ function FiltersPopover({ state, update, summary, count, badDates, onReset }) {
               </div>
               <label className={styles.field}><span>Reviewed from (UTC)</span><input type="date" value={state.aiReviewedFrom} onChange={(event) => update({ aiReviewedFrom: event.target.value })} /></label>
               <label className={styles.field}><span>Reviewed through (UTC)</span><input type="date" value={state.aiReviewedTo} onChange={(event) => update({ aiReviewedTo: event.target.value })} /></label>
+            </div>
+          </section>
+          <section>
+            <h3>Public assignment</h3>
+            <div className={styles.filterGrid}>
+              <label className={styles.field}><span>Hand-in &amp; review</span>
+                <select value={state.assignment} onChange={(event) => update({ assignment: event.target.value })}>
+                  <option value="all">Any</option>
+                  {Object.entries(ASSIGNMENT_FILTERS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
+              </label>
             </div>
           </section>
           <section>

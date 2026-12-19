@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  DEFAULT_STATE, aiBadge, clearedFilters, filterChips, filterCount, invalidDateRange, listParams, pageSummary, readListState,
+  ASSIGNMENT_FILTERS, DEFAULT_STATE, aiBadge, clearedFilters, filterChips, filterCount, invalidDateRange, listParams, pageSummary, readListState,
   scopeFromView, stateFromView, statusTiles, viewFilters, writeListState,
 } from "../src/lib/intern/applications-model.mjs";
 
@@ -91,4 +91,23 @@ test("status tiles, page summary and AI badges", () => {
   assert.deepEqual(aiBadge({ aiRecommendation: "Strongly recommended", aiScore: 9 }), { label: "Strong", tone: "green", title: "AI review: Strongly recommended (9.0/10)" });
   assert.equal(aiBadge({ aiReviewStatus: "pending" }).pending, true);
   assert.equal(aiBadge({}), null);
+});
+
+test("the public assignment filter round-trips through the address bar, request, chips and saved views", () => {
+  const state = readListState("?assignment=Qualified&status=Applied");
+  assert.equal(state.assignment, "Qualified");
+  assert.equal(readListState("?assignment=bogus").assignment, "all");
+  assert.equal(writeListState({ ...DEFAULT_STATE, assignment: "to_review" }), "?assignment=to_review");
+  assert.equal(writeListState(DEFAULT_STATE), "");
+  assert.equal(listParams(state, "all").assignment, "Qualified");
+  assert.ok(!("assignment" in listParams(DEFAULT_STATE, "all")));
+  assert.equal(filterCount({ ...DEFAULT_STATE, assignment: "On hold" }), 1);
+  const chip = filterChips({ ...DEFAULT_STATE, assignment: "Qualified" }).find((item) => item.key === "assignment");
+  assert.deepEqual(chip, { key: "assignment", label: "Assignment: Qualified", patch: { assignment: "all" } });
+  assert.equal(clearedFilters().assignment, "all");
+  assert.equal(viewFilters({ ...DEFAULT_STATE, assignment: "handed_in" }).assignment, "handed_in");
+  assert.equal(stateFromView({ assignment: "Not qualified" }).assignment, "Not qualified");
+  assert.equal(stateFromView({ assignment: "nope" }).assignment, "all");
+  assert.equal(stateFromView({}).assignment, "all");
+  assert.deepEqual(Object.keys(ASSIGNMENT_FILTERS), ["handed_in", "to_review", "Qualified", "Not qualified", "On hold"]);
 });

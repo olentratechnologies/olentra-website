@@ -12,6 +12,8 @@ export const AI_RECOMMENDATIONS = ["Strongly recommended", "Recommended", "Maybe
 export const SORT_FIELDS = ["name", "program", "college", "appliedOn", "status", "score", "aiScore"];
 export const PAGE_SIZES = [10, 25, 50, 100];
 export const AI_REVIEW_STATUSES = { unreviewed: "Not queued", pending: "Pending", done: "Completed with score", manual: "Needs manual review" };
+/** Public assignment filter: anyone who handed it in, hand-ins still to review, or the review's decision. */
+export const ASSIGNMENT_FILTERS = { handed_in: "Handed in", to_review: "Handed in, not reviewed", Qualified: "Qualified", "Not qualified": "Not qualified", "On hold": "On hold" };
 
 /**
  * Each piece of list state: its address-bar name, default and allowed values. The batch isn't one:
@@ -30,6 +32,7 @@ const FIELDS = {
   skill: { param: "skill", fallback: "all" },
   bookmarked: { param: "starred", fallback: false, type: "bool" },
   aiRecommendation: { param: "ai", fallback: "all", values: ["all", ...AI_RECOMMENDATIONS] },
+  assignment: { param: "assignment", fallback: "all", values: ["all", ...Object.keys(ASSIGNMENT_FILTERS)] },
   aiReviewStatus: { param: "aiStatus", fallback: "", values: ["", ...Object.keys(AI_REVIEW_STATUSES)] },
   aiResume: { param: "resume", fallback: "", values: ["", "with", "without"] },
   aiScoreMin: { param: "aiMin", fallback: "", type: "score" },
@@ -82,13 +85,14 @@ export function listParams(state, view, search = state.search, batch = null) {
     ...(state.assignee === "all" ? {} : { assignee: state.assignee }),
     ...(state.bookmarked ? { bookmarked: true } : {}),
     ...(state.aiRecommendation === "all" ? {} : { aiRecommendation: state.aiRecommendation }),
+    ...(state.assignment === "all" ? {} : { assignment: state.assignment }),
   };
 }
 
 /** How many filters (beyond search and role) are in use. */
 export function filterCount(state) {
   return Number(state.status !== "all") + Number(state.video !== "all") + Number(state.assignee !== "all")
-    + Number(Boolean(state.bookmarked)) + Number(state.skill !== "all") + Number(state.aiRecommendation !== "all")
+    + Number(Boolean(state.bookmarked)) + Number(state.skill !== "all") + Number(state.aiRecommendation !== "all") + Number(state.assignment !== "all")
     + AI_FILTER_KEYS.filter((key) => state[key]).length + Number(Boolean(state.dateFrom)) + Number(Boolean(state.dateTo));
 }
 
@@ -107,6 +111,7 @@ export function filterChips(state, { programs = [] } = {}) {
   if (state.bookmarked) add("bookmarked", "Bookmarked", { bookmarked: false });
   if (state.video !== "all") add("video", state.video === "with" ? "Has intro video" : "No intro video", { video: "all" });
   if (state.aiRecommendation !== "all") add("aiRecommendation", `AI: ${state.aiRecommendation}`, { aiRecommendation: "all" });
+  if (state.assignment !== "all") add("assignment", `Assignment: ${ASSIGNMENT_FILTERS[state.assignment]}`, { assignment: "all" });
   if (state.aiReviewStatus) add("aiReviewStatus", `AI review: ${AI_REVIEW_STATUSES[state.aiReviewStatus]}`, { aiReviewStatus: "" });
   if (state.aiResume) add("aiResume", state.aiResume === "with" ? "Résumé attached" : "No résumé", { aiResume: "" });
   if (state.aiScoreMin || state.aiScoreMax) add("aiScore", `AI score ${state.aiScoreMin || "0"}–${state.aiScoreMax || "10"}`, { aiScoreMin: "", aiScoreMax: "" });
@@ -125,7 +130,7 @@ export function clearedFilters() {
 export function viewFilters(state, { batch = "all", schedule = "all" } = {}) {
   return {
     search: state.search, status: state.status, programId: state.track, batch: parseBatch(batch) || "all", schedule: parseScheduleView(schedule) || "all", video: state.video, skill: state.skill,
-    dateFrom: state.dateFrom, dateTo: state.dateTo, assignee: state.assignee, bookmarked: Boolean(state.bookmarked), aiRecommendation: state.aiRecommendation,
+    dateFrom: state.dateFrom, dateTo: state.dateTo, assignee: state.assignee, bookmarked: Boolean(state.bookmarked), aiRecommendation: state.aiRecommendation, assignment: state.assignment,
     ...Object.fromEntries(AI_FILTER_KEYS.map((key) => [key, state[key] || ""])), sortKey: state.sort, sortDirection: state.dir,
   };
 }
@@ -140,6 +145,7 @@ export function stateFromView(filters = {}) {
     dateFrom: filters.dateFrom || "", dateTo: filters.dateTo || "", assignee: ["me", "unassigned"].includes(filters.assignee) ? filters.assignee : "all",
     bookmarked: filters.bookmarked === true || filters.bookmarked === "true",
     aiRecommendation: AI_RECOMMENDATIONS.includes(filters.aiRecommendation) ? filters.aiRecommendation : "all",
+    assignment: Object.hasOwn(ASSIGNMENT_FILTERS, filters.assignment) ? filters.assignment : "all",
   });
   if (SORT_FIELDS.includes(filters.sortKey)) Object.assign(restored, { sort: filters.sortKey, dir: filters.sortDirection === "asc" ? "asc" : "desc" });
   return restored;

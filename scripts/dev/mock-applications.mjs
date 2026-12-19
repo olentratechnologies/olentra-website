@@ -24,6 +24,8 @@ export function createApplicationsMock({ applications, offers = [], onboarding =
     bookmarkedByName: row.bookmarked ? "Neha Kapoor" : "",
     bookmarkedOn: row.bookmarked ? new Date(Date.now() - (index % 9) * DAY).toISOString() : null,
     score: index % 4 === 0 ? Math.round((6 + (index % 40) / 10) * 10) / 10 : null,
+    // The public assignment: every other applicant handed it in; reviews cycle through the decisions.
+    assignment: index % 2 ? null : { handedIn: true, decision: [null, "Qualified", "Qualified", "Not qualified", "On hold"][(index / 2) % 5] },
     offerReminder: offerOf.has(row.id) ? { expiresOn: offerOf.get(row.id).expiresOn, covered: false, lastQueuedAt: null } : null,
     version: 1,
     // What application.get adds on top of the list row.
@@ -68,6 +70,9 @@ export function createApplicationsMock({ applications, offers = [], onboarding =
     if (params.aiScoreMin !== undefined && params.aiScoreMin !== "") list = list.filter((row) => typeof row.aiScore === "number" && row.aiScore >= Number(params.aiScoreMin));
     if (params.aiScoreMax !== undefined && params.aiScoreMax !== "") list = list.filter((row) => typeof row.aiScore === "number" && row.aiScore <= Number(params.aiScoreMax));
     if (params.withoutOffer === true) list = list.filter((row) => !row.offerReminder);
+    if (params.assignment === "handed_in") list = list.filter((row) => row.assignment?.handedIn);
+    else if (params.assignment === "to_review") list = list.filter((row) => row.assignment?.handedIn && !row.assignment.decision);
+    else if (["Qualified", "Not qualified", "On hold"].includes(params.assignment)) list = list.filter((row) => row.assignment?.decision === params.assignment);
     for (const term of [params.search, params.query].map(text).filter(Boolean)) {
       list = list.filter((row) => [row.name, row.email, row.college, row.program, ...(row.skills || [])].some((value) => text(value).includes(term)));
     }

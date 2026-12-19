@@ -8,9 +8,9 @@ type Tx = <T>(key: string, actor: Principal | null, input: unknown, fn: (session
 export const MAX_VIEWS = 20;
 
 /** Only known Applications filters are kept, each as a short string. */
-const FILTER_KEYS = ["search", "status", "programId", "batch", "schedule", "video", "skill", "dateFrom", "dateTo", "assignee", "sortKey", "sortDirection", "videosFirst", "bookmarked", "aiRecommendation", "aiReviewStatus", "aiResume", "aiScoreMin", "aiScoreMax", "aiReviewedFrom", "aiReviewedTo"];
+const FILTER_KEYS = ["search", "status", "programId", "batch", "schedule", "video", "skill", "dateFrom", "dateTo", "assignee", "sortKey", "sortDirection", "videosFirst", "bookmarked", "aiRecommendation", "aiReviewStatus", "aiResume", "aiScoreMin", "aiScoreMax", "aiReviewedFrom", "aiReviewedTo", "assignment"];
 /** Filters that only take one of a few values; anything else is dropped. */
-const FILTER_CHOICES: Record<string, string[]> = { schedule: ["full_time", "part_time", "all"] };
+const FILTER_CHOICES: Record<string, string[]> = { schedule: ["full_time", "part_time", "all"], assignment: ["all", "handed_in", "to_review", "Qualified", "Not qualified", "On hold"] };
 export function cleanFilters(value: unknown) {
   const source = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
   const filters: Record<string, string> = {};

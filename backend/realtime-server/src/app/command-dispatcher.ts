@@ -87,6 +87,7 @@ import { createWarnings, WARNING_EMAILS } from "../modules/warnings/warnings.ser
 import { createFeedback } from "../modules/feedback/feedback.service";
 import { DEFAULT_RUBRIC, createReviews, type Criterion } from "../modules/reviews/reviews.service";
 import { HAS_VIDEO_BACKFILL, applicationSort, hasVideoLink, videoFilter } from "../modules/applications/video-filter";
+import { publicAssignmentListFilter } from "../modules/applications/assignment-filter";
 import { createOutbox, OUTBOX_MAX_ATTEMPTS, PermanentOutboxError, type OutboxRow } from "../modules/outbox/outbox";
 import { emailProgress } from "../modules/outbox/email-progress";
 import { createRejections } from "../modules/applications/rejections";
@@ -698,6 +699,12 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       if (params.withoutOffer === true || params.withoutOffer === "true") {
         const offered = await collection("offers").distinct("applicationId", { status: { $in: ["Sent", "Accepted"] } });
         filter._id = { $nin: offered };
+      }
+      // Public assignment: who handed it in, who still needs a review, or the review's decision.
+      const assignmentMatch = publicAssignmentListFilter(params.assignment);
+      if (assignmentMatch) {
+        const matching = await collection("applicant_assignments").distinct("applicationId", assignmentMatch);
+        filter._id = { ...filter._id, $in: matching.map(String) };
       }
       const allowed = ["name", "program", "college", "appliedOn", "status", "score", "aiScore"], sortField = allowed.includes(params.sortField) ? params.sortField : "appliedOn", direction = params.sortDirection === "asc" ? 1 : -1;
       const [rows, total, aggregate] = await Promise.all([
