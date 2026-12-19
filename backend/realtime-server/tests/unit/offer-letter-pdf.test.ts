@@ -97,3 +97,16 @@ test("offer letter terms fit every role from 3 Dec 2026; offers issued earlier k
   // Browser download and emailed copy still match for both.
   for (const issueDate of ["2026-11-17", "2026-12-03T09:00:00.000Z"]) expect(generateOfferLetterPdf({ ...base, issueDate } as any).equals(Buffer.from(buildOfferLetterPdfBytes({ ...base, issueDate })))).toBe(true);
 });
+
+test("a current offer with a college fits on one page, even when the college name wraps", () => {
+  const pages = (college: string) => generateOfferLetterPdf({
+    name: "Naga Rohit Vaddepalli", email: "rohitvaddepalli@example.test", college, program: "Software Engineer Intern",
+    startOn: "2026-12-22", endOn: "2027-01-21", stipend: 0, stipendPeriod: "month", applicationId: "OL-f9089da7-039f-414c-a91b-9ec5167a2d66",
+    issueDate: "2026-12-20T09:00:00.000Z", durationLabel: "1 calendar month", offerVersion: 1, workMode: "remote",
+  }).toString("latin1").match(/\/Count (\d+)/)?.[1];
+  expect(pages("PSCMR College of Engineering and Technology")).toBe("1");
+  expect(pages("Malla Reddy College of Engineering and Technology, Autonomous Institution under UGC, Hyderabad, Telangana")).toBe("1");
+  // A short college shares the email's line.
+  const raw = generateOfferLetterPdf({ name: "A", email: "a@example.test", college: "NIT Warangal", program: "Software Engineer Intern", applicationId: "OL-1", issueDate: "2026-12-20T09:00:00.000Z" }).toString("latin1");
+  expect(raw).toContain("(a@example.test | NIT Warangal) Tj");
+});

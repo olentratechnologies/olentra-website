@@ -99,8 +99,13 @@ export function buildOfferLetterPdfBytes(details) {
   panel(425,687,143,25,9);icon('calendar',435,693,14,navy);text(`Issued: ${date(details.issueDate||new Date().toISOString())}`,457,695,10,false,'0.02 0.04 0.07');
   let y=672;
   y=para(`To: ${details.name||'Candidate'}`,32,y,530,11.5,true,navy);
-  icon('mail',33,y-10,13,navy);y=para(details.email,57,y-7,506,10,false,'0.02 0.04 0.07');
-  if(details.college)y=para(details.college,57,y-3,506,9.5);
+  // Letters issued from 19 Dec 2026, 21:00 UTC fit on one page: the college shares the email's line
+  // when both fit, and the gaps between sections are a little tighter. Earlier letters keep their exact bytes.
+  const compact=!(Date.parse(details.issueDate||'')<Date.parse('2026-12-19T21:00:00Z'));
+  const college=clean(details.college), contact=`${clean(details.email)} | ${college}`;
+  const sameLine=compact&&Boolean(college)&&measure(contact,10)<=506;
+  icon('mail',33,y-10,13,navy);y=para(sameLine?contact:details.email,57,y-7,506,10,false,'0.02 0.04 0.07');
+  if(college&&!sameLine)y=para(college,57,y-3,506,9.5);
   icon('file-text',33,y-13,13,navy);y=para(`Application ID: ${details.applicationId||'Pending'}`,57,y-10,506,10,false,'0.02 0.04 0.07');
   y-=5;
   const intro=`We are pleased to offer you an internship at ${issuer}${issuer.endsWith('.') ? '' : '.'} The details of your offer are outlined below.`;
@@ -111,7 +116,7 @@ export function buildOfferLetterPdfBytes(details) {
   line(82,y-11,82,y-introHeight+11);
   const introBottom=para(`Dear ${details.name||'Candidate'},`,96,y-20,467,12,true,navy);
   para(intro,96,introBottom-2,467,10.5,false,'0.02 0.04 0.07');
-  y-=introHeight+24;y=ensure(y,80);section('Internship Details','briefcase-business',y);y-=16;
+  y-=introHeight+(compact?16:24);y=ensure(y,80);section('Internship Details','briefcase-business',y);y-=16;
   const cells=[
     ['Program Track',details.program||'As specified in your offer','layers'],
     ['Start Date',date(details.startOn),'calendar'],
@@ -131,7 +136,7 @@ export function buildOfferLetterPdfBytes(details) {
     y-=rowHeights[row];if(row===0)line(26,y,571,y,'0.64 0.75 0.94',.5);
   }
   [202,400].forEach(x=>line(x,gridTop,x,gridTop-gridHeight,'0.64 0.75 0.94',.5));
-  y-=25;y=ensure(y,145);section('Internship Terms','file-text',y);y-=17;
+  y-=compact?18:25;y=ensure(y,145);section('Internship Terms','file-text',y);y-=17;
   if (policy) {
     const profile = policy.profile === "extended" ? "Extended / Team Lead" : "Standard";
     text(`${profile} internship   |   Policy edition ${policy.version}   |   Effective ${date(policy.effectiveDate)}`, 32, y - 5, 10, true, blue);
@@ -185,7 +190,7 @@ export function buildOfferLetterPdfBytes(details) {
         line(x,y-titleHeight-14,x+267.5,y-titleHeight-14,'0.84 0.89 0.97',.5);
         para(body,x+16,y-titleHeight-24,235,9.2,false,'0.02 0.04 0.07');
       });
-      y-=height+9;
+      y-=height+(compact?6:9);
     }
   }
   y=ensure(y-5,policy ? 110 : 99);panel(22,y-28,554,28,8);icon('users-round',42,y-20,18);line(74,y-5,74,y-23);text('We look forward to welcoming you to the team.',87,y-18,11,true);
