@@ -70,6 +70,7 @@ import { createEmailLog } from "../../backend/realtime-server/src/modules/email-
 import { createWarnings } from "../../backend/realtime-server/src/modules/warnings/warnings.service.ts";
 import { AUTOMATED_EMAILS } from "../../backend/realtime-server/src/modules/email-templates/automated-templates.ts";
 import { createInternshipMailer } from "../../backend/realtime-server/src/infrastructure/email/mailer.ts";
+import { createTemplates } from "../../backend/realtime-server/src/modules/templates/templates.service.ts";
 import realEstateAssignment from "./assignment-3d-real-estate.json" with { type: "json" };
 import { INTERNSHIP_OPPORTUNITIES } from "../../backend/realtime-server/src/modules/programs/opportunities.mjs";
 import { durationLabel } from "../../backend/realtime-server/src/modules/programs/schedule.mjs";
@@ -1342,6 +1343,7 @@ const certificatesMock = createCertificatesMock({ sample: applicationsSample, ro
 
 let testSubmissions = 0;
 // ---- Email log (the real module, in memory): a mix of sent and failed sample emails ----
+const automatedEmailViews = createTemplates({ collection: (name) => createMemoryDb().collection(name), transact: async (_key, _actor, _input, run) => run(undefined) });
 const emailLogMock = (() => {
   const memory = createMemoryDb();
   const log = createEmailLog({ collection: (name) => memory.collection(name) });
@@ -1353,6 +1355,7 @@ const emailLogMock = (() => {
     ["Public assignment", "Public assignment", 0, "sent"], ["Public assignment reminder", "Public assignment reminder", 1, "failed", "Connection timed out"],
     ["Custom email: Welcome to Batch 2", "Custom email", 2, "sent"], ["Sign-in link (requested by applicant)", "Sign-in link", 0, "sent"],
     ["Application received", "Application received", 1, "sent"], ["Onboarding reminder", "Onboarding reminder", 2, "sent"],
+    ["Batch welcome & first session", "Batch welcome & first session", 1, "sent"],
   ];
   const rows = samples.map(([label, kind, who, status, error], index) => ({
     _id: `MAIL-MOCK-${index}`, applicationId: people[who][0], to: people[who][2], label, kind, status, ...(error ? { error } : {}),
@@ -1446,6 +1449,8 @@ const staffRequests = {
   ...teamsMock.requests,
   ...certificatesMock.requests,
   // The emails behind Public assignments → Emails (the real templates; saving isn't kept).
+  // Email log → View: the real module shows the current template with sample details.
+  "automatedEmail.view": (params, actor) => automatedEmailViews.execute("automatedEmail.view", params, actor, "mock-view"),
   "automatedEmail.list": () => AUTOMATED_EMAILS.map((definition) => ({ ...definition, customized: false })),
   "automatedEmail.preview": (params) => mailer.renderAutomated(String(params.id), { name: "Alex Kumar", programName: "Software Engineer Intern", portalUrl: "http://localhost:3000/careers/intern/assignment?token=sample-only", assessment: { title: "Build a Professional 3D Website", dueAt: new Date(Date.now() + DAY).toISOString(), previousDueAt: new Date().toISOString(), handIn: "your GitHub repository and your live deployment", hours: 24, mode: "sent", allowChanges: true, submitted: true, items: [{ label: "GitHub repository", value: "https://github.com/alex/3d-site" }] } }, { subject: String(params.subject || ""), body: String(params.body || "") }),
   // Settings → Application windows, with the real validation and extension rules.

@@ -19,7 +19,7 @@ const MAX_TEMPLATES = 50;
 export function createTemplates({ collection, transact }: { collection: (name: string) => Collection<Row>; transact: Tx }) {
   const templates = collection("message_templates");
   const automated = collection("automated_email_templates");
-  const methods = new Set(["template.list", "template.save", "template.delete", "automatedEmail.list", "automatedEmail.save", "automatedEmail.preview", "automatedEmail.reset"]);
+  const methods = new Set(["template.list", "template.save", "template.delete", "automatedEmail.list", "automatedEmail.save", "automatedEmail.preview", "automatedEmail.view", "automatedEmail.reset"]);
   const shape = (row: Row) => ({ id: row._id, name: row.name, subject: row.subject, body: row.body, updatedOn: row.updatedOn });
 
   async function readAutomated(id: AutomatedEmailId) {
@@ -28,6 +28,28 @@ export function createTemplates({ collection, transact }: { collection: (name: s
     return saved ? validateEmailTemplate(id, saved) : { subject: definition.subject, body: definition.body };
   }
   async function initialize() { await templates.createIndex({ name: 1 }); }
+  /** Made-up details for showing an automated email: a sample person, offer, interview, assignment or session. */
+  function sampleOptions(id: string): Record<string, any> {
+    const definition = { id };
+    return {
+          name: "Alex Kumar", programName: "Software Engineer Intern", applicationId: "OL-SAMPLE-123",
+          scheduledAt: "2030-01-15T10:00:00.000Z", meetingUrl: "https://example.test/interview", portalUrl: ["selected", "direct-enrolled", "instant-offer"].includes(definition.id) ? "https://example.test/intern/verify?token=sample-only" : "https://example.test/intern/portal",
+          magicLinkUrl: "https://example.test/intern/verify?token=sample-only", certificateVerifyUrl: "https://example.test/certificates/verify/SAMPLE",
+          linkedinShareUrl: definition.id === "offer-accepted" ? "https://www.linkedin.com/feed/?shareActive=true" : "https://www.linkedin.com/sharing/share-offsite/?url=sample", schedule: {durationLabel:"1 calendar month",startOn:"2030-01-24",endOn:"2030-02-23",expiresOn:"2030-01-20T18:29:59.000Z",workMode:"Remote",schedule:"Part-time"}, interviewId: "INTV-SAMPLE", sequence: 1, cancelReason: definition.id === "interview-cancelled" ? "The interviewer is unavailable." : "",
+          // A new project email shows a sample project with its tasks.
+          ...(definition.id === "project-assigned" ? {
+            portalUrl: "https://example.test/intern/portal/projects/PRJ-SAMPLE",
+            project: { id: "PRJ-SAMPLE", name: "AI resume screener", startOn: "2030-01-24", dueOn: "2030-02-14", tasks: [{ title: "Research resume parsers", dueOn: "2030-01-29" }, { title: "Build the scoring API", dueOn: "2030-02-07" }, { title: "Demo and write-up", dueOn: "2030-02-14" }] },
+          } : {}),
+          // A batch's welcome shows a sample first session.
+          ...(definition.id.startsWith("batch-welcome") ? { welcome: { batch: "Batch 2", title: "Batch 2 Orientation Session", startsAt: "2030-01-18T12:30:00.000Z", minutes: 60, meetingUrl: "https://example.test/j/personal-link", note: "", uid: "sample", sequence: definition.id === "batch-welcome-moved" ? 1 : 0, ...(definition.id === "batch-welcome-moved" ? { previousStartsAt: "2030-01-17T12:30:00.000Z" } : {}) } } : {}),
+          // A public assignment's emails show a sample assignment and link.
+          ...(definition.id.startsWith("public-assignment-") ? {
+            portalUrl: "https://example.test/careers/intern/assignment?token=sample-only",
+            assessment: { title: "Build a Professional 3D Website", dueAt: ["public-assignment-not-opened", "public-assignment-halfway", "public-assignment-last-hour", "public-assignment-start-nudge", "public-assignment-second-chance"].includes(definition.id) ? new Date(Date.now() + (definition.id === "public-assignment-last-hour" ? 1 : definition.id === "public-assignment-start-nudge" ? 36 : definition.id === "public-assignment-second-chance" ? 24 : 12) * 3_600_000 + 60_000).toISOString() : "2030-01-16T18:29:00.000Z", previousDueAt: "2030-01-15T18:29:00.000Z", handIn: "your GitHub repository and your live deployment", hours: 24, mode: definition.id === "public-assignment-start-nudge" ? "start" : "sent", allowChanges: true, ...(definition.id === "public-assignment-received" ? { submitted: true, items: [{ label: "GitHub repository", value: "https://github.com/alex/3d-site" }, { label: "Live deployment", value: "https://alex-3d.vercel.app" }] } : {}) },
+          } : {}),
+};
+  }
 
   async function execute(method: string, params: Record<string, any>, actor: Principal | null, key: string) {
     if (actor?.role !== "company") throw new DomainError("FORBIDDEN", "Staff access is required.");
@@ -39,26 +61,12 @@ export function createTemplates({ collection, transact }: { collection: (name: s
       }
       const definition = emailDefinition(text(params.id));
       if (method === "automatedEmail.preview") {
-        const template = validateEmailTemplate(definition.id, params);
-        const preview = createInternshipMailer("").renderAutomated(definition.id, {
-          name: "Alex Kumar", programName: "Software Engineer Intern", applicationId: "OL-SAMPLE-123",
-          scheduledAt: "2030-01-15T10:00:00.000Z", meetingUrl: "https://example.test/interview", portalUrl: ["selected", "direct-enrolled", "instant-offer"].includes(definition.id) ? "https://example.test/intern/verify?token=sample-only" : "https://example.test/intern/portal",
-          magicLinkUrl: "https://example.test/intern/verify?token=sample-only", certificateVerifyUrl: "https://example.test/certificates/verify/SAMPLE",
-          linkedinShareUrl: definition.id === "offer-accepted" ? "https://www.linkedin.com/feed/?shareActive=true" : "https://www.linkedin.com/sharing/share-offsite/?url=sample", schedule: {durationLabel:"1 calendar month",startOn:"2030-01-24",endOn:"2030-02-23",expiresOn:"2030-01-20T18:29:59.000Z",workMode:"Remote",schedule:"Part-time"}, interviewId: "INTV-SAMPLE", sequence: 1, cancelReason: definition.id === "interview-cancelled" ? "The interviewer is unavailable." : "",
-          // A new project email shows a sample project with its tasks.
-          ...(definition.id === "project-assigned" ? {
-            portalUrl: "https://example.test/intern/portal/projects/PRJ-SAMPLE",
-            project: { id: "PRJ-SAMPLE", name: "AI resume screener", startOn: "2030-01-24", dueOn: "2030-02-14", tasks: [{ title: "Research resume parsers", dueOn: "2030-01-29" }, { title: "Build the scoring API", dueOn: "2030-02-07" }, { title: "Demo and write-up", dueOn: "2030-02-14" }] },
-          } : {}),
-          // A batch's welcome shows a sample first session.
-          ...(definition.id.startsWith("batch-welcome") ? { welcome: { batch: "Batch 2", title: "Batch 2 introduction session", startsAt: "2030-01-18T12:30:00.000Z", minutes: 60, meetingUrl: "https://example.test/j/personal-link", note: "", uid: "sample", sequence: definition.id === "batch-welcome-moved" ? 1 : 0, ...(definition.id === "batch-welcome-moved" ? { previousStartsAt: "2030-01-17T12:30:00.000Z" } : {}) } } : {}),
-          // A public assignment's emails show a sample assignment and link.
-          ...(definition.id.startsWith("public-assignment-") ? {
-            portalUrl: "https://example.test/careers/intern/assignment?token=sample-only",
-            assessment: { title: "Build a Professional 3D Website", dueAt: ["public-assignment-not-opened", "public-assignment-halfway", "public-assignment-last-hour", "public-assignment-start-nudge", "public-assignment-second-chance"].includes(definition.id) ? new Date(Date.now() + (definition.id === "public-assignment-last-hour" ? 1 : definition.id === "public-assignment-start-nudge" ? 36 : definition.id === "public-assignment-second-chance" ? 24 : 12) * 3_600_000 + 60_000).toISOString() : "2030-01-16T18:29:00.000Z", previousDueAt: "2030-01-15T18:29:00.000Z", handIn: "your GitHub repository and your live deployment", hours: 24, mode: definition.id === "public-assignment-start-nudge" ? "start" : "sent", allowChanges: true, ...(definition.id === "public-assignment-received" ? { submitted: true, items: [{ label: "GitHub repository", value: "https://github.com/alex/3d-site" }, { label: "Live deployment", value: "https://alex-3d.vercel.app" }] } : {}) },
-          } : {}),
-        }, template);
-        return preview;
+        // The template being edited, with sample details: never sends, never makes a real link.
+        return createInternshipMailer("").renderAutomated(definition.id, sampleOptions(definition.id), validateEmailTemplate(definition.id, params));
+      }
+      if (method === "automatedEmail.view") {
+        // What this kind of email looks like now (the saved template), with sample details. The Email log uses it.
+        return { ...createInternshipMailer("").renderAutomated(definition.id, sampleOptions(definition.id), await readAutomated(definition.id)), name: definition.name };
       }
       const template = method === "automatedEmail.save" ? validateEmailTemplate(definition.id, params) : null;
       return transact(key, actor, { method, params }, async session => {

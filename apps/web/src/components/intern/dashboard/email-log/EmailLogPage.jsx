@@ -3,10 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Check, Download, MailSearch, RotateCcw, SearchX, X } from "lucide-react";
+import { Check, Download, Eye, MailSearch, RotateCcw, SearchX, X } from "lucide-react";
 import { useDashboard } from "../DashboardProvider";
 import { useInternQuery, useInternSearch } from "../../useInternQuery";
-import { exportCsv } from "../DashboardUI";
+import { Modal, exportCsv } from "../DashboardUI";
 import { pageSummary } from "@/lib/intern/applications-model.mjs";
 import { fetchAllPages } from "@/lib/intern/application-export.mjs";
 import {
@@ -72,6 +72,14 @@ export default function EmailLogPage() {
       setBusy(false);
       await query.refresh();
     }
+  }
+
+  // ---- View: what this kind of email looks like (its current template, with sample details) ----
+  const [viewing, setViewing] = useState(null);
+  async function view(item) {
+    setViewing({ item, loading: true });
+    const result = await commands.viewAutomatedEmail(item.templateId);
+    setViewing((current) => current?.item.id === item.id ? { item, loading: false, ...(result.ok ? { email: result.data } : { error: message(result.error, "Couldn’t show this email.") }) } : current);
   }
 
   const [exporting, setExporting] = useState(false);
@@ -207,7 +215,10 @@ export default function EmailLogPage() {
                         {item.error && <small className={styles.error}>{item.error}</small>}
                       </td>
                       <td className={cx(base.actionsCell, base.stickyEnd)}>
-                        {item.retryable && <Button icon={RotateCcw} disabled={busy} onClick={() => void retry([item])}>Send again</Button>}
+                        <div className={styles.actions}>
+                          {item.templateId && <Button variant="ghost" icon={Eye} onClick={() => void view(item)} aria-label={`View ${item.label}`}>View</Button>}
+                          {item.retryable && <Button icon={RotateCcw} disabled={busy} onClick={() => void retry([item])}>Send again</Button>}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -221,6 +232,18 @@ export default function EmailLogPage() {
           )}
         </section>
       </div>
+      {viewing && (
+        <Modal open onOpenChange={(open) => { if (!open) setViewing(null); }} className={styles.viewModal} title={viewing.item.label}
+          description="The email’s current template, shown with sample details. The real email had the recipient’s own name, dates and links, and the wording may have been edited since it was sent.">
+          <p className={styles.viewMeta}>Sent to <b>{viewing.item.to}</b> · {when(viewing.item.at)} · {STATUS_LABELS[viewing.item.status] || viewing.item.status}</p>
+          {viewing.loading ? <Skeleton height={420} radius={10} />
+            : viewing.error ? <p role="alert" className={styles.alert}>{viewing.error}</p>
+              : <>
+                <p className={styles.viewMeta}>Subject (sample): <b>{viewing.email.subject}</b></p>
+                <iframe className={styles.viewFrame} title={`${viewing.item.label}: sample`} sandbox="" referrerPolicy="no-referrer" srcDoc={viewing.email.html} />
+              </>}
+        </Modal>
+      )}
     </KitProvider>
   );
 }

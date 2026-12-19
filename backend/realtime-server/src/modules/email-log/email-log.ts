@@ -49,6 +49,16 @@ const STATUS_LABELS: Record<string, string> = {
   ...Object.fromEntries(AUTOMATED_EMAILS.map(email => [email.id, email.name])),
   rejected: "Application not selected",
 };
+/** Logged labels that aren't an automated email's own name. */
+const TEMPLATE_ALIASES: Record<string, string> = { "Sign-in link": "signin" };
+const TEMPLATE_BY_NAME = new Map<string, string>([...AUTOMATED_EMAILS.map(email => [email.name, email.id] as [string, string]), ...Object.entries(TEMPLATE_ALIASES)]);
+/**
+ * The automated email a logged email was made from, from its label, so the log can show what it
+ * looks like without keeping a copy. Null for custom emails, calendar invites, notices and tasks.
+ */
+export function templateIdOf(label: string) {
+  return TEMPLATE_BY_NAME.get(label) ?? TEMPLATE_BY_NAME.get(kindOf(label)) ?? null;
+}
 
 export function createEmailLog({ collection }: { collection: (name: string) => Collection<any> }) {
   const log = collection("email_log") as Collection<EmailLogEntry>;
@@ -197,6 +207,7 @@ export function createEmailLog({ collection }: { collection: (name: string) => C
           ...(row.error ? { error: row.error } : {}),
           applicationId: row.applicationId || null, applicantName: row.applicationId ? names.get(row.applicationId) || null : null,
           retryable: retryable.has(row._id),
+          templateId: templateIdOf(row.label),
         })),
         total, page, pageSize, counts: { sent, failed, all: sent + failed },
         kinds: (kinds.filter(Boolean) as string[]).sort((a, b) => a.localeCompare(b)),

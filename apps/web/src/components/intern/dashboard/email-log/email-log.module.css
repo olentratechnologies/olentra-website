@@ -9,3 +9,9 @@
 .date { display: inline-flex; align-items: center; gap: 6px; color: var(--ad-muted); font-size: var(--ws-text-xs); }
 .date input { height: 36px; padding: 0 8px; color: var(--ad-text); border: 1px solid var(--ad-border); border-radius: var(--ws-radius-md, 10px); background: var(--ad-panel); font: inherit; font-size: var(--ws-text-sm); }
 .alert { margin: 0; color: var(--ad-danger, #c2410c); font-size: var(--ws-text-sm); }
+/* Actions cell and the "View" dialog (an email's current template with sample details). */
+.actions { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.viewModal { width: min(760px, calc(100vw - 32px)); }
+.viewMeta { margin: 0 0 10px; color: var(--ad-muted); font-size: 12.5px; overflow-wrap: anywhere; }
+.viewMeta b { color: var(--ad-text); }
+.viewFrame { width: 100%; height: min(560px, 60vh); border: 1px solid var(--ad-border); border-radius: 10px; background: #fff; }
