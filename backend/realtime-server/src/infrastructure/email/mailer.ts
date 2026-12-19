@@ -207,7 +207,7 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
       ...scheduleDisplay(options.schedule),
     });
     if (resolved.greeting === "Hello,") {
-      body = body.replace(/^(Hi\s+[^\n,]+,|Hello,)/, "Hello,");
+      body = body.replace(/^((?:Hi|Dear)\s+[^\n,]*,|Hello,)/, "Hello,");
     }
     // Offer emails show this help as its own box; drop the old paragraph from templates saved before it existed.
     const offerHelp = OFFER_HELP_EMAILS.has(id);
@@ -248,9 +248,9 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
       const welcome=options.welcome;
       if(welcome.test)subject=`[Test] ${subject}`;
       // The session's details, once. The link itself is under the Join button.
-      details.push(`Session: ${welcome.title}`,...(welcome.previousStartsAt?[`Was: ${interviewTimeLabel(welcome.previousStartsAt)}`]:[]),`${welcome.previousStartsAt?"Now":"When"}: ${interviewTimeLabel(welcome.startsAt)}`,`Length: ${welcome.minutes} minutes`);
-      if(welcome.note)details.push(`Note: ${welcome.note}`);
-      details.push(welcome.test?"Test email: each student gets their own personal link.":"Your joining link is personal. Please don’t share it.");
+      details.push(`Session: ${welcome.title}`,...(welcome.previousStartsAt?[`Previous time: ${interviewTimeLabel(welcome.previousStartsAt)}`]:[]),`${welcome.previousStartsAt?"New time":"Date and time"}: ${interviewTimeLabel(welcome.startsAt)}`,`Duration: ${welcome.minutes} minutes`);
+      if(welcome.note)details.push(`Additional information: ${welcome.note}`);
+      details.push(welcome.test?"This is a test email. Each participant receives their own personal joining link.":"This joining link is unique to you. Please do not share it.");
       buttons.push({ label: "Join the session", url: welcome.meetingUrl });
       attachments.push({ filename: "session.ics", contentType: "text/calendar; charset=utf-8; method=REQUEST", content: interviewIcs({ uid: `batch-welcome-${String(welcome.uid).replace(/[^A-Za-z0-9]+/g, "-")}`, sequence: Number(welcome.sequence || 0), startsAt: welcome.startsAt, minutes: welcome.minutes, summary: `Olentra · ${welcome.title}`, description: `${welcome.batch} · Join: ${welcome.meetingUrl}`, url: welcome.meetingUrl, method: "REQUEST" }) });
     }

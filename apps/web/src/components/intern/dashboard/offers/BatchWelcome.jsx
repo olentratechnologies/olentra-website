@@ -148,7 +148,7 @@ function ZoomLine({ zoom }) {
 
 function ComposeDialog({ batch, data, onClose, onSent }) {
   const { commands, notify } = useDashboard();
-  const [form, setForm] = useState({ title: `${batch} introduction session`, date: "", time: "18:00", minutes: 60, note: "" });
+  const [form, setForm] = useState({ title: `${batch} Orientation Session`, date: "", time: "18:00", minutes: 60, note: "" });
   const [preview, setPreview] = useState(null);
   const [previewError, setPreviewError] = useState("");
   const [confirm, setConfirm] = useState("");

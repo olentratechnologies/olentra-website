@@ -66,14 +66,14 @@ test("the email carries the session, the person's own link and a calendar invite
   const options = { name: "Bea Rao", programName: "Software Engineer Intern", portalUrl: "https://example.test/intern/portal", schedule: { startOn: "2030-01-20", endOn: "2030-02-19", durationLabel: "1 calendar month", reason: "Internal note" }, welcome };
   const mailer = createInternshipMailer("");
   const rendered = mailer.renderAutomated("batch-welcome", options, emailDefinition("batch-welcome"));
-  expect(rendered.subject).toBe("Welcome to Batch 2: your first Olentra session");
-  expect(rendered.text).toContain("Hi Bea,");
-  expect(rendered.text).toContain("Welcome to Batch 2 of the Olentra Internship Program!");
-  expect(rendered.text).toMatch(/When: 18 Jan 2030\D+6:00 [ap]m IST \(12:30 UTC\)/i);
-  expect(rendered.text).toContain("Length: 90 minutes");
+  expect(rendered.subject).toBe("Invitation: Batch 2 introduction session | Olentra Technologies");
+  expect(rendered.text).toContain("Dear Bea,");
+  expect(rendered.text).toContain("Welcome to Batch 2 of the Olentra Technologies Internship Program.");
+  expect(rendered.text).toMatch(/Date and time: 18 Jan 2030\D+6:00 [ap]m IST \(12:30 UTC\)/i);
+  expect(rendered.text).toContain("Duration: 90 minutes");
   expect(rendered.text).toContain("Join the session: https://zoom.example.test/w/1?tk=bea");
-  expect(rendered.text).toContain("Your joining link is personal.");
-  expect(rendered.text).toContain("Note: Keep your student ID handy.");
+  expect(rendered.text).toContain("This joining link is unique to you.");
+  expect(rendered.text).toContain("Additional information: Keep your student ID handy.");
   // Kept short: the session's time once, one button, no offer details.
   expect(rendered.text.match(/18 Jan 2030/g)).toHaveLength(1);
   expect(rendered.text.match(/zoom\.example\.test/g)).toHaveLength(1);
@@ -86,14 +86,14 @@ test("the email carries the session, the person's own link and a calendar invite
   expect(ics).toContain("LOCATION:https://zoom.example.test/w/1?tk=bea");
 
   const moved = mailer.renderAutomated("batch-welcome-moved", { ...options, welcome: { ...welcome, startsAt: "2030-01-19T12:30:00.000Z", sequence: 1, previousStartsAt: "2030-01-18T12:30:00.000Z" } }, emailDefinition("batch-welcome-moved"));
-  expect(moved.subject).toBe("New time for your Batch 2 session");
-  expect(moved.text).toContain("Your joining link stays the same");
-  expect(moved.text).toContain("Was: 18 Jan 2030");
-  expect(moved.text).toContain("Now: 19 Jan 2030");
+  expect(moved.subject).toBe("Rescheduled: Batch 2 introduction session | Olentra Technologies");
+  expect(moved.text).toContain("Your joining link remains unchanged");
+  expect(moved.text).toContain("Previous time: 18 Jan 2030");
+  expect(moved.text).toContain("New time: 19 Jan 2030");
   expect(moved.text.match(/19 Jan 2030/g)).toHaveLength(1);
   expect(String(moved.attachments[0]!.content)).toContain("UID:batch-welcome-real-Batch-2@olentratechnologies.com");
   expect(String(moved.attachments[0]!.content)).toContain("SEQUENCE:1");
-  expect(mailer.renderAutomated("batch-welcome", { ...options, welcome: { ...welcome, test: { to: "admin@example.test", name: "Asha" } } }, emailDefinition("batch-welcome")).subject).toBe("[Test] Welcome to Batch 2: your first Olentra session");
+  expect(mailer.renderAutomated("batch-welcome", { ...options, welcome: { ...welcome, test: { to: "admin@example.test", name: "Asha" } } }, emailDefinition("batch-welcome")).subject).toBe("[Test] Invitation: Batch 2 introduction session | Olentra Technologies");
 });
 
 /** A company Zoom account in memory: meetings, and one registration (and link) per email. */
@@ -162,7 +162,7 @@ test("sending creates the Zoom meeting once; each person is registered for their
   expect(status.open).toMatchObject({ count: 1 });
 
   const preview: any = await domain.execute("batchWelcome.preview", { batch: "Batch 2", session: session(), note: "" }, admin, "");
-  expect(preview).toMatchObject({ previewFor: { name: "Arun Das" }, clash: null, subject: "Welcome to Batch 2: your first Olentra session" });
+  expect(preview).toMatchObject({ previewFor: { name: "Arun Das" }, clash: null, subject: "Invitation: Batch 2 introduction session | Olentra Technologies" });
   expect(preview.html).toContain("Join the session");
   expect(zoom.calls).toEqual([]);
 
