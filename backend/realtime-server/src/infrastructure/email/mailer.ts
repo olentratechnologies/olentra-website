@@ -12,7 +12,7 @@ const POLICY_TERMS_EMAILS = new Set<string>(["offer", "instant-offer", "direct-e
 const originOf = (url: string | undefined) => { try { return url ? new URL(url).origin : undefined; } catch { return undefined; } };
 
 type SendResult = { ok: boolean; delivered: boolean; id?: string; error?: string };
-type ApplicantStatus = "instant-offer" | "direct-enrolled" | "offer-terms-confirmed" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "public-assignment-sent" | "public-assignment-reminder" | "public-assignment-not-opened" | "public-assignment-halfway" | "public-assignment-last-hour" | "public-assignment-start-nudge" | "public-assignment-extended" | "public-assignment-second-chance" | "public-assignment-received" | "handbook-published" | "handbook-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate" | "slack-invite" | "warning-first" | "warning-second" | "warning-final" | "internship-paused" | "internship-resumed" | "project-assigned";
+type ApplicantStatus = "instant-offer" | "direct-enrolled" | "offer-terms-confirmed" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "public-assignment-sent" | "public-assignment-reminder" | "public-assignment-not-opened" | "public-assignment-halfway" | "public-assignment-last-hour" | "public-assignment-start-nudge" | "public-assignment-extended" | "public-assignment-second-chance" | "public-assignment-received" | "handbook-published" | "handbook-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate" | "slack-invite" | "warning-first" | "warning-second" | "warning-final" | "internship-paused" | "internship-resumed" | "project-assigned" | "batch-welcome";
 
 interface ApplicantStatusEmailOptions {
   to: string;
@@ -29,6 +29,7 @@ interface ApplicantStatusEmailOptions {
   slack?: { inviteUrl: string; expiresOn: string };
   warning?: { level: number; label: string; reasons: string[]; nextStep: string; note: string; cleared: boolean; supportEmail: string; inactiveDays: number };
   project?: { id: string; name: string; startOn: string; dueOn: string; tasks: { title: string; dueOn: string }[] };
+  welcome?: { batch: string; title: string; startsAt: string; minutes: number; meetingUrl: string; note: string; uid: string; test?: { to: string; name: string } };
 }
 
 interface InterviewScheduledEmailOptions {
@@ -199,6 +200,9 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
       taskCount: projectTaskCount(options.project),
       projectStart: projectDay(options.project?.startOn, "today"),
       projectDue: projectDay(options.project?.dueOn, "the due date in your portal"),
+      batch: String(options.welcome?.batch || "your batch"),
+      sessionTitle: String(options.welcome?.title || "our first session"),
+      sessionTime: options.welcome?.startsAt ? interviewTimeLabel(options.welcome.startsAt) : "the time shown below",
       ...scheduleDisplay(options.schedule),
     });
     if (resolved.greeting === "Hello,") {
@@ -238,7 +242,17 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
       details.push(`Project: ${project.name}`,`Dates: ${projectDay(project.startOn,"today")} to ${projectDay(project.dueOn,"the due date in your portal")}`);
       if(project.tasks?.length)details.push("Tasks:",...project.tasks.map((task: { title: string; dueOn: string },position: number)=>`${position+1}. ${task.title} (due ${shortDay(task.dueOn)})`));
     }
-    if(id !== "application-received" && id !== "rejected" && id !== "project-assigned" && !id.startsWith("interview-") && !id.startsWith("public-assignment-") && !id.startsWith("handbook-") && !id.startsWith("warning-") && !id.startsWith("internship-") && id!=="signin") {
+    // A batch's welcome: the session first, then their own start date. The Join button opens the meeting.
+    if(id==="batch-welcome" && options.welcome) {
+      const welcome=options.welcome;
+      if(welcome.test)subject=`[Test] ${subject}`;
+      details.push(`Session: ${welcome.title}`,`When: ${interviewTimeLabel(welcome.startsAt)}`,`Length: ${welcome.minutes} minutes`,`Batch: ${welcome.batch}`,`Join link: ${welcome.meetingUrl}`);
+      if(options.schedule?.startOn)details.push(`Your internship starts: ${displayDate(options.schedule.startOn)}`);
+      if(welcome.note)details.push(`Note from the team: ${welcome.note}`);
+      buttons.push({ label: "Join the session", url: welcome.meetingUrl });
+      attachments.push({ filename: "session.ics", contentType: "text/calendar; charset=utf-8; method=REQUEST", content: interviewIcs({ uid: `batch-welcome-${String(welcome.uid).replace(/[^A-Za-z0-9]+/g, "-")}`, sequence: 0, startsAt: welcome.startsAt, minutes: welcome.minutes, summary: `Olentra · ${welcome.title}`, description: `${welcome.batch} · Join: ${welcome.meetingUrl}`, url: welcome.meetingUrl, method: "REQUEST" }) });
+    }
+    if(id !== "application-received" && id !== "rejected" && id !== "project-assigned" && id !== "batch-welcome" && !id.startsWith("interview-") && !id.startsWith("public-assignment-") && !id.startsWith("handbook-") && !id.startsWith("warning-") && !id.startsWith("internship-") && id!=="signin") {
       const schedule=options.schedule;
       if(schedule?.startOn && schedule?.endOn) {
         if(schedule.historical)details.push("This message records an earlier offer version. Your current accepted terms are available in Certificates & Documents.");
@@ -330,6 +344,7 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
     if (id === "onboarding-reminder") buttons.push({ label: "Complete my onboarding", url: options.portalUrl });
     if (id.startsWith("warning-") || id.startsWith("internship-")) buttons.push({ label: "Open my portal", url: options.portalUrl });
     if (id === "project-assigned") buttons.push({ label: "Open the project", url: options.portalUrl });
+    if (id === "batch-welcome") buttons.push({ label: "Open my portal", url: options.portalUrl });
     if (id === "handbook-published" || id === "handbook-reminder") buttons.push({ label: "Read the handbook", url: options.portalUrl });
     // An outside link: the workspace’s Slack invitation (checked again just before sending).
     if (id === "slack-invite" && options.slack?.inviteUrl) buttons.push({ label: "Join Olentra on Slack", url: options.slack.inviteUrl });

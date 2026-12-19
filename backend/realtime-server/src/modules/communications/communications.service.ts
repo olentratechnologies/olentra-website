@@ -415,7 +415,7 @@ export function createCommunications({ collection, transact, tests = createTestD
       const statuses = [...STATUS_ORDER.filter(status => present.includes(status)), ...present.filter(status => !STATUS_ORDER.includes(status)).sort()];
       const roles = (await programs.find({ status: { $ne: "archived" } }, { projection: { name: 1, "content.name": 1, order: 1 } }).sort({ order: 1 }).limit(100).toArray())
         .map(row => ({ id: String(row._id), name: str(row.content?.name) || str(row.name) || String(row._id) }));
-      const audits = await collection("staff_audit").find({ action: { $in: ["program.batchStarted", "program.batchCreated", "program.batchRouting", "application.batchMoved", "application.batchMoveUndone"] } }, { projection: { action: 1, actorName: 1, detail: 1, createdAt: 1 } }).sort({ createdAt: -1 }).limit(50).toArray();
+      const audits = await collection("staff_audit").find({ action: { $in: ["program.batchStarted", "program.batchCreated", "program.batchRouting", "application.batchMoved", "application.batchMoveUndone", "program.batchWelcomeSent", "program.batchWelcomeNewcomers"] } }, { projection: { action: 1, actorName: 1, detail: 1, createdAt: 1 } }).sort({ createdAt: -1 }).limit(50).toArray();
       const moveIds = audits.map(row => str(row.detail?.moveId)).filter(Boolean);
       const undone = new Set((await batchMoves.find({ _id: { $in: moveIds }, undoneAt: { $exists: true } }, { projection: { _id: 1 } }).toArray()).map(row => String(row._id)));
       const history = audits.map(row => ({
@@ -423,7 +423,9 @@ export function createCommunications({ collection, transact, tests = createTestD
         at: row.createdAt instanceof Date ? row.createdAt.toISOString() : String(row.createdAt || ""), detail: row.detail || {},
         undoable: row.action === "application.batchMoved" && !!row.detail?.moveId && !undone.has(String(row.detail.moveId)),
       }));
-      return { ...summary, intake: summary.current, assignments, statuses, roles, history };
+      // When each batch's one-time welcome email went out (Offers → Follow-ups), in this mode.
+      const welcomes = Object.fromEntries((await collection("batch_welcomes").find({ scope }, { projection: { batch: 1, sentAt: 1 } }).limit(500).toArray()).map(row => [str(row.batch), str(row.sentAt)]));
+      return { ...summary, intake: summary.current, assignments, statuses, roles, history, welcomes };
     }
     if (method === "program.createBatch") {
       // A batch exists before anyone is in it, so it can be chosen for new applications, new joiners or a move.

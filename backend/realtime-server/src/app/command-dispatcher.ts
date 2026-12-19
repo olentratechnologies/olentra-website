@@ -75,6 +75,8 @@ export { connectInternDatabase } from "../infrastructure/database/client";
 import { createStories } from "../modules/stories/stories.service";
 import { createTemplates } from "../modules/templates/templates.service";
 import { createCustomEmails } from "../modules/templates/custom-email.service";
+import { createBatchWelcome } from "../modules/lifecycle/batch-welcome";
+import { createInternshipMailer } from "../infrastructure/email/mailer";
 import { renderCustomEmailGreeting } from "../modules/templates/custom-email-greeting.mjs";
 import { createViews } from "../modules/views/views.service";
 import { createApplicantInvites } from "../modules/invites/applicant-invites";
@@ -185,6 +187,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       reviews.initialize(),
       templates.initialize(),
       customEmails.initialize(),
+      batchWelcome.initialize(),
       invites.initialize(),
       views.initialize(),
       aiReviews.initialize(),
@@ -452,6 +455,13 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         if (!check) return { suppressed: true };
         project = check;
       }
+      // A batch's welcome email carries its session, and is dropped once they've left or the session is over. A test goes to the admin.
+      let welcome: ApplicantStatusNotice["welcome"];
+      if (status === "batch-welcome") {
+        const check = await batchWelcome.deliveryCheck(applicationId, payload);
+        if (!check) return { suppressed: true };
+        welcome = check;
+      }
       let pdfAttachment: { filename: string; content: Buffer; contentType: string } | undefined;
       if (["offer-accepted","offer-revision-accepted","direct-enrolled","offer-terms-confirmed"].includes(status)) {
         const offer = schedule;
@@ -482,8 +492,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       }
       const delivered = await activeHooks.sendApplicantStatus({
         applicationId,
-        to: str(schedule?.email||application.email),
-        name: str(schedule?.name||application.name),
+        to: str(welcome?.test?.to||schedule?.email||application.email),
+        name: str(welcome?.test?.name||schedule?.name||application.name),
         programName: str(schedule?.program||application.program),
         status,
         schedule: schedule ? { ...schedule, historical:Boolean(pinned && currentOffer?.currentVersion && Number(currentOffer.currentVersion)!==Number(pinned.version) && !["offer","offer-revised"].includes(status)), durationLabel:schedule.durationLabel||(schedule.duration?durationLabel(schedule.duration):legacyDuration(schedule.startOn,schedule.endOn)), workMode:schedule.workMode||"remote" } : {durationLabel: String((application as any).duration||"To be confirmed" )},
@@ -495,6 +505,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         ...(slackInvite ? { slack: slackInvite } : {}),
         ...(warning ? { warning } : {}),
         ...(project ? { project } : {}),
+        ...(welcome ? { welcome } : {}),
       });
       // The sender skips some emails on purpose (e.g. a selection that was undone); say so, so it isn't logged as sent.
       if ((delivered as { suppressed?: boolean } | undefined)?.suppressed) return { suppressed: true };
@@ -548,6 +559,19 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   const templates = createTemplates({ collection, transact });
   const invites = createApplicantInvites({ collection, transact });
   const customEmails = createCustomEmails({ collection, transact, outbox, invites });
+  // A batch's one-time welcome email with its first session (Offers → Follow-ups).
+  const batchWelcome = createBatchWelcome({
+    collection, transact,
+    enqueue: (payload, session) => outbox.enqueue("applicantStatus", payload, session),
+    // The preview is the real email for the first person on the list, with the saved template.
+    render: async ({ applicationId, welcome }) => {
+      const [application, offer] = applicationId ? await Promise.all([applications.findOne({ _id: applicationId }, { projection: { name: 1, program: 1 } }), collection("offers").findOne({ applicationId })]) : [null, null];
+      const origin = internshipEnv("INTERNSHIP_SITE_ORIGIN", "INTERN_SITE_ORIGIN") || "http://localhost:3000";
+      const schedule = offer ? { ...offer, durationLabel: offer.durationLabel || (offer.duration ? durationLabel(offer.duration) : legacyDuration(offer.startOn, offer.endOn)), workMode: offer.workMode || "remote" } : undefined;
+      const { subject, html, text } = createInternshipMailer("").renderAutomated("batch-welcome", { name: str(application?.name) || "Alex Kumar", programName: str(offer?.program || application?.program) || "Software Engineer Intern", portalUrl: `${origin}/intern/portal`, schedule, welcome }, await templates.readAutomated("batch-welcome"));
+      return { subject, html, text };
+    },
+  });
   const views = createViews({ collection, transact });
   const resources = createResources({ collection, transact });
   const checkins = createCheckins({ collection, transact });
@@ -1234,6 +1258,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     if (stories.supports(method)) return stories.execute(method, params, actor, key);
     if (reviews.supports(method)) return reviews.execute(method, params, actor, key);
     if (customEmails.supports(method)) return customEmails.execute(method, params, actor, key);
+    if (batchWelcome.supports(method)) return batchWelcome.execute(method, params, actor, key);
     if (invites.supports(method)) return invites.execute(method, params, actor, key);
     if (templates.supports(method)) return templates.execute(method, params, actor, key);
     if (views.supports(method)) return views.execute(method, params, actor, key);

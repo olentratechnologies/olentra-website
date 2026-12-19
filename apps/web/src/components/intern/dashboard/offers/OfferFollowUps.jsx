@@ -19,7 +19,7 @@ import styles from "./offers-workspace.module.css";
  * tell expired candidates, approve onboarding and remind about onboarding. Each card opens the same
  * checklist dialog as before; nothing is sent until it's confirmed.
  */
-export default function OfferFollowUps({ view, open, onToggle, onOffersChanged }) {
+export default function OfferFollowUps({ view, open, onToggle, onOffersChanged, children }) {
   const scope = view === "all" ? "all" : scheduleLabel(view).toLowerCase();
   return (
     <section className={styles.followUps} aria-labelledby="offer-follow-ups-title">
@@ -40,6 +40,7 @@ export default function OfferFollowUps({ view, open, onToggle, onOffersChanged }
             description="Check submitted details and documents, then make them active interns." action="Review" onOpen={openDialog} />
         )} />
         <OnboardingReminders view={view} />
+        {children}
       </div>
     </section>
   );

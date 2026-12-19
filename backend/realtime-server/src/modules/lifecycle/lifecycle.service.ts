@@ -26,6 +26,7 @@ import { decisionDeadline, extendedDeadline, formatDeadline, normalizeLeadDays, 
 import { mentoringRoleIds, mentorProjectFilter, mentorScope, requireMentorProject, trimProjectForMentor } from "../access/mentor-scope";
 import { missingDocuments, type ChecklistItem } from "../onboarding/documents";
 import { batchOf, batchParam, inBatch, joiningBatchFor } from "../programs/batches";
+import { latestDeliveries as readLatestDeliveries } from "./deliveries";
 /** The moment an offer stops accepting answers: 11:59 PM IST, `days` calendar days after `fromIso`. */
 export const offerDeadline = (fromIso: string, days: number) => decisionDeadline(fromIso, days);
 /** Offers without a deadline (sent before expiry existed) never expire. */
@@ -102,8 +103,6 @@ const OFFER_EXTENSION_DAYS = 30;
 const OFFER_EXTENDED_LABEL = "Extended offer";
 const OFFER_EXPIRED_LABEL = "Offer expired";
 const MAX_EXPIRY_NOTICES = 500;
-/** queued → retrying → sent | failed; skipped when the intern submitted before it went out. */
-type ReminderDelivery = { status: "queued" | "retrying" | "sent" | "failed" | "skipped"; queuedAt: string; at: string; error: string | null };
 
 export function createLifecycle({ collection, transact, outbox, onResumeChanged, tests = createTestDirectory(collection("applications")) }: { collection: (name: string) => Collection<Row>; transact: Tx; outbox: Pick<Outbox, "enqueue" | "enqueueMany">; onResumeChanged?: (applicationId: string, fileId: string, session: ClientSession) => Promise<void>; tests?: TestDirectory }) {
   const applications = collection("applications"), accounts = collection("accounts"), programs = collection("programs"), settings = collection("settings"), files = collection("files");
@@ -174,20 +173,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
   }
   /** How each person's latest email of this kind went: the email queue keeps a week of rows, the email log keeps final results. */
   async function latestDeliveries(status: string, label: string, appIds: string[], session?: ClientSession) {
-    const opts = session ? { session } : {};
-    const [queuedRows, loggedRows] = await Promise.all([
-      collection("outbox").find({ type: "applicantStatus", "payload.status": status, "payload.applicationId": { $in: appIds } }, { ...opts, projection: { payload: 1, status: 1, attempts: 1, lastError: 1, createdAt: 1, sentAt: 1 } }).toArray(),
-      collection("email_log").find({ applicationId: { $in: appIds }, label }, { ...opts, projection: { applicationId: 1, status: 1, error: 1, at: 1 } }).toArray(),
-    ]);
-    const delivery = new Map<string, ReminderDelivery>();
-    const keep = (applicationId: string, next: ReminderDelivery) => { const current = delivery.get(applicationId); if (!current || next.queuedAt > current.queuedAt) delivery.set(applicationId, next); };
-    const iso = (value: unknown) => value instanceof Date ? value.toISOString() : typeof value === "string" ? value : "";
-    for (const row of loggedRows) keep(String(row.applicationId), { status: row.status === "failed" ? "failed" : "sent", queuedAt: iso(row.at), at: iso(row.at), error: row.error ? String(row.error) : null });
-    for (const row of queuedRows) {
-      const state = row.status === "sent" ? "sent" : row.status === "failed" ? "failed" : row.status === "superseded" ? "skipped" : row.attempts > 0 ? "retrying" : "queued";
-      keep(String(row.payload?.applicationId), { status: state, queuedAt: iso(row.createdAt), at: iso(row.sentAt) || iso(row.createdAt), error: state === "failed" || state === "retrying" ? String(row.lastError || "") || null : null });
-    }
-    return delivery;
+    return readLatestDeliveries(collection, status, label, appIds, session);
   }
   /**
    * Offers nobody answered (Open, or past the deadline), each with the deadline `days` more days would give

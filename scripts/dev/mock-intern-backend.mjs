@@ -43,6 +43,8 @@
 //                             checking links, schedules and labels; offers=sample goes back
 //   __mock?offerDeadline=40   Dev Mehta's waiting offer (OL-CTRL-PT-01) now ends 40 seconds from now
 //   __mock?latency=1500       the Offers page's answers arrive 1.5 seconds late (latency=0 stops it)
+// Its Follow-ups include "Welcome & first session" (scripts/dev/mock-batch-welcome.mjs): the real module, on
+// the same people. Pick a batch in the top bar; nothing is emailed, and the third email of a send fails once.
 //
 // Each track has its own application window, kept in memory, worked out with the real service's rules:
 //   __mock?windows=mixed   Software Engineer open (3 weeks), Business Development opening in 90 seconds,
@@ -74,6 +76,7 @@ import { durationLabel } from "../../backend/realtime-server/src/modules/program
 import { overviewData, trimForStaff } from "./mock-overview-data.mjs";
 import { createApplicationsMock } from "./mock-applications.mjs";
 import { createOffersMock } from "./mock-offers.mjs";
+import { createBatchWelcomeMock } from "./mock-batch-welcome.mjs";
 import { createProjectsMock } from "./mock-projects.mjs";
 import { createTeamsMock } from "./mock-teams.mjs";
 import { createProjectLibraryMock } from "./mock-project-library.mjs";
@@ -1316,6 +1319,8 @@ const applicationsMock = createApplicationsMock({ applications: applicationsSamp
 
 /** The Offers page: offers made from those applications (scripts/dev/mock-offers.mjs). */
 const offersMock = createOffersMock({ rows: applicationsMock.rows });
+// Offers → Follow-ups → Welcome & first session: the real module on the Offers mock's people.
+const batchWelcomeMock = createBatchWelcomeMock({ records: (params) => offersMock.records(params) });
 /** Projects, tasks and submissions (scripts/dev/mock-projects.mjs), for the same sample interns. */
 const projectsMock = createProjectsMock({ sample: applicationsSample });
 /** Teams of those interns (scripts/dev/mock-teams.mjs). */
@@ -1382,7 +1387,8 @@ const staffRequests = {
     return { ...summary, intake: summary.current, assignments: [{ id: "PA-mock", title: "Assignment: Build an Interactive 3D Real-Estate Website", total: recipients.length, byBatch }],
       statuses: [...order.filter((status) => present.includes(status)), ...present.filter((status) => !order.includes(status))],
       roles: roles().map((role) => ({ id: role.id, name: role.content.name })),
-      history: batchHistory.map((entry) => ({ ...entry, undoable: entry.action === "application.batchMoved" && !batchMoves.get(entry.detail.moveId)?.undoneAt })) };
+      history: batchHistory.map((entry) => ({ ...entry, undoable: entry.action === "application.batchMoved" && !batchMoves.get(entry.detail.moveId)?.undoneAt })),
+      welcomes: batchWelcomeMock.sentDates() };
   },
   "program.createBatch": (params) => {
     const name = String(params.name || "").trim();
@@ -1435,6 +1441,7 @@ const staffRequests = {
   },
   ...applicationsMock.requests,
   ...offersMock.requests,
+  ...batchWelcomeMock.requests,
   ...projectsMock.requests,
   ...teamsMock.requests,
   ...certificatesMock.requests,

@@ -100,6 +100,9 @@ const LABELS = {
   // Recorded by the first Batches screen (13 Dec 2026): started a batch and sent new applications to it.
   "program.batchStarted": (detail) => `Started ${detail?.to || "a new batch"}: new applications go to it${detail?.from ? ` (was ${detail.from})` : ""}`,
   "program.batchCreated": (detail) => `Created ${detail?.name || "a batch"}`,
+  "program.batchWelcomeSent": (detail) => `Sent ${detail?.batch ? `${detail.batch}’s` : "a batch’s"} welcome email and first-session invite to ${detail?.count ?? "everyone"} ${detail?.count === 1 ? "person" : "people"}${detail?.scope === "test" ? " (Test mode)" : ""}`,
+  "program.batchWelcomeNewcomers": (detail) => `Sent ${detail?.batch ? `${detail.batch}’s` : "a batch’s"} welcome email to ${detail?.count ?? "some"} ${detail?.count === 1 ? "person" : "people"} who accepted since${detail?.scope === "test" ? " (Test mode)" : ""}`,
+  "program.batchWelcomeRetried": (detail) => `Sent a failed ${detail?.batch ? `${detail.batch} ` : ""}welcome email again`,
   "program.batchRouting": (detail) => [
     detail?.intake ? `New applications now go to ${detail.intake.to}` : "",
     detail?.joining ? (detail.joining.to ? `People who join now go to ${detail.joining.to}` : "People who join now stay in the batch they applied in") : "",

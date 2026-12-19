@@ -26,6 +26,7 @@ import {
   SrOnly, StatusPill, Tip, cx, formatExact, formatDay, formatNumber, kitStyles, useHotkeys, useNow, useStoredState,
 } from "../kit";
 import OfferFollowUps from "./OfferFollowUps";
+import BatchWelcome from "./BatchWelcome";
 import OfferDrawer, { TYPE_TONES } from "./OfferDrawer";
 import styles from "./offers-workspace.module.css";
 
@@ -251,7 +252,9 @@ export default function OffersWorkspace({ view, chooseView, reset = null, onSett
         </section>
         {totals.error && !totalData && <ErrorState message="The offer totals couldn't load." onRetry={totals.refresh} />}
 
-        <OfferFollowUps view={view} open={followUpsOpen} onToggle={() => setPrefs({ ...prefs, followUps: !followUpsOpen })} onOffersChanged={refreshAll} />
+        <OfferFollowUps view={view} open={followUpsOpen} onToggle={() => setPrefs({ ...prefs, followUps: !followUpsOpen })} onOffersChanged={refreshAll}>
+          <BatchWelcome />
+        </OfferFollowUps>
 
         <section className={cx(kitStyles.widget, styles.listCard)} aria-labelledby="offers-list-title" aria-busy={listQuery.loading || listQuery.refreshing || undefined}>
           <h2 id="offers-list-title" className={kitStyles.srOnly}>Offer list</h2>

@@ -79,7 +79,7 @@ function BatchTable({ data, commands, notify, refresh }) {
   return <section className={styles.deadlineBlock} aria-label="Batches and their members">
     <div className={ui.tableWrap}>
       <table className={ui.table}>
-        <thead><tr><th>Batch</th><th>Applicants</th><th>Interns</th><th>Receives</th></tr></thead>
+        <thead><tr><th>Batch</th><th>Applicants</th><th>Interns</th><th>Receives</th><th>Welcome email</th></tr></thead>
         <tbody>
           {data.batches.map((row) => <tr key={row.name}>
             <td><strong>{row.name}</strong></td>
@@ -90,6 +90,8 @@ function BatchTable({ data, commands, notify, refresh }) {
               {row.joining && <span className={styles.batchJoining}>New joiners</span>}
               {!row.current && !row.joining && <span className={styles.batchNone}>Not receiving anyone</span>}
             </td>
+            {/* Sent once per batch from Offers → Follow-ups. */}
+            <td>{data.welcomes?.[row.name] ? `Sent ${new Date(data.welcomes[row.name]).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" })}` : <span className={styles.batchNone}>Not sent</span>}</td>
           </tr>)}
         </tbody>
       </table>

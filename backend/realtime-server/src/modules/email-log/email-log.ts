@@ -82,6 +82,8 @@ export function createEmailLog({ collection }: { collection: (name: string) => C
     if (applicationId) application ||= await applications.findOne({ _id: applicationId as any }, { projection: { email: 1 } });
     // An email that isn't about an applicant (or whose applicant was erased) is still logged, by address.
     if (!application) applicationId = "";
+    // A test of a batch's welcome email went to the admin, not to the applicant it was based on.
+    if (p.testTo) applicationId = "";
     // Where the email really went (noted while sending), else where it was addressed.
     const to = String(p.sentTo || p.to || application?.email || "");
     if (!to) return null;

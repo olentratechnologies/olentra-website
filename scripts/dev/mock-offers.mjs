@@ -251,6 +251,17 @@ export function createOffersMock({ rows, now = Date.now() }) {
       controlled.deadlineVersion.expiresOn = expiresOn;
       return expiresOn;
     },
+    /**
+     * The people and offers behind a request, in the real database's shape, for modules that read them
+     * directly (the batch welcome card). Joined applicants already carry their intern's batch.
+     */
+    records(params = {}) {
+      const ds = pick(params), testMode = params?.testMode === true;
+      return {
+        applications: ds.apps().map((row) => ({ _id: row.id, name: row.name, email: row.email, status: row.status || "Selected", batch: row.batch || "Batch 2", schedule: row.schedule, program: row.program, ...(testMode ? { test: true } : {}) })),
+        offers: ds.offers.map((offer) => ({ _id: `OFFER-${offer.applicationId}`, applicationId: offer.applicationId, status: offer.status, startOn: offer.startOn, endOn: offer.endOn, expiresOn: offer.expiresOn, program: offer.program, durationLabel: offer.durationLabel, workMode: offer.workMode })),
+      };
+    },
     requests: Object.fromEntries(METHODS.map((method) => [method, async (params = {}) => {
       if (latency) await new Promise((resolve) => setTimeout(resolve, latency));
       return handlers(pick(params))[method](params);

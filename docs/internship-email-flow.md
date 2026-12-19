@@ -2,7 +2,7 @@
 
 Manage automated emails in **Intern admin → Settings → Templates → Automated emails** (`/intern/dashboard/settings`). The company dashboard email-template section remains retired.
 
-The ten built-in templates are application received, shortlisted, interview scheduled/updated, interview reminder, interview cancelled, selected, formal offer, onboarding approved, certificate issued, and requested sign-in. Admins can edit subjects and plain-text messages, preview sample output, save, or restore defaults. Manual message templates remain available below the automated editor.
+The built-in templates include application received, shortlisted, interview scheduled/updated, interview reminder, interview cancelled, selected, formal offer, onboarding approved, certificate issued, and requested sign-in. Admins can edit subjects and plain-text messages, preview sample output, save, or restore defaults. Manual message templates remain available below the automated editor.
 
 Saved overrides live in the internship database's `automated_email_templates` collection, with the configured collection prefix. Defaults remain available without a database migration. The delivery renderer reads the saved copy at send time; preview uses the same renderer. Only internship admins can list, preview, save, or reset automated templates. Supported placeholders are shown per email; unknown placeholders and subject line breaks are rejected.
 
@@ -19,6 +19,7 @@ Saved overrides live in the internship database's `automated_email_templates` co
 | Status changes to Selected | Welcome email, single-use activation link (24 hours), and LinkedIn announcement link. |
 | Admin sends an offer | Invitation to review and respond in the portal. |
 | Admin approves submitted onboarding | Approval confirmation and portal link. |
+| Admin sends a batch's welcome email (Offers → Follow-ups → Welcome & first session) | Once per batch, to everyone in the batch with an accepted offer who is still interning (formal, instant and direct; before or after onboarding): a welcome, the first session's time in IST and UTC, a Join button, the person's start date, a calendar invite (`session.ics`) and a portal notification. The admin types the batch name to confirm. A second send is refused (`batch_welcomes` holds one row per batch and mode); people who accept later can be sent the same email with "Send to new people", and nobody gets it twice (`batch_welcome_recipients`). Dropped if the person withdraws or leaves, or the session is over, before it goes out. "Send a test to me" sends the real email to the admin, marked `[Test]`. Test mode uses test accounts and never locks the real batch. |
 | Certificate issued for an eligible completed intern | Verification and LinkedIn sharing links. Existing certificates do not queue another issuance email. |
 | Applicant requests sign-in | A single-use link only for explicit Selected/Joined status. Missing status does not grant eligibility. Redemption also checks application eligibility. |
 

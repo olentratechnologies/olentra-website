@@ -50,6 +50,8 @@ export function createTemplates({ collection, transact }: { collection: (name: s
             portalUrl: "https://example.test/intern/portal/projects/PRJ-SAMPLE",
             project: { id: "PRJ-SAMPLE", name: "AI resume screener", startOn: "2030-01-24", dueOn: "2030-02-14", tasks: [{ title: "Research resume parsers", dueOn: "2030-01-29" }, { title: "Build the scoring API", dueOn: "2030-02-07" }, { title: "Demo and write-up", dueOn: "2030-02-14" }] },
           } : {}),
+          // A batch's welcome shows a sample first session.
+          ...(definition.id === "batch-welcome" ? { welcome: { batch: "Batch 2", title: "Batch 2 introduction session", startsAt: "2030-01-18T12:30:00.000Z", minutes: 60, meetingUrl: "https://example.test/session", note: "", uid: "sample" } } : {}),
           // A public assignment's emails show a sample assignment and link.
           ...(definition.id.startsWith("public-assignment-") ? {
             portalUrl: "https://example.test/careers/intern/assignment?token=sample-only",

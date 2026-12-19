@@ -63,6 +63,11 @@ function applyUpdate(doc: Doc, update: Doc, { inserting = false, arrayFilters = 
     const list = read(doc, path);
     if (Array.isArray(list)) setPath(doc, path, list.filter(item => !equal(item, value)));
   }
+  for (const [path, value] of Object.entries(update.$push || {})) {
+    const added: unknown[] = Array.isArray((value as Doc)?.$each) ? (value as Doc).$each : [value];
+    if (!Array.isArray(read(doc, path))) setPath(doc, path, []);
+    read(doc, path).push(...added.map(clone));
+  }
   for (const [path, value] of Object.entries(update.$addToSet || {})) {
     const added: unknown[] = Array.isArray((value as Doc)?.$each) ? (value as Doc).$each : [value];
     if (!Array.isArray(read(doc, path))) setPath(doc, path, []);
