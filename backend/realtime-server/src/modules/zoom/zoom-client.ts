@@ -45,7 +45,9 @@ export function encodeMeetingUuid(uuid: string) {
 }
 
 export type ZoomMeeting = {
-  id: number; uuid?: string; host_email?: string; topic?: string; type?: number; start_time?: string; duration?: number; timezone?: string;
+  id: number; uuid?: string; host_email?: string; topic?: string;
+  /** The host's link to start the meeting (valid about two hours); never store it. */
+  start_url?: string; join_url?: string; type?: number; start_time?: string; duration?: number; timezone?: string;
   recurrence?: { type?: number; repeat_interval?: number; weekly_days?: string; end_date_time?: string };
   settings?: { approval_type?: number; registration_type?: number; meeting_authentication?: boolean; waiting_room?: boolean; alternative_hosts?: string };
   occurrences?: { occurrence_id: string; start_time: string; duration: number; status: string }[];

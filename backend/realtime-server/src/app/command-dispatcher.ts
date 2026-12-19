@@ -457,7 +457,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       }
       // A batch's welcome email carries its session, and is dropped once they've left or the session is over. A test goes to the admin.
       let welcome: ApplicantStatusNotice["welcome"];
-      if (status === "batch-welcome") {
+      if (status === "batch-welcome" || status === "batch-welcome-moved") {
         const check = await batchWelcome.deliveryCheck(applicationId, payload);
         if (!check) return { suppressed: true };
         welcome = check;
@@ -559,19 +559,6 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   const templates = createTemplates({ collection, transact });
   const invites = createApplicantInvites({ collection, transact });
   const customEmails = createCustomEmails({ collection, transact, outbox, invites });
-  // A batch's one-time welcome email with its first session (Offers → Follow-ups).
-  const batchWelcome = createBatchWelcome({
-    collection, transact,
-    enqueue: (payload, session) => outbox.enqueue("applicantStatus", payload, session),
-    // The preview is the real email for the first person on the list, with the saved template.
-    render: async ({ applicationId, welcome }) => {
-      const [application, offer] = applicationId ? await Promise.all([applications.findOne({ _id: applicationId }, { projection: { name: 1, program: 1 } }), collection("offers").findOne({ applicationId })]) : [null, null];
-      const origin = internshipEnv("INTERNSHIP_SITE_ORIGIN", "INTERN_SITE_ORIGIN") || "http://localhost:3000";
-      const schedule = offer ? { ...offer, durationLabel: offer.durationLabel || (offer.duration ? durationLabel(offer.duration) : legacyDuration(offer.startOn, offer.endOn)), workMode: offer.workMode || "remote" } : undefined;
-      const { subject, html, text } = createInternshipMailer("").renderAutomated("batch-welcome", { name: str(application?.name) || "Alex Kumar", programName: str(offer?.program || application?.program) || "Software Engineer Intern", portalUrl: `${origin}/intern/portal`, schedule, welcome }, await templates.readAutomated("batch-welcome"));
-      return { subject, html, text };
-    },
-  });
   const views = createViews({ collection, transact });
   const resources = createResources({ collection, transact });
   const checkins = createCheckins({ collection, transact });
@@ -595,6 +582,19 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   const zoomConfig = zoom === undefined ? readZoomConfig() : null;
   const zoomSetup = zoom ?? { client: zoomConfig ? createZoomClient(zoomConfig) : null, webhookSecret: zoomConfig?.webhookSecret ?? null, linkKey: zoomConfig?.linkKey ?? null };
   const attendance = createAttendanceSetup({ collection, transact, zoom: zoomSetup.client, webhookConfigured: Boolean(zoomSetup.client && zoomSetup.webhookSecret), linkKey: zoomSetup.linkKey, logger, now: zoom?.now, enqueueInvite: (payload, session) => outbox.enqueue("standupInvite", payload, session) });
+  // A batch's one-time welcome email with its first session (Offers → Follow-ups).
+  const batchWelcome = createBatchWelcome({
+    collection, transact, zoom: zoomSetup.client, linkKey: zoomSetup.linkKey, now: zoom?.now,
+    enqueue: (payload, session) => outbox.enqueue("applicantStatus", payload, session),
+    // The preview is the real email for the first person on the list, with the saved template.
+    render: async ({ applicationId, welcome }) => {
+      const [application, offer] = applicationId ? await Promise.all([applications.findOne({ _id: applicationId }, { projection: { name: 1, program: 1 } }), collection("offers").findOne({ applicationId })]) : [null, null];
+      const origin = internshipEnv("INTERNSHIP_SITE_ORIGIN", "INTERN_SITE_ORIGIN") || "http://localhost:3000";
+      const schedule = offer ? { ...offer, durationLabel: offer.durationLabel || (offer.duration ? durationLabel(offer.duration) : legacyDuration(offer.startOn, offer.endOn)), workMode: offer.workMode || "remote" } : undefined;
+      const { subject, html, text } = createInternshipMailer("").renderAutomated("batch-welcome", { name: str(application?.name) || "Alex Kumar", programName: str(offer?.program || application?.program) || "Software Engineer Intern", portalUrl: `${origin}/intern/portal`, schedule, welcome }, await templates.readAutomated("batch-welcome"));
+      return { subject, html, text };
+    },
+  });
   const testAccounts = createTestAccounts({
     collection, transact, tests,
     portalLink: async (email, applicationId) => (activeHooks?.portalSignInLink ? activeHooks.portalSignInLink(email, applicationId) : null),

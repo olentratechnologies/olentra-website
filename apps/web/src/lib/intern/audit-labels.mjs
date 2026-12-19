@@ -102,6 +102,7 @@ const LABELS = {
   "program.batchCreated": (detail) => `Created ${detail?.name || "a batch"}`,
   "program.batchWelcomeSent": (detail) => `Sent ${detail?.batch ? `${detail.batch}’s` : "a batch’s"} welcome email and first-session invite to ${detail?.count ?? "everyone"} ${detail?.count === 1 ? "person" : "people"}${detail?.scope === "test" ? " (Test mode)" : ""}`,
   "program.batchWelcomeNewcomers": (detail) => `Sent ${detail?.batch ? `${detail.batch}’s` : "a batch’s"} welcome email to ${detail?.count ?? "some"} ${detail?.count === 1 ? "person" : "people"} who accepted since${detail?.scope === "test" ? " (Test mode)" : ""}`,
+  "program.batchWelcomeMoved": (detail) => `Moved ${detail?.batch ? `${detail.batch}’s` : "a batch’s"} first session${detail?.to ? ` to ${new Date(detail.to).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} IST` : ""} and told ${detail?.told ?? "everyone"} ${detail?.told === 1 ? "person" : "people"}`,
   "program.batchWelcomeRetried": (detail) => `Sent a failed ${detail?.batch ? `${detail.batch} ` : ""}welcome email again`,
   "program.batchRouting": (detail) => [
     detail?.intake ? `New applications now go to ${detail.intake.to}` : "",

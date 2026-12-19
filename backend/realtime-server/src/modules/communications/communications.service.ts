@@ -415,7 +415,7 @@ export function createCommunications({ collection, transact, tests = createTestD
       const statuses = [...STATUS_ORDER.filter(status => present.includes(status)), ...present.filter(status => !STATUS_ORDER.includes(status)).sort()];
       const roles = (await programs.find({ status: { $ne: "archived" } }, { projection: { name: 1, "content.name": 1, order: 1 } }).sort({ order: 1 }).limit(100).toArray())
         .map(row => ({ id: String(row._id), name: str(row.content?.name) || str(row.name) || String(row._id) }));
-      const audits = await collection("staff_audit").find({ action: { $in: ["program.batchStarted", "program.batchCreated", "program.batchRouting", "application.batchMoved", "application.batchMoveUndone", "program.batchWelcomeSent", "program.batchWelcomeNewcomers"] } }, { projection: { action: 1, actorName: 1, detail: 1, createdAt: 1 } }).sort({ createdAt: -1 }).limit(50).toArray();
+      const audits = await collection("staff_audit").find({ action: { $in: ["program.batchStarted", "program.batchCreated", "program.batchRouting", "application.batchMoved", "application.batchMoveUndone", "program.batchWelcomeSent", "program.batchWelcomeNewcomers", "program.batchWelcomeMoved"] } }, { projection: { action: 1, actorName: 1, detail: 1, createdAt: 1 } }).sort({ createdAt: -1 }).limit(50).toArray();
       const moveIds = audits.map(row => str(row.detail?.moveId)).filter(Boolean);
       const undone = new Set((await batchMoves.find({ _id: { $in: moveIds }, undoneAt: { $exists: true } }, { projection: { _id: 1 } }).toArray()).map(row => String(row._id)));
       const history = audits.map(row => ({

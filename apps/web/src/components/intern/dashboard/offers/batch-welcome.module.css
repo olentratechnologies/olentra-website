@@ -23,3 +23,8 @@
 .summary dt { color: var(--ad-subtle); }
 .summary dd { margin: 0; color: var(--ad-text); white-space: pre-wrap; }
 .link { overflow-wrap: anywhere; }
+.info { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 12px; padding: 10px 12px; color: var(--ad-text); border: 1px solid var(--ad-border); border-radius: 10px; background: var(--ad-panel-alt); font-size: 12.5px; line-height: 1.45; }
+.info svg { flex: none; margin-top: 2px; color: var(--ad-link); }
+.info b, .warning b { overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; }
+.note { margin: 0 0 12px; color: var(--ad-subtle); font-size: 12px; }

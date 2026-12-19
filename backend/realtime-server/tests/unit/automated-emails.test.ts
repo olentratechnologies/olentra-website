@@ -26,11 +26,11 @@ const options = { schedule: {durationLabel:"1 calendar month",startOn:"2030-01-2
 
 test("all default templates render required links and details, with no portal links before selection", () => {
   const mailer = createInternshipMailer("");
-  expect(AUTOMATED_EMAILS).toHaveLength(43);
+  expect(AUTOMATED_EMAILS).toHaveLength(44);
   for (const definition of AUTOMATED_EMAILS) {
     const template = validateEmailTemplate(definition.id, definition);
     const rendered = mailer.renderAutomated(definition.id, options, template);
-    expect(rendered.html).toContain(["offer-manual-reminder", "offer-extended", "offer-expired", "onboarding-reminder", "public-assignment-sent", "public-assignment-reminder", "public-assignment-not-opened", "public-assignment-halfway", "public-assignment-last-hour", "public-assignment-start-nudge", "public-assignment-second-chance", "public-assignment-extended", "public-assignment-received", "handbook-published", "handbook-reminder", "slack-invite", "warning-first", "warning-second", "warning-final", "internship-paused", "internship-resumed", "project-assigned", "batch-welcome"].includes(definition.id) ? "Hi Alex," : "Alex &lt;Kumar&gt;");
+    expect(rendered.html).toContain(["offer-manual-reminder", "offer-extended", "offer-expired", "onboarding-reminder", "public-assignment-sent", "public-assignment-reminder", "public-assignment-not-opened", "public-assignment-halfway", "public-assignment-last-hour", "public-assignment-start-nudge", "public-assignment-second-chance", "public-assignment-extended", "public-assignment-received", "handbook-published", "handbook-reminder", "slack-invite", "warning-first", "warning-second", "warning-final", "internship-paused", "internship-resumed", "project-assigned", "batch-welcome", "batch-welcome-moved"].includes(definition.id) ? "Hi Alex," : "Alex &lt;Kumar&gt;");
     expect(rendered.html).toContain('bgcolor="#101827"');
     expect(rendered.html).toContain('bgcolor="#eaf0f6"');
     expect(rendered.html).not.toMatch(/<h1\b/i);
