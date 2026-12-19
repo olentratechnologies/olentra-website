@@ -247,10 +247,10 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
     if((id==="batch-welcome"||id==="batch-welcome-moved") && options.welcome) {
       const welcome=options.welcome;
       if(welcome.test)subject=`[Test] ${subject}`;
-      details.push(`Session: ${welcome.title}`,...(welcome.previousStartsAt?[`Was: ${interviewTimeLabel(welcome.previousStartsAt)}`]:[]),`${welcome.previousStartsAt?"Now":"When"}: ${interviewTimeLabel(welcome.startsAt)}`,`Length: ${welcome.minutes} minutes`,`Batch: ${welcome.batch}`,`Your joining link: ${welcome.meetingUrl}`,"This link is yours alone. Please don’t share it.");
-      if(welcome.test)details.push("This is a test. Each student’s email has their own personal Zoom link here.");
-      if(id==="batch-welcome"&&options.schedule?.startOn)details.push(`Your internship starts: ${displayDate(options.schedule.startOn)}`);
-      if(welcome.note)details.push(`Note from the team: ${welcome.note}`);
+      // The session's details, once. The link itself is under the Join button.
+      details.push(`Session: ${welcome.title}`,...(welcome.previousStartsAt?[`Was: ${interviewTimeLabel(welcome.previousStartsAt)}`]:[]),`${welcome.previousStartsAt?"Now":"When"}: ${interviewTimeLabel(welcome.startsAt)}`,`Length: ${welcome.minutes} minutes`);
+      if(welcome.note)details.push(`Note: ${welcome.note}`);
+      details.push(welcome.test?"Test email: each student gets their own personal link.":"Your joining link is personal. Please don’t share it.");
       buttons.push({ label: "Join the session", url: welcome.meetingUrl });
       attachments.push({ filename: "session.ics", contentType: "text/calendar; charset=utf-8; method=REQUEST", content: interviewIcs({ uid: `batch-welcome-${String(welcome.uid).replace(/[^A-Za-z0-9]+/g, "-")}`, sequence: Number(welcome.sequence || 0), startsAt: welcome.startsAt, minutes: welcome.minutes, summary: `Olentra · ${welcome.title}`, description: `${welcome.batch} · Join: ${welcome.meetingUrl}`, url: welcome.meetingUrl, method: "REQUEST" }) });
     }
@@ -346,7 +346,6 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
     if (id === "onboarding-reminder") buttons.push({ label: "Complete my onboarding", url: options.portalUrl });
     if (id.startsWith("warning-") || id.startsWith("internship-")) buttons.push({ label: "Open my portal", url: options.portalUrl });
     if (id === "project-assigned") buttons.push({ label: "Open the project", url: options.portalUrl });
-    if (id === "batch-welcome" || id === "batch-welcome-moved") buttons.push({ label: "Open my portal", url: options.portalUrl });
     if (id === "handbook-published" || id === "handbook-reminder") buttons.push({ label: "Read the handbook", url: options.portalUrl });
     // An outside link: the workspace’s Slack invitation (checked again just before sending).
     if (id === "slack-invite" && options.slack?.inviteUrl) buttons.push({ label: "Join Olentra on Slack", url: options.slack.inviteUrl });

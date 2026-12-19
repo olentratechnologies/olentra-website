@@ -68,11 +68,16 @@ test("the email carries the session, the person's own link and a calendar invite
   const rendered = mailer.renderAutomated("batch-welcome", options, emailDefinition("batch-welcome"));
   expect(rendered.subject).toBe("Welcome to Batch 2: your first Olentra session");
   expect(rendered.text).toContain("Hi Bea,");
-  expect(rendered.text).toMatch(/our first session together, Batch 2 introduction session, on 18 Jan 2030\D+6:00 [ap]m IST \(12:30 UTC\)/i);
+  expect(rendered.text).toContain("Welcome to Batch 2 of the Olentra Internship Program!");
+  expect(rendered.text).toMatch(/When: 18 Jan 2030\D+6:00 [ap]m IST \(12:30 UTC\)/i);
   expect(rendered.text).toContain("Length: 90 minutes");
   expect(rendered.text).toContain("Join the session: https://zoom.example.test/w/1?tk=bea");
-  expect(rendered.text).toContain("This link is yours alone.");
-  expect(rendered.text).toContain("Note from the team: Keep your student ID handy.");
+  expect(rendered.text).toContain("Your joining link is personal.");
+  expect(rendered.text).toContain("Note: Keep your student ID handy.");
+  // Kept short: the session's time once, one button, no offer details.
+  expect(rendered.text.match(/18 Jan 2030/g)).toHaveLength(1);
+  expect(rendered.text.match(/zoom\.example\.test/g)).toHaveLength(1);
+  expect(rendered.text).not.toContain("Open my portal");
   expect(rendered.text).not.toContain("Internal note");
   const ics = String(rendered.attachments[0]!.content);
   expect(ics).toContain("UID:batch-welcome-real-Batch-2@olentratechnologies.com");
@@ -81,9 +86,11 @@ test("the email carries the session, the person's own link and a calendar invite
   expect(ics).toContain("LOCATION:https://zoom.example.test/w/1?tk=bea");
 
   const moved = mailer.renderAutomated("batch-welcome-moved", { ...options, welcome: { ...welcome, startsAt: "2030-01-19T12:30:00.000Z", sequence: 1, previousStartsAt: "2030-01-18T12:30:00.000Z" } }, emailDefinition("batch-welcome-moved"));
-  expect(moved.subject).toMatch(/^New time for your Batch 2 session: 19 Jan 2030/);
-  expect(moved.text).toMatch(/It was 18 Jan 2030.+and it’s now 19 Jan 2030/);
+  expect(moved.subject).toBe("New time for your Batch 2 session");
+  expect(moved.text).toContain("Your joining link stays the same");
   expect(moved.text).toContain("Was: 18 Jan 2030");
+  expect(moved.text).toContain("Now: 19 Jan 2030");
+  expect(moved.text.match(/19 Jan 2030/g)).toHaveLength(1);
   expect(String(moved.attachments[0]!.content)).toContain("UID:batch-welcome-real-Batch-2@olentratechnologies.com");
   expect(String(moved.attachments[0]!.content)).toContain("SEQUENCE:1");
   expect(mailer.renderAutomated("batch-welcome", { ...options, welcome: { ...welcome, test: { to: "admin@example.test", name: "Asha" } } }, emailDefinition("batch-welcome")).subject).toBe("[Test] Welcome to Batch 2: your first Olentra session");
