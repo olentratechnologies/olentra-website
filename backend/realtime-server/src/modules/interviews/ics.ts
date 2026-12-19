@@ -63,6 +63,12 @@ export function standupIcs({ uid, sequence, startTime, durationMinutes, days, fr
   return lines.map(fold).join("\r\n") + "\r\n";
 }
 
+/** "Tuesday, 22 Dec 2026, 10:00 am IST (04:30 UTC)": a batch session's time, with the weekday (India time) so the day can't be misread. */
+export function sessionTimeLabel(iso: string) {
+  const weekday = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", weekday: "long" }).format(new Date(iso));
+  return `${weekday}, ${interviewTimeLabel(iso)}`;
+}
+
 /** "12 Nov 2026, 3:30 pm IST (10:00 UTC)" — India time first, with UTC for anyone elsewhere. */
 export function interviewTimeLabel(iso: string) {
   const date = new Date(iso);

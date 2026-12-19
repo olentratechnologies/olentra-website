@@ -6,7 +6,7 @@ import { createSecretBox } from "../../shared/secret-box";
 import { applicationScope, dataScope, rowInScope, type DataScope } from "../../shared/test-scope";
 import { requireAdmin } from "../access/policy";
 import { auditDecision } from "../audit/decision-audit";
-import { interviewTimeLabel } from "../interviews/ics";
+import { sessionTimeLabel as sessionLabel } from "../interviews/ics";
 import { batchOf, batchParam } from "../programs/batches";
 import { meetingGone, ZoomError, type ZoomClient } from "../zoom/zoom-client";
 import { localDate, weekdayOf } from "../attendance/attendance-calculator";
@@ -95,8 +95,8 @@ export function confirmsBatch(batch: string, confirm: unknown) {
   return oneLine(confirm).toLowerCase() === batch.toLowerCase();
 }
 
-/** "3 Jan 2027, 6:00 pm IST (12:30 UTC)". */
-export const sessionTimeLabel = (startsAt: string) => interviewTimeLabel(startsAt);
+/** "Sunday, 3 Jan 2027, 6:00 pm IST (12:30 UTC)". */
+export const sessionTimeLabel = (startsAt: string) => sessionLabel(startsAt);
 
 /** The session as a slot on the company Zoom account, to compare with standups there. */
 export function sessionSlot(session: Pick<WelcomeSession, "startsAt" | "minutes">): Slot & { date: string } {

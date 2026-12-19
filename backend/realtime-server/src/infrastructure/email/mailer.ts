@@ -3,7 +3,7 @@ import { scheduleDisplay, displayDate } from "../../modules/programs/schedule.mj
 import { formatDeadline } from "../../modules/programs/offer-policy.mjs";
 import { hoursLabel } from "../../modules/public-assignments/public-assignment-config.mjs";
 import { emailDefinition, fillEmailTemplate, type AutomatedEmailId, type EmailTemplate } from "../../modules/email-templates/automated-templates";
-import { interviewIcs, interviewTimeLabel } from "../../modules/interviews/ics";
+import { interviewIcs, interviewTimeLabel, sessionTimeLabel } from "../../modules/interviews/ics";
 import type { SigninEmailTemplateVariant } from "../../modules/email-templates/signin-template-settings";
 import { emailAction, emailMessage, emailOfferHelp, emailPanel, emailParagraph, emailSignOff, escapeEmailHtml as escapeHtml, offerHelpText, renderInternshipEmail, renderInternshipTextEmail } from "../../modules/email-templates/internship-email-layout.mjs";
 
@@ -202,8 +202,8 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
       projectDue: projectDay(options.project?.dueOn, "the due date in your portal"),
       batch: String(options.welcome?.batch || "your batch"),
       sessionTitle: String(options.welcome?.title || "our first session"),
-      sessionTime: options.welcome?.startsAt ? interviewTimeLabel(options.welcome.startsAt) : "the time shown below",
-      previousSessionTime: options.welcome?.previousStartsAt ? interviewTimeLabel(options.welcome.previousStartsAt) : "the earlier time",
+      sessionTime: options.welcome?.startsAt ? sessionTimeLabel(options.welcome.startsAt) : "the time shown below",
+      previousSessionTime: options.welcome?.previousStartsAt ? sessionTimeLabel(options.welcome.previousStartsAt) : "the earlier time",
       ...scheduleDisplay(options.schedule),
     });
     if (resolved.greeting === "Hello,") {
@@ -248,7 +248,7 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
       const welcome=options.welcome;
       if(welcome.test)subject=`[Test] ${subject}`;
       // The session's details, once. The link itself is under the Join button.
-      details.push(`Session: ${welcome.title}`,...(welcome.previousStartsAt?[`Previous time: ${interviewTimeLabel(welcome.previousStartsAt)}`]:[]),`${welcome.previousStartsAt?"New time":"Date and time"}: ${interviewTimeLabel(welcome.startsAt)}`,`Duration: ${welcome.minutes} minutes`);
+      details.push(`Session: ${welcome.title}`,...(welcome.previousStartsAt?[`Previous time: ${sessionTimeLabel(welcome.previousStartsAt)}`]:[]),`${welcome.previousStartsAt?"New time":"Date and time"}: ${sessionTimeLabel(welcome.startsAt)}`,`Duration: ${welcome.minutes} minutes`);
       if(welcome.note)details.push(`Additional information: ${welcome.note}`);
       details.push(welcome.test?"This is a test email. Each participant receives their own personal joining link.":"This joining link is unique to you. Please do not share it.");
       buttons.push({ label: "Join the session", url: welcome.meetingUrl });

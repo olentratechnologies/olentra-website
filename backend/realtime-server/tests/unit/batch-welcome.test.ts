@@ -69,7 +69,7 @@ test("the email carries the session, the person's own link and a calendar invite
   expect(rendered.subject).toBe("Invitation: Batch 2 introduction session | Olentra Technologies");
   expect(rendered.text).toContain("Dear Bea,");
   expect(rendered.text).toContain("Welcome to Batch 2 of the Olentra Technologies Internship Program.");
-  expect(rendered.text).toMatch(/Date and time: 18 Jan 2030\D+6:00 [ap]m IST \(12:30 UTC\)/i);
+  expect(rendered.text).toMatch(/Date and time: Friday, 18 Jan 2030\D+6:00 [ap]m IST \(12:30 UTC\)/i);
   expect(rendered.text).toContain("Duration: 90 minutes");
   expect(rendered.text).toContain("Join the session: https://zoom.example.test/w/1?tk=bea");
   expect(rendered.text).toContain("This joining link is unique to you.");
@@ -88,8 +88,8 @@ test("the email carries the session, the person's own link and a calendar invite
   const moved = mailer.renderAutomated("batch-welcome-moved", { ...options, welcome: { ...welcome, startsAt: "2030-01-19T12:30:00.000Z", sequence: 1, previousStartsAt: "2030-01-18T12:30:00.000Z" } }, emailDefinition("batch-welcome-moved"));
   expect(moved.subject).toBe("Rescheduled: Batch 2 introduction session | Olentra Technologies");
   expect(moved.text).toContain("Your joining link remains unchanged");
-  expect(moved.text).toContain("Previous time: 18 Jan 2030");
-  expect(moved.text).toContain("New time: 19 Jan 2030");
+  expect(moved.text).toContain("Previous time: Friday, 18 Jan 2030");
+  expect(moved.text).toContain("New time: Saturday, 19 Jan 2030");
   expect(moved.text.match(/19 Jan 2030/g)).toHaveLength(1);
   expect(String(moved.attachments[0]!.content)).toContain("UID:batch-welcome-real-Batch-2@olentratechnologies.com");
   expect(String(moved.attachments[0]!.content)).toContain("SEQUENCE:1");
