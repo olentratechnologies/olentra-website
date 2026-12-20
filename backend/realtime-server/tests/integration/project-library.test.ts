@@ -139,7 +139,8 @@ test("agents fill the library, staff approve it, and approved assignments create
   // Each reminder is set for about two days before the task is due.
   expect(riya.taskRows.map(task => task.reminderAfterDays)).toEqual([3, 16]);
   expect(arjun.taskRows.map(task => task.reminderAfterDays)).toEqual([6, 19]);
-  const audit = await domain.collection("staff_audit").find({ action: { $regex: "^(library|assignment)\\." } }).toArray();
+  // Each assignment's audit row is written just after it's marked assigned, so wait for all four.
+  const audit = await waitFor(() => domain.collection("staff_audit").find({ action: { $regex: "^(library|assignment)\\." } }).toArray(), list => list.filter(row => row.action === "assignment.created").length >= 4, 10_000);
   expect(audit.filter(row => row.action === "assignment.created")).toHaveLength(4);
 
   // Approving the same pairing again creates nothing new.
