@@ -110,3 +110,19 @@ test("a current offer with a college fits on one page, even when the college nam
   const raw = generateOfferLetterPdf({ name: "A", email: "a@example.test", college: "NIT Warangal", program: "Software Engineer Intern", applicationId: "OL-1", issueDate: "2026-12-20T09:00:00.000Z" }).toString("latin1");
   expect(raw).toContain("(a@example.test | NIT Warangal) Tj");
 });
+
+test("a Batch 2 letter issued before the one-page change opens on one page in the portal, with the same wording", () => {
+  const letter = (issueDate: string) => generateOfferLetterPdf({
+    name: "Deekshitha Mudam", email: "deekshitha@example.test", college: "Sri Ramakrishna degree college ,Telangana University", program: "Software Engineer Intern",
+    startOn: "2026-12-21", endOn: "2027-01-20", stipend: 0, stipendPeriod: "month", applicationId: "OL-382a10d7-2d3a-4bf6-b544-076ca8e363cf",
+    issueDate, durationLabel: "1 calendar month", offerVersion: 1, workMode: "remote",
+  }).toString("latin1");
+  for (const issueDate of ["2026-12-08T10:00:00.000Z", "2026-12-15T10:00:00.000Z", "2026-12-19T12:00:00.000Z"]) {
+    const raw = letter(issueDate);
+    expect(raw.match(/\/Count (\d+)/)?.[1]).toBe("1");
+    expect(raw).toContain("marketing");
+    expect(raw).toContain("Authorized Signatory");
+  }
+  // Letters from before the current wording (3 Dec) are left exactly as they were.
+  expect(letter("2026-12-02T10:00:00.000Z")).toContain("architectures");
+});

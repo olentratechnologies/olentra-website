@@ -63,10 +63,11 @@ test("the exit policy states every approved provision and keeps the five ways an
   expect(exit.applies).toContain("only to offers designated Extended / Team Lead");
 });
 
-test("historical letters keep their original bytes on both sides of the legacy wording change", () => {
+test("older-wording letters keep their original bytes; current-wording letters use the one-page layout", () => {
   const hash = (issueDate: string) => createHash("sha256").update(buildOfferLetterPdfBytes({ ...letter, issueDate })).digest("hex");
   expect(hash("2026-11-17")).toBe("214cc96f148b37046784ec861d5db5d93bcd1c6a3bc9c9558dcc66de963a3c47");
-  expect(hash("2026-12-03")).toBe("04a848ad5b9bf8927fc666fb6cec7f6d4964bd926b17bc89c7c77ccb475ed363");
+  // From 3 Dec (every Batch 2 letter) a reopened letter is rebuilt in the one-page layout, same words.
+  expect(hash("2026-12-03")).toBe("845c99125a18c79c9ef942b200b8c5551d62b33c2a1075e2de488d130ae1e6ee");
 });
 
 test("new letters distinguish compensation and include five permanent document links, the signed exit policy and the correct notice", () => {
