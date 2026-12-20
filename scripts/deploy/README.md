@@ -12,8 +12,8 @@ deploys itself:
 
    | Changed paths | Rebuilt and restarted |
    |---|---|
-   | `apps/web/`, `packages/`, root `package*.json` | `olentra-web` (:3000) |
-   | `apps/admin/`, `packages/`, root `package*.json` | `olentra-admin` (:3002) |
+   | `apps/web/`, `packages/`, root `package*.json`, or a shared `backend/realtime-server/src/**/*.mjs` | `olentra-web` (:3000) |
+   | `apps/admin/`, `packages/`, root `package*.json`, or a shared `backend/realtime-server/src/**/*.mjs` | `olentra-admin` (:3002) |
    | `backend/realtime-server/` | `olentra-realtime` (:3003) |
    | `backend/email-server/` | `olentra-email` (:3001) |
    | `backend/mcp-server/` | `olentra-mcp` (:3004), once its unit is installed |

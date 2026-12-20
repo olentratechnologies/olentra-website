@@ -1,3 +1,5 @@
+// The letter layout is shared with the backend, so emailed copies and portal views match. A change to it
+// rebuilds this site on deploy (scripts/deploy/autodeploy.sh).
 import { buildOfferLetterPdfBytes } from "../../../../../backend/realtime-server/src/modules/offer-letter/offer-letter-layout.mjs";
 
 export { buildOfferLetterPdfBytes };

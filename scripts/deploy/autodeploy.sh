@@ -75,8 +75,10 @@ touched() { [ "$changed" = '*' ] || printf '%s\n' "$changed" | grep -qE "$1"; }
 git reset --quiet --hard "$target"
 
 deps_changed=false; touched '^(package\.json|package-lock\.json|apps/[^/]+/package\.json|packages/[^/]+/package\.json)$' && deps_changed=true
-web=false;   touched '^(apps/web/|packages/|package(-lock)?\.json$)' && web=true
-admin=false; touched '^(apps/admin/|packages/|package(-lock)?\.json$)' && admin=true
+# Web and admin also bundle the backend's shared .mjs modules (offer letter, email layouts, policies…).
+shared=false; touched '^backend/realtime-server/src/.*\.mjs$' && shared=true
+web=false;   { touched '^(apps/web/|packages/|package(-lock)?\.json$)' || $shared; } && web=true
+admin=false; { touched '^(apps/admin/|packages/|package(-lock)?\.json$)' || $shared; } && admin=true
 realtime=false; touched '^backend/realtime-server/' && realtime=true
 email=false;    touched '^backend/email-server/' && email=true
 mcp=false;      touched '^backend/mcp-server/' && mcp=true
