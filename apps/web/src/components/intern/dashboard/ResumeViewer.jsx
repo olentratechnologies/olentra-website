@@ -61,7 +61,7 @@ export default function ResumeViewer({ application, open, onOpenChange }) {
               ALLOWED_ATTR: ["src", "alt", "colspan", "rowspan"],
             });
             const html = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'">
-              <style>body{max-width:48rem;margin:auto;padding:1.5rem;font:16px/1.5 system-ui;color:#222;background:white;overflow-wrap:anywhere}img,table{max-width:100%}td,th{vertical-align:top;padding:.25rem}</style>${body}`;
+              <style>body{max-width:60rem;margin:auto;padding:1.5rem;font:16px/1.5 system-ui;color:#222;background:white;overflow-wrap:anywhere}img,table{max-width:100%}td,th{vertical-align:top;padding:.25rem}</style>${body}`;
             setState({ phase: "word-preview", resume, html });
           } catch {
             if (!abort.signal.aborted) setState({ phase: "download-only", resume });

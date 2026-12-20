@@ -3,11 +3,12 @@
 import { useState } from "react";
 import { useScope } from "./ScheduleSplit";
 import Link from "next/link";
-import { ChevronDown, ChevronRight, FileText, ShieldCheck } from "lucide-react";
+import { ChevronDown, ChevronRight, Eye, FileText, ShieldCheck } from "lucide-react";
 import { useDashboard } from "./DashboardProvider";
 import { useInternQuery } from "../useInternQuery";
 import { Button, Modal, SearchBox, formatDate } from "./DashboardUI";
 import OnboardingDocumentsReview from "./OnboardingDocumentsReview";
+import ResumeViewer from "./ResumeViewer";
 
 import { downloadAttachment } from "@/lib/intern-attachments.mjs";
 import styles from "./offers.module.css";
@@ -31,6 +32,8 @@ export default function OnboardingApprovals({ view, renderTrigger }) {
   const [chosen, setChosen] = useState(() => new Set());
   const [expanded, setExpanded] = useState(null);
   const [run, setRun] = useState(null); // { done, total }
+  // The résumé open full screen, on top of this list. Submitting onboarding puts its résumé on the application.
+  const [resumeOf, setResumeOf] = useState(null);
   const busy = Boolean(run);
   const items = queue.data?.items || [];
   const checklist = queue.data?.checklist || [];
@@ -118,7 +121,7 @@ export default function OnboardingApprovals({ view, renderTrigger }) {
                       <div><dt>Location</dt><dd>{item.details.location || "—"}</dd></div>
                       <div><dt>Skills</dt><dd>{item.details.skills.length ? item.details.skills.join(", ") : "—"}</dd></div>
                       <div><dt>Program terms</dt><dd>{item.details.acknowledged ? "Acknowledged" : "Not acknowledged"}</dd></div>
-                      <div><dt>Résumé</dt><dd>{item.details.resumeAttachmentId ? <Button variant="ghost" onClick={() => void downloadAttachment(item.details.resumeAttachmentId).catch(() => notify("This résumé is unavailable."))}><FileText size={14} /> Download</Button> : "—"}</dd></div>
+                      <div><dt>Résumé</dt><dd>{item.details.resumeAttachmentId ? <><Button variant="ghost" onClick={() => setResumeOf({ id: item.applicationId, name: item.name || item.email })}><Eye size={14} /> View</Button><Button variant="ghost" onClick={() => void downloadAttachment(item.details.resumeAttachmentId).catch(() => notify("This résumé is unavailable."))}><FileText size={14} /> Download</Button></> : "—"}</dd></div>
                     </dl>
                     <OnboardingDocumentsReview applicationId={item.applicationId} checklist={checklist} documents={item.documents} locked={busy} commands={commands} notify={notify} onReviewed={() => queue.refresh()} />
                     <Link href={`/intern/dashboard/applications/${item.applicationId}`} className={styles.open}>Open applicant</Link>
@@ -141,6 +144,7 @@ export default function OnboardingApprovals({ view, renderTrigger }) {
           <Button onClick={() => void approve()} disabled={busy || !count || queue.refreshing}><ShieldCheck size={15} /> {busy ? "Approving…" : `Approve selected (${count})`}</Button>
         </div>
       </Modal>
+      {resumeOf && <ResumeViewer application={resumeOf} open onOpenChange={(next) => { if (!next) setResumeOf(null); }} />}
     </>
   );
 }

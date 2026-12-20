@@ -466,19 +466,32 @@
 }
 
 /* Resume viewer */
-.resumeModal {
-  width: min(960px, calc(100vw - 32px));
-  max-width: calc(100vw - 32px);
+/* The résumé fills the screen (a small margin), so it reads like the document itself. Doubled
+   class: wins over the base dialog's width, height cap and scrolling without !important. */
+.resumeModal.resumeModal {
+  width: calc(100vw - 24px);
+  max-width: calc(100vw - 24px);
+  height: calc(100dvh - 24px);
+  max-height: calc(100dvh - 24px);
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+  padding: 18px 20px;
+}
+.resumeModal.resumeModal > div:last-child {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  margin-top: 4px;
 }
 .resumeBar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
-  margin-top: 18px;
-  padding: 12px 14px;
+  margin-top: 10px;
+  padding: 10px 14px;
   border: 1px solid var(--ad-border, #d8e4fe);
   border-radius: 10px;
   background: var(--ad-panel-alt, #eef4ff);
@@ -505,14 +518,19 @@
 }
 .resumeStage {
   display: flex;
+  flex: 1;
+  min-height: 160px;
   align-items: center;
   justify-content: center;
-  min-height: 160px;
-  margin-top: 14px;
+  margin-top: 10px;
   color: var(--ad-muted, #3e5a88);
   font-size: 12.5px;
   line-height: 1.6;
   text-align: center;
+}
+/* A document on show takes all the room; messages (loading, missing, errors) stay centred. */
+.resumeStage:has(> iframe, > .pdfPages) {
+  align-items: stretch;
 }
 .resumeStage p {
   max-width: 420px;
@@ -521,7 +539,7 @@
 /* A PDF's pages drawn in place (phones can't show PDFs inside a page). */
 .pdfPages {
   width: 100%;
-  height: min(72dvh, 900px);
+  height: 100%;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   border: 1px solid var(--ad-border, #d8e4fe);
@@ -548,20 +566,19 @@
 }
 .resumeFrame {
   width: 100%;
-  height: min(72dvh, 900px);
+  height: 100%;
   border: 1px solid var(--ad-border, #d8e4fe);
   border-radius: 10px;
   background: #fff;
 }
 
 @media (max-width: 640px) {
-  .resumeModal {
-    width: calc(100vw - 24px);
-    max-width: calc(100vw - 24px);
-  }
-  .resumeFrame,
-  .pdfPages {
-    height: 62dvh;
+  .resumeModal.resumeModal {
+    width: calc(100vw - 16px);
+    max-width: calc(100vw - 16px);
+    height: calc(100dvh - 16px);
+    max-height: calc(100dvh - 16px);
+    padding: 14px 12px;
   }
   .resumeBar > button {
     flex: 1;
