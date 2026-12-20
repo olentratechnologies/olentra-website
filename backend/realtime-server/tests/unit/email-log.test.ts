@@ -6,7 +6,9 @@ import { createMemoryDb } from "./memory-mongo";
 
 const admin: Principal = { id: "admin", role: "company", staffRole: "admin", name: "Admin", email: "admin@example.test", applicationId: null, sessionVersion: 1 };
 const reviewer = { id: "reviewer", role: "company", staffRole: "ROLE-reviewer", permissions: ["applications.read", "applications.review"], name: "Reviewer", email: "reviewer@example.test", applicationId: null, sessionVersion: 1 } as Principal;
-const NOW = new Date("2026-12-14T10:00:00Z");
+// The real time: the domain commands below read the clock, and only failed emails from the last
+// 7 days can be resent, so a fixed date would make these tests fail a week later.
+const NOW = new Date();
 const ago = (days: number) => new Date(NOW.getTime() - days * 86_400_000);
 let seq = 0;
 const key = () => `email-log-${String(++seq).padStart(6, "0")}`;
