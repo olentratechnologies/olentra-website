@@ -138,3 +138,8 @@
   color: var(--ad-blue, #2563eb);
   text-decoration: none;
 }
+
+.kind[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

@@ -9,7 +9,7 @@ import { Button } from "./DashboardUI";
 import { ScheduleBadge } from "./ScheduleSplit";
 import { completionDate, displayDate, durationLabel, civilToday } from "@/lib/intern/schedule.mjs";
 import { decisionDeadline, endOfDayIst, formatDeadline, maxOpenDays, normalizeLeadDays } from "@/lib/intern/offer-policy.mjs";
-import { runBulk } from "@/lib/intern/bulk.mjs";
+import { formalOfferAllowed, runBulk } from "@/lib/intern/bulk.mjs";
 import { describeApplicants } from "@/lib/intern/schedule-split.mjs";
 import { OFFER_KINDS, confirmPhraseFor, confirmsPhrase, earliestStartFor, offerKind, offerTerms, previewParams, termsProblem } from "@/lib/intern/offer-wizard.mjs";
 import { buildOfferLetterPdfBytes } from "@/lib/intern/offer-letter-pdf.js";
@@ -49,7 +49,8 @@ export default function BulkOfferForm({ rows, commands, data, notify, onDone, on
   const [people, setPeople] = useState(rows);
   const [chosenIds, setChosenIds] = useState(() => new Set(rows.map((row) => row.id)));
   const [query, setQuery] = useState("");
-  const [kind, setKind] = useState("formal");
+  // A formal offer needs everyone Selected first; otherwise start on an instant offer, which selects them as it is sent.
+  const [kind, setKind] = useState(() => (formalOfferAllowed(rows) ? "formal" : "instant"));
   const [startOn, setStartOn] = useState("");
   const [stipend, setStipend] = useState(defaultStipend);
   const [expiresInDays, setExpiresInDays] = useState(7);
@@ -66,6 +67,8 @@ export default function BulkOfferForm({ rows, commands, data, notify, onDone, on
 
   const message = messages[kind];
   const chosen = useMemo(() => people.filter((row) => chosenIds.has(row.id)), [people, chosenIds]);
+  const formalAllowed = formalOfferAllowed(chosen);
+  useEffect(() => { if (!formalAllowed && kind === "formal") setKind("instant"); }, [formalAllowed, kind]);
   const commission = programFor(chosen[0])?.payType === "commission";
   const mixedPay = chosen.some(row => (programFor(row)?.payType === "commission") !== commission);
   const maxStipend = commission ? 0 : programFor(chosen[0])?.stipend ?? 0;
@@ -214,9 +217,10 @@ export default function BulkOfferForm({ rows, commands, data, notify, onDone, on
       {step === "kind" && (
         <fieldset className={wiz.kinds}>
           <legend>How is this internship being given to {describeApplicants(chosen)}?</legend>
+          {!formalAllowed && <p className={own.summary}>Some of these applicants aren’t Selected yet. Send them an instant offer, which selects them as it goes out with no separate selection email, or enrol them directly. A formal offer needs them to be Selected first.</p>}
           {OFFER_KINDS.map((option) => (
-            <label key={option.id} className={wiz.kind} data-selected={kind === option.id}>
-              <input type="radio" name="offer-kind" value={option.id} checked={kind === option.id} onChange={() => setKind(option.id)} />
+            <label key={option.id} className={wiz.kind} data-selected={kind === option.id} aria-disabled={option.id === "formal" && !formalAllowed ? true : undefined}>
+              <input type="radio" name="offer-kind" value={option.id} checked={kind === option.id} disabled={option.id === "formal" && !formalAllowed} onChange={() => setKind(option.id)} />
               <span><strong>{option.title}</strong><small>{option.summary}</small><small className={wiz.email}>Email: {option.email}</small></span>
             </label>
           ))}

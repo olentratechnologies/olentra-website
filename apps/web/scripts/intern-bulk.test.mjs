@@ -87,12 +87,15 @@ test("the minimum score accepts 0 to 10 only", async () => {
   assert.equal(parseMinScore("abc"), null);
 });
 
-test("only Selected applicants without an open offer can get a bulk offer", async () => {
-  const { eligibleForOffer } = await import("../src/lib/intern/bulk.mjs");
-  assert.equal(eligibleForOffer({ status: "Selected" }), true);
+test("applicants still in the hiring process without an open offer can get a bulk offer; only Selected ones a formal offer", async () => {
+  const { eligibleForOffer, formalOfferAllowed } = await import("../src/lib/intern/bulk.mjs");
+  for (const status of ["Applied", "Under Review", "Shortlisted", "Selected"]) assert.equal(eligibleForOffer({ status }), true, status);
   assert.equal(eligibleForOffer({ status: "Selected", offerReminder: { expiresOn: "2030-01-01" } }), false);
-  for (const status of ["Applied", "Under Review", "Shortlisted", "Joined", "Rejected"]) assert.equal(eligibleForOffer({ status }), false);
+  for (const status of ["Joined", "Rejected", "Declined", "Withdrawn"]) assert.equal(eligibleForOffer({ status }), false, status);
   assert.equal(eligibleForOffer(null), false);
+  assert.equal(formalOfferAllowed([{ status: "Selected" }, { status: "Selected" }]), true);
+  assert.equal(formalOfferAllowed([{ status: "Selected" }, { status: "Applied" }]), false);
+  assert.equal(formalOfferAllowed([]), true);
 });
 
 test("sending offers needs the exact count typed", async () => {

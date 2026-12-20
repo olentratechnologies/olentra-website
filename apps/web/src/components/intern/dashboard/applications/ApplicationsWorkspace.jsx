@@ -592,7 +592,7 @@ export default function ApplicationsWorkspace({ view, chooseView }) {
                 {bulkActionsFor({ isAdmin }).map((action) => (
                   <Button key={action.status} variant={action.danger ? "danger" : undefined} disabled={bulkBusy} onClick={(event) => (action.confirm ? setConfirmBulk({ action, trigger: event.currentTarget }) : void applyBulk(action, event.currentTarget))}>{action.label}</Button>
                 ))}
-                {isAdmin && <Button variant="primary" icon={Send} disabled={bulkBusy || !selectedRows.some(eligibleForOffer)} title="Send the formal offer to selected applicants who don’t have one yet" onClick={() => setOfferRows(selectedRows.filter(eligibleForOffer))}>Send offer ({selectedRows.filter(eligibleForOffer).length})</Button>}
+                {isAdmin && <Button variant="primary" icon={Send} disabled={bulkBusy || !selectedRows.some(eligibleForOffer)} title="Send an offer to the chosen applicants who don’t have one yet. Anyone not yet Selected gets an instant offer or direct enrolment, with no separate selection email." onClick={() => setOfferRows(selectedRows.filter(eligibleForOffer))}>Send offer ({selectedRows.filter(eligibleForOffer).length})</Button>}
                 {reviewers.length > 0 && (
                   <select className={styles.select} aria-label="Assign selected applications" value="" disabled={bulkBusy} onChange={(event) => { if (event.target.value) void assignSelected(event.target.value === "none" ? null : event.target.value); }}>
                     <option value="">Assign to…</option>

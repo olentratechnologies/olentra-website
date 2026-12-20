@@ -87,10 +87,16 @@ export async function runBulkRequests(items, send, chunkSize = 25) {
   };
 }
 
-/** Whether a formal offer can be sent in bulk: the applicant is Selected and has no offer open yet. */
+/** Statuses an offer can go to. Only Selected applicants can get a formal offer; the rest get an instant offer or direct enrolment. */
+export const OFFERABLE_STATUSES = [...SELECTABLE_FROM, "Selected"];
+
+/** Whether an offer can be sent in bulk: the applicant is still in the hiring process and has no offer open yet. */
 export function eligibleForOffer(application) {
-  return Boolean(application) && application.status === "Selected" && !application.offerReminder;
+  return Boolean(application) && OFFERABLE_STATUSES.includes(application.status) && !application.offerReminder;
 }
+
+/** A formal offer needs every applicant to be Selected already; instant offers and direct enrolment don't. */
+export const formalOfferAllowed = (rows = []) => rows.every((row) => row?.status === "Selected");
 
 /** The phrase an admin types to confirm sending `count` offers. */
 export const offerConfirmPhrase = (count) => `OFFER ${count}`;
