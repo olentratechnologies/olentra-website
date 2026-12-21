@@ -28,6 +28,10 @@ export default function ResumeViewer({ application, open, onOpenChange }) {
   const [state, setState] = useState({ phase: "idle" });
   const [busy, setBusy] = useState(false);
   const fileRef = useRef(null);
+  // Pages clear `application` as the viewer closes; keep the last name so the closing frame still renders.
+  const lastApplication = useRef(application);
+  if (application) lastApplication.current = application;
+  const name = lastApplication.current?.name || "the applicant";
 
   useEffect(() => {
     if (!open || !application?.id) return undefined;
@@ -84,7 +88,7 @@ export default function ResumeViewer({ application, open, onOpenChange }) {
     try {
       const file = fileRef.current || await fetchAttachment(state.resume.id);
       saveBlob(file.blob, file.name || state.resume.name);
-      notify(`${application.name}’s resume downloaded.`);
+      notify(`${name}’s resume downloaded.`);
     } catch (error) {
       notify(messageOf(error, "This resume could not be downloaded."));
     } finally {
@@ -101,7 +105,7 @@ export default function ResumeViewer({ application, open, onOpenChange }) {
     <Modal
       open={open}
       onOpenChange={onOpenChange}
-      title={application ? `${application.name}’s resume` : "Resume"}
+      title={lastApplication.current ? `${name}’s resume` : "Resume"}
       description="Only staff allowed to download resumes can open this file."
       className={styles.resumeModal}
     >
@@ -129,9 +133,9 @@ export default function ResumeViewer({ application, open, onOpenChange }) {
       <div className={styles.resumeStage} aria-live="polite">
         {state.phase === "loading" && <LoadingIndicator label="Loading resume" />}
         {state.phase === "preview" && (state.drawn
-          ? <PdfPages blob={state.blob} title={`${application.name}’s resume`} onFailed={drawFailed} />
-          : <iframe className={styles.resumeFrame} src={state.url} title={`${application.name}’s resume`} />)}
-        {state.phase === "word-preview" && <iframe sandbox="" className={styles.resumeFrame} srcDoc={state.html} title={`${application.name}’s resume`} />}
+          ? <PdfPages blob={state.blob} title={`${name}’s resume`} onFailed={drawFailed} />
+          : <iframe className={styles.resumeFrame} src={state.url} title={`${name}’s resume`} />)}
+        {state.phase === "word-preview" && <iframe sandbox="" className={styles.resumeFrame} srcDoc={state.html} title={`${name}’s resume`} />}
         {state.phase === "download-only" && <p>A preview is unavailable for this file. Download it to open the original.</p>}
         {state.phase === "processing" && <p>This resume is still being checked for safety. Try again in a minute.</p>}
         {state.phase === "rejected" && <p>This resume failed the safety check and can’t be opened. Ask the applicant to upload it again.</p>}
