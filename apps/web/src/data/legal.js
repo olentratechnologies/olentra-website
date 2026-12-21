@@ -8,7 +8,7 @@ export const legalPages = {
     lastUpdated: "November 17, 2026",
     version: "2.4",
     description:
-      "This Privacy Policy outlines how Olentra Ltd. (operating as Olentra Technologies) collects, processes, stores, and safeguards personal information across our website, client platforms, enterprise services, and communications.",
+      "This Privacy Policy outlines how Olentra Technologies Private Limited collects, processes, stores, and safeguards personal information across our website, client platforms, enterprise services, and communications.",
     summaryNotice:
       "At Olentra Technologies, data privacy and operational security are foundational to our engineering methodology. We strictly do not sell personal data, and we do not utilize client proprietary code or confidential datasets to train public or foundational artificial intelligence models.",
     sections: [
@@ -19,7 +19,7 @@ export const legalPages = {
         summary:
           "Defines the scope of this policy and Olentra's regulatory commitments.",
         body: [
-          "This Privacy Policy (\"Policy\") governs the collection, processing, transfer, storage, and protection of personal data by Olentra Ltd., trading as Olentra Technologies (\"Olentra\", \"we\", \"us\", or \"our\"), having its primary engineering and operating presence in Hyderabad, Telangana, India.",
+          "This Privacy Policy (\"Policy\") governs the collection, processing, transfer, storage, and protection of personal data by Olentra Technologies Private Limited (\"Olentra\", \"we\", \"us\", or \"our\"), having its primary engineering and operating presence in Hyderabad, Telangana, India.",
           "This Policy applies to individuals who visit our website (https://www.olentratechnologies.com), submit commercial inquiries, request technical demonstrations, participate in our internship and talent initiatives, access client collaboration portals, or engage with our enterprise technology engineering services.",
           "By accessing or using our website or services, you acknowledge that you have read and understood the data practices set forth in this Policy. If you do not agree with these practices, please refrain from submitting personal data or interacting with our digital touchpoints."
         ]
@@ -218,7 +218,7 @@ export const legalPages = {
         body: [
           "In compliance with the Information Technology Act, 2000, the Information Technology (Intermediary Guidelines and Digital Media Ethics Code) Rules, 2021, and the Digital Personal Data Protection Act, 2023, Olentra has designated a Grievance & Data Protection Officer.",
           "If you have inquiries, complaints, or require grievance redressal regarding the processing of your personal data, you may reach our designated officer:",
-          `• Organization: Olentra Ltd. (trading as Olentra Technologies)`,
+          `• Organization: Olentra Technologies Private Limited`,
           `• Attention: Data Protection & Grievance Redressal Officer`,
           `• Primary Email: ${companyInfo.email}`,
           `• Registered Jurisdiction: Hyderabad, Telangana, India`,
@@ -258,7 +258,7 @@ export const legalPages = {
     lastUpdated: "November 17, 2026",
     version: "2.4",
     description:
-      "These Terms of Service constitute a legally binding agreement between you and Olentra Ltd. governing access to our website, technology demonstrations, software engineering engagements, and digital services.",
+      "These Terms of Service constitute a legally binding agreement between you and Olentra Technologies Private Limited governing access to our website, technology demonstrations, software engineering engagements, and digital services.",
     summaryNotice:
       "These Terms set out the legal framework governing your interactions with Olentra Technologies. They define commercial boundaries, intellectual property allocations, acceptable use standards, warranty disclaimers, and mandatory binding arbitration.",
     sections: [
@@ -267,9 +267,9 @@ export const legalPages = {
         number: "1",
         heading: "Introduction & Acceptance of Terms",
         summary:
-          "Establishes the binding contract between users/clients and Olentra Ltd.",
+          "Establishes the binding contract between users/clients and Olentra Technologies Private Limited.",
         body: [
-          "These Terms of Service (\"Terms\", \"Agreement\") constitute a legally binding contract between you (either as an individual or on behalf of the commercial entity you represent, \"Client\", \"User\", or \"you\") and Olentra Ltd., trading as Olentra Technologies (\"Olentra\", \"we\", \"us\", or \"our\"), having its primary engineering and operating operations in Hyderabad, Telangana, India.",
+          "These Terms of Service (\"Terms\", \"Agreement\") constitute a legally binding contract between you (either as an individual or on behalf of the commercial entity you represent, \"Client\", \"User\", or \"you\") and Olentra Technologies Private Limited (\"Olentra\", \"we\", \"us\", or \"our\"), having its primary engineering and operating operations in Hyderabad, Telangana, India.",
           "By accessing our website (https://www.olentratechnologies.com), submitting inquiries, testing software demonstrations, downloading materials, or contracting for our engineering services, you unconditionally agree to be bound by these Terms and our Privacy Policy.",
           "If you are entering into this Agreement on behalf of a corporation, partnership, or other legal entity, you represent and warrant that you possess the full legal authority to bind that entity to these Terms. If you lack such authority, or if you do not agree with any provision of these Terms, you must not access our website or engage our services."
         ]
@@ -519,7 +519,7 @@ export const legalPages = {
           "Designated channels for formal notices and inquiries.",
         body: [
           "All formal legal notices, contractual notices, or inquiries concerning these Terms of Service must be directed in writing to:",
-          `• Legal Entity: Olentra Ltd. (trading as Olentra Technologies)`,
+          `• Legal Entity: Olentra Technologies Private Limited`,
           `• Compliance & Legal Desk: ${companyInfo.email}`,
           `• Primary Location: Hyderabad, Telangana, India`,
           `• Website: ${companyInfo.domain}`

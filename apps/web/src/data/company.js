@@ -2,7 +2,7 @@ import { contactInfo } from "./contact";
 
 export const companyInfo = {
   name: "Olentra Technologies",
-  legalName: "Olentra Ltd.",
+  legalName: "Olentra Technologies Private Limited",
   shortName: "Olentra",
   domain: "https://www.olentratechnologies.com",
   email: contactInfo.email,

@@ -160,7 +160,7 @@ export default function Footer() {
         <div className="pt-6">
           <div className="h-px w-full bg-white/10" />
           <div className="pt-4 flex flex-col md:flex-row justify-between items-center gap-4 text-[10px] font-semibold text-muted-foreground/60 tracking-[0.22em] uppercase">
-            <p>© 2026 Olentra Ltd. All rights reserved.</p>
+            <p>© 2026 Olentra Technologies Private Limited. All rights reserved.</p>
             <div className="flex flex-wrap items-center gap-4">
               {[
                 ...(showPolicyLinks ? [{ label: 'Policy Center', href: POLICY_CENTER }] : []),
