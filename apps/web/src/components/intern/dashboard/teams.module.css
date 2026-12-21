@@ -182,3 +182,10 @@
 .setupRows select { flex: 1 1 150px; }
 .setupNote { display: flex; align-items: flex-start; gap: 8px; margin: 0; color: var(--ad-muted, #365081); font-size: 13px; line-height: 1.5; }
 .setupNote svg { flex: 0 0 auto; margin-top: 2px; }
+
+/* Skills in Build teams and the "Not in a team" list (only for staff who may see intern profiles). */
+.skillChips { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 3px; }
+.skillChips i { padding: 1px 6px; border: 1px solid var(--ad-blue-border, #bfd3fb); border-radius: 999px; background: var(--ad-blue-soft, #eef4ff); color: var(--ad-link, #2563eb); font-size: 10px; font-style: normal; font-weight: 600; white-space: nowrap; }
+.skillMix { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; color: var(--ad-subtle, #5a709b); font-size: 11px; }
+.skillMix span { font-weight: 600; }
+.skillMix b { padding: 1px 6px; border-radius: 6px; background: var(--ad-panel-alt, #f4f7fd); color: var(--ad-text, #071443); font-weight: 600; }

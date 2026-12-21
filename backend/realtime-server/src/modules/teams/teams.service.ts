@@ -328,7 +328,8 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
   }
 
   /** Active interns who aren't in any active team. */
-  async function unassigned(filters: { batch?: string; program?: string; search?: string; scope?: DataScope }) {
+  // `skills`: staff who may see intern profiles (interns.profiles) get each person's skills, to balance teams.
+  async function unassigned(filters: { batch?: string; program?: string; search?: string; scope?: DataScope; skills?: boolean }) {
     const rows = await interns.find({ status: "Active", ...(filters.batch ? { batch: filters.batch } : {}) }, { projection: { applicationId: 1, batch: 1 } }).limit(5000).toArray();
     const ids = rows.map(row => String(row.applicationId));
     const taken = new Set((await memberships.find({ _id: { $in: ids } }, { projection: { _id: 1 } }).toArray()).map(row => row._id));
@@ -337,9 +338,9 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
     const query: Record<string, unknown> = { _id: { $in: free }, ...applicationScope(filters.scope || "real") };
     if (filters.program) query.$or = [{ program: filters.program }, { programId: filters.program }];
     if (filters.search) query.name = { $regex: escaped(filters.search), $options: "i" };
-    const found = await applications.find(query, { projection: { name: 1, email: 1, college: 1, program: 1, initials: 1, avatarColor: 1, githubAccount: 1 } }).toArray();
+    const found = await applications.find(query, { projection: { name: 1, email: 1, college: 1, program: 1, initials: 1, avatarColor: 1, githubAccount: 1, ...(filters.skills ? { skills: 1 } : {}) } }).toArray();
     return found
-      .map(row => ({ id: row._id, name: String(row.name || "Intern"), email: row.email, college: row.college || "", program: row.program || "", batch: batchOf.get(row._id) || "", initials: row.initials, avatarColor: row.avatarColor, githubLogin: row.githubAccount?.login || null }))
+      .map(row => ({ id: row._id, name: String(row.name || "Intern"), email: row.email, college: row.college || "", program: row.program || "", batch: batchOf.get(row._id) || "", initials: row.initials, avatarColor: row.avatarColor, githubLogin: row.githubAccount?.login || null , ...(filters.skills ? { skills: Array.isArray(row.skills) ? row.skills.filter((skill: unknown) => typeof skill === "string").slice(0, 30) : [] } : {}) }))
       .sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
   }
 
@@ -455,7 +456,7 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
       return { rows: lines };
     }
     if (method === "team.unassigned") {
-      const all = await unassigned({ scope: dataScope(p, actor), batch: text(p.batch) && p.batch !== "all" ? text(p.batch) : undefined, program: text(p.program) && p.program !== "all" ? text(p.program) : undefined, search: text(p.search) || undefined });
+      const all = await unassigned({ scope: dataScope(p, actor), batch: text(p.batch) && p.batch !== "all" ? text(p.batch) : undefined, program: text(p.program) && p.program !== "all" ? text(p.program) : undefined, search: text(p.search) || undefined, skills: can(actor, "interns.profiles") });
       const visible = scope ? all.filter(person => scope.includes(person.id)) : all;
       const page = Math.max(1, Number(p.page) || 1), pageSize = Math.max(1, Math.min(100, Number(p.pageSize) || 20));
       return { items: visible.slice((page - 1) * pageSize, page * pageSize), total: visible.length, page, pageSize };
@@ -476,7 +477,7 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
       const leftover = (p.leftover ?? defaults.leftover) as Leftover, mix = (p.mix ?? "random") as Mix;
       if (!LEFTOVERS.includes(leftover) || !MIXES.includes(mix)) throw new DomainError("INVALID_REQUEST", "Choose how to group the interns.");
       const batch = text(p.batch) && p.batch !== "all" ? text(p.batch) : undefined;
-      const candidates = await unassigned({ scope: dataScope(p, actor), batch, program: text(p.program) && p.program !== "all" ? text(p.program) : undefined });
+      const candidates = await unassigned({ scope: dataScope(p, actor), batch, program: text(p.program) && p.program !== "all" ? text(p.program) : undefined, skills: can(actor, "interns.profiles") });
       const existing = await teams.countDocuments({ status: "Active", ...(batch ? { batch } : {}) });
       const prefix = text(p.prefix).slice(0, 40) || "Team";
       const seed = Number.isInteger(Number(p.seed)) ? Number(p.seed) : 1;

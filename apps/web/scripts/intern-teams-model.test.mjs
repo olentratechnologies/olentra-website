@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_STATE, batchTiles, coverage, readListState, teamProgress, writeListState } from "../src/lib/intern/teams-model.mjs";
+import { DEFAULT_STATE, batchTiles, coverage, readListState, teamProgress, teamSkills, writeListState } from "../src/lib/intern/teams-model.mjs";
 
 test("state round-trips; Active is the default and stays out of the address", () => {
   const state = { ...DEFAULT_STATE, status: "Archived", search: "nova", page: 2 };
@@ -22,4 +22,11 @@ test("team progress", () => {
   assert.equal(teamProgress({ progress: { approved: 3, total: 8 } }), 38);
   assert.equal(teamProgress({ progress: { approved: 0, total: 0 } }), null);
   assert.equal(teamProgress({}), null);
+});
+
+test("a planned team's skills: most common first, case-insensitive, each person counted once", () => {
+  const members = [{ skills: ["Python", "React", "python"] }, { skills: ["python ", "SQL"] }, { skills: ["React", "Django"] }, {}, { skills: "not a list" }];
+  assert.deepEqual(teamSkills(members), [{ skill: "Python", count: 2 }, { skill: "React", count: 2 }, { skill: "Django", count: 1 }, { skill: "SQL", count: 1 }]);
+  assert.deepEqual(teamSkills(members, 2).map((item) => item.skill), ["Python", "React"]);
+  assert.deepEqual(teamSkills([]), []);
 });

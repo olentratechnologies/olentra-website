@@ -60,3 +60,25 @@ test("a role can't have intern profiles without basic intern information", async
   const management = createStaffManagement({ collection, transact: async (_key: string, _actor: any, _input: any, fn: any) => fn({}) } as any);
   await expect(management.execute("role.create", { name: "Teams", permissions: ["interns.profiles"] }, admin, "k1")).rejects.toMatchObject({ code: "INVALID_REQUEST" });
 });
+
+test("Build teams and the Not in a team list carry skills only for staff who may see profiles", async () => {
+  const { createTeams } = await import("../../src/modules/teams/teams.service");
+  const { memoryDb } = await import("./memory-db");
+  const db = memoryDb();
+  for (const [id, skills] of [["A1", ["Python", "Django"]], ["A2", ["React"]], ["A3", []]] as const) {
+    await db.collection("applications").insertOne({ _id: id, name: `Intern ${id}`, email: `${id}@example.test`, college: "IIT", program: "Software Engineer Intern", skills, phone: "+91 90000 00000" });
+    await db.collection("interns").insertOne({ _id: `INT-${id}`, applicationId: id, batch: "Batch 2", status: "Active" });
+  }
+  const teams = createTeams({ collection: db.collection, transact: async (_key: string, _actor: any, _input: any, fn: any) => fn({} as any) });
+  const former = staff(["interns.read", "interns.profiles", "teams.read", "teams.manage"]);
+  const plan: any = await teams.execute("team.plan", { batch: "Batch 2", size: 3 }, former, "k1");
+  const people = [...plan.teams.flatMap((team: any) => team.members), ...plan.individuals];
+  expect(people.find((person: any) => person.id === "A1").skills).toEqual(["Python", "Django"]);
+  expect(people.every((person: any) => !("phone" in person))).toBe(true);
+  const free: any = await teams.execute("team.unassigned", { batch: "Batch 2" }, former, "k2");
+  expect(free.items.find((person: any) => person.id === "A2").skills).toEqual(["React"]);
+
+  const plain = staff(["interns.read", "teams.read", "teams.manage"]);
+  const without: any = await teams.execute("team.plan", { batch: "Batch 2", size: 3 }, plain, "k3");
+  expect([...without.teams.flatMap((team: any) => team.members), ...without.individuals].some((person: any) => "skills" in person)).toBe(false);
+});

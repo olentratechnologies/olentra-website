@@ -12,7 +12,7 @@ import QueryStatus from "./QueryStatus";
 import { Avatar, Button, Modal, Pagination, SearchBox, exportCsv } from "./DashboardUI";
 import { pickListing } from "@/lib/intern/offers-model.mjs";
 import { internQueryScope } from "@/lib/intern-query-scope.mjs";
-import { PAGE_SIZE, batchTiles, coverage, readListState, teamProgress, writeListState } from "@/lib/intern/teams-model.mjs";
+import { PAGE_SIZE, batchTiles, coverage, readListState, teamProgress, teamSkills, writeListState } from "@/lib/intern/teams-model.mjs";
 import { ALL_BATCHES } from "@/lib/intern/batch-scope.mjs";
 import { useBatchScope } from "./BatchScope";
 import { buildTeams, spreadMentors } from "@/lib/intern/team-setup.mjs";
@@ -101,7 +101,7 @@ function UnassignedPicker({ batch, selected, onChange }) {
       {items.map(person => <li key={person.id}><label>
         <input type="checkbox" checked={selected.includes(person.id)} onChange={event => onChange(event.target.checked ? [...selected, person.id] : selected.filter(id => id !== person.id))} />
         <Avatar person={person} size={28} />
-        <span><strong>{person.name}</strong><small>{[person.college, person.batch].filter(Boolean).join(" · ")}</small></span>
+        <span><strong>{person.name}</strong><small>{[person.college, person.batch].filter(Boolean).join(" · ")}</small><PersonSkills person={person} /></span>
       </label></li>)}
       {query.data && !items.length && <li className={common.muted}>{term ? "No interns match this search." : "Everyone in this batch is already in a team."}</li>}
     </ul>
@@ -359,8 +359,9 @@ export function PlanPreview({ plan, onRename, onMove }) {
             <input value={team.name} maxLength={80} onChange={event => onRename(team.key, event.target.value)} />
             <span className={styles.count}>{team.members.length}</span>
           </label>
+          <TeamSkillMix members={team.members} />
           <ul>{team.members.map(person => <li key={person.id}>
-            <span><strong>{person.name}</strong>{person.college && <small>{person.college}</small>}</span>
+            <span><strong>{person.name}</strong>{person.college && <small>{person.college}</small>}<PersonSkills person={person} /></span>
             <MoveSelect person={person} plan={plan} fromKey={team.key} onMove={move} />
           </li>)}</ul>
           {!team.members.length && <p className={common.muted}>Empty. This team won’t be created.</p>}
@@ -368,12 +369,29 @@ export function PlanPreview({ plan, onRename, onMove }) {
         {plan.individuals.length > 0 && <section className={styles.previewTeam} data-individual="true" aria-label="Working on their own">
           <div className={styles.previewName}><strong>Working on their own</strong><span className={styles.count}>{plan.individuals.length}</span></div>
           <ul>{plan.individuals.map(person => <li key={person.id}>
-            <span><strong>{person.name}</strong>{person.college && <small>{person.college}</small>}</span>
+            <span><strong>{person.name}</strong>{person.college && <small>{person.college}</small>}<PersonSkills person={person} /></span>
             <MoveSelect person={person} plan={plan} fromKey="individual" onMove={move} />
           </li>)}</ul>
         </section>}
       </div>
   </>;
+}
+
+/** One person's skills as small chips (present only for staff who may see intern profiles). */
+function PersonSkills({ person, limit = 4 }) {
+  const skills = Array.isArray(person.skills) ? person.skills : [];
+  if (!skills.length) return null;
+  return <span className={styles.skillChips} aria-label={`Skills: ${skills.join(", ")}`}>
+    {skills.slice(0, limit).map(skill => <i key={skill}>{skill}</i>)}
+    {skills.length > limit && <i>+{skills.length - limit}</i>}
+  </span>;
+}
+
+/** What a planned team covers between its members, so teams can be balanced before they're created. */
+function TeamSkillMix({ members }) {
+  const mix = teamSkills(members);
+  if (!mix.length) return null;
+  return <p className={styles.skillMix}><span>Covers</span> {mix.map(({ skill, count }) => <b key={skill}>{skill}{count > 1 ? ` ×${count}` : ""}</b>)}</p>;
 }
 
 function MoveSelect({ person, plan, fromKey, onMove }) {

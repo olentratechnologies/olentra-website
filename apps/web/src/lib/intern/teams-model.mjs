@@ -45,3 +45,24 @@ export const coverage = (tile) => (tile.unassigned ? `${tile.unassigned} without
 
 /** A team's approved tasks as a whole percentage, or null when it has no tasks. */
 export const teamProgress = (team) => (team?.progress?.total > 0 ? Math.round((team.progress.approved / team.progress.total) * 100) : null);
+
+/**
+ * The skills a planned team covers, most common first (case-insensitive, first spelling kept), so
+ * whoever forms teams can balance them. Members carry `skills` only for staff who may see profiles.
+ */
+export function teamSkills(members = [], limit = 6) {
+  const counts = new Map();
+  for (const person of members) {
+    const seen = new Set();
+    for (const raw of Array.isArray(person?.skills) ? person.skills : []) {
+      const label = typeof raw === "string" ? raw.trim() : "";
+      const key = label.toLowerCase();
+      if (!label || seen.has(key)) continue;
+      seen.add(key);
+      const entry = counts.get(key) || { skill: label, count: 0 };
+      entry.count += 1;
+      counts.set(key, entry);
+    }
+  }
+  return [...counts.values()].sort((a, b) => b.count - a.count || a.skill.localeCompare(b.skill, "en", { sensitivity: "base" })).slice(0, limit);
+}
