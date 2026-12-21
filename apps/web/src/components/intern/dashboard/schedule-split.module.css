@@ -15,6 +15,15 @@
   font-size: 14px;
   color: var(--ad-subtle, #526b96);
 }
+/* Who this page is narrowed to, e.g. a mentor seeing only their own interns. */
+.entryHead .entryNote {
+  margin-top: 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--ad-blue-border, #bfd3fb);
+  border-radius: 12px;
+  background: var(--ad-blue-soft, #eef4ff);
+  color: var(--ad-text, #17385f);
+}
 .cards {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

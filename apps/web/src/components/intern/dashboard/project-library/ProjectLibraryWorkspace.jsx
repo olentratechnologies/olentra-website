@@ -34,14 +34,15 @@ export default function ProjectLibraryWorkspace() {
     const query = writeState(state);
     if (query !== searchParams.toString()) router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
   }, [state, pathname, router, searchParams]);
-  const pending = useInternQuery("library.list", { status: "pending", page: 1, pageSize: 1 });
+  const pending = useInternQuery("library.list", { status: "pending", page: 1, pageSize: 1 }, { enabled: canManage });
 
   const tabs = [
-    ...(canSuggest ? [{ value: "assign", label: "Assign", content: state.tab === "assign" ? <AssignTab state={state} update={update} canAssign={canAssign} onOpenLibrary={() => update({ tab: "library", open: "" })} /> : null }] : []),
-    { value: "review", label: "Review", count: pending.data?.counts?.pending || null, content: state.tab === "review" ? <LibraryTab mode="review" state={state} update={update} canManage={canManage} /> : null },
+    // Assigning, approving and automation need projects.manage; others browse the library and history.
+    ...(canManage && canSuggest ? [{ value: "assign", label: "Assign", content: state.tab === "assign" ? <AssignTab state={state} update={update} canAssign={canAssign} onOpenLibrary={() => update({ tab: "library", open: "" })} /> : null }] : []),
+    ...(canManage ? [{ value: "review", label: "Review", count: pending.data?.counts?.pending || null, content: state.tab === "review" ? <LibraryTab mode="review" state={state} update={update} canManage={canManage} /> : null }] : []),
     { value: "library", label: "Library", content: state.tab === "library" ? <LibraryTab mode="library" state={state} update={update} canManage={canManage} /> : null },
     { value: "history", label: "History", content: state.tab === "history" ? <HistoryTab admin={admin} /> : null },
-    { value: "automation", label: "Automation", content: state.tab === "automation" ? <AutomationTab admin={admin} /> : null },
+    ...(canManage ? [{ value: "automation", label: "Automation", content: state.tab === "automation" ? <AutomationTab admin={admin} /> : null }] : []),
     ...(admin ? [
       { value: "skills", label: "Skills", content: state.tab === "skills" ? <SkillsPanel /> : null },
       { value: "categories", label: "Categories", content: state.tab === "categories" ? <RequestSetupPanel /> : null },
@@ -56,7 +57,7 @@ export default function ProjectLibraryWorkspace() {
         <header className={base.header}>
           <div>
             <h1 className={base.title}>Project library</h1>
-            <p className={base.subtitle}>Reusable projects from your AI agents and your team. Approve a project once, then assign it to the interns it suits best, yourself or automatically when the match is strong (Automation).</p>
+            <p className={base.subtitle}>{canManage ? "Reusable projects from your AI agents and your team. Approve a project once, then assign it to the interns it suits best, yourself or automatically when the match is strong (Automation)." : "Reusable projects your team can draw on. Admins approve them and assign them to interns; History shows what was assigned."}</p>
           </div>
         </header>
         <TabSet label="Project library sections" value={active} onChange={(tab) => setState((current) => ({ ...current, tab, page: 1, open: "" }))} items={tabs} />

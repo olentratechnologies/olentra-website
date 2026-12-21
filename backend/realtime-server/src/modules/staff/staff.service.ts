@@ -18,6 +18,7 @@ export const STAFF_PERMISSIONS = [
   { id: "applications.review", label: "Add reviewer notes and shortlist applicants" },
   { id: "resumes.read", label: "Download applicant resumes" },
   { id: "interns.read", label: "View basic intern information" },
+  { id: "interns.profiles", label: "View intern profiles: skills, bio and work links of interns who joined" },
   { id: "warnings.manage", label: "Warn interns, record leave, and pause or resume internships" },
   { id: "projects.read", label: "View project teams and details" },
   { id: "projects.manage", label: "Create and manage projects" },
@@ -63,7 +64,7 @@ const requirePassword = (value: unknown) => { if (typeof value !== "string" || v
 const validatePermissions = (value: unknown): string[] => {
   if (!Array.isArray(value) || value.some(item => typeof item !== "string" || !allowed.has(item))) throw new DomainError("INVALID_REQUEST", "Choose permissions from the allowed list. Admin-only powers cannot be assigned to custom roles.");
   const result = [...new Set(value)] as string[];
-  const dependencies: Record<string, string[]> = { "assignments.qualify": ["applications.read"], "applications.review": ["applications.read"], "resumes.read": ["applications.read"], "projects.read": ["projects.summary", "interns.read"], "projects.manage": ["projects.read", "interns.read"], "teams.read": ["interns.read"], "teams.manage": ["teams.read", "interns.read"], "tasks.read": ["projects.read", "interns.read"], "tasks.manage": ["tasks.read"], "submissions.read": ["tasks.read"], "submissions.feedback": ["submissions.read"], "messages.applicants": ["applications.read"], "messages.interns": ["interns.read"], "activity.read": ["interns.read"], "warnings.manage": ["interns.read"], "programs.edit": ["programs.view"], "programs.publish": ["programs.edit", "programs.view"], "media.manage": ["programs.view"] };
+  const dependencies: Record<string, string[]> = { "assignments.qualify": ["applications.read"], "applications.review": ["applications.read"], "resumes.read": ["applications.read"], "projects.read": ["projects.summary", "interns.read"], "projects.manage": ["projects.read", "interns.read"], "teams.read": ["interns.read"], "teams.manage": ["teams.read", "interns.read"], "tasks.read": ["projects.read", "interns.read"], "tasks.manage": ["tasks.read"], "submissions.read": ["tasks.read"], "submissions.feedback": ["submissions.read"], "messages.applicants": ["applications.read"], "messages.interns": ["interns.read"], "interns.profiles": ["interns.read"], "activity.read": ["interns.read"], "warnings.manage": ["interns.read"], "programs.edit": ["programs.view"], "programs.publish": ["programs.edit", "programs.view"], "media.manage": ["programs.view"] };
   for (const [permission, prerequisites] of Object.entries(dependencies)) for (const prerequisite of prerequisites) if (result.includes(permission) && !result.includes(prerequisite)) throw new DomainError("INVALID_REQUEST", `${permission} requires ${prerequisite}.`);
   return result;
 };

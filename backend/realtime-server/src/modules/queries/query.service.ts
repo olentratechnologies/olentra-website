@@ -12,6 +12,8 @@ type CollectionOf = (name: string) => Collection<Row>;
 const str = (v: unknown) => typeof v === "string" ? v.trim().slice(0, 120) : "";
 const escaped = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const number = (v: unknown, fallback: number, max: number) => { const n = Number(v); return Number.isFinite(n) ? Math.max(1, Math.min(max, Math.floor(n))) : fallback; };
+/** What "View intern profiles" adds to each intern row: enough to judge skills, nothing private. */
+export const INTERN_PROFILE_FIELDS = { skills: 1, bio: 1, resumeSummary: 1, github: 1, linkedin: 1 };
 const personProjection = { _id: 1, name: 1, email: 1, program: 1, programId: 1, college: 1, schedule: 1, status: 1, initials: 1, avatarColor: 1, appliedOn: 1, accountId: 1 };
 const plain = (record: any): any => {
   if (!record || typeof record !== "object") return record;
@@ -91,11 +93,14 @@ export function createInternshipQueries(collection: CollectionOf, tests: TestDir
       if (str(params.batch) && params.batch !== "all") initialFilters.push({ batch: str(params.batch) });
       if (params.eligible === true) initialFilters.push({ status: "Completed" });
       if (initialFilters.length) pipeline.push({ $match: { $and: initialFilters } });
-      pipeline.push(...joinApplication());
+      // Staff who may see intern profiles (to form teams) also get each intern's skills, bio and
+      // work links. Never phone, location, résumé or anything from the offer.
+      const profiles = can(actor, "interns.profiles");
+      pipeline.push(...joinApplication("applicationId", "application", profiles ? INTERN_PROFILE_FIELDS : {}));
       // Full-time and part-time interns are worked on separately in the dashboard.
       if (params.schedule === "full_time" || params.schedule === "part_time") pipeline.push({ $match: { "application.schedule": params.schedule } });
       pipeline.push({ $lookup: { from: name("projects"), localField: "applicationId", foreignField: "team", pipeline: [{ $project: { _id: 1, name: 1, status: 1, program: 1 } }], as: "projects" } });
-      searchFields = ["application.name", "application.email", "application.program", "batch", "status", "projects.name"];
+      searchFields = ["application.name", "application.email", "application.program", "batch", "status", "projects.name", ...(profiles ? ["application.skills"] : [])];
       sortFields = { name: "application.name", email: "application.email", program: "application.program", batch: "batch", project: "projects.name", status: "status", joinedOn: "joinedOn" };
       programField = "application.programId";
       if (params.eligible === true) {

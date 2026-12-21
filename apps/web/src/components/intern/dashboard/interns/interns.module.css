@@ -147,3 +147,14 @@
 .error { margin: 0; color: var(--ad-danger); font-size: var(--ws-text-sm); }
 .inlineError { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ws-space-2); margin: 0; padding: var(--ws-space-2) var(--ws-space-3); color: var(--ad-danger); border: 1px solid var(--ad-danger-border); border-radius: var(--ws-radius-md); background: var(--ad-danger-bg); font-size: var(--ws-text-sm); }
 .facts .roleChip { max-width: 100%; }
+
+/* "View intern profiles": skills in the list and a short profile in the drawer. */
+.rowSkills { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.rowSkills span, .skills span { padding: 2px 8px; color: var(--ad-link); border: 1px solid var(--ad-blue-border); border-radius: var(--ws-radius-pill); background: var(--ad-blue-soft); font-size: var(--ws-text-2xs); font-weight: var(--ws-weight-semibold); white-space: nowrap; }
+.profile { display: grid; gap: var(--ws-space-2); }
+.skills { display: flex; flex-wrap: wrap; gap: 6px; }
+.skills span { padding: 4px 10px; font-size: var(--ws-text-xs); }
+.bio { margin: 0; color: var(--ad-muted); font-size: var(--ws-text-sm); line-height: 1.5; }
+.links { display: flex; flex-wrap: wrap; gap: var(--ws-space-3); margin: 0; padding: 0; list-style: none; font-size: var(--ws-text-sm); }
+.links li { display: flex; align-items: center; gap: 6px; }
+.links a { display: inline-flex; align-items: center; gap: 4px; color: var(--ad-link); }

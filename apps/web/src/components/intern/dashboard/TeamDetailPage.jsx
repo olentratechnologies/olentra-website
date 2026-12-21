@@ -94,7 +94,8 @@ export default function TeamDetailPage({ teamId, initialTab = "overview" }) {
     <div role="tabpanel" aria-label={tab}>
       {tab === "overview" && <Overview team={team} editable={editable} run={run} busy={busy} onTab={selectTab} isAdmin={account?.staffRole === "admin" && active} />}
       {tab === "members" && <Members team={team} editable={editable} run={run} busy={busy} />}
-      {tab === "projects" && <Projects team={team} editable={editable} run={run} busy={busy} />}
+      {/* Picking a project lists them all, so it also needs project access (teams.manage alone forms teams). */}
+      {tab === "projects" && <Projects team={team} editable={editable && (canReadProjects || hasStaffPermission(account, "projects.summary"))} run={run} busy={busy} />}
       {tab === "resources" && canReadProjects && <TeamResources team={team} canManage={active && hasStaffPermission(account, "projects.manage")} onAssign={() => selectTab("projects")} />}
       {tab === "tasks" && hasStaffPermission(account, "tasks.read") && <TeamTasks team={team} canAssign={active && hasStaffPermission(account, "tasks.manage")} />}
       {tab === "standup" && standup && <TeamStandup team={team} />}

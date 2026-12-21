@@ -41,7 +41,7 @@ export function batchTiles(batches = []) {
     ...batches.map((item) => ({ id: item.batch || "", label: item.batch || "No batch", active: item.active || 0, unassigned: item.unassigned || 0 })),
   ];
 }
-export const coverage = (tile) => (tile.unassigned ? `${tile.unassigned} without a team` : "Everyone in a team");
+export const coverage = (tile) => (tile.unassigned ? `${tile.unassigned} without a team` : tile.active ? "Everyone in a team" : "No interns yet");
 
 /** A team's approved tasks as a whole percentage, or null when it has no tasks. */
 export const teamProgress = (team) => (team?.progress?.total > 0 ? Math.round((team.progress.approved / team.progress.total) * 100) : null);

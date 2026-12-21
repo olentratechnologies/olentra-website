@@ -14,6 +14,8 @@ test("batch tiles add up and say who still needs a team", () => {
   assert.deepEqual(tiles.map((tile) => [tile.id, tile.label, tile.active, tile.unassigned]), [["all", "All batches", 14, 4], ["Batch 1", "Batch 1", 4, 0], ["Batch 2", "Batch 2", 9, 3], ["", "No batch", 1, 1]]);
   assert.equal(coverage(tiles[1]), "Everyone in a team");
   assert.equal(coverage(tiles[2]), "3 without a team");
+  // A mentor with no interns yet (or an empty batch) isn't told everyone is in a team.
+  assert.equal(coverage({ active: 0, unassigned: 0 }), "No interns yet");
 });
 
 test("team progress", () => {

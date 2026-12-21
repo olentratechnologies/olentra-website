@@ -52,7 +52,7 @@ export function ScheduleBadge({ schedule, className = "" }) {
  * `method`/`params` fetch each card's numbers; `details(data)` turns a reply
  * into a few "label: value" lines.
  */
-export function ScheduleEntry({ title, description, noun, method, params = {}, totalOf = (data) => data?.total, details = () => [], onChoose }) {
+export function ScheduleEntry({ title, description, note = null, noun, method, params = {}, totalOf = (data) => data?.total, details = () => [], onChoose }) {
   const { batch } = useBatchScope();
   const scoped = { ...params, ...batchParams(batch) };
   const full = useInternQuery(method, { ...scoped, schedule: "full_time", page: 1, pageSize: 1 });
@@ -64,6 +64,7 @@ export function ScheduleEntry({ title, description, noun, method, params = {}, t
         <span className={styles.entryBatch} data-all={batch === ALL_BATCHES}>{batchLabel(batch)}</span>
         {title && <h1>{title}</h1>}
         <p>{description}</p>
+        {note && <p className={styles.entryNote} role="note">{note}</p>}
       </header>
       <div className={styles.cards}>
         {SCHEDULE_VIEWS.map((id) => {

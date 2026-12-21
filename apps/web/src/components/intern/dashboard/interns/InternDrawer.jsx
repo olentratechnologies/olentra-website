@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { CalendarDays, ExternalLink, FolderKanban, GraduationCap, Mail, Send, UserRound } from "lucide-react";
+import { CalendarDays, ExternalLink, FolderKanban, Github, GraduationCap, Link2, Linkedin, Mail, Send, Sparkles, UserRound } from "lucide-react";
 import LoadingIndicator from "@olentra/ui/LoadingIndicator";
 import { useInternHistory } from "@/components/intern/useInternHistory";
 import { internTimeline } from "@/lib/intern/interns-model.mjs";
+import { isGithub, safeUrl } from "@/lib/intern/applicant-model.mjs";
 import InternCheckins from "../InternCheckins";
 import TemplatePicker from "../TemplatePicker";
 import { InternStanding, StandingBadge } from "../WorkStandards";
@@ -95,6 +96,7 @@ function OverviewTab({ intern, isAdmin, mentors, onAssignMentor, programColor, a
           </dd>
         </div>
       </dl>
+      {access?.canProfiles && <InternProfile intern={intern} />}
       <h3 className={styles.subheading}><FolderKanban size={14} aria-hidden="true" /> Projects</h3>
       {intern.projects?.length ? (
         <ul className={styles.projectList}>
@@ -110,6 +112,25 @@ function OverviewTab({ intern, isAdmin, mentors, onAssignMentor, programColor, a
         <ProjectRequestCard applicationId={intern.applicationId} internName={intern.name} canRequest canAssign={access.canAssignLibrary} />
       )}
     </div>
+  );
+}
+
+/** Skills, a short bio and work links, for staff who form teams ("View intern profiles"). */
+function InternProfile({ intern }) {
+  const work = safeUrl(intern.github), linkedin = safeUrl(intern.linkedin);
+  const bio = intern.bio || intern.resumeSummary;
+  return (
+    <section className={styles.profile} aria-label={`${intern.name}’s profile`}>
+      <h3 className={styles.subheading}><Sparkles size={14} aria-hidden="true" /> Skills</h3>
+      {intern.skills?.length ? <div className={styles.skills}>{intern.skills.map((skill) => <span key={skill}>{skill}</span>)}</div> : <p className={styles.muted}>No skills added.</p>}
+      {bio && <p className={styles.bio}>{bio}</p>}
+      {(work || linkedin) && (
+        <ul className={styles.links}>
+          {work && <li>{isGithub(work) ? <Github size={14} aria-hidden="true" /> : <Link2 size={14} aria-hidden="true" />}<a href={work} target="_blank" rel="noreferrer">{isGithub(work) ? "GitHub" : "Portfolio"} <ExternalLink size={11} aria-hidden="true" /></a></li>}
+          {linkedin && <li><Linkedin size={14} aria-hidden="true" /><a href={linkedin} target="_blank" rel="noreferrer">LinkedIn <ExternalLink size={11} aria-hidden="true" /></a></li>}
+        </ul>
+      )}
+    </section>
   );
 }
 

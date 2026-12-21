@@ -50,6 +50,8 @@ export default function InternsWorkspace({ view, chooseView }) {
     canApplications: hasStaffPermission(account, "applications.read"),
     canMessage: hasStaffPermission(account, "messages.interns"),
     canStanding: isAdmin || hasStaffPermission(account, "interns.read"),
+    // Skills, bio and work links in the list and drawer, for staff who form teams.
+    canProfiles: hasStaffPermission(account, "interns.profiles"),
     // On-demand project requests (project-library/RequestProject.jsx).
     canRequestProject: hasStaffPermission(account, "projects.manage") && hasStaffPermission(account, "interns.read"),
     canAssignLibrary: hasStaffPermission(account, "projects.manage") && hasStaffPermission(account, "tasks.manage"),
@@ -224,7 +226,7 @@ export default function InternsWorkspace({ view, chooseView }) {
                 items={STATUS_TILES.map((tile) => ({ value: tile.id, label: TAB_LABELS[tile.id], count: counts[tile.id] ?? undefined }))} />
             </div>
             <div className={styles.toolbarRight}>
-              <SearchField ref={searchRef} className={styles.search} value={state.search} onChange={(value) => update({ search: value })} placeholder="Search name, email, project…" label="Search interns" shortcut="/" />
+              <SearchField ref={searchRef} className={styles.search} value={state.search} onChange={(value) => update({ search: value })} placeholder={access.canProfiles ? "Search name, email, project, skill…" : "Search name, email, project…"} label="Search interns" shortcut="/" />
               <Popover.Root>
                 <Popover.Trigger asChild>
                   <Button icon={Filter} aria-label={`Filters${filtersInUse ? `, ${filtersInUse} in use` : ""}`}>Filters{filtersInUse > 0 && <span className={styles.filterCount}>{filtersInUse}</span>}</Button>
@@ -311,6 +313,12 @@ export default function InternsWorkspace({ view, chooseView }) {
                               <button type="button" className={styles.nameButton} onClick={() => openDrawer(intern)}>{intern.name}</button>
                               {view === "all" && <ScheduleBadge schedule={intern.schedule} />}
                               <small>{intern.email}</small>
+                              {access.canProfiles && intern.skills?.length > 0 && (
+                                <span className={styles.rowSkills} aria-label={`Skills: ${intern.skills.join(", ")}`}>
+                                  {intern.skills.slice(0, 3).map((skill) => <span key={skill}>{skill}</span>)}
+                                  {intern.skills.length > 3 && <span>+{intern.skills.length - 3}</span>}
+                                </span>
+                              )}
                             </div>
                           </div>
                         </td>

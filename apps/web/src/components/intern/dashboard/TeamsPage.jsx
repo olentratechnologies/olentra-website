@@ -7,6 +7,7 @@ import { Archive, ArrowLeft, ArrowRight, CircleAlert, Download, Plus, SearchX, S
 import { useInternship } from "../InternshipProvider";
 import { useInternQuery, useInternSearch } from "../useInternQuery";
 import { canManageTeams } from "./staffAccess";
+import { isMentorAccount } from "@/lib/intern/mentoring.mjs";
 import QueryStatus from "./QueryStatus";
 import { Avatar, Button, Modal, Pagination, SearchBox, exportCsv } from "./DashboardUI";
 import { pickListing } from "@/lib/intern/offers-model.mjs";
@@ -519,7 +520,7 @@ export default function TeamsPage() {
             </div>
               : <KitEmptyState icon={state.status === "Archived" ? Archive : term ? SearchX : UsersRound} title={state.status === "Archived" ? "No archived teams" : term ? "No teams match" : batch !== "all" ? `No teams in ${batch} yet` : "No teams yet"}
                 action={canManage && state.status === "Active" && !term ? <KitButton variant="primary" icon={UsersRound} onClick={() => setDialog("build")}>Build teams</KitButton> : null}>
-                {state.status === "Archived" ? "Teams you archive appear here." : canManage ? "Use Build teams to split a batch into teams, or create one team at a time." : "Teams will appear here once they’re created."}
+                {state.status === "Archived" ? "Teams you archive appear here." : canManage ? "Use Build teams to split a batch into teams, or create one team at a time." : isMentorAccount(account) ? "Teams you mentor appear here once an admin makes you their mentor." : "Teams will appear here once they’re created."}
               </KitEmptyState>}
         {listing && listing.total > PAGE_SIZE && <Pager page={state.page} size={PAGE_SIZE} total={listing.total} summary={`Showing ${(state.page - 1) * PAGE_SIZE + 1}–${Math.min(listing.total, state.page * PAGE_SIZE)} of ${listing.total}`} onPage={page => update({ page }, true)} />}
       </section>

@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowUpDown, Check, FolderKanban, Plus, SearchX, Sparkles } from "lucide-react";
 import ProjectPlan from "../../ProjectPlan";
 import { useDashboard } from "../DashboardProvider";
+import { isMentorAccount } from "@/lib/intern/mentoring.mjs";
 import { hasStaffPermission } from "../staffAccess";
 import { useInternQuery, useInternSearch } from "../../useInternQuery";
 import { Button as LegacyButton, Modal, StatusBadge, TrackBadge } from "../DashboardUI";
@@ -177,7 +178,7 @@ export default function ProjectsWorkspace() {
               : !projects.length ? (
                 chips.length
                   ? <EmptyState icon={SearchX} title="No projects match" action={<Button onClick={() => update(clearedFilters())}>Clear filters</Button>}>Try another status, role or search.</EmptyState>
-                  : <EmptyState icon={FolderKanban} title="No projects yet" action={canManage ? <Button variant="primary" icon={Plus} onClick={() => setCreateOpen(true)}>New project</Button> : null}>Projects give interns a shared goal, a plan and tasks.</EmptyState>
+                  : <EmptyState icon={FolderKanban} title="No projects yet" action={canManage ? <Button variant="primary" icon={Plus} onClick={() => setCreateOpen(true)}>New project</Button> : null}>{isMentorAccount(account) ? "Projects of the interns you mentor appear here once an admin makes you a team’s mentor." : "Projects give interns a shared goal, a plan and tasks."}</EmptyState>
               ) : (
                 <div className={styles.grid} data-stale={stale || undefined}>
                   {projects.map((project) => {
