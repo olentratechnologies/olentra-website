@@ -66,3 +66,9 @@ export function teamSkills(members = [], limit = 6) {
   }
   return [...counts.values()].sort((a, b) => b.count - a.count || a.skill.localeCompare(b.skill, "en", { sensitivity: "base" })).slice(0, limit);
 }
+
+/** The average résumé score of the members who have one (one decimal), or null when nobody has. */
+export function averageScore(members = []) {
+  const scores = members.map((person) => person?.aiScore).filter((score) => typeof score === "number" && Number.isFinite(score));
+  return scores.length ? Math.round((scores.reduce((sum, score) => sum + score, 0) / scores.length) * 10) / 10 : null;
+}

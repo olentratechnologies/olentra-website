@@ -3,14 +3,14 @@
  * seed, so a preview can be reshuffled and then created exactly as shown.
  */
 export type Leftover = "smaller" | "spread" | "individual";
-export type Mix = "random" | "alphabetical" | "college";
-export type Person = { id: string; name: string; college?: string };
+export type Mix = "random" | "alphabetical" | "college" | "strength";
+export type Person = { id: string; name: string; college?: string; aiScore?: number | null };
 export type TeamPlan = { teams: { name: string; members: string[] }[]; individuals: string[] };
 
 export const TEAM_SIZE_MIN = 1;
 export const TEAM_SIZE_MAX = 50;
 export const LEFTOVERS: Leftover[] = ["smaller", "spread", "individual"];
-export const MIXES: Mix[] = ["random", "alphabetical", "college"];
+export const MIXES: Mix[] = ["random", "alphabetical", "college", "strength"];
 
 /** Small seeded generator: the same seed always gives the same order. */
 function seeded(seed: number) {
@@ -31,6 +31,11 @@ function order(people: Person[], mix: Mix, seed: number) {
   for (let i = shuffled.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1));
     [shuffled[i], shuffled[j]] = [shuffled[j]!, shuffled[i]!];
+  }
+  if (mix === "strength") {
+    // Strongest résumé score first; people without a score go last. Equal scores keep the seeded shuffle.
+    const score = (person: Person) => typeof person.aiScore === "number" && Number.isFinite(person.aiScore) ? person.aiScore : -1;
+    return shuffled.map((person, index) => ({ person, index })).sort((a, b) => score(b.person) - score(a.person) || a.index - b.index).map(item => item.person);
   }
   if (mix !== "college") return shuffled;
   // Group by college (shuffled inside each group) so dealing round-robin spreads colleges across teams.
@@ -60,7 +65,18 @@ export function planTeams(people: Person[], { size, leftover, mix, seed = 1, pre
   const { sizes, individuals } = teamSizes(ordered.length, size, leftover);
   const teams = sizes.map((_, index) => ({ name: `${prefix} ${startAt + index}`, members: [] as string[] }));
   const placed = ordered.slice(0, ordered.length - individuals);
-  if (mix === "college") {
+  if (mix === "strength") {
+    // Snake draft: 1→n then n→1, skipping full teams, so every team gets a similar spread of scores.
+    let forward = true, pending = [...placed];
+    while (pending.length) {
+      const order = teams.map((_, index) => index);
+      for (const index of forward ? order : order.reverse()) {
+        if (!pending.length) break;
+        if (teams[index]!.members.length < sizes[index]!) teams[index]!.members.push(pending.shift()!.id);
+      }
+      forward = !forward;
+    }
+  } else if (mix === "college") {
     // Deal one person per team in turn, skipping full teams.
     let index = 0;
     for (const person of placed) {

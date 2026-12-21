@@ -13,7 +13,7 @@ const str = (v: unknown) => typeof v === "string" ? v.trim().slice(0, 120) : "";
 const escaped = (v: string) => v.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const number = (v: unknown, fallback: number, max: number) => { const n = Number(v); return Number.isFinite(n) ? Math.max(1, Math.min(max, Math.floor(n))) : fallback; };
 /** What "View intern profiles" adds to each intern row: enough to judge skills, nothing private. */
-export const INTERN_PROFILE_FIELDS = { skills: 1, bio: 1, resumeSummary: 1, github: 1, linkedin: 1 };
+export const INTERN_PROFILE_FIELDS = { skills: 1, bio: 1, resumeSummary: 1, github: 1, linkedin: 1, videoUrl: 1, aiScore: 1, aiRecommendation: 1, hasResume: { $gt: ["$resumeAttachmentId", null] } };
 const personProjection = { _id: 1, name: 1, email: 1, program: 1, programId: 1, college: 1, schedule: 1, status: 1, initials: 1, avatarColor: 1, appliedOn: 1, accountId: 1 };
 const plain = (record: any): any => {
   if (!record || typeof record !== "object") return record;
@@ -101,7 +101,7 @@ export function createInternshipQueries(collection: CollectionOf, tests: TestDir
       if (params.schedule === "full_time" || params.schedule === "part_time") pipeline.push({ $match: { "application.schedule": params.schedule } });
       pipeline.push({ $lookup: { from: name("projects"), localField: "applicationId", foreignField: "team", pipeline: [{ $project: { _id: 1, name: 1, status: 1, program: 1 } }], as: "projects" } });
       searchFields = ["application.name", "application.email", "application.program", "batch", "status", "projects.name", ...(profiles ? ["application.skills"] : [])];
-      sortFields = { name: "application.name", email: "application.email", program: "application.program", batch: "batch", project: "projects.name", status: "status", joinedOn: "joinedOn" };
+      sortFields = { name: "application.name", email: "application.email", program: "application.program", batch: "batch", project: "projects.name", status: "status", joinedOn: "joinedOn", ...(profiles ? { aiScore: "application.aiScore" } : {}) };
       programField = "application.programId";
       if (params.eligible === true) {
         pipeline.push({ $lookup: { from: name("certificates"), localField: "_id", foreignField: "internId", pipeline: [{ $limit: 1 }, { $project: { _id: 1 } }], as: "issued" } }, { $lookup: { from: name("tasks"), let: { application: "$applicationId" }, pipeline: [{ $match: { required: true, status: { $ne: "Approved" }, $expr: { $eq: ["$applicationId", "$$application"] } } }, { $limit: 1 }, { $project: { _id: 1 } }], as: "outstanding" } });
@@ -171,7 +171,10 @@ export function createInternshipQueries(collection: CollectionOf, tests: TestDir
     const selected = [...narrowed, ...(statusFilter.length ? [{ $match: { $and: statusFilter } }] : [])];
     const sortField = sortFields[str(params.sortField)] || (method === "intern.list" ? "application.name" : method === "project.list" ? "createdOn" : method === "task.list" ? "dueOn" : method === "submission.list" ? "submittedOn" : "issuedOn");
     const direction = params.sortDirection === "asc" ? 1 : -1;
+    // The most common skills among the interns shown, for staff who may see profiles.
+    const skillCounts = method === "intern.list" && can(actor, "interns.profiles") ? { skills: [...selected, { $unwind: "$application.skills" }, { $match: { "application.skills": { $type: "string", $ne: "" } } }, { $group: { _id: { $toLower: { $trim: { input: "$application.skills" } } }, label: { $first: { $trim: { input: "$application.skills" } } }, count: { $sum: 1 } } }, { $sort: { count: -1, _id: 1 } }, { $limit: 15 }] } : {};
     pipeline.push({ $facet: {
+      ...skillCounts,
       items: [...selected, { $sort: { [sortField]: direction, _id: direction } }, { $skip: skip }, { $limit: pageSize }],
       total: [...selected, { $count: "count" }],
       statuses: [...narrowed, { $group: { _id: "$status", count: { $sum: 1 } } }],
@@ -186,7 +189,7 @@ export function createInternshipQueries(collection: CollectionOf, tests: TestDir
       if (method === "certificate.list" && !can(actor, "interns.read")) { delete row.application; delete row.intern; }
       return row;
     });
-    return { items: method === "project.list" ? (await resolveProjectAudiences(items, collection, undefined, projectScope)).map(row => trimProjectForMentor(row, projectScope)) : items, total: result?.total?.[0]?.count || 0, page, pageSize, counts: { statuses: Object.fromEntries((result?.statuses || []).filter((row: any) => row._id != null).map((row: any) => [row._id, row.count])), programs: Object.fromEntries((result?.programs || []).filter((row: any) => row._id != null).map((row: any) => [row._id, row.count])), ...(result?.schedules ? { schedules: Object.fromEntries(result.schedules.filter((row: any) => row._id).map((row: any) => [row._id, row.count])) } : {}) }, batches: (result?.batches || []).map((row: any) => row._id).filter(Boolean) };
+    return { items: method === "project.list" ? (await resolveProjectAudiences(items, collection, undefined, projectScope)).map(row => trimProjectForMentor(row, projectScope)) : items, total: result?.total?.[0]?.count || 0, page, pageSize, counts: { statuses: Object.fromEntries((result?.statuses || []).filter((row: any) => row._id != null).map((row: any) => [row._id, row.count])), programs: Object.fromEntries((result?.programs || []).filter((row: any) => row._id != null).map((row: any) => [row._id, row.count])), ...(result?.schedules ? { schedules: Object.fromEntries(result.schedules.filter((row: any) => row._id).map((row: any) => [row._id, row.count])) } : {}), ...(result?.skills ? { skills: result.skills.map((row: any) => ({ skill: String(row.label || row._id), count: row.count })) } : {}) }, batches: (result?.batches || []).map((row: any) => row._id).filter(Boolean) };
   }
   return { supports: (method: string) => names.has(method), execute };
 }

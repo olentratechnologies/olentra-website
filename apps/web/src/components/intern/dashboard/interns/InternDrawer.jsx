@@ -12,6 +12,7 @@ import TemplatePicker from "../TemplatePicker";
 import { InternStanding, StandingBadge } from "../WorkStandards";
 import { ScopeChips } from "../ScheduleSplit";
 import { ProjectRequestCard } from "../project-library/RequestProject";
+import { SkillProfileTab } from "./SkillProfileTab";
 import { Avatar, Button, Drawer, EmptyState, Meter, Pill, StatusPill, TabSet, formatDay, kitStyles } from "../kit";
 import styles from "./interns.module.css";
 
@@ -19,12 +20,14 @@ import styles from "./interns.module.css";
  * Everything about one intern without leaving the list: overview, warnings & standing,
  * check-ins and messages. `intern` may be just { applicationId, name } when opened from a link.
  */
-export function InternDrawer({ intern, tab, onTabChange, onClose, access, mentors, onAssignMentor, onStatus, programColor, data, commands, notify, onChanged }) {
+export function InternDrawer({ intern, tab, onTabChange, onClose, access, mentors, onAssignMentor, onStatus, programColor, data, commands, notify, onChanged, onResume }) {
   const open = Boolean(intern);
   const { isAdmin, canApplications, canMessage, canStanding } = access;
   const full = Boolean(intern?.id);
   const tabs = [
     full && { value: "overview", label: "Overview", content: <OverviewTab intern={intern} isAdmin={isAdmin} mentors={mentors} onAssignMentor={onAssignMentor} programColor={programColor} access={access} /> },
+    // Skills, résumé review and hand-in, for staff who form teams ("View intern profiles").
+    access.canProfiles && { value: "skills", label: "Skills", content: open && <SkillProfileTab applicationId={intern.applicationId} name={intern.name} onResume={onResume ? () => onResume(intern) : undefined} /> },
     canStanding && { value: "standing", label: "Standing", content: open && <InternStanding applicationId={intern.applicationId} commands={commands} notify={notify} onChanged={onChanged} /> },
     { value: "checkins", label: "Check-ins", content: open && <InternCheckins applicationId={intern.applicationId} commands={commands} notify={notify} /> },
     canMessage && { value: "messages", label: "Messages", content: open && <MessagesTab intern={intern} data={data} commands={commands} notify={notify} /> },

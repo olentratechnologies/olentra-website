@@ -20,6 +20,7 @@ import { createQuidloInvites } from "../modules/quidlo/quidlo-invites";
 import { createSlackClient, readSlackConfig, type SlackClient } from "../modules/slack/slack-client";
 import { createSlackAccess } from "../modules/slack/slack-access";
 import { createInternshipQueries } from "../modules/queries/query.service";
+import { createSkillProfiles } from "../modules/queries/skill-profile";
 import { createStaffManagement } from "../modules/staff/staff.service";
 import { createResumeAccess } from "../modules/files/resume-access";
 import { authorizeStaff, can, isAdmin } from "../modules/access/policy";
@@ -568,7 +569,9 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   const feedback = createFeedback({ collection, transact });
   const staffManagement = createStaffManagement({ collection, transact, client, enqueueInvite: (payload, session) => outbox.enqueue("staffInvite", payload, session) });
   const internshipRoles = createPrograms({ collection, transact, media, publicSettings: async () => (await anonymousData()).settings, onChange: () => { cachedPublicData = null; } });
-  const resumeAccess = createResumeAccess({ applications, files });
+  const resumeAccess = createResumeAccess({ applications, files, interns: collection("interns") });
+  // One joined intern's skills, AI résumé review and hand-in, for staff who form teams.
+  const skillProfiles = createSkillProfiles(collection);
   // Who is in the intern portal now, and the activity record staff audit later (see docs/intern-activity.md).
   const activity = createInternActivity({ collection, tests });
   const rejections = createRejections({
@@ -624,6 +627,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     if (internshipRoles.supports(method)) return internshipRoles.execute(method, params, actor, key);
     if (media.supports(method)) return media.execute(method, params, actor, key);
     if (resumeAccess.supports(method)) return resumeAccess.execute(params, actor);
+    if (skillProfiles.supports(method)) return skillProfiles.execute(params, actor);
     if (rejections.supports(method)) return rejections.execute(method, params, actor, key);
     // Work waits until the intern has acknowledged every locking handbook aimed at them.
     if (actor?.role === "intern" && actor.applicationId && HANDBOOK_GATED_METHODS.has(method)) await handbooks.assertClear(actor.applicationId);

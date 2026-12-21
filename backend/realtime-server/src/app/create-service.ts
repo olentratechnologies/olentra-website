@@ -456,7 +456,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
     const authRoutes = createAuthRoutes({ auth, domain, mailer, siteOrigin, workspaceOrigin, sendJson, limiter, signinEmailTemplates, onSignIn: (account, how) => domain.activity.recordSignIn(account, how) });
     const turnstileSecret = process.env.INTERNSHIP_TURNSTILE_SECRET_KEY;
     const resumeGrants = turnstileSecret ? createResumeGrants(secret, turnstileSecret) : undefined;
-    const fileRoutes = createFilesRoutes({ auth, bucket, files, withCors, sendJson, limiter, resumeGrants, direct: directUploads, directEnabled, objectStore });
+    const fileRoutes = createFilesRoutes({ auth, bucket, files, withCors, sendJson, limiter, resumeGrants, direct: directUploads, directEnabled, objectStore, people: { applications: domain.collection("applications"), interns: domain.collection("interns") } });
     const applicationRoutes = createApplicationRoutes({ execute: (method, params, actor, key) => domain.execute(method, params, actor, key), limiter, sendJson });
     const zoomRoutes = createZoomWebhookRoutes({ secret: domain.zoomWebhookSecret, ingest: event => domain.ingestZoomEvent(event), sendJson, logger });
     const slackRoutes = createSlackEventRoutes({ secret: domain.slackSigningSecret, teamId: domain.slackTeamId, ingest: delivery => domain.ingestSlackEvent(delivery), sendJson, logger });

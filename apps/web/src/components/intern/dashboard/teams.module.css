@@ -189,3 +189,5 @@
 .skillMix { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; color: var(--ad-subtle, #5a709b); font-size: 11px; }
 .skillMix span { font-weight: 600; }
 .skillMix b { padding: 1px 6px; border-radius: 6px; background: var(--ad-panel-alt, #f4f7fd); color: var(--ad-text, #071443); font-weight: 600; }
+.personScore { margin-left: 6px; padding: 0 5px; border-radius: 5px; background: var(--ad-panel-alt, #f4f7fd); color: var(--ad-muted, #3c4f78); font-size: 10px; font-style: normal; font-weight: 700; }
+.teamAverage { padding: 1px 6px; border-radius: 6px; background: var(--ad-blue-soft, #eef4ff); color: var(--ad-link, #2563eb); font-style: normal; font-weight: 700; }

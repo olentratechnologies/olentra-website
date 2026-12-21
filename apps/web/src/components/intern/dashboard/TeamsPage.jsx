@@ -6,13 +6,13 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Archive, ArrowLeft, ArrowRight, CircleAlert, Download, Plus, SearchX, Settings2, Shuffle, Sparkles, UsersRound } from "lucide-react";
 import { useInternship } from "../InternshipProvider";
 import { useInternQuery, useInternSearch } from "../useInternQuery";
-import { canManageTeams } from "./staffAccess";
+import { canManageTeams, hasStaffPermission } from "./staffAccess";
 import { isMentorAccount } from "@/lib/intern/mentoring.mjs";
 import QueryStatus from "./QueryStatus";
 import { Avatar, Button, Modal, Pagination, SearchBox, exportCsv } from "./DashboardUI";
 import { pickListing } from "@/lib/intern/offers-model.mjs";
 import { internQueryScope } from "@/lib/intern-query-scope.mjs";
-import { PAGE_SIZE, batchTiles, coverage, readListState, teamProgress, teamSkills, writeListState } from "@/lib/intern/teams-model.mjs";
+import { PAGE_SIZE, averageScore, batchTiles, coverage, readListState, teamProgress, teamSkills, writeListState } from "@/lib/intern/teams-model.mjs";
 import { ALL_BATCHES } from "@/lib/intern/batch-scope.mjs";
 import { useBatchScope } from "./BatchScope";
 import { buildTeams, spreadMentors } from "@/lib/intern/team-setup.mjs";
@@ -34,6 +34,8 @@ const MIX_OPTIONS = [
   { id: "random", label: "Random" },
   { id: "alphabetical", label: "Alphabetical" },
   { id: "college", label: "Mix colleges in each team" },
+  // Needs résumé scores, so only for staff who may see intern profiles.
+  { id: "strength", label: "Balance strength (résumé scores)", profiles: true },
 ];
 const teamHref = id => `/intern/dashboard/teams/${encodeURIComponent(id)}`;
 
@@ -228,7 +230,7 @@ function BuildTeamsDialog({ batches, initialBatch = "all", settings, programs, o
       </fieldset>
       <label className={common.field}>How to mix interns
         <select value={form.mix} onChange={event => set("mix", event.target.value)}>
-          {MIX_OPTIONS.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
+          {MIX_OPTIONS.filter(option => !option.profiles || hasStaffPermission(account, "interns.profiles")).map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
         </select>
       </label>
       {error && <p role="alert" className={common.error}>{error}</p>}
@@ -361,7 +363,7 @@ export function PlanPreview({ plan, onRename, onMove }) {
           </label>
           <TeamSkillMix members={team.members} />
           <ul>{team.members.map(person => <li key={person.id}>
-            <span><strong>{person.name}</strong>{person.college && <small>{person.college}</small>}<PersonSkills person={person} /></span>
+            <span><strong>{person.name}{typeof person.aiScore === "number" && <em className={styles.personScore} title="Résumé score">{person.aiScore.toFixed(1)}</em>}</strong>{person.college && <small>{person.college}</small>}<PersonSkills person={person} /></span>
             <MoveSelect person={person} plan={plan} fromKey={team.key} onMove={move} />
           </li>)}</ul>
           {!team.members.length && <p className={common.muted}>Empty. This team won’t be created.</p>}
@@ -390,8 +392,12 @@ function PersonSkills({ person, limit = 4 }) {
 /** What a planned team covers between its members, so teams can be balanced before they're created. */
 function TeamSkillMix({ members }) {
   const mix = teamSkills(members);
-  if (!mix.length) return null;
-  return <p className={styles.skillMix}><span>Covers</span> {mix.map(({ skill, count }) => <b key={skill}>{skill}{count > 1 ? ` ×${count}` : ""}</b>)}</p>;
+  const average = averageScore(members);
+  if (!mix.length && average === null) return null;
+  return <p className={styles.skillMix}>
+    {average !== null && <em className={styles.teamAverage} title="Average résumé score of the members who have one">Avg {average.toFixed(1)}</em>}
+    {mix.length > 0 && <><span>Covers</span> {mix.map(({ skill, count }) => <b key={skill}>{skill}{count > 1 ? ` ×${count}` : ""}</b>)}</>}
+  </p>;
 }
 
 function MoveSelect({ person, plan, fromKey, onMove }) {

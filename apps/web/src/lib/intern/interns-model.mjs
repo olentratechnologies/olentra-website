@@ -7,7 +7,8 @@ import { civilDay, daysFrom } from "./overview-model.mjs";
 
 export const INTERN_TABS = ["all", "active", "paused", "completed", "dropped"];
 export const TAB_LABELS = { all: "All", active: "Active", paused: "Paused", completed: "Completed", dropped: "Dropped" };
-export const SORT_FIELDS = ["name", "program", "batch", "project", "status", "joinedOn"];
+// aiScore (résumé score) sorts only for staff who may see intern profiles; others get the default.
+export const SORT_FIELDS = ["name", "program", "batch", "project", "status", "joinedOn", "aiScore"];
 export const PAGE_SIZES = [10, 25, 50, 100];
 // The batch comes from the top-bar picker (?batch= belongs to it), not from this list's own state.
 export const DEFAULT_STATE = Object.freeze({ status: "all", search: "", track: "all", sort: "name", dir: "asc", page: 1, size: 25 });

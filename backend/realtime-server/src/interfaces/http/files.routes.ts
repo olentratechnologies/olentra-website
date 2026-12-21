@@ -13,7 +13,7 @@ import type { createResumeGrants } from "../../modules/files/resume-grant";
 import type { DirectUploads } from "../../modules/files/direct-uploads";
 import type { ObjectStore } from "../../infrastructure/files/oci.store";
 import { SIGNATURE_BYTES, allowedType, matchesSignature } from "../../modules/files/file-types";
-import { canReadResumes, linkedApplicationId } from "../../modules/files/resume-access";
+import { canReadResumes, internResumeAllowed, linkedApplicationId } from "../../modules/files/resume-access";
 
 export const FILES_PATH = "/intern/files";
 
@@ -31,7 +31,7 @@ const MAX_CONCURRENT_PUBLIC_UPLOADS = 16;
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 
 /** Authorized legacy GridFS transport and OCI upload control plane. */
-export function createFilesRoutes({ auth, bucket, files, withCors, sendJson, limiter, resumeGrants, direct, directEnabled = Boolean(direct), objectStore }: {
+export function createFilesRoutes({ auth, bucket, files, withCors, sendJson, limiter, resumeGrants, direct, directEnabled = Boolean(direct), objectStore, people }: {
   direct?: DirectUploads;
   directEnabled?: boolean;
   objectStore?: ObjectStore;
@@ -42,6 +42,8 @@ export function createFilesRoutes({ auth, bucket, files, withCors, sendJson, lim
   sendJson: SendJson;
   limiter?: RateLimiter;
   resumeGrants?: ReturnType<typeof createResumeGrants>;
+  /** Applications and interns, for "View intern résumés" (joined interns only). */
+  people?: { applications: Collection<any>; interns: Collection<any> };
 }) {
   const hasDirectUploads = direct && directEnabled;
   const authenticate = async (request: Request) => {
@@ -140,7 +142,9 @@ export function createFilesRoutes({ auth, bucket, files, withCors, sendJson, lim
       const account = await authenticate(request);
       const accessToken = request.headers.get("x-file-token") || "";
       // Staff only reach files that belong to an application; unclaimed anonymous uploads stay private.
-      const staffAccess = account?.role === "company" && !!linkedApplicationId(file) && (file.kind === "resume" ? canReadResumes(account) : can(account, "submissions.read"));
+      const staffAccess = account?.role === "company" && !!linkedApplicationId(file) && (file.kind === "resume"
+        ? canReadResumes(account) || (!!people && await internResumeAllowed(account, linkedApplicationId(file), people))
+        : can(account, "submissions.read"));
       const ownerAccess = account?.role === "intern" && account.applicationId && account.applicationId === linkedApplicationId(file);
       const pendingUploadAccess = !account && !file.applicationId && !file.ownerApplicationId && accessToken && file.accessTokenHash === hash(accessToken);
       if (!(staffAccess || ownerAccess || pendingUploadAccess)) throw new DomainError("FORBIDDEN", "File access denied.");

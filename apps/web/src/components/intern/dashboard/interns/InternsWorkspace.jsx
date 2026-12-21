@@ -9,7 +9,9 @@ import {
 import * as Popover from "@radix-ui/react-popover";
 import { useDashboard } from "../DashboardProvider";
 import { hasStaffPermission } from "../staffAccess";
-import { exportCsv } from "../DashboardUI";
+import { AiRecommendationBadge, AiScore, exportCsv } from "../DashboardUI";
+import ResumeViewer from "../ResumeViewer";
+import { ProfileLinks } from "../public-assignments/CandidateProfile";
 import { useInternQuery, useInternSearch } from "../../useInternQuery";
 import { StandingBadge, WarningsOverview } from "../WorkStandards";
 import { ScheduleBadge, ScheduleBanner, useScope } from "../ScheduleSplit";
@@ -52,6 +54,8 @@ export default function InternsWorkspace({ view, chooseView }) {
     canStanding: isAdmin || hasStaffPermission(account, "interns.read"),
     // Skills, bio and work links in the list and drawer, for staff who form teams.
     canProfiles: hasStaffPermission(account, "interns.profiles"),
+    // Joined interns' résumés: "View intern résumés", or full résumé access.
+    canResumes: hasStaffPermission(account, "interns.resumes") || (hasStaffPermission(account, "applications.read") && hasStaffPermission(account, "resumes.read")),
     // On-demand project requests (project-library/RequestProject.jsx).
     canRequestProject: hasStaffPermission(account, "projects.manage") && hasStaffPermission(account, "interns.read"),
     canAssignLibrary: hasStaffPermission(account, "projects.manage") && hasStaffPermission(account, "tasks.manage"),
@@ -83,6 +87,9 @@ export default function InternsWorkspace({ view, chooseView }) {
   if (summaryQuery.data) lastSummary.current = summaryQuery.data;
   const listing = listQuery.data || lastListing.current || { items: [], total: 0 };
   const interns = useMemo(() => listing.items.map(shapeIntern), [listing.items]);
+  // The résumé open in the viewer ({ id: application id, name }).
+  const [resumeOf, setResumeOf] = useState(null);
+  const topSkills = access.canProfiles ? listing.counts?.skills || [] : [];
   const summary = summaryQuery.data || lastSummary.current;
   const switching = !listQuery.data && Boolean(lastListing.current);
   const statusCounts = summary?.counts?.statuses || {};
@@ -269,6 +276,17 @@ export default function InternsWorkspace({ view, chooseView }) {
             </div>
           )}
 
+          {topSkills.length > 0 && (
+            <div className={styles.topSkills} role="group" aria-label="Most common skills in this view">
+              <span>Top skills here</span>
+              {topSkills.map(({ skill, count }) => (
+                <button key={skill} type="button" aria-pressed={state.search.toLowerCase() === skill.toLowerCase()} onClick={() => update({ search: state.search.toLowerCase() === skill.toLowerCase() ? "" : skill })}>
+                  {skill} <b>{count}</b>
+                </button>
+              ))}
+            </div>
+          )}
+
           {listQuery.error && lastListing.current && (
             <p role="alert" className={styles.inlineError}>This view couldn't load, so you're seeing the previous results. <button type="button" className={kitStyles.linkButton} onClick={() => void listQuery.refresh()}>Try again</button></p>
           )}
@@ -289,6 +307,8 @@ export default function InternsWorkspace({ view, chooseView }) {
                     <th className={styles.checkCell}><input type="checkbox" aria-label="Select all interns on this page" checked={allOnPage} onChange={toggleAll} disabled={!interns.length} /></th>
                     <th aria-sort={ariaSort(state.sort, state.dir, "name")}><SortHeader label="Intern" field="name" sort={state.sort} dir={state.dir} onSort={changeSort} /></th>
                     <th aria-sort={ariaSort(state.sort, state.dir, "program")}><SortHeader label="Role & batch" field="program" sort={state.sort} dir={state.dir} onSort={changeSort} /></th>
+                    {access.canProfiles && <th>Profile</th>}
+                    {access.canProfiles && <th aria-sort={ariaSort(state.sort, state.dir, "aiScore")}><SortHeader label="Résumé score" field="aiScore" sort={state.sort} dir={state.dir} onSort={changeSort} /></th>}
                     <th aria-sort={ariaSort(state.sort, state.dir, "joinedOn")} className={styles.colTimeline}><SortHeader label="Timeline" field="joinedOn" sort={state.sort} dir={state.dir} onSort={changeSort} /></th>
                     <th aria-sort={ariaSort(state.sort, state.dir, "project")} className={styles.colProject}><SortHeader label="Project" field="project" sort={state.sort} dir={state.dir} onSort={changeSort} /></th>
                     <th aria-sort={ariaSort(state.sort, state.dir, "status")}><SortHeader label="Status" field="status" sort={state.sort} dir={state.dir} onSort={changeSort} /></th>
@@ -299,7 +319,7 @@ export default function InternsWorkspace({ view, chooseView }) {
                 </thead>
                 <tbody>
                   {loadingFirst ? Array.from({ length: Math.min(state.size, 8) }, (_, index) => (
-                    <tr key={`loading-${index}`} aria-hidden="true">{Array.from({ length: 9 }, (__, cell) => <td key={cell}><Skeleton height={cell === 1 ? 34 : 14} width={cell === 0 ? 16 : `${70 - (cell % 3) * 12}%`} /></td>)}</tr>
+                    <tr key={`loading-${index}`} aria-hidden="true">{Array.from({ length: access.canProfiles ? 11 : 9 }, (__, cell) => <td key={cell}><Skeleton height={cell === 1 ? 34 : 14} width={cell === 0 ? 16 : `${70 - (cell % 3) * 12}%`} /></td>)}</tr>
                   )) : interns.map((intern) => {
                     const timeline = internTimeline(intern);
                     const actions = rowActions(intern, access);
@@ -326,6 +346,17 @@ export default function InternsWorkspace({ view, chooseView }) {
                           <span className={styles.roleChip}><i className={styles.roleDot} style={{ "--swatch": programColor(intern.programId) }} aria-hidden="true" /><span>{intern.program || "—"}</span></span>
                           <small className={styles.secondary}>{intern.batch || "No batch"}</small>
                         </td>
+                        {access.canProfiles && (
+                          <td data-label="Profile">
+                            <ProfileLinks item={{ ...intern, id: intern.applicationId }} onResume={access.canResumes ? () => setResumeOf({ id: intern.applicationId, name: intern.name }) : undefined} />
+                          </td>
+                        )}
+                        {access.canProfiles && (
+                          <td data-label="Résumé score" className={styles.scoreCell}>
+                            <AiScore application={intern} />
+                            {intern.aiRecommendation && <AiRecommendationBadge application={intern} />}
+                          </td>
+                        )}
                         <td className={styles.colTimeline} data-label="Timeline">
                           <div className={styles.timeline}>
                             <span>{timeline.label}</span>
@@ -379,7 +410,9 @@ export default function InternsWorkspace({ view, chooseView }) {
         intern={drawerIntern} tab={drawer?.tab} onTabChange={(tab) => setDrawer((current) => (current ? { ...current, tab } : current))} onClose={() => setDrawer(null)}
         access={access} mentors={mentors} onAssignMentor={(intern, mentorId) => void assignMentor(intern, mentorId)} onStatus={changeStatus}
         programColor={programColor} data={data} commands={commands} notify={notify} onChanged={refreshAll}
+        onResume={access.canResumes ? (intern) => setResumeOf({ id: intern.applicationId, name: intern.name }) : undefined}
       />
+      {access.canResumes && <ResumeViewer application={resumeOf} open={Boolean(resumeOf)} onOpenChange={(next) => !next && setResumeOf(null)} />}
       <ConfirmDialog open={Boolean(confirm)} onOpenChange={(open) => { if (!open) setConfirm(null); }} danger confirmLabel="Mark as dropped"
         title={`Mark ${confirm?.intern.name || "this intern"} as dropped?`}
         onConfirm={() => { const pending = confirm; setConfirm(null); if (pending) void applyStatus(pending.intern, pending.status); }}>
