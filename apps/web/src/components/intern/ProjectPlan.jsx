@@ -2,9 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import { useInternship } from "./InternshipProvider";
 import { Button, Modal } from "./dashboard/DashboardUI";
 import styles from "./project-plan.module.css";
+
+const PLUGINS = [remarkGfm];
+// Wide tables scroll on their own instead of stretching the plan.
+const COMPONENTS = { table: ({ node: _node, ...props }) => <div className={styles.tableScroll} tabIndex={0} role="region" aria-label="Table"><table {...props} /></div> };
 
 function PlanDialog({ project, canEdit, close, onSaved }) {
   const { commands } = useInternship();
@@ -51,7 +56,7 @@ function PlanDialog({ project, canEdit, close, onSaved }) {
       {editing && !preview ? <label className={styles.field}>Project plan (Markdown)
         <textarea value={draft} maxLength={100000} onChange={event => setDraft(event.target.value)} disabled={busy} />
       </label> : <article className={styles.reader}>
-        <Markdown skipHtml>{editing ? draft : document.markdown}</Markdown>
+        <Markdown remarkPlugins={PLUGINS} components={COMPONENTS} skipHtml>{editing ? draft : document.markdown}</Markdown>
       </article>}
       {editing && <label className={styles.toggle}>
         <input type="checkbox" checked={visible} disabled={busy} onChange={event => setVisible(event.target.checked)} />

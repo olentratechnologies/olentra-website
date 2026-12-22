@@ -330,6 +330,47 @@
   max-width: none;
   padding: 32px 36px 0;
 }
+.projectImport {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+.projectImport p {
+  color: var(--ad-muted, #365081);
+  font-size: 13px;
+  line-height: 1.45;
+}
+.projectImportButton {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--ad-border, #cfddff);
+  border-radius: 999px;
+  color: var(--ad-text, #13265b);
+  background: var(--ad-panel-alt, #e5eeff);
+  font-weight: 600;
+  cursor: pointer;
+}
+.projectImportButton input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.projectImportButton:hover,
+.projectImportButton:focus-within {
+  border-color: var(--ad-focus, #5a8cff);
+}
+.projectImportButton:focus-within {
+  outline: 3px solid var(--ad-border-strong, #5a8cff);
+  outline-offset: 2px;
+}
 .projectColumns {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
@@ -400,6 +441,9 @@
   .projectColumns {
     grid-template-columns: minmax(0, 1fr);
     gap: 20px;
+  }
+  .projectImport {
+    flex-wrap: wrap;
   }
   .projectFooter {
     margin: 20px -18px 0;

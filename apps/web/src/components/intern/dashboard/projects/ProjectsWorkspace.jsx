@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowUpDown, Check, FolderKanban, Plus, SearchX, Sparkles } from "lucide-react";
+import { ArrowUpDown, Check, FileUp, FolderKanban, Plus, SearchX, Sparkles } from "lucide-react";
 import ProjectPlan from "../../ProjectPlan";
 import { useDashboard } from "../DashboardProvider";
 import { isMentorAccount } from "@/lib/intern/mentoring.mjs";
@@ -13,6 +13,7 @@ import { Button as LegacyButton, Modal, StatusBadge, TrackBadge } from "../Dashb
 import { PlanetArtwork } from "../DashboardVisuals";
 import { pickListing } from "@/lib/intern/offers-model.mjs";
 import { internQueryScope } from "@/lib/intern-query-scope.mjs";
+import { PLAN_MAX, readProjectFile } from "@/lib/intern/project-import.mjs";
 import { batchParams } from "@/lib/intern/batch-scope.mjs";
 import { useBatchScope } from "../BatchScope";
 import { PAGE_SIZES, SORTS, clearedFilters, dueState, filterChips, listParams, readListState, statusTabs, writeListState } from "@/lib/intern/projects-model.mjs";
@@ -98,7 +99,28 @@ export default function ProjectsWorkspace() {
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState(() => EMPTY_FORM(defaultRoleId));
   const [formError, setFormError] = useState("");
+  const [imported, setImported] = useState("");
   const [saving, setSaving] = useState(false);
+  /** Fills the form from a Markdown file. Nothing is saved until "Create project". */
+  async function importProject(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    setFormError("");
+    // Four bytes is the most one character can take.
+    if (file.size > PLAN_MAX * 4) return setFormError("That file is too long. A project plan can have up to 100,000 characters.");
+    let found;
+    try { found = readProjectFile(await file.text(), file.name); } catch { return setFormError("That file couldn’t be read. Try another one."); }
+    if (found.plan.length > PLAN_MAX) return setFormError("That file is too long. A project plan can have up to 100,000 characters.");
+    if (!found.plan) return setFormError("That file has no text for a project plan.");
+    const labels = { name: "project name", description: "description", plan: "plan", dueOn: "due date" };
+    const filled = Object.keys(labels).filter((key) => found[key]);
+    const replaced = filled.filter((key) => (form[key] || "").trim() && form[key].trim() !== found[key]);
+    if (replaced.length && !window.confirm(`Replace the ${new Intl.ListFormat("en").format(replaced.map((key) => labels[key]))} you’ve entered with “${file.name}”?`)) return;
+    setForm((current) => ({ ...current, ...Object.fromEntries(filled.map((key) => [key, found[key]])) }));
+    const missing = Object.keys(labels).filter((key) => !found[key]);
+    setImported(`Filled from ${file.name}. ${missing.length ? `Not in the file: ${missing.map((key) => labels[key]).join(", ")}. ` : ""}Check it, choose the team, then create the project.`);
+  }
   async function saveNewProject(event) {
     event.preventDefault();
     if (saving) return;
@@ -114,6 +136,7 @@ export default function ProjectsWorkspace() {
       setCreateOpen(false);
       setForm(EMPTY_FORM(defaultRoleId));
       setFormError("");
+      setImported("");
       notify(`${project.name} created.${form.team.length ? " Its interns get one email in 30 minutes, listing any tasks you add before then." : ""}`);
     } finally { setSaving(false); }
   }
@@ -255,6 +278,13 @@ export default function ProjectsWorkspace() {
 
       <Modal open={createOpen} onOpenChange={setCreateOpen} title="Create a new project" description="Give your team a shared goal and a place to build." className={art.projectModal}>
         <form onSubmit={saveNewProject}>
+          <div className={art.projectImport}>
+            <label className={art.projectImportButton}>
+              <FileUp size={16} aria-hidden="true" /> Import .md
+              <input type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" onChange={(event) => void importProject(event)} disabled={saving} />
+            </label>
+            <p role="status">{imported || "Fill the form from a Markdown file: its heading becomes the name, its first paragraph the description, and the rest the plan. Add a line like “Due: 2027-01-15” for the date."}</p>
+          </div>
           <div className={art.projectColumns}>
             <div className={art.projectColumn}>
               <label className={common.field}>Project name
