@@ -48,10 +48,9 @@ export function createOutbox(rows: Collection<OutboxRow>, now: () => number = Da
         rows.createIndex({ createdAt: 1 }),
       ]);
     },
-    /** `delayMs` holds the email back that long before it is first sent. */
-    async enqueue(type: OutboxType, payload: Record<string, string>, session?: ClientSession, delayMs = 0) {
+    async enqueue(type: OutboxType, payload: Record<string, string>, session?: ClientSession) {
       const at = new Date(now());
-      await rows.insertOne({ _id: `MAIL-${randomUUID()}`, type, payload, status: "pending", attempts: 0, nextAttemptAt: new Date(at.getTime() + delayMs), leaseUntil: null, createdAt: at }, session ? { session } : undefined);
+      await rows.insertOne({ _id: `MAIL-${randomUUID()}`, type, payload, status: "pending", attempts: 0, nextAttemptAt: at, leaseUntil: null, createdAt: at }, session ? { session } : undefined);
     },
     async enqueueMany(items: { type: OutboxType; payload: Record<string, string> }[], session?: ClientSession) {
       if (!items.length) return;

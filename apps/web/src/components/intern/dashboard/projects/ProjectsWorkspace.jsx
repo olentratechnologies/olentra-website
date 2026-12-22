@@ -144,7 +144,7 @@ export default function ProjectsWorkspace() {
       setImported("");
       // Never leave the new project out of sight without saying where it went.
       if (state.noBatch) update({ noBatch: "" });
-      notify(`${project.name} created${formBatch && batch !== ALL_BATCHES && formBatch !== batch ? ` in ${formBatch}` : ""}.${form.team.length ? " Its interns get one email in 30 minutes, listing any tasks you add before then." : ""}`);
+      notify(`${project.name} created${formBatch && batch !== ALL_BATCHES && formBatch !== batch ? ` in ${formBatch}` : ""}.${form.team.length ? " Its interns are being emailed about it now." : ""}`);
     } finally { setSaving(false); }
   }
 

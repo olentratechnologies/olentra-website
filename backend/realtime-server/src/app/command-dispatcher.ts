@@ -515,7 +515,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     }
   }
   const aiReviews = createAiReviews({ collection, transact });
-  const teams = createTeams({ collection, transact, tests, planStandups: (items, actor, session) => attendance.planStandups(items, actor, session), enqueueEmail: (payload, session, delayMs) => outbox.enqueue("applicantStatus", payload, session, delayMs) });
+  const teams = createTeams({ collection, transact, tests, planStandups: (items, actor, session) => attendance.planStandups(items, actor, session), enqueueEmail: (payload, session) => outbox.enqueue("applicantStatus", payload, session) });
   // AI agents and the project library: program keys, the skill list, reusable library projects and
   // their assignment to interns (docs/agent-portal-connection.md).
   const agentKeys = createAgentKeys({ collection, transact });

@@ -109,7 +109,7 @@ export function AssignExistingProject({ application, onClose }) {
         void query.refresh();
         return;
       }
-      notify(`${application.name} assigned to ${project.name}. They get one email in 30 minutes, listing any tasks you add before then.`);
+      notify(`${application.name} assigned to ${project.name}. They’re being emailed about it now.`);
       onClose();
     } catch (cause) {
       setError(cause?.message || "Project assignment failed. Try again.");

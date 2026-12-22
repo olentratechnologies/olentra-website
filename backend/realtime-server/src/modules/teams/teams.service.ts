@@ -91,7 +91,7 @@ const STANDUP_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 export function createTeams({ collection, transact, tests = createTestDirectory(collection("applications")), planStandups, enqueueEmail }: {
   collection: (name: string) => Collection<Row>; transact: Transact; tests?: TestDirectory;
   planStandups?: (items: PlannedStandup[], actor: Principal, session: ClientSession) => Promise<unknown>;
-  /** Queues an intern email (applicantStatus) inside the caller's transaction, held back by `delayMs`. */
+  /** Queues an intern email (applicantStatus) inside the caller's transaction. */
   enqueueEmail?: EnqueueProjectEmail;
 }) {
   const teams = collection("teams"), memberships = collection("team_memberships"), interns = collection("interns");

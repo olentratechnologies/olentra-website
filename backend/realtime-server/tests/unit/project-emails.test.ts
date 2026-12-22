@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import { createLifecycle } from "../../src/modules/lifecycle/lifecycle.service";
-import { PROJECT_EMAIL_DELAY_MS } from "../../src/modules/lifecycle/project-emails";
 import { createOutbox } from "../../src/modules/outbox/outbox";
 import { isTaskReminderTime, runReminders, taskDeadlineStage } from "../../src/modules/reminders/reminders";
 import { deadlineEmail } from "../../src/modules/reminders/task-deadlines";
@@ -19,7 +18,7 @@ function setup() {
   void db.collection("projects").insertOne({ _id: "P1", name: "Orchestrator", status: "In progress", team: [], links: [] });
   const outbox = createOutbox(db.collection("outbox"));
   const lifecycle = createLifecycle({ collection: db.collection, transact, outbox });
-  const teams = createTeams({ collection: db.collection, transact, enqueueEmail: (payload, session, delayMs) => outbox.enqueue("applicantStatus", payload, session, delayMs) });
+  const teams = createTeams({ collection: db.collection, transact, enqueueEmail: (payload, session) => outbox.enqueue("applicantStatus", payload, session) });
   let n = 0;
   const run = (method: string, params: any) => lifecycle.execute(method, params, admin, `project-email-key-${++n}`) as Promise<any>;
   const mail = (type: string) => [...db.rows("outbox").values()].filter(row => row.type === type);
@@ -27,13 +26,14 @@ function setup() {
   return { db, run, teams, mail, task };
 }
 
-test("assigning an intern queues one held-back project email, and their first tasks add none", async () => {
+test("assigning an intern emails them right away, with or without tasks, and later tasks are emailed too", async () => {
   const { db, run, mail, task } = setup();
   await run("project.assign", { projectId: "P1", applicationId: "A001" });
   const [email] = mail("applicantStatus");
   expect(mail("applicantStatus")).toHaveLength(1);
   expect(email.payload).toMatchObject({ status: "project-assigned", projectId: "P1", applicationId: "A001" });
-  expect(email.nextAttemptAt.getTime() - email.createdAt.getTime()).toBe(PROJECT_EMAIL_DELAY_MS);
+  expect(email.nextAttemptAt.getTime() - email.createdAt.getTime()).toBe(0);
+  // A task added in the moment before it is sent is listed in it, not emailed twice.
   await task(["A001"], "First");
   await run("task.create", { projectId: "P1", applicationId: "A001", title: "Second", description: "Do it well", dueOn: "2030-01-11" });
   expect(mail("taskAssigned")).toHaveLength(0);

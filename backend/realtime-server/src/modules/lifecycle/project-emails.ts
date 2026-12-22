@@ -3,12 +3,9 @@ import type { Principal } from "../../shared/principal";
 
 type Row = Document & { _id: string };
 type CollectionFactory = (name: string) => Collection<Row>;
-export type EnqueueProjectEmail = (payload: Record<string, string>, session: ClientSession, delayMs: number) => Promise<unknown>;
+export type EnqueueProjectEmail = (payload: Record<string, string>, session: ClientSession) => Promise<unknown>;
 
-/** How long a new project's email waits, so the first tasks staff add are listed in it instead of emailed one by one. */
-export const PROJECT_EMAIL_DELAY_MS = 30 * 60_000;
-
-/** The email still waiting to go out to this intern about this project. One already being sent, or retried, doesn't count. */
+/** The email about this project that is queued for this intern but not picked up yet (usually only for a few seconds). One already being sent, or retried, doesn't count. */
 const waiting = (applicationId: string, projectId: string) => ({
   type: "applicantStatus", status: "pending", attempts: 0, "payload.status": "project-assigned", "payload.applicationId": applicationId, "payload.projectId": projectId,
 });
@@ -19,12 +16,11 @@ export async function libraryAssignmentRunning(collection: CollectionFactory, as
   return Boolean(await collection("project_assignments").findOne({ _id: assignmentId, status: "approving", "approval.runAs": actor.id }, { session, projection: { _id: 1 } }));
 }
 
-/** Queues one "new project" email for each intern just put on a project, unless one is already waiting. */
+/** Queues one "new project" email for each intern just put on a project, to go out right away, unless one is already waiting. */
 export async function queueProjectEmails(collection: CollectionFactory, enqueue: EnqueueProjectEmail, projectId: string, applicationIds: string[], session: ClientSession) {
   for (const applicationId of new Set(applicationIds)) {
     if (await collection("outbox").findOne(waiting(applicationId, projectId), { session, projection: { _id: 1 } })) continue;
-    // "quiet" keeps the wait out of the dashboard's "Sending emails" bar.
-    await enqueue({ applicationId, status: "project-assigned", projectId, quiet: "1" }, session, PROJECT_EMAIL_DELAY_MS);
+    await enqueue({ applicationId, status: "project-assigned", projectId }, session);
   }
 }
 
