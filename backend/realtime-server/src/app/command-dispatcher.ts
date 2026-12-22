@@ -450,10 +450,10 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         if (!check) return { suppressed: true };
         warning = check;
       }
-      // A new library project lists its tasks, and is dropped if the intern has left it or stopped interning.
+      // A new project lists its tasks, and is dropped if the intern has left it or stopped interning.
       let project: ApplicantStatusNotice["project"];
       if (status === "project-assigned") {
-        const check = await assignments.deliveryCheck(applicationId, str(payload.assignmentId));
+        const check = await assignments.deliveryCheck(applicationId, str(payload.assignmentId), str(payload.projectId));
         if (!check) return { suppressed: true };
         project = check;
       }
@@ -514,7 +514,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     }
   }
   const aiReviews = createAiReviews({ collection, transact });
-  const teams = createTeams({ collection, transact, tests, planStandups: (items, actor, session) => attendance.planStandups(items, actor, session) });
+  const teams = createTeams({ collection, transact, tests, planStandups: (items, actor, session) => attendance.planStandups(items, actor, session), enqueueEmail: (payload, session, delayMs) => outbox.enqueue("applicantStatus", payload, session, delayMs) });
   // AI agents and the project library: program keys, the skill list, reusable library projects and
   // their assignment to interns (docs/agent-portal-connection.md).
   const agentKeys = createAgentKeys({ collection, transact });
@@ -1414,8 +1414,11 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         if (!project || !recipient) return { suppressed: true };
         let nextStep = "";
         const reminder = row.type === "taskReminder";
+        const deadline = reminder && ["due-soon", "overdue"].includes(str(row.payload.mode)) ? str(row.payload.mode) : "";
         if (reminder) {
           if (row.payload.mode === "automatic" && (task.status !== "Todo" || task.reminderVersion !== row.payload.version || !task.reminderAfterDays)) return { suppressed: true };
+          // Due-date reminders are dropped once the date has moved.
+          if (deadline && task.dueOn !== row.payload.dueOn) return { suppressed: true };
           const steps: Record<string, string> = {
             Todo: "Open the project and click Start task to begin.",
             "In progress": "Continue your task and submit your work when it is ready.",
@@ -1427,8 +1430,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         if (!activeHooks?.sendNotice) throw new Error("No task assignment email sender is configured.");
         await activeHooks.sendNotice({
           to: recipient.email,
-          subject: `${reminder ? "Task reminder" : "New task assigned"}: ${String(task.title).replace(/[\r\n]+/g, " ")}`,
-          intro: `Hi ${recipient.name},\n\n${reminder ? `Your task on ${project.name} is pending. ${nextStep}` : `You have a new task on ${project.name}.`}`,
+          subject: `${deadline === "overdue" ? "Task overdue" : deadline ? "Task due soon" : reminder ? "Task reminder" : "New task assigned"}: ${String(task.title).replace(/[\r\n]+/g, " ")}`,
+          intro: `Hi ${recipient.name},\n\n${reminder ? `Your task on ${project.name} ${deadline === "overdue" ? `was due on ${task.dueOn}` : deadline ? `is due on ${task.dueOn}` : "is pending"}. ${nextStep}` : `You have a new task on ${project.name}.`}`,
           items: [`Task: ${task.title}`, `Instructions: ${task.description}`, `Due date: ${task.dueOn}`, `Required for internship completion: ${task.required ? "Yes" : "No"}`,
             ...(Array.isArray(task.links) ? task.links : []).filter((link: any) => link?.visibleToInterns !== false && /^https?:\/\//.test(str(link?.url))).map((link: any) => `${str(link.label).replace(/[\r\n]+/g, " ")}: ${str(link.url)}`)],
           ctaLabel: "Open project",

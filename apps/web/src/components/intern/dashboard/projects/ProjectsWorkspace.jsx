@@ -114,7 +114,7 @@ export default function ProjectsWorkspace() {
       setCreateOpen(false);
       setForm(EMPTY_FORM(defaultRoleId));
       setFormError("");
-      notify(`${project.name} created.`);
+      notify(`${project.name} created.${form.team.length ? " Its interns get one email in 30 minutes, listing any tasks you add before then." : ""}`);
     } finally { setSaving(false); }
   }
 

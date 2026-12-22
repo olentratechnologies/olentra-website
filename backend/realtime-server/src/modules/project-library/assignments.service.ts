@@ -616,16 +616,17 @@ export function createAssignments({ collection, execute, account, library, catal
   }
 
   /** The project a "project-assigned" email is about, or null when it no longer applies (so it isn't sent). */
-  async function deliveryCheck(applicationId: string, assignmentId: string): Promise<ProjectEmail | null> {
+  async function deliveryCheck(applicationId: string, assignmentId: string, directProjectId = ""): Promise<ProjectEmail | null> {
+    // Staff can also put an intern on a project directly (Projects or Teams page), with no library assignment.
     const row = assignmentId ? await assignments.findOne({ _id: assignmentId, status: "assigned" }) : null;
-    const projectId = row?.approval?.projectId;
-    if (!row || !projectId) return null;
+    const projectId = assignmentId ? row?.approval?.projectId : directProjectId;
+    if (!projectId) return null;
     const [project, intern] = await Promise.all([projects.findOne({ _id: projectId }), interns.findOne({ applicationId, status: "Active" }, { projection: { _id: 1 } })]);
     if (!project || !intern || project.status === "Completed" || !(project.team || []).includes(applicationId)) return null;
     const own = await tasks.find({ projectId, applicationId }, { projection: { title: 1, dueOn: 1 } }).limit(100).toArray();
     own.sort((a, b) => String(a.dueOn ?? "").localeCompare(String(b.dueOn ?? "")));
     return {
-      id: String(projectId), name: String(project.name || row.final?.name || "Your project"), startOn: String(row.final?.start || ""), dueOn: String(project.dueOn || row.final?.dueOn || ""),
+      id: String(projectId), name: String(project.name || row?.final?.name || "Your project"), startOn: String(row?.final?.start || ""), dueOn: String(project.dueOn || row?.final?.dueOn || ""),
       tasks: own.map(task => ({ title: String(task.title || "Task"), dueOn: String(task.dueOn || "") })),
     };
   }

@@ -175,6 +175,9 @@ test("public assignment reminders say how much time is left and carry the assign
 test("a new library project is one email listing every task, with a button to the project", () => {
   const mailer = createInternshipMailer("");
   const project = { id: "PRJ-9", name: "AI resume screener", startOn: "2030-01-24", dueOn: "2030-02-14", tasks: [{ title: "Research parsers", dueOn: "2030-01-29" }, { title: "Build the API", dueOn: "2030-02-07" }] };
+  const empty = mailer.renderAutomated("project-assigned", { ...options, project: { ...project, startOn: "", tasks: [] } });
+  expect(empty.text).toContain("It has no tasks yet, from today to Thursday, 14 February 2030.");
+  expect(empty.text).toContain("Tasks: none yet.");
   const rendered = mailer.renderAutomated("project-assigned", { ...options, portalUrl: "https://example.test/intern/portal/projects/PRJ-9", project });
   expect(rendered.subject).toBe("Your new Olentra project: AI resume screener");
   expect(rendered.text).toContain("It has 2 tasks, from Thursday, 24 January 2030 to Thursday, 14 February 2030.");

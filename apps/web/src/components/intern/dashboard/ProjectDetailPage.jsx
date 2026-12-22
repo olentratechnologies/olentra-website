@@ -241,7 +241,7 @@ function Team({ project, people, activeIds, canManage, canReadTasks, canManageTa
         if (!result.ok) failed.push(`${people.get(id)?.name || "An intern"}: ${result.error || "couldn’t be added."}`);
       }
       const done = added.length - failed.length;
-      if (done) notify(`Added ${done} ${done === 1 ? "intern" : "interns"} to the project.`);
+      if (done) notify(`Added ${done} ${done === 1 ? "intern" : "interns"} to the project. ${done === 1 ? "They get" : "Each gets"} one email in 30 minutes, listing any tasks you add before then.`);
       if (failed.length) setError(failed.join(" "));
     } finally { setSaving(false); }
   }

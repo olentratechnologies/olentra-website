@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { ClientSession } from "mongodb";
 import type { Principal } from "../../shared/principal";
 import type { Collection, Document } from "mongodb";
@@ -19,6 +19,27 @@ export function isDigestTime(now: Date) {
   return ist.getUTCDay() === 1 && ist.getUTCHours() >= 9;
 }
 
+/** A task still waiting on the intern (not handed in or approved). */
+const OPEN_TASK = ["Todo", "In progress", "Changes requested"];
+/** Overdue reminders look back this many days, so old unfinished tasks aren't all emailed at once. */
+export const OVERDUE_WINDOW_DAYS = 2;
+const istDay = (at: Date, days = 0) => new Date(at.getTime() + 5.5 * 3_600_000 + days * DAY).toISOString().slice(0, 10);
+/** 9am to 9pm India time: when due-date reminders go out. */
+export function isTaskReminderTime(now: Date) {
+  const hour = new Date(now.getTime() + 5.5 * 3_600_000).getUTCHours();
+  return hour >= 9 && hour < 21;
+}
+/** Which due-date reminder a task needs today, if any. A new due date starts again. Exported for tests. */
+export function taskDeadlineStage(task: Record<string, any>, now: Date): "due-soon" | "overdue" | null {
+  const dueOn = String(task.dueOn || ""), today = istDay(now);
+  if (!OPEN_TASK.includes(task.status)) return null;
+  if (dueOn < today) return dueOn >= istDay(now, -OVERDUE_WINDOW_DAYS) && task.overdueReminderFor !== dueOn ? "overdue" : null;
+  // Not on the day it was given: they were just told about it.
+  const created = Date.parse(String(task.createdOn || ""));
+  if (Number.isFinite(created) && istDay(new Date(created)) >= today) return null;
+  return dueOn <= istDay(now, 1) && task.dueSoonReminderFor !== dueOn ? "due-soon" : null;
+}
+
 /**
  * Hourly reminder run. Every email is queued on the outbox (so it retries),
  * and each reminder is marked sent so it goes out once:
@@ -27,6 +48,7 @@ export function isDigestTime(now: Date) {
  * - an "offer expired" email once an unanswered offer's deadline passes (always on)
  * - a public assignment second chance: once, when the deadline passes with nothing handed in (per assignment)
  * - public assignment reminders (not opened, halfway, hours before, last hour, not started), per the assignment's settings
+ * - task reminders to interns: not started after the task's chosen days, the day before it is due, and once when it is overdue
  * - review reminders for applications waiting 3+ days (setting: reviewReminder)
  * - Monday digest for admins (setting: weeklyDigest)
  */
@@ -35,6 +57,33 @@ export async function runReminders({ collection, outbox, transact, now = new Dat
   const config = await settings.findOne({ _id: "program" }, { projection: { reviewReminder: 1, weeklyDigest: 1, lastDigestWeek: 1 } });
   const sent = { interviews: 0, offers: 0, expired: 0, publicAssignments: 0, secondChances: 0, reviews: 0, digests: 0 };
   const admins = async () => (await accounts.find({ role: "company", staffRole: "admin", disabled: { $ne: true } }, { projection: { email: 1, name: 1 } }).toArray()).filter(row => typeof row.email === "string" && row.email);
+
+  // Task deadlines first: they stand in for a "not started" reminder the same task would get in this run.
+  if (isTaskReminderTime(now)) {
+    const deadlines = tasks.find({ status: { $in: OPEN_TASK }, dueOn: { $gte: istDay(now, -OVERDUE_WINDOW_DAYS), $lte: istDay(now, 1) } });
+    for await (const task of deadlines) {
+      const stage = taskDeadlineStage(task, now);
+      if (!stage) continue;
+      const applicationId = String(task.applicationId), dueOn = String(task.dueOn), field = stage === "overdue" ? "overdueReminderFor" : "dueSoonReminderFor";
+      const [project, intern] = await Promise.all([
+        collection("projects").findOne({ _id: task.projectId, team: applicationId, status: { $ne: "Completed" } }, { projection: { name: 1 } }),
+        collection("interns").findOne({ applicationId, status: "Active" }, { projection: { _id: 1 } }),
+      ]);
+      if (!project || !intern) continue;
+      const key = createHash("sha256").update(`task-${stage}:${task._id}:${dueOn}`).digest("hex");
+      await transact(key, null, { taskId: task._id, stage, dueOn }, async session => {
+        const claimed = await tasks.updateOne({ _id: task._id, status: task.status, dueOn, [field]: { $ne: dueOn } }, { $set: { [field]: dueOn, ...(task.status === "Todo" ? { reminderQueued: true } : {}) } }, { session });
+        if (!claimed.modifiedCount) return false;
+        await outbox.enqueue("taskReminder", { taskId: task._id, applicationId, mode: stage, dueOn }, session);
+        await collection("notifications").insertOne({
+          _id: `NTF-${randomUUID()}`, recipientRole: "intern", applicationId, title: stage === "overdue" ? "A task is overdue" : "A task is due soon",
+          body: `${task.title} on ${project.name} ${stage === "overdue" ? "was" : "is"} due on ${dueOn}.`, href: `/intern/portal/projects/${encodeURIComponent(String(task.projectId))}`, createdOn: now.toISOString(),
+        }, { session });
+        await collection("events").insertOne({ _id: `EVT-${randomUUID()}`, type: "task.reminder", applicationIds: [applicationId], createdAt: now }, { session });
+        return true;
+      });
+    }
+  }
 
   const dueTasks = tasks.find({ status: "Todo", reminderDueAt: { $type: "string", $lte: now.toISOString() }, reminderQueued: { $ne: true } });
   for await (const task of dueTasks) {

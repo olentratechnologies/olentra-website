@@ -17,6 +17,7 @@ import { auditDecision } from "../audit/decision-audit";
 import { dropAccess, linkIsFor, linksWithout, recordProjectDepartures, requireLinkVersion, resolveLink, resolveProjectAudiences } from "./link-audience";
 import { checkRoleChange, MAX_PROJECT_LINKS, validateLink } from "./link-input";
 import { changeTeamShares, notifyShared, requireResourceTeams, resourceKey } from "./team-links";
+import { coveredByProjectEmail, libraryAssignmentRunning, queueProjectEmails } from "./project-emails";
 import { markTeamRevocations } from "../github/team-revocations";
 export { validateLink } from "./link-input";
 import { DEFAULT_ROLE, MAX_ACCESS_DAYS, addDays, effectiveAccess, isRole, validAccessDate } from "../github/repository-roles.mjs";
@@ -118,6 +119,8 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
   const plans = collection("project_plans");
   const schedules = createOfferSchedules(collection);
   const names = new Set(["offer.list", "task.createMany", "project.link.shareTeam", "project.link.unshareTeam", "project.link.save", "project.link.delete", "project.link.access", "project.link.overrides", "project.link.members", "project.link.history", "project.removeMember", "offer.enrollDirect", "offer.preview", "offer.versions", "offer.revise", "offer.revision.accept", "offer.revision.decline", "offer.revision.withdraw","intern.assignMentor", "onboarding.document", "onboarding.reviewDocument", "offer.remind", "onboarding.pending", "onboarding.remind", "onboarding.remindAll", "onboarding.reviewQueue", "onboarding.approveMany", "offer.extendable", "offer.extendMany", "offer.expiredNotices", "offer.notifyExpired", "offer.extend", "application.withdraw", "interview.cancel", "offer.send", "offer.accept", "offer.decline", "onboarding.save", "onboarding.submit", "onboarding.approve", "profile.update", "project.plan.get", "project.plan.save", "project.create", "project.assign", "project.update", "project.delete", "task.remind", "task.create", "task.update", "task.delete", "task.start", "submission.create", "submission.review", "intern.update", "certificate.generate", "interview.schedule"]);
+  const emailProject = (projectId: string, applicationIds: string[], session: ClientSession) =>
+    queueProjectEmails(collection, (payload, tx, delayMs) => outbox.enqueue("applicantStatus", payload, tx, delayMs), projectId, applicationIds, session);
   async function initialize() {
     await Promise.all([
       schedules.initialize(),
@@ -633,6 +636,8 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         }
         await projects.insertOne(project, opts);
         if (markdown) await plans.insertOne({ _id: project._id, markdown, revision: 1 }, opts);
+        // The library's own step key names its assignment, which emails everyone once its tasks are ready.
+        if (team.length && !await libraryAssignmentRunning(collection, /^asg-(.+)-project$/.exec(key)?.[1], actor, session)) await emailProject(project._id, team, session);
         return plain(project);
       }
       if (method.startsWith("project.link.")) {
@@ -819,6 +824,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         if (await projectIsTest(project) !== await tests.isTest(applicationId)) throw new DomainError("CONFLICT", "Test accounts and real interns can't share a project.");
         await touch(await active(applicationId, session), session);
         await projects.updateOne({ _id: projectId }, { $addToSet: { team: applicationId } }, opts);
+        await emailProject(projectId, [applicationId], session);
         return { id: projectId, applicationId };
       }
       if (method === "project.removeMember") {
@@ -876,6 +882,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         if (patch.team && project.teamSources) {
           patch.teamSources = Object.fromEntries(Object.entries(project.teamSources).filter(([id]) => patch.team.includes(id)));
         }
+        if (patch.team) await emailProject(project._id, patch.team.filter((id: string) => !(project.team || []).includes(id)), session);
         const result = await projects.findOneAndUpdate({ _id: project._id }, { $set: patch }, { ...opts, returnDocument: "after" }); return { ...plain(result!), affectedApplications: [...new Set([...(project.team || []), ...(result?.team || [])])] };
       }
       if (method === "project.delete") {
@@ -898,7 +905,8 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         const title = required(p.title, "task title", 200), description = required(p.description, "task description", 5000); if (!validDate(p.dueOn)) throw new DomainError("INVALID_REQUEST", "Choose a valid task due date.");
         const task: Row = { _id: newId("TASK"), projectId, applicationId, title, description, dueOn: p.dueOn, required: !!p.required, links: validateTaskLinks(p.links) ?? [], status: "Todo", createdOn: now, submissionVersion: 0, ...reminderSchedule(p.reminderAfterDays === undefined ? 1 : p.reminderAfterDays, now) };
         await tasks.insertOne(task, opts);
-        await outbox.enqueue("taskAssigned", { taskId: task._id, applicationId }, session);
+        // One of the project's first tasks is listed in the project email, so it isn't emailed on its own.
+        if (!await coveredByProjectEmail(collection, projectId, applicationId, session)) await outbox.enqueue("taskAssigned", { taskId: task._id, applicationId }, session);
         return plain(task);
       }
       if (method === "task.createMany") {
@@ -926,9 +934,11 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         const created: Row[] = applicationIds.map(applicationId => ({ _id: newId("TASK"), projectId, applicationId, title, description, dueOn, required: !!p.required, links, status: "Todo", createdOn: now, submissionVersion: 0, teamTaskId, ...group, ...schedule }));
         await tasks.insertMany(created, opts);
         // Decided here, never by a request flag: only the staff member running a library assignment that is still being created.
-        const assignment = typeof project.assignmentId === "string" ? await collection("project_assignments").findOne({ _id: project.assignmentId, status: "approving", "approval.runAs": actor!.id }, { ...opts, projection: { _id: 1 } }) : null;
-        quiet = Boolean(assignment);
-        if (!quiet) await outbox.enqueueMany(created.map(task => ({ type: "taskAssigned" as const, payload: { taskId: task._id, applicationId: String(task.applicationId) } })), session);
+        quiet = await libraryAssignmentRunning(collection, project.assignmentId, actor, session);
+        // Interns whose project email hasn't gone out yet see the task in it.
+        const toEmail: Row[] = [];
+        if (!quiet) for (const task of created) if (!await coveredByProjectEmail(collection, projectId, String(task.applicationId), session)) toEmail.push(task);
+        if (toEmail.length) await outbox.enqueueMany(toEmail.map(task => ({ type: "taskAssigned" as const, payload: { taskId: task._id, applicationId: String(task.applicationId) } })), session);
         return created.map(plain);
       }
       if (method === "task.remind") {

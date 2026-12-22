@@ -12,6 +12,7 @@ import { markTeamRevocations } from "../github/team-revocations";
 import { validCivilDate } from "../programs/schedule.mjs";
 import { TEAM_READ_METHODS, TEAM_WRITE_METHODS } from "./team-methods";
 import { LEFTOVERS, MIXES, TEAM_SIZE_MAX, TEAM_SIZE_MIN, planTeams, type Leftover, type Mix } from "./team-planner";
+import { libraryAssignmentRunning, queueProjectEmails, type EnqueueProjectEmail } from "../lifecycle/project-emails";
 
 type Row = InternshipRow;
 type Transact = <T>(key: string, actor: Principal | null, input: unknown, fn: (session: ClientSession) => Promise<T>) => Promise<T>;
@@ -87,9 +88,11 @@ function memberList(value: unknown, max = TEAM_SIZE_MAX) {
 export type PlannedStandup = { teamId: string; title: string; memberCount: number; days: string[]; startTime: string; durationMinutes: number };
 const STANDUP_DAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
 
-export function createTeams({ collection, transact, tests = createTestDirectory(collection("applications")), planStandups }: {
+export function createTeams({ collection, transact, tests = createTestDirectory(collection("applications")), planStandups, enqueueEmail }: {
   collection: (name: string) => Collection<Row>; transact: Transact; tests?: TestDirectory;
   planStandups?: (items: PlannedStandup[], actor: Principal, session: ClientSession) => Promise<unknown>;
+  /** Queues an intern email (applicantStatus) inside the caller's transaction, held back by `delayMs`. */
+  enqueueEmail?: EnqueueProjectEmail;
 }) {
   const teams = collection("teams"), memberships = collection("team_memberships"), interns = collection("interns");
   const applications = collection("applications"), projects = collection("projects"), tasks = collection("tasks");
@@ -166,15 +169,16 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
   const release = (ids: string[], teamId: string, session: ClientSession) => ids.length ? memberships.deleteMany({ _id: { $in: ids }, teamId }, { session }) : Promise.resolve();
 
   /** Adds team members to the team's projects, recording that the team put them there. */
-  async function addToProjects(teamId: string, projectIds: string[], members: string[], session: ClientSession) {
+  async function addToProjects(teamId: string, projectIds: string[], members: string[], actor: Principal | null, session: ClientSession) {
     for (const projectId of projectIds) {
-      const project = await projects.findOne({ _id: projectId }, { session, projection: { team: 1, name: 1 } });
+      const project = await projects.findOne({ _id: projectId }, { session, projection: { team: 1, name: 1, assignmentId: 1 } });
       if (!project) continue;
       const current = new Set<string>(project.team || []);
       const added = members.filter(member => !current.has(member));
       if (!added.length) continue;
       if (current.size + added.length > PROJECT_TEAM_MAX) throw new DomainError("CONFLICT", `${project.name} can have at most ${PROJECT_TEAM_MAX} members.`);
       await projects.updateOne({ _id: projectId }, { $addToSet: { team: { $each: added } }, $set: Object.fromEntries(added.map(member => [`teamSources.${member}`, teamId])) } as any, { session });
+      if (enqueueEmail && !await libraryAssignmentRunning(collection, project.assignmentId, actor, session)) await queueProjectEmails(collection, enqueueEmail, projectId, added, session);
     }
     if (members.length) await interns.updateMany({ applicationId: { $in: members }, status: "Active" }, { $inc: { revision: 1 } }, { session });
   }
@@ -265,7 +269,7 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
   }
 
   /** Puts a team on a project: its active members join it, and are told. */
-  async function putOnProject(team: Row, projectId: string, session: ClientSession) {
+  async function putOnProject(team: Row, projectId: string, actor: Principal | null, session: ClientSession) {
     const project = await projects.findOne({ _id: projectId }, { session, projection: { name: 1, test: 1, team: 1 } });
     if (!project) throw new DomainError("NOT_FOUND", "This project no longer exists.");
     const testIds = await tests.ids();
@@ -273,7 +277,7 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
     if (projectTest !== await teamIsTest(team)) throw new DomainError("CONFLICT", "Test and real teams and projects can't be mixed.");
     if ((team.projectIds || []).includes(projectId)) throw new DomainError("CONFLICT", `${team.name} is already on ${project.name}.`);
     const active = (await interns.find({ applicationId: { $in: team.members || [] }, status: "Active" }, { session, projection: { applicationId: 1 } }).toArray()).map(row => String(row.applicationId));
-    await addToProjects(team._id, [projectId], active, session);
+    await addToProjects(team._id, [projectId], active, actor, session);
     await teams.updateOne({ _id: team._id }, { $addToSet: { projectIds: projectId }, $set: { updatedOn: new Date().toISOString() }, $inc: { revision: 1 } } as any, { session });
     await projects.updateOne({ _id: projectId }, { $addToSet: { teamIds: team._id } } as any, { session });
     await tell(active, team.solo ? "You have a new project" : "Your team has a new project", team.solo ? `You're now working on ${project.name}.` : `${team.name} is now working on ${project.name}.`, `/intern/portal/projects/${encodeURIComponent(projectId)}`, session);
@@ -537,7 +541,7 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
         for (const [index, team] of created.entries()) {
           await applyMentor(team, team.members, session);
           const projectId = planned[index]!.projectId;
-          if (projectId) await putOnProject(team, projectId, session);
+          if (projectId) await putOnProject(team, projectId, actor, session);
         }
         const standups = created.flatMap((team, index) => {
           const standup = planned[index]!.standup;
@@ -620,7 +624,7 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
         await requireActive(added, session);
         await claim(added, team._id, session);
         await teams.updateOne({ _id: team._id }, { $addToSet: { members: { $each: added } }, $set: { updatedOn: now }, $inc: { revision: 1 } } as any, opts);
-        await addToProjects(team._id, projectIds, added, session);
+        await addToProjects(team._id, projectIds, added, actor, session);
         await applyMentor(team, added, session);
         await tell(added, `You joined team ${team.name}`, `You're now in ${team.name}. Meet your teammates on your dashboard.`, "/intern/portal", session);
         await auditDecision(audit, session, actor, "team.membersAdded", team._id, { added });
@@ -644,7 +648,7 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
         if (target) {
           await claim([member], target._id, session);
           await teams.updateOne({ _id: target._id }, { $addToSet: { members: member }, $set: { updatedOn: now }, $inc: { revision: 1 } } as any, opts);
-          await addToProjects(target._id, target.projectIds || [], [member], session);
+          await addToProjects(target._id, target.projectIds || [], [member], actor, session);
           await applyMentor(target, [member], session);
           await tell([member], `You moved to team ${target.name}`, `You're now in ${target.name}. Your team and projects are on your dashboard.`, "/intern/portal", session);
         } else {
@@ -657,7 +661,7 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
       if (method === "team.assignProject" || method === "team.unassignProject") {
         const projectId = text(p.projectId);
         let projectName = "";
-        if (method === "team.assignProject") projectName = await putOnProject(team, projectId, session);
+        if (method === "team.assignProject") projectName = await putOnProject(team, projectId, actor, session);
         else {
           const project = await projects.findOne({ _id: projectId }, { session, projection: { name: 1 } });
           if (!project) throw new DomainError("NOT_FOUND", "This project no longer exists.");
