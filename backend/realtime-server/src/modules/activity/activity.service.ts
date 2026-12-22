@@ -6,11 +6,11 @@ import type { Principal } from "../../shared/principal";
 import { dataScope, type TestDirectory } from "../../shared/test-scope";
 import { mentorScope } from "../access/mentor-scope";
 import { authorizeStaff, can, isAdmin } from "../access/policy";
-import { batchParam, inBatch } from "../programs/batches";
+import { batchOf, batchParam, inBatch } from "../programs/batches";
 import { auditEvent } from "../audit/decision-audit";
 import { ACTION_LABELS, DEFAULT_KIND_GROUPS, KIND_GROUPS, isLoggedAction, type KindGroup } from "./activity-labels";
 import { DAY_MS, addDays, dayRange, daysBetween, istDay, istDayStart, isDayKey } from "./activity-time";
-import { createPresenceRegistry, type PresenceAccount, type PresenceEvent, type PresenceFlush, type PresenceIdentity, type PresenceRow } from "./presence-registry";
+import { createPresenceRegistry, type PresenceAccount, type PresenceEvent, type PresenceFlush, type PresenceIdentity, type PresenceResume, type PresenceRow } from "./presence-registry";
 
 /**
  * Intern portal activity: who is in the portal now (held in memory by the presence registry), and
@@ -133,6 +133,10 @@ export function createInternActivity({ collection, tests, now = Date.now, graceM
   const unreadable = new Map<string, number>();
   const viewAudits = new Map<string, number>();
   const activeCounts = new Map<string, { at: number; count: number }>();
+  /** Sessions from before this moment may belong to the server this one replaced, and are continued. */
+  const bootedAt = now();
+  /** Of those, the ones that have ended here since: coming back after that is a new session. */
+  const endedSessions = new Set<string>();
   let queue: Promise<unknown> = Promise.resolve();
   let running = false, pushTimer: ReturnType<typeof setTimeout> | null = null, tickTimer: ReturnType<typeof setInterval> | null = null, flushTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -173,8 +177,8 @@ export function createInternActivity({ collection, tests, now = Date.now, graceM
     const applicationId = principal.applicationId;
     if (principal.role !== "intern" || !applicationId) return null;
     const [application, intern, notice, projectRows] = await Promise.all([
-      applications.findOne({ _id: applicationId }, { projection: { name: 1, program: 1, programId: 1, status: 1, test: 1 } }),
-      interns.findOne({ applicationId }, { projection: { status: 1, mentorId: 1 } }),
+      applications.findOne({ _id: applicationId }, { projection: { name: 1, program: 1, programId: 1, status: 1, batch: 1, schedule: 1, test: 1 } }),
+      interns.findOne({ applicationId }, { projection: { status: 1, mentorId: 1, batch: 1 } }),
       notices.findOne({ _id: principal.id }),
       projects.find({ team: applicationId }, { projection: { name: 1 } }).limit(50).toArray(),
     ]);
@@ -182,7 +186,7 @@ export function createInternActivity({ collection, tests, now = Date.now, graceM
     return {
       accountId: principal.id, applicationId, name: str(application.name) || principal.name, programId: str(application.programId), program: str(application.program),
       stage: str(application.status), internStatus: intern ? str(intern.status) || null : null, mentorId: intern?.mentorId ? String(intern.mentorId) : null,
-      test: application.test === true, acknowledged: Number(notice?.version) >= NOTICE_VERSION,
+      batch: batchOf(application, intern), schedule: str(application.schedule), test: application.test === true, acknowledged: Number(notice?.version) >= NOTICE_VERSION,
       projects: Object.fromEntries(projectRows.map(row => [String(row._id), str(row.name)])),
     };
   }
@@ -222,6 +226,26 @@ export function createInternActivity({ collection, tests, now = Date.now, graceM
     return { id: session._id, resumed: false };
   }
 
+  /**
+   * The session an intern had open when the server restarted, with where they were and since when, so
+   * their visit carries on instead of starting again (and logging pages they had already opened).
+   */
+  async function interruptedSession(identity: PresenceIdentity): Promise<PresenceResume | null> {
+    const { accountId } = identity;
+    if (!identity.acknowledged || registry.account(accountId)) return null;
+    const session = await sessions.findOne({ accountId }, { sort: { startedAt: -1 } });
+    if (!session || session.endedAt != null || session.applicationId !== identity.applicationId) return null;
+    if (ms(session.startedAt) >= bootedAt || ms(session.lastSeenAt) < now() - RESUME_MS) return null;
+    const last = (kinds: string[]) => events.findOne({ accountId, sessionId: session._id, kind: { $in: kinds } }, { sort: { occurredAt: -1, _id: -1 } });
+    const [state, page] = await Promise.all([last(["online", "active", "idle"]), last(["page"])]);
+    if (endedSessions.has(session._id)) return null;
+    const onlineSince = ms(session.startedAt);
+    return {
+      sessionId: session._id, onlineSince, status: state?.kind === "idle" ? "idle" : "active", statusSince: state ? ms(state.occurredAt) : onlineSince,
+      path: page?.page?.path ? String(page.page.path) : null, pageSince: page ? ms(page.occurredAt) : onlineSince,
+    };
+  }
+
   async function persist(list: PresenceEvent[]) {
     const rows: Row[] = [];
     for (const event of list) {
@@ -243,7 +267,7 @@ export function createInternActivity({ collection, tests, now = Date.now, graceM
     }
     if (rows.length) {
       await events.insertMany(rows);
-      pushEvents(rows);
+      await pushEvents(rows);
     }
   }
 
@@ -311,10 +335,25 @@ export function createInternActivity({ collection, tests, now = Date.now, graceM
     pushTimer.unref?.();
   }
 
-  function pushEvents(rows: Row[]) {
+  /** Live feed entries with each person's batch and schedule, which the staff page filters by. */
+  async function feedItems(rows: Row[]) {
+    const ids = [...new Set(rows.map(row => String(row.applicationId)))];
+    if (!ids.length) return [];
+    const [apps, internRows] = await Promise.all([
+      applications.find({ _id: { $in: ids } }, { projection: { batch: 1, schedule: 1 } }).toArray(),
+      interns.find({ applicationId: { $in: ids } }, { projection: { applicationId: 1, batch: 1 } }).toArray(),
+    ]);
+    const internBy = new Map(internRows.map(row => [String(row.applicationId), row]));
+    const audience = new Map(apps.map(app => [String(app._id), { batch: batchOf(app, internBy.get(String(app._id))), schedule: str(app.schedule) }]));
+    return rows.map(row => ({ ...eventItem(row), ...audience.get(String(row.applicationId)) }));
+  }
+
+  async function pushEvents(rows: Row[]) {
     if (!watchers.size || !rows.length) return;
+    // Already saved, so an entry is still shown if its batch can't be read.
+    const all = await feedItems(rows).catch(() => rows.map(eventItem));
     for (const [key, watcher] of [...watchers]) {
-      const items = rows.filter(row => watcherSees(watcher, { applicationId: String(row.applicationId), test: row.test === true })).map(eventItem);
+      const items = all.filter((_, index) => watcherSees(watcher, { applicationId: String(rows[index]!.applicationId), test: rows[index]!.test === true }));
       if (items.length) send(key, watcher, { type: "event", event: "intern.activity", data: { items } });
     }
   }
@@ -322,6 +361,7 @@ export function createInternActivity({ collection, tests, now = Date.now, graceM
   function handle(list: PresenceEvent[]) {
     if (!list.length) return;
     markDirty();
+    for (const event of list) if (event.kind === "offline" && event.account.sessionId && event.since < bootedAt) endedSessions.add(event.account.sessionId);
     void enqueue(() => persist(list));
   }
 
@@ -334,12 +374,13 @@ export function createInternActivity({ collection, tests, now = Date.now, graceM
     }
     const ticket = Symbol(key);
     connecting.set(key, ticket);
-    return loadIdentity(principal).then(identity => {
+    return loadIdentity(principal).then(async identity => {
+      const resume = identity && await interruptedSession(identity).catch(error => { logger.warn("Could not read an intern's open session", { error }); return null; });
       if (connecting.get(key) !== ticket) return;
       connecting.delete(key);
       if (!identity) { pendingFrames.delete(key); unreadable.set(key, now()); return; }
       unreadable.delete(key);
-      handle(registry.connect(key, identity, now()));
+      handle(registry.connect(key, identity, now(), resume));
       markDirty();
       const frame = pendingFrames.get(key);
       pendingFrames.delete(key);
@@ -363,7 +404,10 @@ export function createInternActivity({ collection, tests, now = Date.now, graceM
       void connect(key, principal);
       return;
     }
+    const page = registry.pageOf(principal.id);
     handle(registry.report(key, latest, now()));
+    // Where they are can change without anything to log (their active tab went to the background).
+    if (registry.pageOf(principal.id) !== page) markDirty();
   }
 
   function disconnect(key: string, reason = "closed") {
@@ -398,7 +442,7 @@ export function createInternActivity({ collection, tests, now = Date.now, graceM
       const row = eventRow("action", identity, at, label, { sessionId: account.sessionId, method, ...(Object.keys(refs).length ? { refs } : {}) });
       await events.insertOne(row);
       await bump(account, at, { actions: 1 });
-      pushEvents([row]);
+      await pushEvents([row]);
     });
   }
 
@@ -411,7 +455,7 @@ export function createInternActivity({ collection, tests, now = Date.now, graceM
     await enqueue(async () => {
       const row = eventRow("signin", identity, at, how === "link" ? "Signed in with an email link" : "Signed in with a password", { method: how });
       await events.insertOne(row);
-      pushEvents([row]);
+      await pushEvents([row]);
     });
   }
 
@@ -457,14 +501,17 @@ export function createInternActivity({ collection, tests, now = Date.now, graceM
   async function liveSnapshot(actor: Principal, scope: Scope) {
     const at = now();
     const rows = registry.rows(at).filter(row => inScope(scope, row));
-    const [activeInterns, totals, recent, retention] = await Promise.all([
+    const latest = (groups: KindGroup[]) => events.find({ ...scopeFilter(scope), kind: { $in: kindsFor(groups) } }, { sort: { occurredAt: -1, _id: -1 }, limit: 50 }).toArray();
+    // Idle changes are read separately (the page hides them at first), so they never crowd out the rest.
+    const [activeInterns, totals, recent, idle, retention] = await Promise.all([
       countActive(scope),
       todayTotals(scope),
-      events.find({ ...scopeFilter(scope), kind: { $in: kindsFor(DEFAULT_KIND_GROUPS) } }, { sort: { occurredAt: -1, _id: -1 }, limit: 50 }).toArray(),
+      latest([...DEFAULT_KIND_GROUPS]),
+      latest(["idle"]),
       retentionDays(),
     ]);
     await auditView(actor, "activity.viewed", scope.test ? "live:test" : "live", scope.test ? { testMode: true } : {});
-    return { at: iso(at), online: rows, counts: liveCounts(rows, activeInterns), today: totals, recent: recent.map(eventItem), retentionDays: retention };
+    return { at: iso(at), online: rows, counts: liveCounts(rows, activeInterns), today: totals, recent: await feedItems([...recent, ...idle].sort((a, b) => ms(b.occurredAt) - ms(a.occurredAt) || b._id.localeCompare(a._id))), retentionDays: retention };
   }
 
   /** A staff dashboard subscribes to live presence and activity. The socket must be closed or unwatched to stop. */
@@ -654,7 +701,7 @@ export function createInternActivity({ collection, tests, now = Date.now, graceM
           await bump(account, at, { pageViews: 1 });
         }
         await events.insertMany(rows);
-        pushEvents(rows);
+        await pushEvents(rows);
       });
       markDirty();
     }
@@ -718,7 +765,7 @@ export function createInternActivity({ collection, tests, now = Date.now, graceM
         const who: Who = { accountId: String(session.accountId), applicationId: String(session.applicationId), name: str(session.name), programId: str(session.programId), test: session.test === true };
         const row = eventRow("offline", who, endedAt.getTime(), "Went offline", { sessionId: session._id, reason: "connection-lost", durationMs: Math.max(0, endedAt.getTime() - ms(session.startedAt)) });
         await events.insertOne(row);
-        pushEvents([row]);
+        await pushEvents([row]);
         return true;
       });
       if (done) closed++;

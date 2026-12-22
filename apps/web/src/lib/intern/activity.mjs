@@ -121,6 +121,11 @@ const KIND_OF = { signin: "signin", online: "sessions", offline: "sessions", pag
 /** Whether a pushed event belongs to the chosen filter groups. */
 export const eventMatchesKinds = (event, kinds) => kinds.includes(KIND_OF[event?.kind] || "");
 
+/** Whether a live row or feed entry is in the chosen batch ("all": any) and schedule. One that doesn't say is kept. */
+export function inLiveScope(row, { batch = "all", schedule = "all" } = {}) {
+  return (batch === "all" || row.batch == null || row.batch === batch) && (schedule === "all" || row.schedule == null || row.schedule === schedule);
+}
+
 const programName = (programs, programId) => (programs || []).find(program => program.id === programId)?.name || programId || "";
 const minutes = ms => Math.round((Number(ms) || 0) / 60_000);
 

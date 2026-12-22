@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   HEARTBEAT_MS, IDLE_AFTER_MS, activityEventCsv, activitySummaryCsv, createPresenceReporter, dayLabel, eventMatchesKinds,
-  formatDuration, istDay, istTime, mergeEvents, shiftDay, shortDuration, timeAgo,
+  formatDuration, inLiveScope, istDay, istTime, mergeEvents, shiftDay, shortDuration, timeAgo,
 } from "../src/lib/intern/activity.mjs";
 
 function reporter(options = {}) {
@@ -88,6 +88,17 @@ test("the activity log filters follow the server's groups", () => {
   assert.equal(eventMatchesKinds({ kind: "idle" }, ["signin", "sessions", "pages", "actions"]), false);
   assert.equal(eventMatchesKinds({ kind: "active" }, ["idle"]), true);
   assert.equal(eventMatchesKinds({ kind: "unknown" }, ["pages"]), false);
+});
+
+test("live rows and entries follow the chosen batch and schedule", () => {
+  const row = { batch: "Batch 2", schedule: "full_time" };
+  assert.equal(inLiveScope(row), true);
+  assert.equal(inLiveScope(row, { batch: "Batch 2", schedule: "full_time" }), true);
+  assert.equal(inLiveScope(row, { batch: "Batch 1", schedule: "all" }), false);
+  assert.equal(inLiveScope(row, { batch: "all", schedule: "part_time" }), false);
+  // Known to be in no batch: only under "all". Not told: kept.
+  assert.equal(inLiveScope({ batch: "", schedule: "" }, { batch: "Batch 2" }), false);
+  assert.equal(inLiveScope({}, { batch: "Batch 2", schedule: "part_time" }), true);
 });
 
 test("pushed entries merge newest first without duplicates", () => {

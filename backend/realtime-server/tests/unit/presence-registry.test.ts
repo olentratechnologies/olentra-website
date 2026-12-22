@@ -5,7 +5,7 @@ const T0 = Date.parse("2026-12-02T04:30:00.000Z"); // 10:00 IST
 const MIN = 60_000;
 const person = (overrides: Partial<PresenceIdentity> = {}): PresenceIdentity => ({
   accountId: "U-A1", applicationId: "A1", name: "Asha Rao", programId: "swe", program: "Software Engineer Intern", stage: "Joined", internStatus: "Active",
-  mentorId: null, test: false, acknowledged: true, projects: { "P-1": "Orchestrator" }, ...overrides,
+  mentorId: null, batch: "Batch 2", schedule: "full_time", test: false, acknowledged: true, projects: { "P-1": "Orchestrator" }, ...overrides,
 });
 const kinds = (events: PresenceEvent[]) => events.map(event => event.kind);
 
@@ -32,11 +32,49 @@ test("an intern with several tabs is online while any tab is active, and on the 
   expect(registry.report("s1", { state: "idle", path: "/intern/portal/handbook" }, T0 + 3000)).toEqual([]);
   expect(registry.rows(T0 + 3000)[0]).toMatchObject({ status: "online", tabs: 2, page: { label: "My Projects" } });
   expect(kinds(registry.report("s2", { state: "idle" }, T0 + 4000))).toEqual(["idle"]);
-  // Closing the active tab leaves the other tab's page.
+  // Closing the active tab leaves the other tab's page. Nothing was opened, so no page is logged.
   registry.report("s2", { state: "active" }, T0 + 5000);
   const closed = registry.disconnect("s2", T0 + 6000);
-  expect(kinds(closed)).toEqual(["idle", "page"]);
+  expect(kinds(closed)).toEqual(["idle"]);
   expect(registry.rows(T0 + 6000)[0]).toMatchObject({ status: "idle", tabs: 1, page: { label: "Handbook" } });
+});
+
+test("heartbeats from two tabs in the background never log an opened page", () => {
+  const registry = createPresenceRegistry();
+  registry.connect("s1", person(), T0);
+  registry.report("s1", { state: "active", path: "/intern/portal/handbook" }, T0);
+  registry.report("s1", { state: "idle", path: "/intern/portal/handbook" }, T0 + 1000);
+  registry.connect("s2", person(), T0 + 2000);
+  registry.report("s2", { state: "active", path: "/intern/portal/projects" }, T0 + 2000);
+  registry.report("s2", { state: "idle", path: "/intern/portal/projects" }, T0 + 3000);
+  for (let minute = 1; minute <= 5; minute++) {
+    expect(registry.report("s1", { state: "idle", path: "/intern/portal/handbook" }, T0 + minute * MIN)).toEqual([]);
+    expect(registry.report("s2", { state: "idle", path: "/intern/portal/projects" }, T0 + minute * MIN + 5000)).toEqual([]);
+  }
+  expect(registry.rows(T0 + 6 * MIN)[0]).toMatchObject({ status: "idle", page: { label: "My Projects" }, pageSince: new Date(T0 + 2000).toISOString() });
+  // Switching to a tab, and moving to another page in it, still count.
+  expect(kinds(registry.report("s1", { state: "active", path: "/intern/portal/handbook" }, T0 + 7 * MIN))).toEqual(["active", "page"]);
+  expect(kinds(registry.report("s1", { state: "active", path: "/intern/portal/profile" }, T0 + 8 * MIN))).toEqual(["page"]);
+  // Two windows side by side, both in use: their heartbeats don't take turns either.
+  expect(kinds(registry.report("s2", { state: "active", path: "/intern/portal/projects" }, T0 + 9 * MIN))).toEqual(["page"]);
+  expect(registry.report("s1", { state: "active", path: "/intern/portal/profile" }, T0 + 10 * MIN)).toEqual([]);
+  expect(registry.report("s2", { state: "active", path: "/intern/portal/projects" }, T0 + 10 * MIN)).toEqual([]);
+  // The one that stays in use is where they are.
+  expect(registry.report("s2", { state: "idle", path: "/intern/portal/projects" }, T0 + 11 * MIN)).toEqual([]);
+  expect(registry.rows(T0 + 11 * MIN)[0]).toMatchObject({ status: "online", page: { label: "My Profile" } });
+});
+
+test("a background tab that reconnects changes nothing", () => {
+  const registry = createPresenceRegistry();
+  for (const [key, path] of [["s1", "/intern/portal/handbook"], ["s2", "/intern/portal/projects"]] as const) {
+    registry.connect(key, person(), T0);
+    registry.report(key, { state: "active", path }, T0);
+    registry.report(key, { state: "idle", path }, T0 + 1000);
+  }
+  registry.disconnect("s1", T0 + MIN);
+  expect(registry.connect("s3", person(), T0 + MIN + 2000)).toEqual([]);
+  expect(registry.report("s3", { state: "idle", path: "/intern/portal/handbook" }, T0 + MIN + 2000)).toEqual([]);
+  expect(registry.rows(T0 + 2 * MIN)[0]).toMatchObject({ status: "idle", tabs: 2, statusSince: new Date(T0 + 1000).toISOString(), page: { label: "My Projects" } });
 });
 
 test("a reload inside the grace period keeps the session; after it the intern goes offline when they left", () => {

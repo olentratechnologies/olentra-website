@@ -9,8 +9,11 @@ import { splitByIstDay } from "./activity-time";
  * - A socket is "active" or "idle" as its portal tab reports. The tab decides idleness (no input
  *   for 5 minutes, or hidden); a socket that stays silent longer than `silentMs` counts as idle.
  * - An account is online while any of its sockets is active, idle while all are idle, and keeps its
- *   place for `graceMs` after its last socket closes, so a reload or a server restart doesn't end
- *   the session.
+ *   place for `graceMs` after its last socket closes, so a reload doesn't end the session.
+ * - A new socket counts for nothing until its tab's first report, so a background tab that
+ *   reconnects doesn't make the intern look active.
+ * - A page is "opened" when a tab navigates or the intern switches to it. Heartbeats, and tabs
+ *   closing or reconnecting, can change where the intern is shown but never log an opened page.
  * - Time is accrued per IST day while at least one socket is connected, and only once the intern
  *   has acknowledged the activity notice.
  */
@@ -27,6 +30,9 @@ export type PresenceIdentity = {
   /** Internship status (Active, Completed, Dropped), or null before they join. */
   internStatus: string | null;
   mentorId: string | null;
+  /** Their batch and "full_time" / "part_time" ("" when unknown), for the staff page's filters. */
+  batch: string;
+  schedule: string;
   test: boolean;
   /** Whether the intern has acknowledged the activity notice; nothing is stored before that. */
   acknowledged: boolean;
@@ -39,6 +45,9 @@ export type PresenceAccount = {
   identity: PresenceIdentity;
   sessionId: string | null;
 };
+
+/** A session a restarted server continues: what was true before the restart. */
+export type PresenceResume = { sessionId: string; onlineSince: number; status: PresenceState; statusSince: number; path: string | null; pageSince: number };
 
 export type PresenceEvent =
   | { kind: "online"; at: number; account: PresenceAccount; acknowledged: boolean }
@@ -54,6 +63,8 @@ export type PresenceRow = {
   program: string;
   stage: string;
   internStatus: string | null;
+  batch: string;
+  schedule: string;
   test: boolean;
   acknowledged: boolean;
   status: "online" | "idle";
@@ -69,7 +80,8 @@ export type PresenceRow = {
 
 export type PresenceFlush = { account: PresenceAccount; lastSeenAt: number; days: { day: string; activeMs: number; idleMs: number }[] };
 
-type SocketEntry = { accountId: string; state: PresenceState; path: string | null; lastFrameAt: number; tokens: number; tokensAt: number };
+/** `state` is null until the tab's first report. */
+type SocketEntry = { accountId: string; state: PresenceState | null; path: string | null; lastFrameAt: number; tokens: number; tokensAt: number };
 
 type AccountEntry = PresenceAccount & {
   sockets: Set<string>;
@@ -94,7 +106,11 @@ export function createPresenceRegistry({ graceMs = 90_000, silentMs = 150_000 }:
   let retired: AccountEntry[] = [];
 
   const iso = (at: number) => new Date(at).toISOString();
-  const aggregate = (account: AccountEntry): PresenceState => [...account.sockets].some(key => sockets.get(key)?.state === "active") ? "active" : "idle";
+  const aggregate = (account: AccountEntry): PresenceState => {
+    const states = [...account.sockets].map(key => sockets.get(key)?.state);
+    if (states.includes("active")) return "active";
+    return states.includes(null) ? account.status : "idle";
+  };
   const emit = <T extends PresenceEvent["kind"]>(account: AccountEntry, kind: T, at: number, extra: Record<string, unknown> = {}) =>
     ({ kind, at, account, acknowledged: account.identity.acknowledged, ...extra }) as unknown as PresenceEvent;
 
@@ -127,11 +143,17 @@ export function createPresenceRegistry({ graceMs = 90_000, silentMs = 150_000 }:
     events.push(emit(account, "page", at, { page }));
   }
 
-  /** The page of an active tab, else of any tab, after the tab that set it closed or went quiet. */
-  function followTabs(account: AccountEntry, at: number, events: PresenceEvent[]) {
+  /**
+   * Keeps the shown page true to the open tabs: an active tab's, else any tab's, staying put while
+   * a tab like that still shows it. Nobody opened anything, so this logs no page.
+   */
+  function followTabs(account: AccountEntry, at: number) {
     const tabs = [...account.sockets].map(key => sockets.get(key)!).filter(socket => socket?.path);
-    const pick = tabs.find(socket => socket.state === "active") ?? tabs[0];
-    if (pick?.path) setPage(account, pick.path, at, events);
+    const active = tabs.filter(socket => socket.state === "active");
+    const from = active.length ? active : tabs;
+    if (!from.length || from.some(socket => socket.path === account.page?.path)) return;
+    account.page = portalPage(from[0]!.path!, account.identity.projects);
+    account.pageSince = at;
   }
 
   function release(key: string, at: number, reason: string, events: PresenceEvent[]) {
@@ -144,7 +166,7 @@ export function createPresenceRegistry({ graceMs = 90_000, silentMs = 150_000 }:
     account.sockets.delete(key);
     if (account.sockets.size) {
       restatus(account, at, events);
-      followTabs(account, at, events);
+      followTabs(account, at);
       return;
     }
     account.disconnectedAt = at;
@@ -159,8 +181,11 @@ export function createPresenceRegistry({ graceMs = 90_000, silentMs = 150_000 }:
   }
 
   return {
-    /** A socket signed in as an intern. Opening another tab, or coming back within the grace period, continues the session. */
-    connect(key: string, identity: PresenceIdentity, at: number): PresenceEvent[] {
+    /**
+     * A socket signed in as an intern. Opening another tab, or coming back within the grace period,
+     * continues the session; so does `resume`, the session they had before the server restarted.
+     */
+    connect(key: string, identity: PresenceIdentity, at: number, resume: PresenceResume | null = null): PresenceEvent[] {
       const events: PresenceEvent[] = [];
       const same = sockets.get(key)?.accountId === identity.accountId ? accounts.get(identity.accountId) : undefined;
       if (same) {
@@ -172,9 +197,12 @@ export function createPresenceRegistry({ graceMs = 90_000, silentMs = 150_000 }:
       release(key, at, "reconnected", events);
       let account = accounts.get(identity.accountId);
       if (!account) {
-        account = { identity, sessionId: null, sockets: new Set(), status: "active", statusSince: at, onlineSince: at, page: null, pageSince: at, lastSeenAt: at, accountedAt: at, disconnectedAt: null, endReason: null, pending: new Map() };
+        account = {
+          identity, sessionId: resume?.sessionId ?? null, sockets: new Set(), status: resume?.status ?? "active", statusSince: resume?.statusSince ?? at, onlineSince: resume?.onlineSince ?? at,
+          page: resume?.path ? portalPage(resume.path, identity.projects) : null, pageSince: resume?.pageSince ?? at, lastSeenAt: at, accountedAt: at, disconnectedAt: null, endReason: null, pending: new Map(),
+        };
         accounts.set(identity.accountId, account);
-        events.push(emit(account, "online", at));
+        if (!resume) events.push(emit(account, "online", at));
       } else {
         accrue(account, at);
         // A fresh read of who they are; an acknowledgement is never taken back by a stale read.
@@ -182,7 +210,7 @@ export function createPresenceRegistry({ graceMs = 90_000, silentMs = 150_000 }:
         account.disconnectedAt = null;
         account.endReason = null;
       }
-      sockets.set(key, { accountId: identity.accountId, state: "active", path: null, lastFrameAt: at, tokens: BURST, tokensAt: at });
+      sockets.set(key, { accountId: identity.accountId, state: null, path: null, lastFrameAt: at, tokens: BURST, tokensAt: at });
       account.sockets.add(key);
       account.lastSeenAt = at;
       restatus(account, at, events);
@@ -203,12 +231,17 @@ export function createPresenceRegistry({ graceMs = 90_000, silentMs = 150_000 }:
       accrue(account, at);
       socket.lastFrameAt = at;
       account.lastSeenAt = at;
+      const before = { state: socket.state, path: socket.path };
       if (frame.state === "active" || frame.state === "idle") socket.state = frame.state;
       const path = normalizePortalPath(frame.path);
       if (path) socket.path = path;
       restatus(account, at, events);
-      // The page an intern is "on" is the one in their active tab; a background tab doesn't move it.
-      if (socket.path && (socket.state === "active" || account.status === "idle")) setPage(account, socket.path, at, events);
+      // The page an intern is "on" is the one in their active tab. It is opened when that tab navigates
+      // or they switch to it, or when a known tab navigates while all are idle: never by a heartbeat.
+      const navigated = socket.path !== before.path;
+      const opened = socket.state === "active" ? navigated || before.state !== "active" : account.status === "idle" && navigated && before.path !== null;
+      if (socket.path && (opened || !account.page)) setPage(account, socket.path, at, events);
+      else followTabs(account, at);
       return events;
     },
 
@@ -223,7 +256,7 @@ export function createPresenceRegistry({ graceMs = 90_000, silentMs = 150_000 }:
     tick(at: number): PresenceEvent[] {
       const events: PresenceEvent[] = [];
       for (const socket of sockets.values()) {
-        if (socket.state !== "active" || at - socket.lastFrameAt <= silentMs) continue;
+        if (socket.state === "idle" || at - socket.lastFrameAt <= silentMs) continue;
         const account = accounts.get(socket.accountId);
         if (!account) continue;
         accrue(account, at);
@@ -260,7 +293,7 @@ export function createPresenceRegistry({ graceMs = 90_000, silentMs = 150_000 }:
         const { identity } = account;
         return {
           accountId: identity.accountId, applicationId: identity.applicationId, name: identity.name, programId: identity.programId, program: identity.program,
-          stage: identity.stage, internStatus: identity.internStatus, test: identity.test, acknowledged: identity.acknowledged,
+          stage: identity.stage, internStatus: identity.internStatus, batch: identity.batch, schedule: identity.schedule, test: identity.test, acknowledged: identity.acknowledged,
           status: account.status === "active" ? "online" as const : "idle" as const,
           connected: account.sockets.size > 0,
           tabs: account.sockets.size,

@@ -24,15 +24,15 @@ function setup({ acknowledged = ["A1", "A2", "A3", "T1", "S1"] }: { acknowledged
   const store = createMemoryDb();
   let clock = T0;
   store.seed("test_applications", [
-    { _id: "A1", name: "Asha Rao", program: "Software Engineer Intern", programId: "swe", status: "Joined" },
-    { _id: "A2", name: "Bala Iyer", program: "Design Intern", programId: "design", status: "Joined" },
+    { _id: "A1", name: "Asha Rao", program: "Software Engineer Intern", programId: "swe", status: "Joined", batch: "Batch 1", schedule: "full_time" },
+    { _id: "A2", name: "Bala Iyer", program: "Design Intern", programId: "design", status: "Joined", batch: "Batch 1", schedule: "part_time" },
     { _id: "A3", name: "Chitra Nair", program: "Software Engineer Intern", programId: "swe", status: "Joined" },
     { _id: "T1", name: "Test Person", program: "Software Engineer Intern", programId: "swe", status: "Joined", test: true },
     { _id: "S1", name: "Sam Selected", program: "Software Engineer Intern", programId: "swe", status: "Selected" },
   ]);
   store.seed("test_interns", [
     { _id: "I-A1", applicationId: "A1", status: "Active" },
-    { _id: "I-A2", applicationId: "A2", status: "Active", mentorId: "men1" },
+    { _id: "I-A2", applicationId: "A2", status: "Active", mentorId: "men1", batch: "Batch 2" },
     { _id: "I-A3", applicationId: "A3", status: "Active" },
     { _id: "I-T1", applicationId: "T1", status: "Active" },
   ]);
@@ -143,6 +143,63 @@ test("a reload keeps the session, and a restarted server continues it", async ()
   await later.live.connect("s4", intern("A1"));
   await later.live.settled();
   expect(rows("activity_sessions")).toHaveLength(2);
+});
+
+test("a restarted server carries on each visit without logging anything again", async () => {
+  const { live, make, rows, at } = setup();
+  const tab = { state: "idle", path: "/intern/portal/projects/P-1" };
+  await live.connect("s1", intern("A1"));
+  live.report("s1", intern("A1"), { ...tab, state: "active" });
+  at(10 * MIN);
+  live.report("s1", intern("A1"), tab);
+  at(30 * MIN);
+  await live.stop();
+  await live.settled();
+  const logged = rows("activity_events").map(row => row.kind);
+  expect(logged).toEqual(["online", "page", "idle"]);
+
+  at(30 * MIN + 20_000);
+  const restarted = make();
+  const connecting = restarted.live.connect("s2", intern("A1"));
+  restarted.live.report("s2", intern("A1"), tab);
+  await connecting;
+  await restarted.live.settled();
+  expect(rows("activity_events").map(row => row.kind)).toEqual(logged);
+  expect(rows("activity_sessions")).toEqual([expect.objectContaining({ pageViews: 1 })]);
+  expect(restarted.live.rows()[0]).toMatchObject({
+    status: "idle", onlineSince: new Date(T0).toISOString(), statusSince: new Date(T0 + 10 * MIN).toISOString(), page: { label: "Project · Orchestrator" }, pageSince: new Date(T0).toISOString(),
+  });
+
+  // Leaving counts the whole visit, and coming back after that is a new one.
+  at(40 * MIN);
+  restarted.live.disconnect("s2");
+  at(40 * MIN + 90_000);
+  restarted.live.tick();
+  await restarted.live.connect("s3", intern("A1"));
+  await restarted.live.settled();
+  expect(rows("activity_events").slice(3).map(row => [row.kind, row.durationMs])).toEqual([["offline", 40 * MIN], ["online", undefined]]);
+  expect(rows("activity_sessions")).toHaveLength(2);
+});
+
+test("the live page gets each person's batch and schedule, and recent idle changes", async () => {
+  const { live } = setup();
+  for (const applicationId of ["A1", "A2"]) {
+    await live.connect(`s-${applicationId}`, intern(applicationId));
+    live.report(`s-${applicationId}`, intern(applicationId), { state: "active", path: "/intern/portal/handbook" });
+  }
+  live.report("s-A1", intern("A1"), { state: "idle", path: "/intern/portal/handbook" });
+  await live.settled();
+  const frames: any[] = [];
+  const snapshot = await live.watch("w", admin, {}, frame => frames.push(JSON.parse(frame)));
+  const where = (list: any[]) => Object.fromEntries(list.map(item => [item.applicationId, [item.batch, item.schedule]]));
+  // An intern's own batch wins over the one they applied in.
+  const expected = { A1: ["Batch 1", "full_time"], A2: ["Batch 2", "part_time"] };
+  expect(where(snapshot.online)).toEqual(expected);
+  expect(where(snapshot.recent)).toEqual(expected);
+  expect(snapshot.recent.map((item: any) => item.kind).sort()).toEqual(["idle", "online", "online", "page", "page"]);
+  live.report("s-A2", intern("A2"), { state: "active", path: "/intern/portal/projects" });
+  await live.settled();
+  expect(frames.find(frame => frame.event === "intern.activity").data.items).toEqual([expect.objectContaining({ applicationId: "A2", kind: "page", batch: "Batch 2", schedule: "part_time" })]);
 });
 
 test("staff see only the interns their role and mode allow, live and in the log", async () => {

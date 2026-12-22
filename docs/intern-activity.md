@@ -22,6 +22,11 @@ keyboard, scroll or touch for 5 minutes, or the tab is hidden (a tab that stops 
 2½ minutes also counts as idle). *Offline*: 90 seconds after the last portal tab closed or lost its
 connection, so a page reload doesn't end the session.
 
+**Opened pages.** A page counts as opened when a tab moves to it or the intern switches to a tab
+showing it. The once-a-minute reports of open tabs, and tabs closing or reconnecting, never count.
+(Before 22 December 2026 two background tabs logged a page every minute, so older page counts are
+too high.)
+
 ## Interns are told
 
 On their next visit, every intern sees a notice over the portal explaining the above (what, why,
@@ -58,9 +63,11 @@ for good. Erasing an applicant (or deleting a test account) also erases their ac
   `intern_activity_events`, `intern_activity_sessions`, `intern_activity_days`,
   `intern_activity_notices`. (`backend/realtime-server/src/modules/activity/`)
 - Staff pages subscribe with `activity.subscribe` and receive `intern.presence` and
-  `intern.activity` pushes for the interns they may see; nothing is sent to other sockets.
+  `intern.activity` pushes for the interns they may see; nothing is sent to other sockets. Rows carry
+  each person's batch and schedule: the page's filters narrow its lists, the counts cover everyone.
 - Allow-listed portal actions are logged after they succeed; anything else is ignored.
-- A server restart doesn't split sessions: an open session seen in the last 2 minutes continues.
+- A server restart doesn't split sessions: an open session seen in the last 2 minutes continues,
+  with its start time, state and page, and nothing is logged again.
   Sessions left open by a stopped server are closed at the moment they were last seen.
 - Background jobs (`activity-retention` hourly, `activity-sessions` every 2 minutes) run only on
   the production server.

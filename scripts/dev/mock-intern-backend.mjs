@@ -1081,6 +1081,8 @@ const requests = {
   "intern.snapshot": (_params, socket) => (candidateStage && socket.data.account?.role === "intern" ? candidate.snapshot(candidateStage, snapshot(null).data) : snapshot(adminOf(socket))),
   "story.public": () => [],
   "insights.subscribe": insights,
+  "activity.subscribe": activityLive,
+  "activity.unsubscribe": () => ({ ok: true }),
   "insights.unsubscribe": () => ({ ok: true }),
 };
 /** The dashboard frame and the Slack page, for the preview admin only. */
@@ -1200,6 +1202,25 @@ const assignments = (() => {
   return { module, ready, link, memory, setStatuses };
 })();
 const mailer = createInternshipMailer("");
+
+/** Live activity's first answer: a few interns in the portal, across batches, schedules and states. Nothing is pushed after it. */
+async function activityLive() {
+  const { items } = await workStandards.list({ status: "Active", pageSize: 6 });
+  const at = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const people = items.map((row, index) => ({
+    accountId: `U-${row.applicationId}`, applicationId: row.applicationId, name: row.application.name, programId: row.application.programId, program: row.application.program,
+    batch: index % 3 === 2 ? "Batch 1" : row.batch, schedule: row.application.schedule, stage: "Joined", internStatus: "Active", test: false, acknowledged: true,
+    status: index % 2 ? "idle" : "online", connected: true, tabs: 1 + (index % 2), onlineSince: at(40 + index), statusSince: at(3 + index), page: { path: "/intern/portal/projects", label: "My Projects" }, pageSince: at(8 + index), lastSeenAt: at(0),
+  }));
+  const entry = (person, index, kind, label, minutes) => ({ id: `AEV-MOCK-${kind}-${index}`, kind, label, at: at(minutes), applicationId: person.applicationId, accountId: person.accountId, name: person.name, programId: person.programId, batch: person.batch, schedule: person.schedule });
+  const recent = people.flatMap((person, index) => [entry(person, index, "page", "Opened My Projects", 8 + index), entry(person, index, "online", "Came online", 40 + index), ...(person.status === "idle" ? [entry(person, index, "idle", "Went idle", 3 + index)] : [])]);
+  const online = people.filter((person) => person.status === "online").length;
+  return {
+    at: at(0), online: people, counts: { present: people.length, online, idle: people.length - online, activeInterns: 14, offline: 14 - people.length },
+    today: { interns: 9, onlineMs: 9 * 3_600_000, activeMs: 2 * 3_600_000, idleMs: 7 * 3_600_000, sessions: 12, pageViews: 64, actions: 5 },
+    recent: recent.sort((a, b) => b.at.localeCompare(a.at)), retentionDays: 90,
+  };
+}
 
 /**
  * Interns and work standards (Interns page, Warnings & standing, Settings → Warnings): the real

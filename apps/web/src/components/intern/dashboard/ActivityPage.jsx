@@ -13,7 +13,7 @@ import { hasStaffPermission } from "./staffAccess";
 import { KitProvider, LockedState, useUrlParam } from "./kit";
 import { EventList, StatusPill, useNow } from "./ActivityParts";
 import {
-  DEFAULT_KINDS, KIND_FILTERS, activityEventCsv, activitySummaryCsv, dayLabel, eventMatchesKinds, formatDuration,
+  DEFAULT_KINDS, KIND_FILTERS, activityEventCsv, activitySummaryCsv, dayLabel, eventMatchesKinds, formatDuration, inLiveScope,
   istDateTime, istDay, istTime, mergeEvents, shiftDay, shortDuration, timeAgo,
 } from "@/lib/intern/activity.mjs";
 import page from "./pages.module.css";
@@ -401,7 +401,7 @@ export default function ActivityPage() {
   const [schedule, setSchedule] = useScheduleSwitch();
   const { batch, params: scoped } = useScope(schedule);
   const live = useMemo(() => {
-    const keep = (row) => (batch === ALL_BATCHES || !row.batch || row.batch === batch) && (schedule === "all" || !row.schedule || row.schedule === schedule);
+    const keep = (row) => inLiveScope(row, { batch, schedule });
     return { ...allLive, online: allLive.online.filter(keep), recent: allLive.recent.filter(keep) };
   }, [allLive, batch, schedule]);
   const programs = useMemo(() => (data.programs || []).filter(program => program.status !== "draft"), [data.programs]);
