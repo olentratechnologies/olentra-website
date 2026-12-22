@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_STATE, clearedFilters, dueState, filterChips, listParams, readListState, statusTabs, writeListState } from "../src/lib/intern/projects-model.mjs";
+import { DEFAULT_STATE, clearedFilters, dueState, filterChips, listParams, otherBatchNote, readListState, statusTabs, writeListState } from "../src/lib/intern/projects-model.mjs";
 
 test("list state round-trips and drops bad values", () => {
-  const state = { ...DEFAULT_STATE, status: "In review", role: "software-engineer", search: "crm", sort: "due", page: 2, size: 18 };
+  const state = { ...DEFAULT_STATE, status: "In review", role: "software-engineer", search: "crm", sort: "due", noBatch: "1", page: 2, size: 18 };
   assert.deepEqual(readListState(writeListState(state)), state);
   assert.equal(writeListState(DEFAULT_STATE), "");
   assert.deepEqual(readListState("?sort=x&size=10&page=0"), { ...DEFAULT_STATE });
@@ -26,6 +26,14 @@ test("due dates warn near the end and stop once completed", () => {
   assert.deepEqual(dueState({ dueOn: "2026-12-09" }, now), { label: "Due tomorrow", tone: "warning" });
   assert.deepEqual(dueState({ dueOn: "2026-12-20" }, now), { label: "12 days left", tone: "neutral" });
   assert.equal(dueState({ dueOn: "2026-12-01", status: "Completed" }, now), null);
+});
+
+test("interns from another batch are named, and only when the project has a batch", () => {
+  const picked = [{ name: "Asha", batch: "Batch 2" }, { name: "Ravi", batch: "Batch 1" }, { name: "Unknown" }];
+  assert.equal(otherBatchNote("Batch 2", picked), "Not in Batch 2: Ravi (Batch 1). You can still add them; the project stays under Batch 2.");
+  assert.equal(otherBatchNote("", picked), "");
+  assert.equal(otherBatchNote("Batch 2", [picked[0]]), "");
+  assert.match(otherBatchNote("Batch 3", Array.from({ length: 5 }, (_, i) => ({ name: `P${i}`, batch: "Batch 1" }))), /P2 \(Batch 1\), and 2 more\./);
 });
 
 test("chips clear one filter each", () => {

@@ -330,6 +330,16 @@
   max-width: none;
   padding: 32px 36px 0;
 }
+.batchNote {
+  margin-bottom: 4px;
+  padding: 10px 14px;
+  border: 1px solid var(--ad-border, #cfddff);
+  border-radius: 12px;
+  color: var(--ad-text, #13265b);
+  background: var(--ad-panel-alt, #e5eeff);
+  font-size: 13px;
+  line-height: 1.45;
+}
 .projectImport {
   display: flex;
   align-items: center;

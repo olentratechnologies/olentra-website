@@ -98,6 +98,16 @@ test("notifications, messages and dashboard numbers are narrowed to a mentor's i
   expect(JSON.stringify(sent.find(row => row.name === "applications" && row.kind === "aggregate")!.query[0].$match)).not.toContain("$in");
 });
 
+test("a batch's projects and those without a batch stay limited to a mentor's interns", async () => {
+  for (const params of [{ batch: "Batch 2" }, { noBatch: true }]) {
+    const { sent, collection } = recorder({ M1: ["A1"], "projects.aggregate": [{ items: [], total: [], statuses: [], programs: [] }] });
+    await createInternshipQueries(collection).execute("project.list", params, mentor());
+    const pipeline = sent.find(row => row.name === "projects" && row.kind === "aggregate")!.query;
+    expect(JSON.stringify(pipeline[0].$match)).toContain('"team":{"$in":["A1"]}');
+    expect(JSON.stringify(pipeline)).toContain('{"batch":{"$in":[null,""]}');
+  }
+});
+
 test("the Projects list and one project by id only reach a mentor's interns' projects, trimmed", async () => {
   const shared = { _id: "P1", name: "Shared", status: "In progress", team: ["A1", "A2"], members: [{ _id: "A1", name: "Mine" }], teamInterns: [{ _id: "INT-1", applicationId: "A1" }], links: [{ id: "L1", members: ["A1", "A2"], access: { A1: {}, A2: {} } }] };
   const { sent, collection } = recorder({ M1: ["A1"], "projects.aggregate": [{ items: [shared], total: [{ count: 1 }], statuses: [], programs: [] }] });

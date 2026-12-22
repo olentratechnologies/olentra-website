@@ -13,6 +13,8 @@ import { useInternQuery } from "../useInternQuery";
 import QueryStatus from "./QueryStatus";
 import { ProjectWorkflow } from "./CompanyWorkflow";
 import { TeamPicker } from "./ProjectsPage";
+import { BatchOptions, OtherBatchNote } from "./projects/ProjectParts";
+import { useBatchScope } from "./BatchScope";
 import RemoveFromProjectDialog from "./RemoveFromProjectDialog";
 import { tasksLabel } from "@/lib/intern/project-membership.mjs";
 import { Avatar, Button, EmptyState, Panel, RowMenu, StatusBadge, Tabs, TrackBadge, formatDate } from "./DashboardUI";
@@ -21,7 +23,7 @@ import styles from "./project-detail.module.css";
 
 const TABS = ["overview", "resources", "team", "tasks"];
 const STATUSES = ["Planning", "In progress", "In review", "Completed"];
-const detailsOf = project => ({ name: project.name, program: project.program, description: project.description, dueOn: project.dueOn, status: project.status, progress: project.progress });
+const detailsOf = project => ({ name: project.name, program: project.program, description: project.description, dueOn: project.dueOn, batch: project.batch || "", status: project.status, progress: project.progress });
 
 /** Full-page view of one project. Each part of the project lives in its own tab. */
 export default function ProjectDetailPage({ projectId, initialTab = "overview" }) {
@@ -81,8 +83,8 @@ export default function ProjectDetailPage({ projectId, initialTab = "overview" }
       <div className={styles.titleBlock}>
         <div className={styles.badges}>
           <StatusBadge status={project.status} />
-          {/* Batch before role, as everywhere; a project can take interns from more than one batch. */}
-          {[...new Set((project.teamInterns || []).map((member) => member.batch).filter(Boolean))].map((name) => <ScopeChips key={name} batch={name} />)}
+          {/* Batch before role, as everywhere: the project's own, else its interns' (there can be more than one). */}
+          {(project.batch ? [project.batch] : [...new Set((project.teamInterns || []).map((member) => member.batch).filter(Boolean))]).map((name) => <ScopeChips key={name} batch={name} />)}
           <TrackBadge programId={project.programId} label={project.program} />
         </div>
         <h1>{project.name}</h1>
@@ -136,13 +138,14 @@ function DeleteProject({ project, canReadTasks, deleteProject, notify, onDeleted
 }
 
 function Overview({ project, canManage, data, updateProject, notify }) {
+  const { batches } = useBatchScope();
   const [values, setValues] = useState(() => detailsOf(project));
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   // Pick up saves made elsewhere while there are no unsaved edits here.
   const saved = detailsOf(project);
   const dirty = Object.keys(saved).some(key => String(saved[key] ?? "") !== String(values[key] ?? ""));
-  useEffect(() => { if (!saving) setValues(detailsOf(project)); }, [project.name, project.program, project.description, project.dueOn, project.status, project.progress]);
+  useEffect(() => { if (!saving) setValues(detailsOf(project)); }, [project.name, project.program, project.description, project.dueOn, project.batch, project.status, project.progress]);
   const set = (name, value) => setValues(current => ({ ...current, [name]: value }));
 
   async function save(event) {
@@ -156,7 +159,7 @@ function Overview({ project, canManage, data, updateProject, notify }) {
     if (!Number.isFinite(progress) || progress < 0 || progress > 100) return setError("Progress must be between 0 and 100.");
     setError(""); setSaving(true);
     try {
-      const result = await updateProject(project.id, { name: values.name.trim(), description: values.description.trim(), program: values.program, dueOn: values.dueOn, status: values.status, progress: values.status === "Completed" ? 100 : progress });
+      const result = await updateProject(project.id, { name: values.name.trim(), description: values.description.trim(), program: values.program, dueOn: values.dueOn, ...(values.batch !== saved.batch ? { batch: values.batch } : {}), status: values.status, progress: values.status === "Completed" ? 100 : progress });
       if (result !== false) notify("Project details saved.");
     } finally { setSaving(false); }
   }
@@ -191,6 +194,11 @@ function Overview({ project, canManage, data, updateProject, notify }) {
           <label className={common.field}>Due date
             <input disabled={!canManage || saving} type="date" required value={values.dueOn} onChange={event => set("dueOn", event.target.value)} />
           </label>
+          <label className={common.field}>Batch
+            <select disabled={!canManage || saving} value={values.batch} onChange={event => set("batch", event.target.value)}>
+              <BatchOptions batches={batches} value={values.batch} allowNone={!project.batch} />
+            </select>
+          </label>
           <label className={common.field}>Status
             <select disabled={!canManage || saving} value={values.status} onChange={event => set("status", event.target.value)}>
               {STATUSES.map(status => <option key={status}>{status}</option>)}
@@ -215,7 +223,7 @@ function Overview({ project, canManage, data, updateProject, notify }) {
  * happens to their own work and never touches anyone else's.
  */
 function Team({ project, people, activeIds, canManage, canReadTasks, canManageTasks, rememberPeople, notify }) {
-  const { commands } = useDashboard();
+  const { commands, data } = useDashboard();
   // Interns picked to add, not saved yet. Current members are removed one at a time instead.
   const [added, setAdded] = useState([]);
   const [error, setError] = useState("");
@@ -280,6 +288,7 @@ function Team({ project, people, activeIds, canManage, canReadTasks, canManageTa
       </div>}
     </Panel>
     {canManage && <Panel>
+      <OtherBatchNote batch={project.batch} ids={added} people={people} interns={data.interns} />
       <TeamPicker onPeople={rememberPeople} selected={team} onChange={next => setAdded(next.filter(id => !project.team.includes(id)))} label="Add active interns" />
     </Panel>}
     {removing && <RemoveFromProjectDialog

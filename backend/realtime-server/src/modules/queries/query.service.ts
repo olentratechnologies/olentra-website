@@ -23,6 +23,9 @@ const plain = (record: any): any => {
 };
 
 /** Bounded staff queries. All filtering, grouping and pagination happens in MongoDB. */
+/** A project with no batch of its own: made before projects had one, or for interns from several batches. */
+const NO_BATCH: Document = { batch: { $in: [null, ""] } };
+
 export function createInternshipQueries(collection: CollectionOf, tests: TestDirectory = createTestDirectory(collection("applications") as any)) {
   const names = new Set(["application.workflow", "intern.list", "project.list", "task.list", "submission.list", "certificate.list"]);
   const name = (collectionName: string) => collection(collectionName).collectionName;
@@ -55,9 +58,12 @@ export function createInternshipQueries(collection: CollectionOf, tests: TestDir
       const searches = [str(params.search), str(params.query)].filter(Boolean);
       if (searches.length) filter.$and = searches.map(search => ({ name: { $regex: escaped(search), $options: "i" } }));
       if (str(params.id)) filter._id = str(params.id);
-      // A batch's projects: those with at least one of its interns on the team.
+      // A project belongs to its own batch; one without a batch follows the interns on it.
       const batch = batchParam(params.batch);
-      if (batch && !str(params.id)) filter.team = { $in: (await collection("interns").find({ batch }, { projection: { applicationId: 1 } }).limit(20_000).toArray()).map(row => String(row.applicationId)) };
+      if (!str(params.id)) {
+        if (params.noBatch === true) filter.$and = [...(filter.$and || []), NO_BATCH];
+        else if (batch) filter.$and = [...(filter.$and || []), { $or: [{ batch }, { ...NO_BATCH, team: { $in: (await collection("interns").find({ batch }, { projection: { applicationId: 1 } }).limit(20_000).toArray()).map(row => String(row.applicationId)) } }] }];
+      }
       // Mentors only see projects their interns are on, the list and one project alike.
       const mentored = mentorProjectFilter(await mentorScope(actor, collection("interns") as any));
       if (mentored.team) filter.$and = [...(filter.$and || []), mentored];
@@ -119,8 +125,10 @@ export function createInternshipQueries(collection: CollectionOf, tests: TestDir
       // A mentor's view of a shared project lists, searches and sorts by their own interns only.
       const ownMembers = projectScope ? [{ $match: { _id: { $in: projectScope } } }] : [], ownInterns = projectScope ? [{ $match: { applicationId: { $in: projectScope } } }] : [];
       pipeline.push({ $lookup: { from: name("applications"), localField: "team", foreignField: "_id", pipeline: [...ownMembers, { $project: { ...personProjection, github: 1, githubAccount: { login: 1 } } }], as: "members" } }, { $lookup: { from: name("interns"), localField: "team", foreignField: "applicationId", pipeline: [...ownInterns, { $project: { _id: 1, applicationId: 1, status: 1, batch: 1, endOn: 1 } }], as: "teamInterns" } });
-      // A batch's projects: those with at least one of its interns on the team. One project opened by id isn't narrowed.
-      if (batch && !single) filters.push({ "teamInterns.batch": batch });
+      // A project belongs to its own batch; one without a batch follows the interns on it. `noBatch` lists
+      // the ones still without a batch, so staff can give them one. One project opened by id isn't narrowed.
+      if (!single && params.noBatch === true) filters.push(NO_BATCH);
+      else if (batch && !single) filters.push({ $or: [{ batch }, { ...NO_BATCH, "teamInterns.batch": batch }] });
       searchFields = ["name", "description", "program", "status", "members.name", "members.email"];
       sortFields = { name: "name", status: "status", program: "program", dueOn: "dueOn", createdOn: "createdOn", progress: "progress" };
       programField = "program";

@@ -77,6 +77,23 @@ test("creating a project with interns emails them, except from a running library
   expect(mail("applicantStatus")).toHaveLength(1);
 });
 
+test("a project keeps the batch it was made in, takes its interns' batch otherwise, and can be moved", async () => {
+  const { db } = setup();
+  const lifecycle = createLifecycle({ collection: db.collection, transact, outbox: createOutbox(db.collection("outbox")) });
+  await db.collection("programs").insertOne({ _id: "software-engineer", name: "Software Engineer" });
+  await db.collection("settings").insertOne({ _id: "program", defaultBatch: "Batch 2", batches: [{ name: "Batch 3" }] });
+  const project = { name: "New one", description: "A project", programId: "software-engineer", team: [], dueOn: "2030-02-01" };
+  const make = (extra: Record<string, unknown>, key: string): Promise<any> => lifecycle.execute("project.create", { project: { ...project, ...extra } }, admin, key);
+  const made = await make({ batch: "Batch 2" }, "batch-key-1");
+  expect(made.batch).toBe("Batch 2");
+  expect((await make({}, "batch-key-2")).batch).toBeUndefined();
+  const intern: any = await db.collection("interns").findOne({ applicationId: "A001" });
+  expect((await make({ team: ["A001"] }, "batch-key-3")).batch).toBe(intern.batch);
+  await expect(make({ batch: "Batch 99" }, "batch-key-4")).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+  expect((await lifecycle.execute("project.update", { id: made.id, patch: { batch: "Batch 3" } }, admin, "batch-key-5") as any).batch).toBe("Batch 3");
+  await expect(lifecycle.execute("project.update", { id: made.id, patch: { batch: "Nope" } }, admin, "batch-key-6")).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+});
+
 test("deadline reminders: the day before, once when overdue, and not for old, new or finished tasks", () => {
   const now = new Date("2030-01-15T05:00:00Z"); // 10:30 IST
   const task = { status: "Todo", dueOn: "2030-01-16", createdOn: "2030-01-10T05:00:00Z" };

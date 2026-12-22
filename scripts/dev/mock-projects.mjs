@@ -48,7 +48,8 @@ export function createProjectsMock({ sample }) {
         let list = projects;
         if (params.id) list = list.filter((row) => row.id === params.id);
         if (params.programId && params.programId !== "all") list = list.filter((row) => row.programId === params.programId);
-        if (params.batch && params.batch !== "all") list = list.filter((row) => (row.teamInterns || []).some((member) => member.batch === params.batch));
+        if (!params.id && params.noBatch === true) list = list.filter((row) => !row.batch);
+        else if (!params.id && params.batch && params.batch !== "all") list = list.filter((row) => row.batch ? row.batch === params.batch : row.team.some((id) => internOf(id)?.batch === params.batch));
         for (const term of [params.search, params.query].map(text).filter(Boolean)) list = list.filter((row) => `${row.name} ${row.description}`.toLowerCase().includes(term));
         const statuses = list.reduce((counts, row) => ({ ...counts, [row.status]: (counts[row.status] || 0) + 1 }), {});
         const programs = list.reduce((counts, row) => ({ ...counts, [row.programId]: (counts[row.programId] || 0) + 1 }), {});
@@ -61,7 +62,7 @@ export function createProjectsMock({ sample }) {
       "project.create": (params = {}) => {
         const input = params.project || {};
         const role = sample.projects.find((row) => row.programId === input.programId);
-        const project = { id: `PRJ-MOCK-${++seq}`, name: String(input.name || "New project"), description: String(input.description || ""), status: "In progress", progress: 0, dueOn: input.dueOn, art: input.art || "planet", team: [...new Set(input.team || [])], teamIds: [], programId: input.programId, program: role?.program || input.programId, createdOn: new Date().toISOString(), plan: { markdown: String(input.plan || ""), revision: 1 }, planHidden: input.planVisibleToInterns === false };
+        const project = { id: `PRJ-MOCK-${++seq}`, name: String(input.name || "New project"), description: String(input.description || ""), status: "In progress", progress: 0, dueOn: input.dueOn, batch: input.batch || "", art: input.art || "planet", team: [...new Set(input.team || [])], teamIds: [], programId: input.programId, program: role?.program || input.programId, createdOn: new Date().toISOString(), plan: { markdown: String(input.plan || ""), revision: 1 }, planHidden: input.planVisibleToInterns === false };
         projects.unshift(project);
         return view(project);
       },

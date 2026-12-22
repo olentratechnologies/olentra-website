@@ -14,14 +14,14 @@ import { PlanetArtwork } from "../DashboardVisuals";
 import { pickListing } from "@/lib/intern/offers-model.mjs";
 import { internQueryScope } from "@/lib/intern-query-scope.mjs";
 import { PLAN_MAX, readProjectFile } from "@/lib/intern/project-import.mjs";
-import { batchParams } from "@/lib/intern/batch-scope.mjs";
+import { ALL_BATCHES, batchParams } from "@/lib/intern/batch-scope.mjs";
 import { useBatchScope } from "../BatchScope";
 import { PAGE_SIZES, SORTS, clearedFilters, dueState, filterChips, listParams, readListState, statusTabs, writeListState } from "@/lib/intern/projects-model.mjs";
 import {
   Avatar, Button, EmptyState, ErrorState, FilterChip, KitProvider, KpiTile, Menu, Meter, Pager, RelativeTime, SearchField, Segmented, Skeleton,
   Widget, cx, formatDay, kitStyles, useHotkeys, useNow,
 } from "../kit";
-import { GeometricArtwork, TeamPicker } from "./ProjectParts";
+import { BatchOptions, GeometricArtwork, OtherBatchNote, TeamPicker } from "./ProjectParts";
 import base from "../workspace-page.module.css";
 import common from "../pages.module.css";
 import art from "../portfolio.module.css";
@@ -41,9 +41,9 @@ export default function ProjectsWorkspace() {
   const router = useRouter();
   const { data, query, notify, createProject, account, testMode } = useDashboard();
   const canManage = hasStaffPermission(account, "projects.manage");
-  // Projects with an intern in the top-bar batch. Projects can mix full-time and part-time interns,
-  // so there's no schedule level here.
-  const { batch } = useBatchScope();
+  // Projects in the top-bar batch (their own batch, or their interns' when they have none). Projects can
+  // mix full-time and part-time interns, so there's no schedule level here.
+  const { batch, current: currentBatch, batches } = useBatchScope();
   const scope = `${internQueryScope(account, testMode)}|${batch}`;
   const now = useNow(60_000);
   const searchParams = useSearchParams();
@@ -60,9 +60,12 @@ export default function ProjectsWorkspace() {
   const roles = data.programs || [];
   const search = useInternSearch(state.search);
   const globalQuery = useInternSearch(query);
-  const params = { ...listParams(state, search, globalQuery), ...batchParams(batch) };
+  const params = { ...listParams(state, search, globalQuery), ...(state.noBatch ? { noBatch: true } : batchParams(batch)) };
   const listQuery = useInternQuery("project.list", params);
   const summaryQuery = useInternQuery("project.list", { ...params, status: "all", page: 1, pageSize: 1 });
+  // Projects without a batch don't show under one unless their interns do, so say they exist.
+  const noBatchQuery = useInternQuery("project.list", { noBatch: true, status: "all", page: 1, pageSize: 1 }, { enabled: batch !== ALL_BATCHES && !state.noBatch });
+  const noBatchCount = batch !== ALL_BATCHES && !state.noBatch ? noBatchQuery.data?.total || 0 : 0;
   const last = useRef(null), lastSummary = useRef(null);
   if (listQuery.data && listQuery.data !== last.current?.data) last.current = { scope, data: listQuery.data };
   if (summaryQuery.data) lastSummary.current = { scope, data: summaryQuery.data };
@@ -98,6 +101,8 @@ export default function ProjectsWorkspace() {
   const defaultRoleId = projectRoles[0]?.id || "software-engineer";
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState(() => EMPTY_FORM(defaultRoleId));
+  // The batch on screen, or the current one while every batch is shown.
+  const formBatch = form.batch ?? (batch === ALL_BATCHES ? currentBatch : batch);
   const [formError, setFormError] = useState("");
   const [imported, setImported] = useState("");
   const [saving, setSaving] = useState(false);
@@ -131,13 +136,15 @@ export default function ProjectsWorkspace() {
     if (!form.dueOn) return setFormError("Choose a project due date.");
     setSaving(true);
     try {
-      const project = await createProject({ ...form, name: form.name.trim(), description: form.description.trim(), team: [...new Set(form.team)], progress: 0, status: "In progress" });
+      const project = await createProject({ ...form, batch: formBatch, name: form.name.trim(), description: form.description.trim(), team: [...new Set(form.team)], progress: 0, status: "In progress" });
       if (!project) return;
       setCreateOpen(false);
       setForm(EMPTY_FORM(defaultRoleId));
       setFormError("");
       setImported("");
-      notify(`${project.name} created.${form.team.length ? " Its interns get one email in 30 minutes, listing any tasks you add before then." : ""}`);
+      // Never leave the new project out of sight without saying where it went.
+      if (state.noBatch) update({ noBatch: "" });
+      notify(`${project.name} created${formBatch && batch !== ALL_BATCHES && formBatch !== batch ? ` in ${formBatch}` : ""}.${form.team.length ? " Its interns get one email in 30 minutes, listing any tasks you add before then." : ""}`);
     } finally { setSaving(false); }
   }
 
@@ -196,6 +203,13 @@ export default function ProjectsWorkspace() {
             </div>
           )}
 
+          {noBatchCount > 0 && (
+            <p className={styles.noBatch}>
+              {noBatchCount === 1 ? "1 project has" : `${noBatchCount} projects have`} no batch yet.{" "}
+              <button type="button" className={kitStyles.linkButton} onClick={() => update({ ...clearedFilters(), noBatch: "1" })}>Show {noBatchCount === 1 ? "it" : "them"}</button>
+            </p>
+          )}
+
           {listQuery.error && !listing ? <ErrorState message={typeof listQuery.error === "string" ? listQuery.error : "The projects couldn't load."} onRetry={listQuery.refresh} />
             : loadingFirst ? <div className={styles.grid}>{Array.from({ length: 6 }, (_, index) => <Skeleton key={index} height={360} radius={22} />)}</div>
               : !projects.length ? (
@@ -220,6 +234,7 @@ export default function ProjectsWorkspace() {
                           {project.description && <p className={styles.description}>{project.description}</p>}
                           <div className={styles.meta}>
                             <TrackBadge programId={project.programId} label={project.program} />
+                            {(batch === ALL_BATCHES || state.noBatch) && project.batch && <span>{project.batch}</span>}
                             {Array.isArray(project.team) && <span>{team.length} {team.length === 1 ? "member" : "members"}</span>}
                           </div>
                           <div className={styles.progressRow}>
@@ -311,7 +326,12 @@ export default function ProjectsWorkspace() {
                 <label className={common.field}>Due date
                   <input type="date" value={form.dueOn} onChange={(event) => setForm({ ...form, dueOn: event.target.value })} required />
                 </label>
-                <label className={`${common.field} ${common.fullWidth}`}>Cover artwork
+                <label className={common.field}>Batch
+                  <select value={formBatch} onChange={(event) => setForm({ ...form, batch: event.target.value })}>
+                    <BatchOptions batches={batches} value={formBatch} />
+                  </select>
+                </label>
+                <label className={common.field}>Cover artwork
                   <select value={form.art} onChange={(event) => setForm({ ...form, art: event.target.value })}>
                     <option value="planet">Orbital planet</option>
                     <option value="cube">Prismatic cube</option>
@@ -319,6 +339,7 @@ export default function ProjectsWorkspace() {
                   </select>
                 </label>
               </div>
+              <OtherBatchNote batch={formBatch} ids={form.team} people={people} interns={data.interns} />
               <TeamPicker onPeople={rememberPeople} selected={form.team} onChange={(team) => setForm({ ...form, team })} />
             </div>
           </div>

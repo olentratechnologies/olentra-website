@@ -26,7 +26,7 @@ import { civilToday } from "../programs/schedule.mjs";
 import { decisionDeadline, extendedDeadline, formatDeadline, normalizeLeadDays, offerWindowProblem } from "../programs/offer-policy.mjs";
 import { mentoringRoleIds, mentorProjectFilter, mentorScope, requireMentorProject, trimProjectForMentor } from "../access/mentor-scope";
 import { missingDocuments, type ChecklistItem } from "../onboarding/documents";
-import { batchOf, batchParam, inBatch, joiningBatchFor } from "../programs/batches";
+import { batchOf, batchParam, inBatch, isKnownBatch, joiningBatchFor } from "../programs/batches";
 import { latestDeliveries as readLatestDeliveries } from "./deliveries";
 /** The moment an offer stops accepting answers: 11:59 PM IST, `days` calendar days after `fromIso`. */
 export const offerDeadline = (fromIso: string, days: number) => decisionDeadline(fromIso, days);
@@ -301,6 +301,18 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
   }
   async function touch(intern: Row, session: ClientSession) { await interns.updateOne({ _id: intern._id, status: "Active" }, { $inc: { revision: 1 } }, { session }); }
   /** A test project (made in Test mode, or with test members) only ever has test accounts on it; a real one only real interns. */
+  /** The batch chosen for a project: an existing one, or "" for none. */
+  async function projectBatch(value: unknown, opts: any) {
+    const batch = text(value).slice(0, 120);
+    if (batch && !await isKnownBatch({ applications, interns, settings }, batch, opts)) throw new DomainError("INVALID_REQUEST", "Choose an existing batch.");
+    return batch;
+  }
+  /** The one batch everyone on a new project is in, or "" when they're from several (or there's nobody). */
+  async function sharedBatch(team: string[], opts: any) {
+    if (!team.length) return "";
+    const batches = new Set((await interns.find({ applicationId: { $in: team } }, opts).toArray()).map(row => text(row.batch)));
+    return batches.size === 1 ? [...batches][0]! : "";
+  }
   async function projectIsTest(project: Row) {
     if (project.test === true) return true;
     const testIds = await tests.ids();
@@ -627,6 +639,8 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         const role = await projectRole(input, opts);
         if (!role) throw new DomainError("INVALID_REQUEST", "Choose a valid internship track.");
         const project: Row = { _id: newId("PRJ"), name, description, team, dueOn: input.dueOn || day(), createdOn: day(), art: "planet", progress: 0, status: "In progress", program: String(role.name), programId: role._id, ...(testProject ? { test: true } : {}) };
+        const batch = input.batch === undefined ? await sharedBatch(team, opts) : await projectBatch(input.batch, opts);
+        if (batch) project.batch = batch;
         const markdown = projectMarkdown(input.plan ?? "");
         project.hasPlan = Boolean(markdown);
         if (input.planVisibleToInterns === false) project.planHidden = true;
@@ -871,6 +885,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         if (patch.status && !["Planning", "In progress", "In review", "Completed"].includes(patch.status)) throw new DomainError("INVALID_REQUEST", "Choose a valid project status.");
         if (patch.name && patch.name.length > 200) throw new DomainError("INVALID_REQUEST", "Project name must be 200 characters or fewer.");
         if (patch.dueOn && !validDate(patch.dueOn)) throw new DomainError("INVALID_REQUEST", "Choose a valid due date.");
+        if (input.batch !== undefined && text(input.batch) !== text(project.batch)) patch.batch = await projectBatch(input.batch, opts);
         if (input.progress !== undefined) { const n = Number(input.progress); if (!Number.isFinite(n) || n < 0 || n > 100) throw new DomainError("INVALID_REQUEST", "Progress must be between 0 and 100."); patch.progress = n; }
         if (input.team !== undefined) { patch.team = await validateTeam(input.team, session, await projectIsTest(project)); for (const removed of (project.team || []).filter((v: string) => !patch.team.includes(v))) if (await tasks.findOne({ projectId: project._id, applicationId: removed, status: { $ne: "Approved" } }, opts)) throw new DomainError("CONFLICT", "Finish this intern's tasks before removing them from the project."); }
         if (patch.team && Array.isArray(project.links)) {

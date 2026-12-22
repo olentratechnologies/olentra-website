@@ -16,6 +16,7 @@ export const STATUS_ORDER = ["Planning", "In progress", "In review", "Completed"
 const FIELDS = {
   status: { param: "status", fallback: "all" },
   role: { param: "role", fallback: "all" },
+  noBatch: { param: "nobatch", fallback: "", values: ["1"] },
   search: { param: "q", fallback: "" },
   sort: { param: "sort", fallback: "newest", values: SORTS.map((sort) => sort.id) },
   page: { param: "page", fallback: 1, type: "page" },
@@ -75,11 +76,22 @@ export function dueState(project, now = Date.now()) {
   return { label: days === 1 ? "Due tomorrow" : `${days} days left`, tone: days <= 3 ? "warning" : "neutral" };
 }
 
+/** Picked interns whose batch isn't the project's: a sentence to show, or "" when everyone matches. */
+export function otherBatchNote(batch, picked = []) {
+  if (!batch) return "";
+  const others = picked.filter((person) => person?.batch && person.batch !== batch);
+  if (!others.length) return "";
+  const named = others.slice(0, 3).map((person) => `${person.name || "An intern"} (${person.batch})`);
+  if (others.length > 3) named.push(`${others.length - 3} more`);
+  return `Not in ${batch}: ${new Intl.ListFormat("en").format(named)}. You can still add them; the project stays under ${batch}.`;
+}
+
 export function filterChips(state, roles = []) {
   const chips = [];
+  if (state.noBatch) chips.push({ key: "noBatch", label: "No batch", patch: { noBatch: "" } });
   if (state.search?.trim()) chips.push({ key: "search", label: `“${state.search.trim()}”`, patch: { search: "" } });
   if (state.status !== "all") chips.push({ key: "status", label: state.status, patch: { status: "all" } });
   if (state.role !== "all") chips.push({ key: "role", label: roles.find((role) => role.id === state.role)?.name || "One role", patch: { role: "all" } });
   return chips;
 }
-export const clearedFilters = () => ({ status: "all", role: "all", search: "", page: 1 });
+export const clearedFilters = () => ({ status: "all", role: "all", search: "", noBatch: "", page: 1 });

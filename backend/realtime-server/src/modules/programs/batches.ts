@@ -51,6 +51,16 @@ export function joiningBatchFor(config: ProgramConfig, application?: WithBatch):
 }
 
 /**
+ * Whether staff can pick this batch: the intake, the joining batch, one an admin created, or one
+ * someone is already in. The same names `listBatches` returns, without counting everyone.
+ */
+export async function isKnownBatch({ applications, interns, settings }: { applications: Collection<any>; interns: Collection<any>; settings: Collection<any> }, batch: string, options: Document = {}): Promise<boolean> {
+  const config = await settings.findOne({ _id: "program" }, options);
+  if ([name(config?.defaultBatch) || INITIAL_BATCH, name(config?.joiningBatch), ...createdBatches(config)].includes(batch)) return true;
+  return Boolean(await applications.findOne({ batch }, options) || await interns.findOne({ batch }, options));
+}
+
+/**
  * Every batch staff can pick, with how many applicants and interns each has in the scope
  * (real records, or test accounts in Test mode). The current batch is always listed, even
  * before anyone has applied in it.

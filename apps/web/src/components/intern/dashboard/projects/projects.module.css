@@ -40,3 +40,10 @@
 .contributionText a { width: fit-content; color: var(--ad-link); font-size: var(--ws-text-xs); font-weight: var(--ws-weight-semibold); text-decoration: none; }
 .contributionText a:hover { text-decoration: underline; }
 .when { color: var(--ad-subtle); font-size: var(--ws-text-xs); white-space: nowrap; }
+
+/* Projects that have no batch, under the filters. */
+.noBatch {
+  margin: 0 0 14px;
+  color: var(--ad-muted, #365081);
+  font-size: 13px;
+}

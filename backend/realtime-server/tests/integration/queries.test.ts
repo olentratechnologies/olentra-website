@@ -43,6 +43,20 @@ test("staff queries paginate, join safe records, filter and enforce roles", asyn
   const projects = await domain.execute("project.list", { programId: "software-engineer" }, staff);
   expect(projects.total).toBe(1); expect(projects.items[0].members).toHaveLength(2); expect(projects.items[0].teamInterns[0].status).toBeTruthy();
   expect((await domain.execute("project.list", { applicationId: "app-3" }, staff)).total).toBe(0);
+  // A project belongs to its own batch; one without a batch follows its interns, and noBatch lists those.
+  await domain.collection("projects").insertMany([
+    { _id: "project-b", name: "Batch B, no team", batch: "B", team: [], status: "Planning", programId: "business-development", createdOn: "2026-01-02" },
+    { _id: "project-b2", name: "Batch B, intern from A", batch: "B", team: ["app-1"], status: "Planning", programId: "business-development", createdOn: "2026-01-03" },
+    { _id: "project-none", name: "No batch, no team", team: [], status: "Planning", programId: "business-development", createdOn: "2026-01-04" },
+  ] as any);
+  const names = async (params: Record<string, unknown>, who = staff) => (await domain.execute("project.list", params, who)).items.map((row: any) => row.name).sort();
+  const summaryOnly: Principal = { ...staff, id: "viewer", staffRole: "viewer", permissions: ["projects.summary"] };
+  for (const who of [staff, summaryOnly]) {
+    expect(await names({ batch: "A" }, who)).toEqual(["Orbital project"]);
+    expect(await names({ batch: "B" }, who)).toEqual(["Batch B, intern from A", "Batch B, no team", "Orbital project"]);
+    expect(await names({ noBatch: true, batch: "B" }, who)).toEqual(["No batch, no team", "Orbital project"]);
+  }
+  await domain.collection("projects").deleteMany({ _id: { $in: ["project-b", "project-b2", "project-none"] } } as any);
   const [firstProject] = projects.items;
   const one = await domain.execute("project.list", { id: firstProject.id }, staff);
   expect(one.total).toBe(1);

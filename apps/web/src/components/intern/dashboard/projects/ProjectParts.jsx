@@ -4,6 +4,7 @@ import { useEffect, useId, useState } from "react";
 import { useInternQuery, useInternSearch } from "../../useInternQuery";
 import QueryStatus from "../QueryStatus";
 import { Avatar, Pagination, SearchBox, TrackBadge } from "../DashboardUI";
+import { otherBatchNote } from "@/lib/intern/projects-model.mjs";
 import styles from "../portfolio.module.css";
 
 // Moved unchanged from ProjectsPage.jsx: the project cover artwork and the active-intern picker
@@ -211,13 +212,32 @@ export function TeamPicker({ selected, onChange, onPeople, label = "Assign team 
   const listing = peopleQuery.data || { items: [], total: 0 };
   useEffect(() => { setPage(1); }, [search]);
   useEffect(() => {
-    if (peopleQuery.data) onPeople(peopleQuery.data.items.map(item => ({ ...item.application, internshipStatus: item.status })).filter(item => item.id));
+    if (peopleQuery.data) onPeople(peopleQuery.data.items.map(item => ({ ...item.application, internshipStatus: item.status, internBatch: item.batch })).filter(item => item.id));
   }, [peopleQuery.data, onPeople]);
   useEffect(() => {
     if (!peopleQuery.data || page <= 1) return;
     const lastPage = Math.max(1, Math.ceil(peopleQuery.data.total / 20));
     if (page > lastPage) setPage(lastPage);
   }, [peopleQuery.data, page]);
-  const displayed = listing.items.map(item => ({ ...item.application, internshipStatus: item.status })).filter(item => item.id);
+  const displayed = listing.items.map(item => ({ ...item.application, internshipStatus: item.status, internBatch: item.batch })).filter(item => item.id);
   return <fieldset className={styles.teamPicker} aria-busy={peopleQuery.loading || peopleQuery.refreshing}><legend>{label} <span>{selected.length} selected</span></legend><SearchBox value={search} onChange={value => { setSearch(value); setPage(1); }} placeholder="Search active interns..."/><QueryStatus query={peopleQuery} label="active interns"/><div className={styles.pickerList}>{displayed.map(person => <label className={styles.pickerPerson} key={person.id}><input type="checkbox" checked={selected.includes(person.id)} onChange={event => onChange(event.target.checked ? [...new Set([...selected, person.id])] : selected.filter(id => id !== person.id))}/><Avatar person={person} size={30}/><span><strong>{person.name}</strong><small>{person.program}</small></span><TrackBadge programId={person.programId}/></label>)}{peopleQuery.data && !displayed.length && <p className={styles.pickerEmpty}>No active interns match this search.</p>}</div>{peopleQuery.data && <Pagination page={page} pageSize={20} total={listing.total} onChange={setPage}/>}</fieldset>;
+}
+
+/** Says when picked interns are in another batch than the project. It never blocks adding them. */
+export function OtherBatchNote({ batch, ids, people, interns }) {
+  const note = otherBatchNote(batch, ids.map((id) => {
+    const person = people.get(id);
+    return { name: person?.name, batch: interns.find((intern) => intern.applicationId === id)?.batch || person?.internBatch };
+  }));
+  return <p role="status" className={note ? styles.batchNote : undefined}>{note}</p>;
+}
+
+/** Batch choices for a project: every batch, plus the saved one if it's no longer listed, and "No batch" while there is none. */
+export function BatchOptions({ batches, value, allowNone = false }) {
+  const names = batches.map((row) => row.name);
+  return <>
+    {(allowNone || !value) && <option value="">No batch</option>}
+    {value && !names.includes(value) && <option value={value}>{value}</option>}
+    {names.map((name) => <option key={name} value={name}>{name}</option>)}
+  </>;
 }
