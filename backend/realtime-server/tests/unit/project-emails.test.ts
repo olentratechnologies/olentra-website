@@ -3,6 +3,7 @@ import { createLifecycle } from "../../src/modules/lifecycle/lifecycle.service";
 import { PROJECT_EMAIL_DELAY_MS } from "../../src/modules/lifecycle/project-emails";
 import { createOutbox } from "../../src/modules/outbox/outbox";
 import { isTaskReminderTime, runReminders, taskDeadlineStage } from "../../src/modules/reminders/reminders";
+import { deadlineEmail } from "../../src/modules/reminders/task-deadlines";
 import { createTeams } from "../../src/modules/teams/teams.service";
 import { memoryDb } from "./memory-db";
 
@@ -92,11 +93,13 @@ test("deadline reminders: the day before, once when overdue, and not for old, ne
   expect(isTaskReminderTime(new Date("2030-01-15T03:30:00Z"))).toBe(true);
 });
 
-test("the reminder run emails and notifies once per deadline, for active interns only", async () => {
+test("the reminder run sends each active intern one email for all their deadlines, once", async () => {
   const { db, mail } = setup();
   await db.collection("projects").updateOne({ _id: "P1" }, { $set: { team: ["A001", "A002"] } });
+  await db.collection("projects").insertOne({ _id: "P2", name: "Second", status: "In progress", team: ["A001"] });
   await db.collection("interns").updateOne({ _id: "INT-A002" }, { $set: { status: "Paused" } });
-  for (const applicationId of ["A001", "A002"]) await db.collection("tasks").insertOne({ _id: `t-${applicationId}`, projectId: "P1", applicationId, title: "Build", status: "In progress", dueOn: "2030-01-16", createdOn: "2030-01-10T05:00:00Z" });
+  const task = (_id: string, applicationId: string, projectId: string, dueOn: string) => db.collection("tasks").insertOne({ _id, projectId, applicationId, title: `Task ${_id}`, status: "In progress", dueOn, createdOn: "2030-01-10T05:00:00Z" });
+  await task("t1", "A001", "P1", "2030-01-16"); await task("t2", "A001", "P1", "2030-01-14"); await task("t3", "A001", "P2", "2030-01-14"); await task("t4", "A002", "P1", "2030-01-16");
   // The in-memory cursor has no async iterator, which the driver's has.
   const collection = (name: string) => {
     const c = db.collection(name);
@@ -104,6 +107,19 @@ test("the reminder run emails and notifies once per deadline, for active interns
   };
   const outbox = createOutbox(db.collection("outbox"));
   for (let i = 0; i < 2; i++) await runReminders({ collection: collection as any, outbox, transact, now: new Date("2030-01-15T05:00:00Z") });
-  expect(mail("taskReminder").map(row => row.payload)).toEqual([{ taskId: "t-A001", applicationId: "A001", mode: "due-soon", dueOn: "2030-01-16" }]);
-  expect([...db.rows("notifications").values()]).toHaveLength(1);
+  expect(mail("taskReminder")).toHaveLength(1);
+  const { payload } = mail("taskReminder")[0];
+  expect(payload).toMatchObject({ applicationId: "A001", mode: "deadlines" });
+  const notices = [...db.rows("notifications").values()];
+  expect(notices.map(row => row.title)).toEqual(["2 tasks overdue, 1 due soon"]);
+
+  const email = await deadlineEmail(db.collection, "A001", payload);
+  expect(email).toMatchObject({ to: "A001@example.test", subject: "2 tasks overdue, 1 due soon", ctaPath: "/intern/portal/projects" });
+  expect(email!.items).toEqual(["Overdue: Task t2 (Orchestrator), due 2030-01-14", "Overdue: Task t3 (Second), due 2030-01-14", "Due soon: Task t1 (Orchestrator), due 2030-01-16"]);
+  // Anything handed in or moved before it is sent is left out; with nothing left, nothing is sent.
+  await db.collection("tasks").updateOne({ _id: "t2" }, { $set: { status: "Under review" } });
+  await db.collection("tasks").updateOne({ _id: "t1" }, { $set: { dueOn: "2030-02-01" } });
+  expect(await deadlineEmail(db.collection, "A001", payload)).toMatchObject({ subject: "Task overdue: Task t3", ctaPath: "/intern/portal/projects/P2" });
+  await db.collection("tasks").updateOne({ _id: "t3" }, { $set: { status: "Approved" } });
+  expect(await deadlineEmail(db.collection, "A001", payload)).toBeNull();
 });

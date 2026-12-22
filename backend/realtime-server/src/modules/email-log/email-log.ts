@@ -106,6 +106,12 @@ export function createEmailLog({ collection }: { collection: (name: string) => C
       case "interviewReminder": label = "Interview reminder"; break;
       case "taskAssigned":
       case "taskReminder": {
+        if (p.mode === "deadlines") {
+          let count = 0;
+          try { count = JSON.parse(p.items || "[]").length; } catch { /* an unreadable list keeps the plain label */ }
+          label = `Task deadline reminder${count > 1 ? `: ${count} tasks` : ""}`;
+          break;
+        }
         const task = await collection("tasks").findOne({ _id: p.taskId }, { projection: { title: 1 } });
         label = `${row.type === "taskReminder" ? "Task reminder" : "New task assigned"}${task?.title ? `: ${task.title}` : ""}`;
         break;

@@ -3,6 +3,7 @@ import type { ClientSession } from "mongodb";
 import type { Principal } from "../../shared/principal";
 import type { Collection, Document } from "mongodb";
 import type { Outbox } from "../outbox/outbox";
+import { OPEN_TASK, deadlineTitle, type DeadlineItem } from "./task-deadlines";
 import { isoWeek } from "../checkins/weeks";
 import { reminderDeadline, reminderStageDue, secondChanceDue, SECOND_CHANCE_WINDOW_MS } from "../public-assignments/public-assignment-config.mjs";
 
@@ -19,8 +20,6 @@ export function isDigestTime(now: Date) {
   return ist.getUTCDay() === 1 && ist.getUTCHours() >= 9;
 }
 
-/** A task still waiting on the intern (not handed in or approved). */
-const OPEN_TASK = ["Todo", "In progress", "Changes requested"];
 /** Overdue reminders look back this many days, so old unfinished tasks aren't all emailed at once. */
 export const OVERDUE_WINDOW_DAYS = 2;
 const istDay = (at: Date, days = 0) => new Date(at.getTime() + 5.5 * 3_600_000 + days * DAY).toISOString().slice(0, 10);
@@ -59,25 +58,37 @@ export async function runReminders({ collection, outbox, transact, now = new Dat
   const admins = async () => (await accounts.find({ role: "company", staffRole: "admin", disabled: { $ne: true } }, { projection: { email: 1, name: 1 } }).toArray()).filter(row => typeof row.email === "string" && row.email);
 
   // Task deadlines first: they stand in for a "not started" reminder the same task would get in this run.
+  // Each intern gets one email and one notification listing all of theirs, never one per task.
   if (isTaskReminderTime(now)) {
+    const byIntern = new Map<string, Row[]>();
     const deadlines = tasks.find({ status: { $in: OPEN_TASK }, dueOn: { $gte: istDay(now, -OVERDUE_WINDOW_DAYS), $lte: istDay(now, 1) } });
     for await (const task of deadlines) {
-      const stage = taskDeadlineStage(task, now);
-      if (!stage) continue;
-      const applicationId = String(task.applicationId), dueOn = String(task.dueOn), field = stage === "overdue" ? "overdueReminderFor" : "dueSoonReminderFor";
+      if (!taskDeadlineStage(task, now)) continue;
+      const applicationId = String(task.applicationId);
       const [project, intern] = await Promise.all([
-        collection("projects").findOne({ _id: task.projectId, team: applicationId, status: { $ne: "Completed" } }, { projection: { name: 1 } }),
+        collection("projects").findOne({ _id: task.projectId, team: applicationId, status: { $ne: "Completed" } }, { projection: { _id: 1 } }),
         collection("interns").findOne({ applicationId, status: "Active" }, { projection: { _id: 1 } }),
       ]);
-      if (!project || !intern) continue;
-      const key = createHash("sha256").update(`task-${stage}:${task._id}:${dueOn}`).digest("hex");
-      await transact(key, null, { taskId: task._id, stage, dueOn }, async session => {
-        const claimed = await tasks.updateOne({ _id: task._id, status: task.status, dueOn, [field]: { $ne: dueOn } }, { $set: { [field]: dueOn, ...(task.status === "Todo" ? { reminderQueued: true } : {}) } }, { session });
-        if (!claimed.modifiedCount) return false;
-        await outbox.enqueue("taskReminder", { taskId: task._id, applicationId, mode: stage, dueOn }, session);
+      if (project && intern) byIntern.set(applicationId, [...(byIntern.get(applicationId) || []), task]);
+    }
+    for (const [applicationId, list] of byIntern) {
+      const wanted = list.map(task => ({ task, item: { taskId: String(task._id), dueOn: String(task.dueOn), stage: taskDeadlineStage(task, now)! } satisfies DeadlineItem }))
+        .sort((a, b) => a.item.dueOn.localeCompare(b.item.dueOn) || a.item.taskId.localeCompare(b.item.taskId));
+      const key = createHash("sha256").update(`task-deadlines:${applicationId}:${JSON.stringify(wanted.map(entry => entry.item))}`).digest("hex");
+      await transact(key, null, { applicationId, items: wanted.map(entry => entry.item) }, async session => {
+        const claimed: typeof wanted = [];
+        for (const entry of wanted) {
+          const { task, item } = entry, field = item.stage === "overdue" ? "overdueReminderFor" : "dueSoonReminderFor";
+          const result = await tasks.updateOne({ _id: task._id, status: task.status, dueOn: item.dueOn, [field]: { $ne: item.dueOn } }, { $set: { [field]: item.dueOn, ...(task.status === "Todo" ? { reminderQueued: true } : {}) } }, { session });
+          if (result.modifiedCount) claimed.push(entry);
+        }
+        if (!claimed.length) return false;
+        await outbox.enqueue("taskReminder", { applicationId, mode: "deadlines", items: JSON.stringify(claimed.map(entry => entry.item)) }, session);
+        const projectIds = new Set(claimed.map(entry => String(entry.task.projectId)));
         await collection("notifications").insertOne({
-          _id: `NTF-${randomUUID()}`, recipientRole: "intern", applicationId, title: stage === "overdue" ? "A task is overdue" : "A task is due soon",
-          body: `${task.title} on ${project.name} ${stage === "overdue" ? "was" : "is"} due on ${dueOn}.`, href: `/intern/portal/projects/${encodeURIComponent(String(task.projectId))}`, createdOn: now.toISOString(),
+          _id: `NTF-${randomUUID()}`, recipientRole: "intern", applicationId, title: deadlineTitle(claimed.map(entry => ({ stage: entry.item.stage, title: String(entry.task.title) }))),
+          body: claimed.map(entry => `${entry.task.title} (due ${entry.item.dueOn})`).join(", "),
+          href: projectIds.size === 1 ? `/intern/portal/projects/${encodeURIComponent([...projectIds][0]!)}` : "/intern/portal/projects", createdOn: now.toISOString(),
         }, { session });
         await collection("events").insertOne({ _id: `EVT-${randomUUID()}`, type: "task.reminder", applicationIds: [applicationId], createdAt: now }, { session });
         return true;

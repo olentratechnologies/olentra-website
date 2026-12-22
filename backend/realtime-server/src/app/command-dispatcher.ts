@@ -114,6 +114,7 @@ import { backfillBatches, INITIAL_BATCH } from "../modules/programs/batch-backfi
 import { batchParam, listBatches } from "../modules/programs/batches";
 import { policyForIssue } from "../modules/programs/internship-policy-release";
 import { runReminders } from "../modules/reminders/reminders";
+import { deadlineEmail } from "../modules/reminders/task-deadlines";
 import { FINAL_STATUSES, eraseApplicant, expiredApplicationIds } from "../modules/privacy/erase";
 import { createInternActivity } from "../modules/activity/activity.service";
 import { createAssistant } from "../modules/assistant/assistant.service";
@@ -1404,6 +1405,11 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         const hook = row.type === "interviewReminder" ? activeHooks?.sendInterviewReminder : p.status === "Cancelled" ? activeHooks?.sendInterviewCancelled : activeHooks?.sendInterviewScheduled;
         if (!hook) throw new Error("No interview email sender is configured.");
         await hook({ to: str(application.email), name: str(application.name), programName: str(application.program), scheduledAt: p.scheduledAt!, meetingUrl: p.meetingUrl!, interviewId: p.interviewId, sequence: Number(p.sequence || 0), cancelReason: p.cancelReason });
+      } else if (row.type === "taskReminder" && row.payload.mode === "deadlines") {
+        const notice = await deadlineEmail(collection, applicationId, row.payload);
+        if (!notice) return { suppressed: true };
+        if (!activeHooks?.sendNotice) throw new Error("No task reminder email sender is configured.");
+        await activeHooks.sendNotice(notice);
       } else if (row.type === "taskAssigned" || row.type === "taskReminder") {
         const task = await collection("tasks").findOne({ _id: row.payload.taskId, applicationId });
         if (!task) return { suppressed: true };
@@ -1414,11 +1420,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         if (!project || !recipient) return { suppressed: true };
         let nextStep = "";
         const reminder = row.type === "taskReminder";
-        const deadline = reminder && ["due-soon", "overdue"].includes(str(row.payload.mode)) ? str(row.payload.mode) : "";
         if (reminder) {
           if (row.payload.mode === "automatic" && (task.status !== "Todo" || task.reminderVersion !== row.payload.version || !task.reminderAfterDays)) return { suppressed: true };
-          // Due-date reminders are dropped once the date has moved.
-          if (deadline && task.dueOn !== row.payload.dueOn) return { suppressed: true };
           const steps: Record<string, string> = {
             Todo: "Open the project and click Start task to begin.",
             "In progress": "Continue your task and submit your work when it is ready.",
@@ -1430,8 +1433,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         if (!activeHooks?.sendNotice) throw new Error("No task assignment email sender is configured.");
         await activeHooks.sendNotice({
           to: recipient.email,
-          subject: `${deadline === "overdue" ? "Task overdue" : deadline ? "Task due soon" : reminder ? "Task reminder" : "New task assigned"}: ${String(task.title).replace(/[\r\n]+/g, " ")}`,
-          intro: `Hi ${recipient.name},\n\n${reminder ? `Your task on ${project.name} ${deadline === "overdue" ? `was due on ${task.dueOn}` : deadline ? `is due on ${task.dueOn}` : "is pending"}. ${nextStep}` : `You have a new task on ${project.name}.`}`,
+          subject: `${reminder ? "Task reminder" : "New task assigned"}: ${String(task.title).replace(/[\r\n]+/g, " ")}`,
+          intro: `Hi ${recipient.name},\n\n${reminder ? `Your task on ${project.name} is pending. ${nextStep}` : `You have a new task on ${project.name}.`}`,
           items: [`Task: ${task.title}`, `Instructions: ${task.description}`, `Due date: ${task.dueOn}`, `Required for internship completion: ${task.required ? "Yes" : "No"}`,
             ...(Array.isArray(task.links) ? task.links : []).filter((link: any) => link?.visibleToInterns !== false && /^https?:\/\//.test(str(link?.url))).map((link: any) => `${str(link.label).replace(/[\r\n]+/g, " ")}: ${str(link.url)}`)],
           ctaLabel: "Open project",

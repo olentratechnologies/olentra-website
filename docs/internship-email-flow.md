@@ -13,7 +13,7 @@ Saved overrides live in the internship database's `automated_email_templates` co
 | Status changes to Shortlisted | Shortlist confirmation without a portal link. |
 | Interview scheduled or changed | Date/time in IST and UTC, meeting link, portal link, and calendar invite. The calendar UID stays stable and its sequence increases. Portal access still requires selection. |
 | Intern put on a project (Projects page, intern page or team) | One "New project" email 30 minutes later, listing the tasks added by then. Those tasks get no email of their own; tasks added after it has gone out do. Dropped if they leave the project first. A library assignment sends the same email when it finishes instead. |
-| Task due tomorrow, or overdue | One email and portal notification each, 9am to 9pm IST, while the task isn't handed in. Overdue looks back two days only. A new due date starts again. |
+| Task due tomorrow, or overdue | One email and one portal notification per intern, listing all their due and overdue tasks, 9am to 9pm IST. Each task is listed once as due soon and once as overdue, while it isn't handed in. Overdue looks back two days only. A new due date starts again. |
 | Interview within the next 24 hours | Reminder from the hourly worker. Rescheduling resets the reminder; superseded, cancelled, or past interview reminders are skipped at delivery. |
 | Interview cancelled | Cancellation email and calendar cancellation with the same UID and a higher sequence. |
 | Team standup set up, changed, paused or left | A repeating calendar invite, its update or its cancellation, to that member only (and to the mentor, when the portal runs the standup). A newer change replaces one still waiting to be sent. |
