@@ -255,38 +255,45 @@ export default function ProjectsWorkspace() {
 
       <Modal open={createOpen} onOpenChange={setCreateOpen} title="Create a new project" description="Give your team a shared goal and a place to build." className={art.projectModal}>
         <form onSubmit={saveNewProject}>
-          <div className={common.formGrid}>
-            <label className={`${common.field} ${common.fullWidth}`}>Project name
-              <input value={form.name} maxLength={100} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="e.g. Student Learning Platform" required minLength={3} />
-            </label>
-            <label className={`${common.field} ${common.fullWidth}`}>Description
-              <textarea rows={3} value={form.description} maxLength={600} onChange={(event) => setForm({ ...form, description: event.target.value })} placeholder="What will your team build?" required minLength={12} />
-            </label>
-            <label className={`${common.field} ${common.fullWidth}`}>Project plan (Markdown, optional)
-              <textarea rows={6} maxLength={100000} value={form.plan || ""} onChange={(event) => setForm({ ...form, plan: event.target.value })} />
-            </label>
-            <label className={`${common.field} ${common.fullWidth}`}>
-              <span><input type="checkbox" checked={form.planVisibleToInterns !== false} onChange={(event) => setForm({ ...form, planVisibleToInterns: event.target.checked })} /> Plan visible to interns</span>
-            </label>
-            <label className={common.field}>Internship program
-              <select value={form.programId} onChange={(event) => setForm({ ...form, programId: event.target.value })}>
-                {projectRoles.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}
-              </select>
-            </label>
-            <label className={common.field}>Due date
-              <input type="date" value={form.dueOn} onChange={(event) => setForm({ ...form, dueOn: event.target.value })} required />
-            </label>
-            <label className={`${common.field} ${common.fullWidth}`}>Cover artwork
-              <select value={form.art} onChange={(event) => setForm({ ...form, art: event.target.value })}>
-                <option value="planet">Orbital planet</option>
-                <option value="cube">Prismatic cube</option>
-                <option value="sphere">Connected sphere</option>
-              </select>
-            </label>
+          <div className={art.projectColumns}>
+            <div className={art.projectColumn}>
+              <label className={common.field}>Project name
+                <input value={form.name} maxLength={100} onChange={(event) => setForm({ ...form, name: event.target.value })} placeholder="e.g. Student Learning Platform" required minLength={3} />
+              </label>
+              <label className={common.field}>Description
+                <textarea rows={4} value={form.description} maxLength={600} onChange={(event) => setForm({ ...form, description: event.target.value })} placeholder="What will your team build?" required minLength={12} />
+              </label>
+              <label className={`${common.field} ${art.projectPlanField}`}>Project plan (Markdown, optional)
+                <textarea rows={12} maxLength={100000} value={form.plan || ""} onChange={(event) => setForm({ ...form, plan: event.target.value })} />
+              </label>
+              <label className={art.projectCheck}>
+                <input type="checkbox" checked={form.planVisibleToInterns !== false} onChange={(event) => setForm({ ...form, planVisibleToInterns: event.target.checked })} />
+                Plan visible to interns
+              </label>
+            </div>
+            <div className={art.projectColumn}>
+              <div className={common.formGrid}>
+                <label className={common.field}>Internship program
+                  <select value={form.programId} onChange={(event) => setForm({ ...form, programId: event.target.value })}>
+                    {projectRoles.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}
+                  </select>
+                </label>
+                <label className={common.field}>Due date
+                  <input type="date" value={form.dueOn} onChange={(event) => setForm({ ...form, dueOn: event.target.value })} required />
+                </label>
+                <label className={`${common.field} ${common.fullWidth}`}>Cover artwork
+                  <select value={form.art} onChange={(event) => setForm({ ...form, art: event.target.value })}>
+                    <option value="planet">Orbital planet</option>
+                    <option value="cube">Prismatic cube</option>
+                    <option value="sphere">Connected sphere</option>
+                  </select>
+                </label>
+              </div>
+              <TeamPicker onPeople={rememberPeople} selected={form.team} onChange={(team) => setForm({ ...form, team })} />
+            </div>
           </div>
-          <TeamPicker onPeople={rememberPeople} selected={form.team} onChange={(team) => setForm({ ...form, team })} />
-          {formError && <p role="alert" className={common.error}>{formError}</p>}
-          <div className={common.formActions}>
+          <div className={art.projectFooter}>
+            {formError && <p role="alert" className={common.error}>{formError}</p>}
             <LegacyButton variant="ghost" onClick={() => setCreateOpen(false)}>Cancel</LegacyButton>
             <LegacyButton type="submit" disabled={saving}><Plus size={15} /> {saving ? "Creating…" : "Create project"}</LegacyButton>
           </div>
