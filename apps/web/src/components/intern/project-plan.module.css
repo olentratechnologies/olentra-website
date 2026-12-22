@@ -1,6 +1,7 @@
 .trigger { color: var(--ad-blue, #3866bd); background: transparent; border: 1px solid currentColor; border-radius: .5rem; padding: .5rem .8rem; cursor: pointer; }
-.dialog[role="dialog"] { width: min(50rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); overflow-y: auto; }
-.reader { line-height: 1.65; overflow-wrap: anywhere; }
+/* As wide as the New project form, so long plans and tables are easy to read. */
+.dialog[role="dialog"] { width: min(1360px, calc(100vw - 48px)); max-width: none; max-height: calc(100dvh - 2rem); padding: 32px 40px 0; overflow-y: auto; }
+.reader { font-size: 1rem; line-height: 1.7; overflow-wrap: anywhere; }
 .reader :is(h1,h2,h3,h4,h5,h6) { line-height: 1.3; margin: 1.25em 0 .5em; font-weight: 650; }
 .reader h1 { font-size: 1.4em; }
 .reader h2 { font-size: 1.2em; }
@@ -16,9 +17,17 @@
 .tableScroll th { background: var(--ad-panel-alt, #eef3fc); font-weight: 600; }
 .reader img { max-width: 100%; height: auto; }
 .field { display: grid; gap: .5rem; }
-.field textarea { width: 100%; min-width: 0; min-height: min(45dvh, 24rem); resize: vertical; padding: .75rem; color: inherit; background: var(--ad-panel, white); border: 1px solid var(--ad-border, #adc1dd); border-radius: .5rem; }
+.field textarea { width: 100%; min-width: 0; min-height: 58dvh; font-size: .95rem; line-height: 1.6; resize: vertical; padding: .75rem; color: inherit; background: var(--ad-panel, white); border: 1px solid var(--ad-border, #adc1dd); border-radius: .5rem; }
 .actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
 .toggle { display: flex; align-items: flex-start; gap: .6rem; margin-top: 1rem; line-height: 1.45; cursor: pointer; }
 .toggle input { margin-top: .2rem; width: 1rem; height: 1rem; flex: none; }
 .toggle strong { display: block; }
 .notice { margin: 0 0 1rem; padding: .6rem .8rem; border: 1px solid var(--ad-border, #adc1dd); border-radius: .5rem; font-size: .9rem; }
+/* Interns have no buttons below the plan. */
+.dialog > :last-child:not(.actions) { padding-bottom: 32px; }
+/* The buttons stay in view while a long plan scrolls. */
+.dialog .actions { position: sticky; bottom: 0; margin: 1.5rem -40px 0; padding: 14px 40px; border-top: 1px solid var(--ad-border, #adc1dd); background: var(--ad-panel, white); }
+@media (max-width: 860px) {
+  .dialog[role="dialog"] { width: calc(100vw - 1.5rem); padding: 24px 18px 0; }
+  .dialog .actions { margin: 1.25rem -18px 0; padding: 12px 18px; }
+}
