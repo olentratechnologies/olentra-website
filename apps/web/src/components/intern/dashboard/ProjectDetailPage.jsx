@@ -13,17 +13,18 @@ import { useInternQuery } from "../useInternQuery";
 import QueryStatus from "./QueryStatus";
 import { ProjectWorkflow } from "./CompanyWorkflow";
 import { TeamPicker } from "./ProjectsPage";
-import { BatchOptions, OtherBatchNote } from "./projects/ProjectParts";
+import ProjectSubmissions from "./ProjectSubmissions";
+import { BatchOptions, HandInFields, OtherBatchNote } from "./projects/ProjectParts";
 import { useBatchScope } from "./BatchScope";
 import RemoveFromProjectDialog from "./RemoveFromProjectDialog";
-import { tasksLabel } from "@/lib/intern/project-membership.mjs";
+import { workLabel } from "@/lib/intern/project-membership.mjs";
 import { Avatar, Button, EmptyState, Panel, RowMenu, StatusBadge, Tabs, TrackBadge, formatDate } from "./DashboardUI";
 import common from "./pages.module.css";
 import styles from "./project-detail.module.css";
 
 const TABS = ["overview", "resources", "team", "tasks"];
 const STATUSES = ["Planning", "In progress", "In review", "Completed"];
-const detailsOf = project => ({ name: project.name, program: project.program, description: project.description, dueOn: project.dueOn, batch: project.batch || "", status: project.status, progress: project.progress });
+const detailsOf = project => ({ name: project.name, program: project.program, description: project.description, dueOn: project.dueOn, batch: project.batch || "", status: project.status, progress: project.progress, handIn: project.handIn || "tasks", handInRequired: project.handInRequired !== false });
 
 /** Full-page view of one project. Each part of the project lives in its own tab. */
 export default function ProjectDetailPage({ projectId, initialTab = "overview" }) {
@@ -104,7 +105,10 @@ export default function ProjectDetailPage({ projectId, initialTab = "overview" }
       {current === "overview" && <Overview key={project.id} project={project} canManage={canManage} data={data} updateProject={updateProject} notify={notify} />}
       {current === "resources" && <Panel><StaffProjectLinks project={project} members={members} canEdit={canManage} onNotify={notify} /></Panel>}
       {current === "team" && <Team key={project.id} project={project} people={people} activeIds={activeIds} canManage={canManage} canReadTasks={canReadTasks} canManageTasks={canManageTasks} rememberPeople={rememberPeople} notify={notify} />}
-      {current === "tasks" && canReadTasks && <ProjectWorkflow projectId={project.id} projectRecord={project} directoryPeople={people} activeMemberIds={activeIds} />}
+      {current === "tasks" && canReadTasks && <>
+        {project.handIn === "project" && <ProjectSubmissions project={project} />}
+        <ProjectWorkflow projectId={project.id} projectRecord={project} directoryPeople={people} activeMemberIds={activeIds} extra={project.handIn === "project"} />
+      </>}
     </div>
   </div>;
 }
@@ -113,12 +117,12 @@ export default function ProjectDetailPage({ projectId, initialTab = "overview" }
 function DeleteProject({ project, canReadTasks, deleteProject, notify, onDeleted }) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
-  const tasks = useInternQuery("task.list", { projectId: project.id, page: 1, pageSize: 1 }, { enabled: confirming && canReadTasks });
+  const tasks = useInternQuery("task.list", { projectId: project.id, kind: "work", page: 1, pageSize: 1 }, { enabled: confirming && canReadTasks });
   const interns = project.team.length;
   return <div className={styles.headerActions}>
     <RowMenu items={[{ label: "Delete project", danger: true, onClick: () => setConfirming(true) }]} />
     {confirming && <div role="alert" className={styles.deleteConfirm}>
-      <p>Delete “{project.name}” for everyone? This permanently removes the project, its plan and resources for {interns === 1 ? "the 1 intern" : `all ${interns} interns`} on it{tasks.data ? `, including ${tasksLabel(tasks.data.total)} and their submissions` : ", including all tasks and submissions"}. This cannot be undone.</p>
+      <p>Delete “{project.name}” for everyone? This permanently removes the project, its plan and resources for {interns === 1 ? "the 1 intern" : `all ${interns} interns`} on it{tasks.data ? `, including ${workLabel(project)(tasks.data.total)} and all submissions` : ", including all tasks and submissions"}. This cannot be undone.</p>
       <p className={styles.deleteHint}>To take one intern off the project instead, use Remove on the Team tab.</p>
       <div className={common.formActions}>
         <Button variant="ghost" disabled={busy} onClick={() => setConfirming(false)}>Keep project</Button>
@@ -145,7 +149,7 @@ function Overview({ project, canManage, data, updateProject, notify }) {
   // Pick up saves made elsewhere while there are no unsaved edits here.
   const saved = detailsOf(project);
   const dirty = Object.keys(saved).some(key => String(saved[key] ?? "") !== String(values[key] ?? ""));
-  useEffect(() => { if (!saving) setValues(detailsOf(project)); }, [project.name, project.program, project.description, project.dueOn, project.batch, project.status, project.progress]);
+  useEffect(() => { if (!saving) setValues(detailsOf(project)); }, [project.name, project.program, project.description, project.dueOn, project.batch, project.status, project.progress, project.handIn, project.handInRequired]);
   const set = (name, value) => setValues(current => ({ ...current, [name]: value }));
 
   async function save(event) {
@@ -159,7 +163,8 @@ function Overview({ project, canManage, data, updateProject, notify }) {
     if (!Number.isFinite(progress) || progress < 0 || progress > 100) return setError("Progress must be between 0 and 100.");
     setError(""); setSaving(true);
     try {
-      const result = await updateProject(project.id, { name: values.name.trim(), description: values.description.trim(), program: values.program, dueOn: values.dueOn, ...(values.batch !== saved.batch ? { batch: values.batch } : {}), status: values.status, progress: values.status === "Completed" ? 100 : progress });
+      const result = await updateProject(project.id, { name: values.name.trim(), description: values.description.trim(), program: values.program, dueOn: values.dueOn, ...(values.batch !== saved.batch ? { batch: values.batch } : {}), status: values.status, progress: values.status === "Completed" ? 100 : progress,
+        ...(values.handIn !== saved.handIn ? { handIn: values.handIn } : {}), ...(values.handInRequired !== saved.handInRequired ? { handInRequired: values.handInRequired } : {}) });
       if (result !== false) notify("Project details saved.");
     } finally { setSaving(false); }
   }
@@ -174,6 +179,7 @@ function Overview({ project, canManage, data, updateProject, notify }) {
         <div><dt>Due date</dt><dd>{formatDate(project.dueOn)}</dd></div>
         <div><dt>Progress</dt><dd>{project.progress}%</dd></div>
         <div><dt>Resources</dt><dd>{(project.links || []).length}</dd></div>
+        <div><dt>Interns submit</dt><dd>{project.handIn === "project" ? "The whole project" : "Task by task"}</dd></div>
       </dl>
     </Panel>
     <Panel>
@@ -207,6 +213,7 @@ function Overview({ project, canManage, data, updateProject, notify }) {
           <label className={common.field}>Progress (%)
             <input disabled={!canManage || saving || values.status === "Completed"} type="number" min="0" max="100" required value={values.status === "Completed" ? 100 : values.progress} onChange={event => set("progress", event.target.value)} />
           </label>
+          <HandInFields handIn={values.handIn} required={values.handInRequired} disabled={!canManage || saving} field={`${common.field} ${common.fullWidth}`} check={`${styles.check} ${common.fullWidth}`} onChange={patch => setValues(current => ({ ...current, ...patch }))} />
         </div>
         {error && <p role="alert" className={common.error}>{error}</p>}
         {canManage && <div className={common.formActions}>

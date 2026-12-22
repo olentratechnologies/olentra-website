@@ -61,7 +61,7 @@ function freshState(stage, role) {
     id: APP_ID, name: ACCOUNT.name, email: ACCOUNT.email, programId, program, schedule: "part_time", workMode: "remote", duration: "2 months",
     appliedOn: civil(-40), status, initials: "AI", avatarColor: "#d9e5fb", college: "Anna University, Chennai", phone: "+91 90000 00000", location: "Chennai, India",
     skills: ["React", "TypeScript", "Node.js", "SQL"], linkedin: "https://www.linkedin.com/in/example-ananya", videoUrl: "", hasVideo: false, github: "https://github.com/example-ananya",
-    bio: "Final-year computer science student who enjoys building clean, accessible web apps.", resumeAttachmentId: "ATT-MOCK-RESUME", projectIds: joined ? ["PRJ-MOCK-C1", "PRJ-MOCK-C2"] : [], source: "Website", version: 4, history,
+    bio: "Final-year computer science student who enjoys building clean, accessible web apps.", resumeAttachmentId: "ATT-MOCK-RESUME", projectIds: joined ? ["PRJ-MOCK-C1", "PRJ-MOCK-C2", "PRJ-MOCK-C3"] : [], source: "Website", version: 4, history,
     ...(joined ? { githubAccount: { id: 4242, login: "example-ananya", connectedOn: iso(-15 * DAY) } } : {}),
   };
   const offerSnapshot = {
@@ -76,13 +76,15 @@ function freshState(stage, role) {
       ...(stage !== "onboarding" ? { submittedOn: iso(-22 * DAY) } : {}), ...(joined ? { approvedOn: iso((startOffset - 1) * DAY) } : {}),
       documents: { "college-id": { attachmentId: "ATT-MOCK-ID", name: "college-id.pdf", status: joined ? "Approved" : "Submitted", uploadedOn: iso(-23 * DAY) } } }
     : { applicationId: APP_ID, status: "Not started", acknowledged: false };
-  const intern = joined ? { id: "INT-MOCK-C1", applicationId: APP_ID, batch: "Dec 2026", joinedOn: civil(startOffset), startOn: civil(startOffset), endOn: civil(startOffset + 61), offerVersion: 1, duration: offerSnapshot.duration, durationLabel: offerSnapshot.durationLabel, status: completed ? "Completed" : "Active", projectIds: ["PRJ-MOCK-C1", "PRJ-MOCK-C2"], revision: 1, mentorId: "STAFF-MOCK-M", mentorName: "Rahul Menon", ...(completed ? { completedOn: civil(-2) } : {}) } : null;
+  const intern = joined ? { id: "INT-MOCK-C1", applicationId: APP_ID, batch: "Dec 2026", joinedOn: civil(startOffset), startOn: civil(startOffset), endOn: civil(startOffset + 61), offerVersion: 1, duration: offerSnapshot.duration, durationLabel: offerSnapshot.durationLabel, status: completed ? "Completed" : "Active", projectIds: ["PRJ-MOCK-C1", "PRJ-MOCK-C2", "PRJ-MOCK-C3"], revision: 1, mentorId: "STAFF-MOCK-M", mentorName: "Rahul Menon", ...(completed ? { completedOn: civil(-2) } : {}) } : null;
   const link = (id, kind, label, url, extra = {}) => ({ id, kind, label, url, note: "", visibleToInterns: true, createdOn: iso(-15 * DAY), ...extra });
   const projects = joined ? [
     { id: "PRJ-MOCK-C1", name: "Customer support portal", description: "A self-service help centre where customers can search answers and raise tickets.", team: [APP_ID], dueOn: civil(completed ? -5 : 24), createdOn: iso(-17 * DAY), art: "planet", progress: completed ? 100 : 46, status: completed ? "Completed" : "In progress", program, programId, hasPlan: true, memberCount: 4,
       links: [link("LNK-1", "repository", "GitHub repository", "https://github.com/example-org/support-portal", { myAccess: "granted", myRole: "push", automatic: true }), link("LNK-2", "design", "Figma designs", "https://www.figma.com/file/example"), link("LNK-3", "board", "Task board", "https://example.com/board")] },
     { id: "PRJ-MOCK-C2", name: "Analytics dashboard", description: "Charts for weekly sign-ups, retention and revenue for the internal team.", team: [APP_ID], dueOn: civil(completed ? -3 : 38), createdOn: iso(-10 * DAY), art: "planet", progress: completed ? 100 : 15, status: completed ? "Completed" : "Planning", program, programId, hasPlan: false, memberCount: 3,
       links: [link("LNK-4", "docs", "Project brief", "https://example.com/brief")] },
+    // Submitted whole: it has no tasks, only the project itself.
+    { id: "PRJ-MOCK-C3", name: "Supermarket website", description: "An online supermarket with a product list, a cart and a checkout page.", team: [APP_ID], dueOn: civil(completed ? -2 : 1), createdOn: iso(-3 * DAY), art: "planet", progress: completed ? 100 : 0, status: completed ? "Completed" : "In progress", program, programId, links: [], hasPlan: true, handIn: "project" },
   ] : [];
   const task = (id, projectId, title, statusValue, dueIn, extra = {}) => ({ id, projectId, applicationId: APP_ID, title, description: `${title}. Follow the acceptance criteria in the project plan and open a pull request.`, dueOn: civil(dueIn), required: true, links: [], status: completed ? "Approved" : statusValue, createdOn: iso(-14 * DAY), submissionVersion: 0, reminderAfterDays: 2, ...extra });
   const tasks = joined ? [
@@ -92,6 +94,7 @@ function freshState(stage, role) {
     task("TASK-MOCK-4", "PRJ-MOCK-C1", "Write tests for the ticket API", "In progress", 5, { startedOn: iso(-2 * DAY) }),
     task("TASK-MOCK-5", "PRJ-MOCK-C2", "Sketch the dashboard layout", "Todo", 9),
     task("TASK-MOCK-6", "PRJ-MOCK-C2", "Connect the sign-ups chart to sample data", "Todo", 16, { required: false }),
+    task("TASK-MOCK-7", "PRJ-MOCK-C3", "Submit project: Supermarket website", "Todo", completed ? -2 : 1, { kind: "project", description: "" }),
   ] : [];
   const submissions = joined ? [
     { id: "SUB-MOCK-1", taskId: "TASK-MOCK-1", applicationId: APP_ID, version: 1, notes: "Project runs locally; added a short README section.", url: "https://github.com/example-org/support-portal/pull/3", attachmentId: null, submittedOn: iso(-12 * DAY), status: "Approved", feedback: "Clean setup, thanks for documenting it.", reviewedOn: iso(-11 * DAY) },
@@ -189,7 +192,18 @@ export function createCandidateMock({ roles = () => [] } = {}) {
     "profile.update": (params) => { const { name, ...rest } = params; Object.assign(s().application, rest); touch(); return { applicationId: APP_ID }; },
     "account.changePassword": () => { throw err("INVALID_REQUEST", "Passwords can’t be changed in the preview."); },
     "task.start": (params) => { const t = s().tasks.find((item) => item.id === params.taskId); if (t) Object.assign(t, { status: "In progress", startedOn: iso() }); return { id: params.taskId, applicationId: APP_ID }; },
-    "submission.create": (params) => { const t = s().tasks.find((item) => item.id === params.taskId); if (!t) throw err("NOT_FOUND", "This task no longer exists."); t.submissionVersion += 1; t.status = "Under review"; const sub = { id: `SUB-${Date.now()}`, taskId: t.id, applicationId: APP_ID, version: t.submissionVersion, notes: String(params.notes || ""), url: String(params.url || ""), attachmentId: params.attachmentId || null, submittedOn: iso(), status: "Submitted", feedback: "", reviewedOn: null }; s().submissions.unshift(sub); return sub; },
+    "submission.create": (params) => {
+      const t = s().tasks.find((item) => item.id === params.taskId);
+      if (!t) throw err("NOT_FOUND", "This task no longer exists.");
+      const replacing = t.status === "Under review" && params.replace === true;
+      if (!replacing && ["Under review", "Approved"].includes(t.status)) throw err("CONFLICT", `This ${t.kind === "project" ? "project" : "task"} is already submitted or approved.`);
+      if (replacing) for (const old of s().submissions) if (old.taskId === t.id && old.status === "Submitted") old.status = "Replaced";
+      const late = civil(0) > t.dueOn;
+      Object.assign(t, { submissionVersion: t.submissionVersion + 1, status: "Under review", submittedOn: iso(), submittedLate: late });
+      const sub = { id: `SUB-${Date.now()}`, taskId: t.id, applicationId: APP_ID, version: t.submissionVersion, notes: String(params.notes || ""), url: String(params.url || ""), ...(params.links?.length ? { links: params.links } : {}), ...(late ? { late } : {}), attachmentId: params.attachmentId || null, submittedOn: iso(), status: "Submitted", feedback: "", reviewedOn: null };
+      s().submissions.unshift(sub);
+      return sub;
+    },
     "resource.complete": (params) => { const r = s().resources.find((item) => item.id === params.resourceId); if (r) r.done = Boolean(params.done); return { resourceId: params.resourceId, done: Boolean(params.done) }; },
     "message.send": (params) => { const m = { id: `MSG-${Date.now()}`, applicationId: APP_ID, senderAccountId: ACCOUNT.id, senderRole: "intern", subject: String(params.subject || ""), body: String(params.body || ""), createdOn: iso() }; s().messages.push(m); return m; },
     "message.list": (params) => { const items = [...s().messages].reverse(); return { items, total: items.length, page: Number(params?.page) || 1, pageSize: 20 }; },
@@ -205,6 +219,17 @@ export function createCandidateMock({ roles = () => [] } = {}) {
     stages: CANDIDATE_STAGES,
     account: () => ACCOUNT,
     reset: (stage) => { state = null; if (stage) ensure(stage); },
+    /** Preview only: a mentor's review of the whole project, the handbook lock, and a paused internship. */
+    review: (stage, decision) => {
+      const st = ensure(stage), task = st.tasks.find((item) => item.kind === "project"), sub = st.submissions.find((item) => item.taskId === task?.id && item.status === "Submitted");
+      if (!sub) return false;
+      const status = decision === "approved" ? "Approved" : "Changes requested";
+      Object.assign(sub, { status, reviewedOn: iso(), feedback: decision === "approved" ? "Clean work, well done." : "The cart loses its items on refresh. Please save them, then submit again." });
+      Object.assign(task, { status, reviewedOn: iso() });
+      return true;
+    },
+    lockHandbook: (stage, on) => { const h = ensure(stage).handbook; if (h) Object.assign(h, on ? { acknowledged: false, needsAck: true, locks: true, status: "Needs acknowledging" } : { acknowledged: true, needsAck: false, locks: false, status: "Acknowledged" }); },
+    pause: (stage, on) => { const it = ensure(stage).intern; if (it) it.status = on ? "Paused" : "Active"; },
     supports: (method) => Object.hasOwn(methods, method),
     isWrite: (method) => WRITES.test(method),
     execute: (stage, method, params) => { ensure(stage); return methods[method](params || {}); },

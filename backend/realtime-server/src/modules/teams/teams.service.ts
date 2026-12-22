@@ -13,6 +13,7 @@ import { validCivilDate } from "../programs/schedule.mjs";
 import { TEAM_READ_METHODS, TEAM_WRITE_METHODS } from "./team-methods";
 import { LEFTOVERS, MIXES, TEAM_SIZE_MAX, TEAM_SIZE_MIN, planTeams, type Leftover, type Mix } from "./team-planner";
 import { libraryAssignmentRunning, queueProjectEmails, type EnqueueProjectEmail } from "../lifecycle/project-emails";
+import { REAL_WORK, syncProjectWork } from "../lifecycle/project-work";
 
 type Row = InternshipRow;
 type Transact = <T>(key: string, actor: Principal | null, input: unknown, fn: (session: ClientSession) => Promise<T>) => Promise<T>;
@@ -178,6 +179,7 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
       if (!added.length) continue;
       if (current.size + added.length > PROJECT_TEAM_MAX) throw new DomainError("CONFLICT", `${project.name} can have at most ${PROJECT_TEAM_MAX} members.`);
       await projects.updateOne({ _id: projectId }, { $addToSet: { team: { $each: added } }, $set: Object.fromEntries(added.map(member => [`teamSources.${member}`, teamId])) } as any, { session });
+      await syncProjectWork(collection, projectId, session);
       if (enqueueEmail && !await libraryAssignmentRunning(collection, project.assignmentId, actor, session)) await queueProjectEmails(collection, enqueueEmail, projectId, added, session);
     }
     if (members.length) await interns.updateMany({ applicationId: { $in: members }, status: "Active" }, { $inc: { revision: 1 } }, { session });
@@ -197,7 +199,7 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
       const sourced = members.filter(member => project.teamSources?.[member] === teamId && project.team?.includes(member));
       const removed = change === "suspend" || movingWithinProject ? [] : sourced;
       if (removed.length) {
-        const open = await tasks.find({ projectId: project._id, applicationId: { $in: removed }, status: { $ne: "Approved" } }, { session, projection: { title: 1, applicationId: 1 } }).limit(5).toArray();
+        const open = await tasks.find({ projectId: project._id, applicationId: { $in: removed }, status: { $ne: "Approved" }, ...REAL_WORK }, { session, projection: { title: 1, applicationId: 1 } }).limit(5).toArray();
         if (open.length) {
           const names = await people([...new Set(open.map(task => String(task.applicationId)))], session);
           throw new DomainError("CONFLICT", `Unfinished tasks on ${project.name} keep ${[...names.values()].map(person => person.name).join(", ")} on the project: ${open.map(task => `“${task.title}”`).join(", ")}. Approve or delete them first.`);
@@ -227,6 +229,7 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
         ...(removed.length ? { $pull: { team: { $in: removed } }, $unset: Object.fromEntries(removed.map(member => [`teamSources.${member}`, ""])) } : {}),
         ...(Object.keys(set).length ? { $set: set } : {}),
       } as any, { session });
+      if (removed.length) await syncProjectWork(collection, project._id, session);
     }
     if (members.length && change !== "suspend") await interns.updateMany({ applicationId: { $in: members }, status: "Active" }, { $inc: { revision: 1 } }, { session });
   }
@@ -404,7 +407,7 @@ export function createTeams({ collection, transact, tests = createTestDirectory(
         people(members),
         interns.find({ applicationId: { $in: members } }, { projection: { applicationId: 1, status: 1, mentorName: 1 } }).toArray(),
         (team.projectIds || []).length ? projects.find({ _id: { $in: team.projectIds } }, { projection: { name: 1, status: 1, dueOn: 1, team: 1, teamSources: 1 } }).toArray() : Promise.resolve([]),
-        (team.projectIds || []).length ? tasks.aggregate([{ $match: { projectId: { $in: team.projectIds }, applicationId: { $in: members }, status: { $ne: "Approved" } } }, { $group: { _id: "$applicationId", count: { $sum: 1 } } }]).toArray() : Promise.resolve([]),
+        (team.projectIds || []).length ? tasks.aggregate([{ $match: { projectId: { $in: team.projectIds }, applicationId: { $in: members }, status: { $ne: "Approved" }, ...REAL_WORK } }, { $group: { _id: "$applicationId", count: { $sum: 1 } } }]).toArray() : Promise.resolve([]),
       ]);
       const internBy = new Map(internRows.map(row => [row.applicationId, row]));
       const openBy = new Map(openTasks.map((row: any) => [row._id, row.count]));

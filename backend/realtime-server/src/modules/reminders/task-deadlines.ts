@@ -1,5 +1,7 @@
 import type { Collection, Document } from "mongodb";
 
+import { isProjectWork } from "../lifecycle/project-work";
+
 type Row = Document & { _id: string };
 type CollectionFactory = (name: string) => Collection<Row>;
 /** One task in an intern's deadline reminder, as it was when the reminder was queued. */
@@ -8,9 +10,10 @@ export type DeadlineItem = { taskId: string; dueOn: string; stage: "due-soon" | 
 /** A task still waiting on the intern (not handed in or approved). */
 export const OPEN_TASK = ["Todo", "In progress", "Changes requested"];
 
-/** "2 tasks overdue, 1 due soon"; or the task's own title when there is only one. */
-export function deadlineTitle(items: { stage: string; title: string }[]) {
+/** "2 tasks overdue, 1 due soon"; or the task's own title when there is only one. A whole project counts as one task in a list. */
+export function deadlineTitle(items: { stage: string; title: string; project?: string }[]) {
   const overdue = items.filter(item => item.stage === "overdue").length, soon = items.length - overdue;
+  if (items.length === 1 && items[0]!.project) return `${overdue ? "Project overdue" : "Project due soon"}: ${items[0]!.project.replace(/[\r\n]+/g, " ")}`;
   if (items.length === 1) return `${overdue ? "Task overdue" : "Task due soon"}: ${items[0]!.title.replace(/[\r\n]+/g, " ")}`;
   if (!overdue) return `${soon} tasks due soon`;
   return `${overdue} ${overdue === 1 ? "task" : "tasks"} overdue${soon ? `, ${soon} due soon` : ""}`;
@@ -33,14 +36,14 @@ export async function deadlineEmail(collection: CollectionFactory, applicationId
   const projects = new Map((await collection("projects").find({ _id: { $in: [...new Set(rows.map(row => row.projectId))] }, team: applicationId, status: { $ne: "Completed" } }).toArray()).map(row => [row._id, row]));
   const items = queued.flatMap(item => {
     const task = rows.find(row => row._id === item.taskId), project = task && projects.get(task.projectId);
-    return task && project && task.dueOn === item.dueOn ? [{ stage: item.stage, dueOn: item.dueOn, title: String(task.title), projectId: String(project._id), projectName: String(project.name) }] : [];
+    return task && project && task.dueOn === item.dueOn ? [{ stage: item.stage, dueOn: item.dueOn, title: String(task.title), projectId: String(project._id), projectName: String(project.name), ...(isProjectWork(task) ? { project: String(project.name) } : {}) }] : [];
   }).sort((a, b) => a.dueOn.localeCompare(b.dueOn));
   if (!items.length) return null;
   const projectIds = new Set(items.map(item => item.projectId));
   return {
     to: String(recipient.email), subject: deadlineTitle(items),
-    intro: `Hi ${recipient.name},\n\n${items.length === 1 ? "This task needs your attention. Finish it and submit your work" : "These tasks need your attention. Finish each one and submit your work"} in the portal. If you're stuck or need more time, tell your mentor.`,
-    items: items.map(item => `${item.stage === "overdue" ? "Overdue" : "Due soon"}: ${item.title.replace(/[\r\n]+/g, " ")} (${item.projectName.replace(/[\r\n]+/g, " ")}), due ${item.dueOn}`),
+    intro: `Hi ${recipient.name},\n\n${items.length === 1 ? items[0]!.project ? "This project needs your attention. Finish it, then open it and choose Submit project" : "This task needs your attention. Finish it and submit your work" : "These tasks need your attention. Finish each one and submit your work"} in the portal. If you're stuck or need more time, tell your mentor.`,
+    items: items.map(item => `${item.stage === "overdue" ? "Overdue" : "Due soon"}: ${item.project ? `the whole project ${item.project.replace(/[\r\n]+/g, " ")}` : `${item.title.replace(/[\r\n]+/g, " ")} (${item.projectName.replace(/[\r\n]+/g, " ")})`}, due ${item.dueOn}`),
     ctaLabel: projectIds.size === 1 ? "Open project" : "Open your projects",
     ctaPath: projectIds.size === 1 ? `/intern/portal/projects/${encodeURIComponent(items[0]!.projectId)}` : "/intern/portal/projects",
   };

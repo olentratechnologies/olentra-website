@@ -160,6 +160,8 @@ export type TaskFact = {
   id: string; title: string; projectId: string; status: string; createdOn: string; dueOn?: string | null; changesRequestedOn?: string | null;
   /** When the intern could start it: its creation, or the latest hand-in of an earlier-due task in the same project. */
   availableFrom?: string | null;
+  /** The whole project, handed in once at the end: there is nothing to start, so it never counts as "not started". */
+  wholeProject?: boolean;
 };
 export type InternFacts = {
   applicationId: string;
@@ -222,8 +224,8 @@ export function evaluateIntern(facts: InternFacts, policy: WarningPolicy, now: D
     // Interns work through a project in order: a task waits while an earlier-due one in the same project
     // is still open, and its clock starts when the one before it was handed in.
     const validDue = (task: TaskFact) => typeof task.dueOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(task.dueOn);
-    const waiting = (task: TaskFact) => validDue(task) && open.some(other => other.id !== task.id && other.projectId === task.projectId && validDue(other) && other.dueOn! < task.dueOn!);
-    const stale = open.filter(task => task.status === "Todo" && !waiting(task) && wd(later(task.availableFrom && ms(task.availableFrom) > ms(task.createdOn) ? task.availableFrom : task.createdOn)) >= N);
+    const waiting = (task: TaskFact) => validDue(task) && open.some(other => other.id !== task.id && !other.wholeProject && other.projectId === task.projectId && validDue(other) && other.dueOn! < task.dueOn!);
+    const stale = open.filter(task => task.status === "Todo" && !task.wholeProject && !waiting(task) && wd(later(task.availableFrom && ms(task.availableFrom) > ms(task.createdOn) ? task.availableFrom : task.createdOn)) >= N);
     if (stale.length) reasons.push({ code: "notStarted", label: RULE_LABELS.notStarted, detail: `${quoted(stale)} ${stale.length === 1 ? "was" : "were"} assigned more than ${plural(N, "working day")} ago and ${stale.length === 1 ? "hasn't" : "haven't"} been started.`, tasks: stale.map(pick) });
   }
   // The no-work clock starts when they last worked, or when work first waited for them, whichever is later.
@@ -233,7 +235,9 @@ export function evaluateIntern(facts: InternFacts, policy: WarningPolicy, now: D
     reasons.push({ code: "noActivity", label: RULE_LABELS.noActivity, detail: `No task started, work submitted, daily update or check-in ${since ? `since ${display(since)}` : "yet"}, while ${plural(open.length, "task")} ${open.length === 1 ? "waits" : "wait"} for you.`, since: facts.lastActivityAt });
   }
   if (policy.rules.overdue) {
-    const late = open.filter(task => typeof task.dueOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(task.dueOn) && addDays(task.dueOn, policy.overdueGraceDays) < today);
+    // A whole project can be opened after its due date (an intern who joins late): its days start when it was given.
+    const from = (task: TaskFact) => { const given = task.wholeProject && task.createdOn ? istDate(task.createdOn) : ""; return given > task.dueOn! ? given : task.dueOn!; };
+    const late = open.filter(task => typeof task.dueOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(task.dueOn) && addDays(from(task), policy.overdueGraceDays) < today);
     if (late.length) reasons.push({ code: "overdue", label: RULE_LABELS.overdue, detail: late.length === 1 ? `“${late[0]!.title}” was due on ${display(late[0]!.dueOn!)} and hasn't been submitted.` : `${quoted(late)} are past their due dates and haven't been submitted.`, tasks: late.map(pick) });
   }
   if (policy.rules.changesPending) {

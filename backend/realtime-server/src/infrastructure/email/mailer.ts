@@ -159,9 +159,9 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
     return `about ${hoursLabel(Math.round(ms / 3_600_000))}`;
   }
   /** "3 tasks", for the project-assigned email. */
-  function projectTaskCount(project: { tasks?: unknown[] } | undefined) {
+  function projectTaskCount(project: { tasks?: unknown[]; wholeProject?: boolean } | undefined) {
     const count = Array.isArray(project?.tasks) ? project!.tasks!.length : 0;
-    return count ? `${count} ${count === 1 ? "task" : "tasks"}` : project ? "no tasks yet" : "its tasks";
+    return count ? `${count} ${count === 1 ? "task" : "tasks"}` : project?.wholeProject ? "one submission: the finished project" : project ? "no tasks yet" : "its tasks";
   }
   function projectDay(value: unknown, otherwise: string) {
     const shown = displayDate(typeof value === "string" ? value : "");
@@ -242,7 +242,8 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
       const project=options.project;
       details.push(`Project: ${project.name}`,`Dates: ${projectDay(project.startOn,"today")} to ${projectDay(project.dueOn,"the due date in your portal")}`);
       if(project.tasks?.length)details.push("Tasks:",...project.tasks.map((task: { title: string; dueOn: string },position: number)=>`${position+1}. ${task.title} (due ${shortDay(task.dueOn)})`));
-      else details.push("Tasks: none yet. We'll email you when the first one is added.");
+      else if(!project.wholeProject) details.push("Tasks: none yet. We'll email you when the first one is added.");
+      if(project.wholeProject)details.push("How to submit: when the project is finished, open it in your portal and choose Submit project. You can send your repository, live site, documents or a file.");
     }
     // A batch's welcome: the session first, then their own start date. The Join button opens the meeting.
     if((id==="batch-welcome"||id==="batch-welcome-moved") && options.welcome) {

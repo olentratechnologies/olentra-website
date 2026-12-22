@@ -21,7 +21,7 @@ import {
   Avatar, Button, EmptyState, ErrorState, FilterChip, KitProvider, KpiTile, Menu, Meter, Pager, RelativeTime, SearchField, Segmented, Skeleton,
   Widget, cx, formatDay, kitStyles, useHotkeys, useNow,
 } from "../kit";
-import { BatchOptions, GeometricArtwork, OtherBatchNote, TeamPicker } from "./ProjectParts";
+import { BatchOptions, HandInFields, GeometricArtwork, OtherBatchNote, TeamPicker } from "./ProjectParts";
 import base from "../workspace-page.module.css";
 import common from "../pages.module.css";
 import art from "../portfolio.module.css";
@@ -29,7 +29,7 @@ import styles from "./projects.module.css";
 
 const STATUS_TONES = { Planning: "purple", "In progress": "blue", "In review": "warning", Completed: "green" };
 const NoIcon = () => <span className={base.noIcon} aria-hidden="true" />;
-const EMPTY_FORM = (programId) => ({ name: "", description: "", programId, dueOn: "", art: "planet", team: [] });
+const EMPTY_FORM = (programId) => ({ name: "", description: "", programId, dueOn: "", art: "planet", team: [], handIn: "project", handInRequired: true });
 
 /**
  * Projects: every intern project as a card with its role, team, progress and due date, filtered by
@@ -338,6 +338,7 @@ export default function ProjectsWorkspace() {
                     <option value="sphere">Connected sphere</option>
                   </select>
                 </label>
+                <HandInFields handIn={form.handIn} required={form.handInRequired} field={`${common.field} ${common.fullWidth}`} check={`${art.projectCheck} ${common.fullWidth}`} onChange={(patch) => setForm({ ...form, ...patch })} />
               </div>
               <OtherBatchNote batch={formBatch} ids={form.team} people={people} interns={data.interns} />
               <TeamPicker batch={formBatch} onPeople={rememberPeople} selected={form.team} onChange={(team) => setForm({ ...form, team })} />

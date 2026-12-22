@@ -109,7 +109,7 @@ export const ACTION_TOOLS: ActionTool[] = [
   },
   {
     kind: "action", name: "submit_task_work", title: "Submit work for a task", version: "1", method: "submission.create", annotations: WRITE,
-    description: "Submits the person's work for one of their tasks: a link to the work and/or notes, after they approve. Files can only be attached on the task page. Never write the work itself for them.",
+    description: "Submits the person's work for one of their tasks, or a whole project (its open task has kind \"project\" and is titled \"Submit project: …\"): a link to the work and/or notes, after they approve. Files can only be attached on the task page. Never write the work itself for them.",
     inputSchema: schema({ taskId: { type: "string" }, url: { type: "string" }, notes: { type: "string", maxLength: 10000 } }, ["taskId"]),
     prepare: async (input, _actor, read) => {
       const task = ownTask(await snapshot(read), input.taskId);
@@ -117,7 +117,7 @@ export const ACTION_TOOLS: ActionTool[] = [
       if (!params.url && !params.notes) throw new DomainError("INVALID_REQUEST", "Ask for a link to the work or a note about it.");
       return { params, context: { title: task.title } };
     },
-    preview: (p, c) => ({ title: `Submit your work for "${c.title}"`, fields: [{ label: "Link", value: shown(p.url) }, { label: "Notes", value: shown(p.notes) }], note: "Staff will review it. You can't change a submission once it's sent." }),
+    preview: (p, c) => ({ title: String(c.title).startsWith("Submit project: ") ? String(c.title) : `Submit your work for "${c.title}"`, fields: [{ label: "Link", value: shown(p.url) }, { label: "Notes", value: shown(p.notes) }], note: "Staff will review it. Until they do, you can still change it in the portal." }),
     editable: [{ name: "url", label: "Link to the work", type: "url", max: 2000, optional: true }, { name: "notes", label: "Notes", type: "textarea", max: 10000, optional: true }],
     outcome: (_r, _p, c) => `Your work for "${c.title}" is submitted for review.`,
   },

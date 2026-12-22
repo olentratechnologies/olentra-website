@@ -319,9 +319,12 @@ the careers page picture and photos of interns.
 2. An admin selects the applicant and sends an offer. The applicant accepts it and
    submits their onboarding details. An admin approves onboarding, making them an
    active intern.
-3. Staff assign the intern to a project and create tasks. The intern submits
-   work; authorized staff can request changes, and an admin approves the latest version.
-4. An admin completes the internship after required tasks are approved and issues
+3. Staff assign the intern to a project. New projects are submitted whole: each
+   intern presses **Submit project** when the work is finished, with no tasks needed.
+   Staff can choose **Task by task** instead, and create tasks. Authorized staff can
+   request changes, and an admin approves the latest version. See
+   [Submitting a project](#submitting-a-project).
+4. An admin completes the internship after required tasks and projects are approved and issues
    the certificate. The certificate is created once and appears in the portal.
    While the internship runs, a daily work-standards check warns interns whose
    work stalls (three warnings, then the internship is paused); see
@@ -366,6 +369,29 @@ test accounts. A refresh-token replay conflict requires signing in again.
 On supported MongoDB 8 deployments, the service verifies transactional bulk
 write support before batching settings changes; otherwise it uses the existing
 sequential transaction path.
+
+### Submitting a project
+
+`handIn` on a project says how its interns submit: `"project"` (the whole project,
+the default) or `"tasks"`. On a whole project, `project-work.ts` keeps one task of
+kind `"project"` for each active intern on it, so submissions, reviews, reminders,
+warnings and the certificate rule work as they do for tasks.
+
+- The name, due date and "required" follow the project. **Give more time** moves one
+  intern's date only.
+- Work can be replaced until it is reviewed; the older version is kept as
+  "Replaced". Late work is accepted and marked.
+- An intern who leaves before submitting takes nothing with them; submitted work is
+  treated like a task.
+- A project can't change to task by task once someone has submitted it.
+- Interns are emailed each time their work is reviewed.
+- Projects from before this existed are set once, when the server starts: an
+  unfinished project with no tasks is submitted whole, every other stays task by
+  task. Nobody is notified.
+
+In the preview, `__mock?candidate=active` has a whole project ("Supermarket
+website"); `projectReview=changes` or `approved` reviews what you submit, and
+`handbookLock=1` or `internPaused=1` holds submissions back.
 
 ## Verification
 

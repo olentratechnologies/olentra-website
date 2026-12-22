@@ -110,6 +110,8 @@ import { createPrograms, roleStatus, roleTerms, type RoleStatus } from "../modul
 import { accountApplicationIds } from "../shared/account-applications";
 import { createMedia } from "../modules/media/media.service";
 import { DEFAULT_ONBOARDING_LEAD_DAYS, normalizeLeadDays } from "../modules/programs/offer-policy.mjs";
+import { backfillProjectWork, isProjectWork } from "../modules/lifecycle/project-work";
+import { reviewEmail } from "../modules/lifecycle/review-email";
 import { backfillBatches, INITIAL_BATCH } from "../modules/programs/batch-backfill";
 import { batchParam, listBatches } from "../modules/programs/batches";
 import { policyForIssue } from "../modules/programs/internship-policy-release";
@@ -247,6 +249,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     // The Software Engineer public assignment (once), after the roles exist.
     await publicAssignments.seed();
     await backfillBatches(collection);
+    // Older projects with no tasks let their interns hand in the whole project. Retried at the next start if it fails.
+    await backfillProjectWork(collection, transact).catch(error => logger.warn("Setting up project submissions failed", { error }));
   }
   /** Adds LinkedIn keys to older applications and flags the ones that share a profile. */
   async function backfillDuplicates() {
@@ -1422,7 +1426,10 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
         const reminder = row.type === "taskReminder";
         if (reminder) {
           if (row.payload.mode === "automatic" && (task.status !== "Todo" || task.reminderVersion !== row.payload.version || !task.reminderAfterDays)) return { suppressed: true };
-          const steps: Record<string, string> = {
+          const steps: Record<string, string> = isProjectWork(task) ? {
+            Todo: "When it's finished, open it and choose Submit project.",
+            "Changes requested": "Read the feedback, make the changes and submit it again.",
+          } : {
             Todo: "Open the project and click Start task to begin.",
             "In progress": "Continue your task and submit your work when it is ready.",
             "Changes requested": "Review the feedback, revise your work, and resubmit it.",
@@ -1431,6 +1438,15 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
           if (!nextStep || !await collection("interns").findOne({ applicationId, status: "Active" }, { projection: { _id: 1 } })) return { suppressed: true };
         }
         if (!activeHooks?.sendNotice) throw new Error("No task assignment email sender is configured.");
+        if (isProjectWork(task)) {
+          await activeHooks.sendNotice({
+            to: recipient.email, subject: `Project reminder: ${String(project.name).replace(/[\r\n]+/g, " ")}`,
+            intro: `Hi ${recipient.name},\n\nYour project ${project.name} is waiting for your work. ${nextStep}`,
+            items: [`Due date: ${task.dueOn}`, `Required for internship completion: ${task.required ? "Yes" : "No"}`],
+            ctaLabel: "Open project", ctaPath: `/intern/portal/projects/${encodeURIComponent(task.projectId)}`,
+          });
+          return;
+        }
         await activeHooks.sendNotice({
           to: recipient.email,
           subject: `${reminder ? "Task reminder" : "New task assigned"}: ${String(task.title).replace(/[\r\n]+/g, " ")}`,
@@ -1440,6 +1456,11 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
           ctaLabel: "Open project",
           ctaPath: `/intern/portal/projects/${encodeURIComponent(task.projectId)}`,
         });
+      } else if (row.type === "workReviewed") {
+        const notice = await reviewEmail(collection, applicationId, str(row.payload.submissionId));
+        if (!notice) return { suppressed: true };
+        if (!activeHooks?.sendNotice) throw new Error("No review email sender is configured.");
+        await activeHooks.sendNotice(notice);
       } else if (row.type === "notice") {
         if (!activeHooks?.sendNotice) throw new Error("No email sender is configured.");
         const p = row.payload;

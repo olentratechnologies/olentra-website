@@ -9,7 +9,8 @@ import { useInternship } from "@/components/intern/InternshipProvider";
 import { useInternQuery } from "../../useInternQuery";
 import { TaskLinks } from "../../ProjectLinks";
 import TaskDescription from "../../TaskDescription";
-import { internProgress, tasksLabel } from "@/lib/intern/project-membership.mjs";
+import { internProgress } from "@/lib/intern/project-membership.mjs";
+import { isProjectWork, projectProgress, projectWorkName, workStatus } from "@/lib/intern/project-work.mjs";
 import { toEmbed } from "@/lib/intern/video-embed.mjs";
 import { safeUrl as safeProfileUrl } from "@/lib/intern/applicant-model.mjs";
 import QueryStatus from "../QueryStatus";
@@ -78,15 +79,16 @@ const SUBMITTED_STATUSES = ["Under review", "Changes requested", "Approved"];
 
 /** This intern's own progress on a shared project: their approved tasks out of all of theirs. */
 export function InternProjectProgress({ projectId, applicationId, name }) {
-  const query = useInternQuery("task.list", { projectId, applicationId, page: 1, pageSize: 1 });
+  const query = useInternQuery("task.list", { projectId, applicationId, page: 1, pageSize: 100 });
   const first = String(name || "Their").split(/\s+/)[0];
   const progress = internProgress(query.data?.counts?.statuses, query.data?.total);
+  const label = projectProgress(query.data?.items, projectId).label;
   return <div className={styles.internProgress}>
     <div className={styles.projectProgressLabel}>
       <span>{first}’s progress</span>
-      <strong>{!query.data ? "…" : progress.total ? `${progress.approved} of ${tasksLabel(progress.total)} approved` : "No tasks yet"}</strong>
+      <strong>{query.data ? label : "…"}</strong>
     </div>
-    <div className={styles.projectProgress} role="progressbar" aria-label={`${first}’s progress on this project`} aria-valuenow={progress.percent} aria-valuemin={0} aria-valuemax={100} aria-valuetext={progress.total ? `${progress.approved} of ${progress.total} tasks approved` : "No tasks yet"}>
+    <div className={styles.projectProgress} role="progressbar" aria-label={`${first}’s progress on this project`} aria-valuenow={progress.percent} aria-valuemin={0} aria-valuemax={100} aria-valuetext={label}>
       <span style={{ width: `${progress.percent}%` }} />
     </div>
   </div>;
@@ -111,7 +113,7 @@ export function AssignedTasks({ applicationId, applicant, canManage, canReadSubm
       {canReadSubmissions && (
         <Tabs
           items={[
-            { id: "tasks", label: "Assigned tasks", count: listing?.total },
+            { id: "tasks", label: "Assigned work", count: listing?.total },
             { id: "submissions", label: "Submissions", count: listing ? listing.items.filter(task => SUBMITTED_STATUSES.includes(task.status)).length : undefined },
           ]}
           value={view}
@@ -123,27 +125,30 @@ export function AssignedTasks({ applicationId, applicant, canManage, canReadSubm
         <ApplicantSubmissions applicationId={applicationId} applicant={applicant} focusTaskId={focusTaskId} />
       ) : (<>
       <QueryStatus query={query} label="assigned tasks" />
-      {listing?.total === 0 && <EmptyState title="No tasks assigned yet" description="Tasks assigned to this intern will appear here." />}
+      {listing?.total === 0 && <EmptyState title="Nothing assigned yet" description="Tasks and projects this intern has to submit will appear here." />}
       {listing?.items.length > 0 && (
         <div className={styles.linkedProjects}>
           {listing.items.map(task => (
             <article className={styles.linkedProject} key={task.id}>
               <div className={styles.linkedProjectHeading}>
-                <h3>{task.title}</h3>
-                <StatusBadge status={task.status} />
+                <h3>{isProjectWork(task) ? `${task.project?.name || projectWorkName(task)} (whole project)` : task.title}</h3>
+                <StatusBadge status={workStatus(task)} />
               </div>
               {task.description && <TaskDescription text={task.description} />}
               <TaskLinks links={task.links} />
               <div className={styles.projectFooter}>
                 {canManage && <>
                   {["Todo", "In progress", "Changes requested"].includes(task.status) && <TaskReminderButton taskId={task.id} />}
-                  <Button variant="secondary" onClick={() => onEdit({ kind: "task", action: "edit", record: task })}>Edit task</Button>
-                  <Button variant="ghost" onClick={() => onEdit({ kind: "task", action: "delete", record: task })}>Delete task</Button>
+                  {/* A whole project follows the project itself, so there is nothing to edit here. */}
+                  {!isProjectWork(task) && <>
+                    <Button variant="secondary" onClick={() => onEdit({ kind: "task", action: "edit", record: task })}>Edit task</Button>
+                    <Button variant="ghost" onClick={() => onEdit({ kind: "task", action: "delete", record: task })}>Delete task</Button>
+                  </>}
                 </>}
                 {canReadSubmissions && SUBMITTED_STATUSES.includes(task.status) && (
                   <Button variant="secondary" onClick={() => { setFocusTaskId(task.id); setView("submissions"); }}>View submission</Button>
                 )}
-                {task.project?.name && <span>{task.project.name}</span>}
+                {task.project?.name && !isProjectWork(task) && <span>{task.project.name}</span>}
                 {task.dueOn && <span>Due {formatDate(task.dueOn)}</span>}
                 {task.required && <span>Required</span>}
               </div>

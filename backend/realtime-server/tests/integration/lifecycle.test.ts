@@ -97,7 +97,7 @@ test("application through approved work and one certificate, with ownership and 
   expect(skillFilter.counts.skills.some((row: any) => row.name === "React")).toBe(true);
   const timeline = (await call("application.get", { id: application.id }, intern)).history.map((event: any) => event.title);
   expect(timeline).toContain("Interview scheduled"); expect(timeline).toContain("Offer sent"); expect(timeline).toContain("Onboarding submitted"); expect(timeline).toContain("Intern onboarded");
-  const project = await call("project.create", { project: { name: "Test project", description: "Test description", program: "Software Engineer Intern", team: [] } });
+  const project = await call("project.create", { project: { name: "Test project", description: "Test description", program: "Software Engineer Intern", team: [], handIn: "tasks" } });
   const available = () => call("project.list", { availableFor: application.id });
   expect((await available()).items.map((row: any) => row.id)).toContain(project.id);
   const assignmentKey = key();
@@ -115,6 +115,20 @@ test("application through approved work and one certificate, with ownership and 
   expect(second.version).toBe(2);
   await expect(call("submission.review", { id: first.id, decision: "Approved" })).rejects.toBeInstanceOf(DomainError);
   await call("submission.review", { id: second.id, decision: "Approved" });
+  // A project without tasks is handed in whole: one hand-in per intern, however often they are added.
+  const whole = await call("project.create", { project: { name: "Whole project", description: "No separate tasks", program: "Software Engineer Intern", team: [application.id], dueOn: "2030-12-01" } });
+  await call("project.update", { id: whole.id, patch: { dueOn: "2030-12-05" } });
+  const handIns = () => call("task.list", { projectId: whole.id, kind: "project" });
+  expect(await handIns()).toMatchObject({ total: 1, items: [{ kind: "project", dueOn: "2030-12-05", status: "Todo", required: true }] });
+  expect((await call("task.list", { projectId: whole.id, kind: "task" })).total).toBe(0);
+  expect((await call("task.list", { projectId: whole.id, kind: "work" })).total).toBe(0);
+  await expect(call("intern.update", { id: active.id, patch: { status: "Completed" } })).rejects.toThrow("Submit project: Whole project");
+  const handInId = (await handIns()).items[0].id;
+  await expect(domain.collection("tasks").insertOne({ _id: "TASK-twice", kind: "project", projectId: whole.id, applicationId: application.id } as any)).rejects.toMatchObject({ code: 11000 });
+  await call("submission.create", { taskId: handInId, url: "https://example.com/wrong" }, intern);
+  const handedIn = await call("submission.create", { taskId: handInId, url: "https://example.com/app", links: [{ label: "Live site", url: "https://example.com/live" }], replace: true }, intern);
+  expect((await call("submission.list", { taskId: handInId, sortField: "version", sortDirection: "asc" })).items.map((row: any) => row.status)).toEqual(["Replaced", "Submitted"]);
+  await call("submission.review", { id: handedIn.id, decision: "Approved" });
   await call("intern.update", { id: active.id, patch: { status: "Completed" } });
   const certificateKey = key(); const generated = await call("certificate.generate", { internIds: [active.id] }, staff, certificateKey);
   const retry = await call("certificate.generate", { internIds: [active.id] }, staff, certificateKey);

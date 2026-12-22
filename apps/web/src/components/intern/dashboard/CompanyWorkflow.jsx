@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { TaskLinks, TaskLinksField } from "../ProjectLinks";
 import TaskDescription from "../TaskDescription";
+import { isProjectWork, projectWorkName, submissionLinks } from "@/lib/intern/project-work.mjs";
 import {
   ArrowRight,
   CalendarDays,
@@ -65,14 +66,6 @@ function timestamp(value) {
     hour: "numeric",
     minute: "2-digit",
   });
-}
-function safeUrl(value) {
-  try {
-    const url = new URL(value);
-    return ["https:", "http:"].includes(url.protocol) ? url.href : null;
-  } catch {
-    return null;
-  }
 }
 function latest(records, applicationId) {
   return (records || [])
@@ -908,7 +901,8 @@ export function TaskEditor({ task, onSave, onCancel, busy }) {
   );
 }
 
-function SubmissionReview({
+/** One piece of submitted work, a task or a whole project: the latest version, its review, and the older ones. */
+export function SubmissionReview({
   task,
   submissions,
   applicant,
@@ -954,10 +948,10 @@ function SubmissionReview({
       <div className={styles.reviewHeading}>
         <Avatar person={applicant} size={33} />
         <div>
-          <h3>{task.title}</h3>
+          <h3>{isProjectWork(task) ? projectWorkName(task) : task.title}</h3>
           <p>
-            {applicant?.name || "Intern"} · Version {submission.version} ·{" "}
-            {timestamp(submission.submittedOn)}
+            {applicant?.name || "Intern"} · {isProjectWork(task) ? "Whole project · " : ""}Version {submission.version} ·{" "}
+            {timestamp(submission.submittedOn)}{submission.late ? " · Late" : ""}
           </p>
         </div>
         <StatusBadge status={submission.status} />
@@ -966,12 +960,12 @@ function SubmissionReview({
         <p className={styles.submissionNotes}>{submission.notes}</p>
       )}
       <div className={styles.submissionLinks}>
-        {safeUrl(submission.url) && (
-          <a href={safeUrl(submission.url)} target="_blank" rel="noreferrer">
+        {submissionLinks(submission).map((link) => (
+          <a key={link.url} href={link.url} target="_blank" rel="noopener noreferrer">
             <ExternalLink size={14} />
-            Open submission
+            {link.label}
           </a>
-        )}
+        ))}
         {submission.attachmentId && (
           <Button variant="secondary" onClick={download}>
             <Download size={14} />
@@ -1030,7 +1024,7 @@ function SubmissionReview({
               <time>{timestamp(version.submittedOn)}</time>
               <p>{version.notes}</p>
               {version.feedback && <p>Feedback: {version.feedback}</p>}
-              {safeUrl(version.url) && <a href={safeUrl(version.url)} target="_blank" rel="noreferrer">Open submission</a>}
+              {submissionLinks(version).map((link) => <a key={link.url} href={link.url} target="_blank" rel="noopener noreferrer">{link.label}</a>)}
               {version.attachmentId && <Button variant="ghost" onClick={async () => { try { await downloadAttachment(version.attachmentId); } catch { notify("This attachment could not be downloaded."); } }}>Download attachment</Button>}
             </div>
           ))}
@@ -1042,7 +1036,8 @@ function SubmissionReview({
   );
 }
 
-export function ProjectWorkflow({ projectId, projectRecord, directoryPeople, activeMemberIds }) {
+/** Task-by-task work. On a project submitted whole (`extra`), these tasks are optional additions to it. */
+export function ProjectWorkflow({ projectId, projectRecord, directoryPeople, activeMemberIds, extra = false }) {
   const { data, account, commands, notify } = useInternship();
   const canManageTasks = hasStaffPermission(account, "tasks.manage");
   const canReadSubmissions = hasStaffPermission(account, "submissions.read");
@@ -1075,7 +1070,7 @@ export function ProjectWorkflow({ projectId, projectRecord, directoryPeople, act
     setListError("");
     (async () => {
       try {
-        const result = await commands.listTasks({ projectId, page, pageSize });
+        const result = await commands.listTasks({ projectId, kind: "task", page, pageSize });
         if (!live) return;
         if (!result.ok) { setListError(result.error); return; }
         const histories = canReadSubmissions ? await Promise.all(result.data.items.map(task => commands.listSubmissions({ taskId: task.id, page: 1, pageSize: 100, sortField: "version", sortDirection: "desc" }))) : [];
@@ -1187,8 +1182,8 @@ export function ProjectWorkflow({ projectId, projectRecord, directoryPeople, act
           <ListTodo size={21} />
         </span>
         <div>
-          <h2>Tasks & Reviews</h2>
-          <p>Assign focused work and keep feedback moving.</p>
+          <h2>{extra ? "Extra tasks" : "Tasks & Reviews"}</h2>
+          <p>{extra ? "Optional. Add these only if you want to review parts of the work before the whole project." : "Assign focused work and keep feedback moving."}</p>
         </div>
         {canManageTasks && <Button
           variant="secondary"
@@ -1199,7 +1194,7 @@ export function ProjectWorkflow({ projectId, projectRecord, directoryPeople, act
           Assign task
         </Button>}
       </div>
-      <div className={styles.taskStats}>
+      {(!extra || listing.total > 0) && <div className={styles.taskStats}>
         <span>
           <strong>{hasListing ? listing.total : "—"}</strong> assigned
         </span>
@@ -1212,7 +1207,7 @@ export function ProjectWorkflow({ projectId, projectRecord, directoryPeople, act
         <span>
           <strong>{hasListing ? reviewCount : "—"}</strong> awaiting review
         </span>
-      </div>
+      </div>}
       {!assignees.length && (
         <p className={styles.guidance}>
           Add an active intern to the project team and save the project before
@@ -1310,7 +1305,7 @@ export function ProjectWorkflow({ projectId, projectRecord, directoryPeople, act
           </div>
         </form>
       )}
-      <Tabs
+      {(!extra || listing.total > 0) && <Tabs
         items={[
           { id: "tasks", label: "Assigned tasks", count: hasListing ? listing.total : undefined },
           ...(canReadSubmissions ? [{ id: "reviews", label: "Submissions on this page", count: hasListing ? submittedTasks.length : undefined }] : []),
@@ -1318,7 +1313,7 @@ export function ProjectWorkflow({ projectId, projectRecord, directoryPeople, act
         value={tab}
         onChange={setTab}
         label="Project workflow"
-      />
+      />}
       {listError && <p role="alert">{listError}</p>}
       {listLoading && <LoadingIndicator label={tab === "tasks" ? "Loading project tasks…" : "Loading submissions…"} compact={tasks.length > 0} />}
       <div className={styles.tabBody}>
@@ -1380,8 +1375,8 @@ export function ProjectWorkflow({ projectId, projectRecord, directoryPeople, act
             </div>
           ) : !listLoading && !listError ? (
             <EmptyState
-              title="No tasks assigned yet"
-              description="Create a task for an active project member to start the submission and review cycle."
+              title={extra ? "No extra tasks" : "No tasks assigned yet"}
+              description={extra ? "Interns can submit the whole project without any." : "Create a task for an active project member to start the submission and review cycle."}
             />
           ) : null
         ) : submittedTasks.length ? (

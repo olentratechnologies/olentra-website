@@ -1,5 +1,6 @@
 "use client";
 
+import { isProjectWork } from "@/lib/intern/project-work.mjs";
 import { useId } from "react";
 import Link from "next/link";
 import {
@@ -118,7 +119,7 @@ function UpcomingDeadlines({ projects, projectsById, ownTasks }) {
   const today = civilDay();
   const dates = [
     ...projects
-      .filter(project => project.status !== "Completed" && project.dueOn?.slice(0, 10) >= today)
+      .filter(project => project.status !== "Completed" && project.dueOn?.slice(0, 10) >= today && !ownTasks.some(task => isProjectWork(task) && task.projectId === project.id))
       .map(project => ({
         id: project.id,
         title: project.name,
@@ -133,11 +134,11 @@ function UpcomingDeadlines({ projects, projectsById, ownTasks }) {
         const project = projectsById.get(task.projectId);
         return {
           id: task.id,
-          title: task.title,
-          label: `Your task · ${project.name}`,
+          title: isProjectWork(task) ? project.name : task.title,
+          label: isProjectWork(task) ? "Submit the whole project" : `Your task · ${project.name}`,
           dueOn: task.dueOn,
           href: projectHref(task.projectId, task.id),
-          prompt: `When is my task “${task.title}” in “${project.name}” due, and what should I finish before then?`,
+          prompt: `When is my ${isProjectWork(task) ? "" : `task “${task.title}” in `}${isProjectWork(task) ? "project " : ""}“${project.name}” due, and what should I finish before then?`,
         };
       }),
   ].sort((a, b) => a.dueOn.localeCompare(b.dueOn) || a.title.localeCompare(b.title));

@@ -4,6 +4,7 @@
  * unlocked). Pure logic,
  * so the portal can decide what to celebrate exactly once per account.
  */
+import { projectWorkName } from "./project-work.mjs";
 import { earnedBadges } from "./badges.mjs";
 
 export const FIRST_RUN_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
@@ -31,7 +32,7 @@ export function currentMilestones(my) {
   const tasks = new Map((my?.tasks || []).map((task) => [task.id, task]));
   for (const submission of my?.submissions || [])
     if (submission?.id && submission.status === "Approved")
-      items.push({ key: `submission-approved:${submission.id}`, kind: "submission-approved", tier: "medium", priority: 0, at: time(submission.reviewedOn), taskTitle: tasks.get(submission.taskId)?.title || "" });
+      items.push({ key: `submission-approved:${submission.id}`, kind: "submission-approved", tier: "medium", priority: 0, at: time(submission.reviewedOn), taskTitle: projectWorkName(tasks.get(submission.taskId)) });
   for (const badge of earnedBadges(my))
     items.push({ key: `badge:${badge.id}`, kind: "badge", tier: "medium", priority: 0, at: time(badge.earnedAt), badgeId: badge.id, title: badge.title, icon: badge.icon });
   return items;

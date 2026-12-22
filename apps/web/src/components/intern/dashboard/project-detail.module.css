@@ -172,3 +172,6 @@
 /* Removing one member from the team (only their own work). */
 .removeMember { color: var(--ad-danger, #cb3e67); }
 .removeMember:hover { background: var(--ad-danger-bg, #fdecec); }
+
+.check { display: flex; align-items: center; gap: 9px; color: var(--ad-muted, #2a4772); font-size: 13px; cursor: pointer; }
+.check input { width: 17px; height: 17px; margin: 0; accent-color: var(--ad-blue, #3278d6); }

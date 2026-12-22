@@ -306,6 +306,27 @@ export function OtherBatchNote({ batch, ids, people, interns }) {
   return <p role="status" className={note ? styles.batchNote : undefined}>{note}</p>;
 }
 
+/**
+ * How a project's interns submit: the whole project once, or task by task. Used by New project and
+ * Edit details; `field` and `check` are the form's own styles.
+ */
+export function HandInFields({ handIn, required, onChange, disabled = false, field, check }) {
+  const id = useId();
+  return <>
+    <label className={field}>How interns submit
+      <select value={handIn} disabled={disabled} aria-describedby={id} onChange={(event) => onChange({ handIn: event.target.value })}>
+        <option value="project">The whole project</option>
+        <option value="tasks">Task by task</option>
+      </select>
+      <small id={id}>{handIn === "project" ? "Each intern submits the finished project. You don’t need to add tasks." : "Interns can only submit work for tasks you assign to them."}</small>
+    </label>
+    {handIn === "project" && <label className={check}>
+      <input type="checkbox" checked={required} disabled={disabled} onChange={(event) => onChange({ handInRequired: event.target.checked })} />
+      Required to complete the internship
+    </label>}
+  </>;
+}
+
 /** Batch choices for a project: every batch, plus the saved one if it's no longer listed, and "No batch" while there is none. */
 export function BatchOptions({ batches, value, allowNone = false }) {
   const names = batches.map((row) => row.name);

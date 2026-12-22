@@ -190,3 +190,11 @@ test("a new library project is one email listing every task, with a button to th
   expect(validateEmailTemplate("project-assigned", { subject: "New: {projectName}", body: "Hi {firstName}, {taskCount} from {projectStart} to {projectDue}." })).toBeTruthy();
   expect(() => validateEmailTemplate("project-assigned", { subject: "New", body: "Due {dueOn}" })).toThrow("Unsupported placeholder");
 });
+
+test("a project handed in whole says how to submit it instead of listing tasks", () => {
+  const project = { id: "PRJ-9", name: "Supermarket", startOn: "", dueOn: "2030-02-14", tasks: [], wholeProject: true };
+  const rendered = createInternshipMailer("").renderAutomated("project-assigned", { ...options, project });
+  expect(rendered.text).toContain("It has one submission: the finished project, from today to Thursday, 14 February 2030.");
+  expect(rendered.text).toContain("choose Submit project");
+  expect(rendered.text).not.toContain("Tasks:");
+});

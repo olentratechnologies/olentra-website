@@ -5,7 +5,7 @@ import { AlertTriangle, Archive, Github, Trash2, Users, UsersRound } from "lucid
 import { useInternship } from "../InternshipProvider";
 import { useInternQuery } from "../useInternQuery";
 import { Button, Modal } from "./DashboardUI";
-import { internProgress, removalSummary, tasksLabel } from "@/lib/intern/project-membership.mjs";
+import { internProgress, removalSummary, workLabel } from "@/lib/intern/project-membership.mjs";
 import styles from "./remove-from-project.module.css";
 
 const firstName = name => String(name || "this intern").split(/\s+/)[0];
@@ -17,7 +17,8 @@ const firstName = name => String(name || "this intern").split(/\s+/)[0];
 export default function RemoveFromProjectDialog({ project, member, teamName = "", canReadTasks = true, canDeleteTasks = true, onClose, onRemoved }) {
   const { commands, notify } = useInternship();
   const first = firstName(member.name);
-  const counts = useInternQuery("task.list", { projectId: project.id, applicationId: member.id, page: 1, pageSize: 1 }, { enabled: canReadTasks });
+  const countLabel = workLabel(project), whole = project.handIn === "project";
+  const counts = useInternQuery("task.list", { projectId: project.id, applicationId: member.id, kind: "work", page: 1, pageSize: 1 }, { enabled: canReadTasks });
   const known = canReadTasks && Boolean(counts.data);
   const progress = internProgress(counts.data?.counts?.statuses, counts.data?.total);
   const [work, setWork] = useState("keepApproved");
@@ -36,7 +37,7 @@ export default function RemoveFromProjectDialog({ project, member, teamName = ""
       const result = await commands.removeProjectMember(project.id, member.id, work);
       if (!result.ok) { setError(result.error || "They couldn’t be removed. Try again."); return; }
       const { deletedTasks = 0, keptTasks = 0 } = result.data || {};
-      const parts = [deletedTasks ? `Deleted ${tasksLabel(deletedTasks)}.` : "", keptTasks ? `Kept ${tasksLabel(keptTasks)} of approved work.` : ""].filter(Boolean);
+      const parts = [deletedTasks ? `Deleted ${countLabel(deletedTasks)}.` : "", keptTasks ? `Kept ${countLabel(keptTasks)} of approved work.` : ""].filter(Boolean);
       notify?.(`Removed ${first} from ${project.name}.${parts.length ? ` ${parts.join(" ")}` : ""}`);
       onRemoved?.(result.data);
       onClose();
@@ -53,8 +54,8 @@ export default function RemoveFromProjectDialog({ project, member, teamName = ""
             : progress.total ? <>
               <span className={styles.count} data-tone="green"><strong>{progress.approved}</strong> approved</span>
               <span className={styles.count} data-tone="amber"><strong>{progress.open}</strong> unfinished</span>
-              <span className={styles.countNote}>{tasksLabel(progress.total)} on this project</span>
-            </> : <p className={styles.muted}>{first} has no tasks on this project, so nothing is deleted.</p>}
+              <span className={styles.countNote}>{countLabel(progress.total)} on this project</span>
+            </> : <p className={styles.muted}>{first} has {whole ? "submitted nothing" : "no tasks"} on this project, so nothing is deleted.</p>}
       </section>
 
       {(!known || progress.total > 0) && <fieldset className={styles.choices} disabled={busy}>
@@ -65,7 +66,7 @@ export default function RemoveFromProjectDialog({ project, member, teamName = ""
           <span>
             <strong>Keep their approved work</strong>
             <small>{known
-              ? `${progress.open ? `Deletes ${tasksLabel(progress.open)} that ${progress.open === 1 ? "isn’t" : "aren’t"} approved, with ${progress.open === 1 ? "its" : "their"} submissions.` : "Nothing is deleted."} ${progress.approved ? `Keeps ${tasksLabel(progress.approved)} approved as their record.` : ""}`
+              ? `${progress.open ? `Deletes ${countLabel(progress.open)} that ${progress.open === 1 ? "isn’t" : "aren’t"} approved, with ${progress.open === 1 ? "its" : "their"} submissions.` : "Nothing is deleted."} ${progress.approved ? `Keeps ${countLabel(progress.approved)} approved as their record.` : ""}`
               : "Deletes their unfinished tasks and those submissions. Approved tasks stay as their record."}</small>
           </span>
         </label>
@@ -74,7 +75,7 @@ export default function RemoveFromProjectDialog({ project, member, teamName = ""
           <span className={styles.choiceIcon} aria-hidden="true"><Trash2 size={16} /></span>
           <span>
             <strong>Delete all their work on this project</strong>
-            <small>{known ? `Deletes all ${tasksLabel(progress.total)} and their submissions, including approved work.` : "Deletes every task and submission they have on this project."}</small>
+            <small>{known ? `Deletes ${progress.total === 1 ? `${countLabel(1)} and its` : `all ${countLabel(progress.total)} and their`} submissions, including approved work.` : "Deletes every task and submission they have on this project."}</small>
           </span>
         </label>
       </fieldset>}
@@ -86,12 +87,12 @@ export default function RemoveFromProjectDialog({ project, member, teamName = ""
         {lastMember && <li><Archive size={14} aria-hidden="true" /> {first} is the only intern on it. The project stays on the Projects page with no team.</li>}
       </ul>
 
-      {blocked && <p className={styles.warning} role="alert"><AlertTriangle size={14} aria-hidden="true" /> Removing {first} deletes {tasksLabel(summary.deleted)}, which needs permission to manage tasks. Ask an admin, or keep their approved work if nothing is unfinished.</p>}
+      {blocked && <p className={styles.warning} role="alert"><AlertTriangle size={14} aria-hidden="true" /> Removing {first} deletes {countLabel(summary.deleted)}, which needs permission to manage tasks. Ask an admin, or keep their approved work if nothing is unfinished.</p>}
       {error && <p className={styles.warning} role="alert"><AlertTriangle size={14} aria-hidden="true" /> {error}</p>}
 
       <div className={styles.actions}>
         <Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
-        <Button variant="danger" disabled={busy || blocked} onClick={remove}>{busy ? "Removing…" : known && summary.deleted ? `Remove ${first} and delete ${tasksLabel(summary.deleted)}` : `Remove ${first}`}</Button>
+        <Button variant="danger" disabled={busy || blocked} onClick={remove}>{busy ? "Removing…" : known && summary.deleted ? `Remove ${first} and delete ${countLabel(summary.deleted)}` : `Remove ${first}`}</Button>
       </div>
     </div>
   </Modal>;

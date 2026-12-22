@@ -116,6 +116,7 @@ const allRoles = [
 const roles = () => allRoles.slice(0, roleCount);
 // __mock?candidate=applied|offer|onboarding|review|active|completed signs every browser in as a made-up
 // candidate at that stage, for previewing the intern portal (/intern/portal). candidate=0 signs out.
+// Then projectReview=changes|approved reviews the project they submitted; handbookLock=1 and internPaused=1 hold submissions back (0 undoes).
 let candidateStage = CANDIDATE_STAGES.includes(process.env.MOCK_CANDIDATE) ? process.env.MOCK_CANDIDATE : "";
 const candidate = createCandidateMock({ roles: () => roles().map((role) => ({ id: role.id, name: role.content.name })) });
 // View as candidate (admins, view only): a separate made-up candidate whose stage follows the applicant's status.
@@ -1653,7 +1654,7 @@ async function reply(socket, method, params) {
       const data = await staffRequests[method](params, adminOf(socket));
       // Writes tell open pages to reload, as the real service does.
       if (/^team\.(announcement|milestone)\.(save|delete)$/.test(method)) changedTracks();
-      if (/\.(bulkUpdate|update|assign|bookmark|aiReviewRerun|aiReviewBackfill|erase|save|delete)$/.test(method) && method.startsWith("application") || ["applicant.erase", "view.save", "view.delete", "project.create", "project.update", "project.delete", "project.assign", "project.plan.save", "team.create", "team.createMany", "team.update", "team.addMembers", "team.removeMember", "team.moveMember", "team.archive", "team.restore", "team.setMentor", "team.assignProject", "team.unassignProject", "team.settings.save", "task.createMany", "certificate.generate", "offer.extendMany", "offer.notifyExpired", "onboarding.approveMany", "onboarding.remindAll"].includes(method)) changedTracks();
+      if (/\.(bulkUpdate|update|assign|bookmark|aiReviewRerun|aiReviewBackfill|erase|save|delete)$/.test(method) && method.startsWith("application") || ["applicant.erase", "view.save", "view.delete", "project.create", "project.update", "project.removeMember", "task.create", "task.update", "submission.review", "project.delete", "project.assign", "project.plan.save", "team.create", "team.createMany", "team.update", "team.addMembers", "team.removeMember", "team.moveMember", "team.archive", "team.restore", "team.setMentor", "team.assignProject", "team.unassignProject", "team.settings.save", "task.createMany", "certificate.generate", "offer.extendMany", "offer.notifyExpired", "onboarding.approveMany", "onboarding.remindAll"].includes(method)) changedTracks();
       return { ok: true, data };
     }
     return { ok: false, error: { code: "SERVICE_UNAVAILABLE", message: "Not available in the preview service." } };
@@ -1732,6 +1733,10 @@ const server = Bun.serve({
       if (query.has("insightsRoles")) insightsRoles = Math.max(0, Math.trunc(Number(query.get("insightsRoles"))) || 0);
       if (query.has("admin")) signedIn = query.get("admin") === "1";
       if (query.has("candidate")) { const value = query.get("candidate"); candidateStage = CANDIDATE_STAGES.includes(value) ? value : ""; candidate.reset(); }
+      // The signed-in candidate's whole project: reviewed, or held back by the handbook or a pause.
+      if (candidateStage && query.has("projectReview")) candidate.review(candidateStage, query.get("projectReview"));
+      if (candidateStage && query.has("handbookLock")) candidate.lockHandbook(candidateStage, query.get("handbookLock") === "1");
+      if (candidateStage && query.has("internPaused")) candidate.pause(candidateStage, query.get("internPaused") === "1");
       if (query.has("slack")) slackOn = query.get("slack") !== "0";
       if (query.has("groups")) slackGroupsAvailable = query.get("groups") !== "0";
       if (query.has("paused")) slackRemovalsPaused = Math.max(0, Math.trunc(Number(query.get("paused"))) || 0);

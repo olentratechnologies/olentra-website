@@ -10,6 +10,7 @@ import { useInternship } from "@/components/intern/InternshipProvider";
 import { useInternQuery } from "@/components/intern/useInternQuery";
 import { ALL_BADGES, earnedBadges } from "@/lib/intern/badges.mjs";
 import { journeyStepLabel, portalJourney } from "@/lib/intern/portal-journey.mjs";
+import { projectProgress, workStatus, workTitle } from "@/lib/intern/project-work.mjs";
 import { displayDate } from "@/lib/intern/schedule.mjs";
 import { dueLabel, greeting, homeKpis, internshipProgress, nextSteps, taskSummary, daysUntil } from "@/lib/intern/portal-home-model.mjs";
 import { PlanetArtwork } from "../dashboard/DashboardVisuals";
@@ -135,9 +136,9 @@ export default function PortalDashboard() {
 
             {active && (
               <Widget id="up-next" title="Up next" icon={ClipboardList} stagger={2}
-                actions={<Link className={kitStyles.linkButton} href="/intern/portal/projects">All tasks</Link>}
+                actions={<Link className={kitStyles.linkButton} href="/intern/portal/projects">All projects</Link>}
                 status={tasks.upNext.length ? "ready" : "empty"}
-                empty={<EmptyState icon={CheckCircle2} tone="green" title="No open tasks">{tasks.underReview ? `${tasks.underReview} submission${tasks.underReview === 1 ? " is" : "s are"} with your mentor.` : "Your mentor will add the next ones."}</EmptyState>}>
+                empty={<EmptyState icon={CheckCircle2} tone="green" title="Nothing to do right now">{tasks.underReview ? `${tasks.underReview} submission${tasks.underReview === 1 ? " is" : "s are"} with your mentor.` : "Your mentor will add the next ones."}</EmptyState>}>
                 <ul className={styles.tasks}>
                   {tasks.upNext.slice(0, 5).map((task) => {
                     const project = (my.projects || []).find((item) => item.id === task.projectId);
@@ -146,10 +147,10 @@ export default function PortalDashboard() {
                       <li key={task.id}>
                         <Link href={`/intern/portal/projects/${encodeURIComponent(task.projectId)}`} className={styles.taskRow}>
                           <span className={styles.taskMain}>
-                            <strong>{task.title}</strong>
+                            <strong>{workTitle(task)}</strong>
                             <small>{project?.name || "Project"}{task.required === false ? " · Optional" : ""}</small>
                           </span>
-                          <Pill tone={TASK_TONE[task.status] || "neutral"}>{task.status === "Todo" ? "To do" : task.status}</Pill>
+                          <Pill tone={TASK_TONE[task.status] || "neutral"}>{workStatus(task) === "Todo" ? "To do" : workStatus(task)}</Pill>
                           <span className={styles.due} data-late={days != null && days < 0 ? "true" : undefined}>{dueLabel(task.dueOn, now) || "No due date"}</span>
                         </Link>
                       </li>
@@ -164,15 +165,13 @@ export default function PortalDashboard() {
                 actions={<Link className={kitStyles.linkButton} href="/intern/portal/projects">View all</Link>}>
                 <div className={styles.projects}>
                   {my.projects.slice(0, 4).map((project) => {
-                    const mine = (my.tasks || []).filter((task) => task.projectId === project.id);
-                    const done = mine.filter((task) => task.status === "Approved").length;
-                    const percent = mine.length ? Math.round((done / mine.length) * 100) : 0;
+                    const work = projectProgress(my.tasks, project.id), { percent } = work;
                     return (
                       <Link key={project.id} href={`/intern/portal/projects/${encodeURIComponent(project.id)}`} className={styles.project}>
                         <span className={styles.projectTop}><strong>{project.name}</strong><StatusPill status={project.status} /></span>
-                        <small>{mine.length} task{mine.length === 1 ? "" : "s"} · {project.dueOn ? `due ${formatDate(project.dueOn)}` : "no due date"}</small>
-                        <Meter value={percent} tone={percent === 100 ? "green" : "purple"} label={`${project.name}: ${percent}% of your tasks approved`} />
-                        <small className={styles.projectFoot}>{percent}% of your tasks approved</small>
+                        <small>{work.tasks.length ? `${work.tasks.length} task${work.tasks.length === 1 ? "" : "s"}` : work.whole ? "Submitted as a whole" : "No tasks yet"} · {project.dueOn ? `due ${formatDate(project.dueOn)}` : "no due date"}</small>
+                        <Meter value={percent} tone={percent === 100 ? "green" : "purple"} label={`${project.name}: ${work.label}`} />
+                        <small className={styles.projectFoot}>{work.label}</small>
                       </Link>
                     );
                   })}

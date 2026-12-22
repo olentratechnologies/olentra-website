@@ -121,11 +121,11 @@ export function overviewData({ roles, now = Date.now() }) {
   const tasks = active.flatMap((intern, internIndex) => [0, 1].map((slot) => {
     const index = internIndex * 2 + slot;
     const due = [-3, -1, 0, 1, 2, 4, 6, -2, 3, 5][index % 10];
-    const status = due < 0 ? (index % 3 === 0 ? "Approved" : "Todo") : ["Todo", "In progress", "Submitted", "Changes requested"][index % 4];
+    const status = due < 0 ? (index % 3 === 0 ? "Approved" : "Todo") : ["Todo", "In progress", "Under review", "Changes requested"][index % 4];
     return { id: `TSK-MOCK-${index + 1}`, projectId: intern.projectIds[0] || projects[0].id, applicationId: intern.applicationId, title: taskTitles[index % taskTitles.length], dueOn: civil(now, due), status, required: slot === 0 };
   }));
-  const submissions = tasks.filter((task) => ["Submitted", "Approved", "Changes requested"].includes(task.status)).map((task, index) => ({
-    id: `SUB-${task.id}`, taskId: task.id, applicationId: task.applicationId, status: task.status === "Submitted" ? "Under review" : task.status, submittedOn: new Date(now - (index + 2) * 5 * HOUR).toISOString(), dueOn: task.dueOn,
+  const submissions = tasks.filter((task) => ["Under review", "Approved", "Changes requested"].includes(task.status)).map((task, index) => ({
+    id: `SUB-${task.id}`, taskId: task.id, applicationId: task.applicationId, status: task.status === "Under review" ? "Submitted" : task.status, submittedOn: new Date(now - (index + 2) * 5 * HOUR).toISOString(), dueOn: task.dueOn,
   }));
 
   // ---- Certificates for the first batch ----

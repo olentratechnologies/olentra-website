@@ -40,6 +40,7 @@ export function memoryDb() {
       limit: (n: number) => { list = list.slice(0, n); return api; },
       project: () => api,
       toArray: async () => structuredClone(list),
+      async *[Symbol.asyncIterator]() { yield* structuredClone(list); },
     };
     return api;
   };
@@ -74,6 +75,7 @@ export function memoryDb() {
         return structuredClone(options.returnDocument === "after" ? doc : before);
       },
       updateMany: async (filter: any, update: any) => { const docs = find(filter); docs.forEach(doc => apply(doc, update)); return { modifiedCount: docs.length }; },
+      findOneAndDelete: async (filter: any) => { const doc = find(filter)[0]; if (doc) rows.delete(doc._id); return structuredClone(doc ?? null); },
       deleteMany: async (filter: any) => { const docs = find(filter); for (const doc of docs) rows.delete(doc._id); return { deletedCount: docs.length }; },
       aggregate: (pipeline: any[]) => {
         let list = [...rows.values()];

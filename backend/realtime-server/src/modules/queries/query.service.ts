@@ -1,3 +1,4 @@
+import { PROJECT_WORK, REAL_WORK } from "../lifecycle/project-work";
 import type { Collection, Document } from "mongodb";
 import { resolveProjectAudiences } from "../lifecycle/link-audience";
 import { mentorProjectFilter, mentorScope, trimProjectForMentor } from "../access/mentor-scope";
@@ -137,10 +138,14 @@ export function createInternshipQueries(collection: CollectionOf, tests: TestDir
       if (!single) initialFilters.push(people);
       if (str(params.projectId)) initialFilters.push({ projectId: str(params.projectId) });
       if (str(params.applicationId)) initialFilters.push({ applicationId: str(params.applicationId) });
+      // "project": whole-project submissions, one per intern. "task": everything else. "work": both, without projects nothing was handed in for.
+      if (params.kind === "project") initialFilters.push({ kind: PROJECT_WORK });
+      else if (params.kind === "task") initialFilters.push({ kind: { $ne: PROJECT_WORK } });
+      else if (params.kind === "work") initialFilters.push(REAL_WORK);
       if (initialFilters.length) pipeline.push({ $match: { $and: initialFilters } });
       pipeline.push(...joinApplication(), { $lookup: { from: name("projects"), localField: "projectId", foreignField: "_id", pipeline: [{ $project: { _id: 1, name: 1, status: 1 } }], as: "project" } }, { $unwind: { path: "$project", preserveNullAndEmptyArrays: true } });
       searchFields = ["title", "description", "application.name", "application.email", "project.name"];
-      sortFields = { title: "title", status: "status", dueOn: "dueOn", createdOn: "createdOn", name: "application.name" };
+      sortFields = { title: "title", status: "status", dueOn: "dueOn", createdOn: "createdOn", submittedOn: "submittedOn", name: "application.name" };
       programField = "application.programId";
     } else if (method === "submission.list") {
       table = "submissions";
@@ -148,7 +153,7 @@ export function createInternshipQueries(collection: CollectionOf, tests: TestDir
       if (str(params.taskId)) initialFilters.push({ taskId: str(params.taskId) });
       if (str(params.applicationId)) initialFilters.push({ applicationId: str(params.applicationId) });
       if (initialFilters.length) pipeline.push({ $match: { $and: initialFilters } });
-      pipeline.push(...joinApplication(), { $lookup: { from: name("tasks"), localField: "taskId", foreignField: "_id", pipeline: [{ $project: { _id: 1, title: 1, projectId: 1, status: 1, applicationId: 1 } }], as: "task" } }, { $unwind: { path: "$task", preserveNullAndEmptyArrays: true } });
+      pipeline.push(...joinApplication(), { $lookup: { from: name("tasks"), localField: "taskId", foreignField: "_id", pipeline: [{ $project: { _id: 1, title: 1, projectId: 1, status: 1, applicationId: 1, kind: 1 } }], as: "task" } }, { $unwind: { path: "$task", preserveNullAndEmptyArrays: true } });
       searchFields = ["application.name", "application.email", "task.title", "notes", "status"];
       sortFields = { submittedOn: "submittedOn", reviewedOn: "reviewedOn", status: "status", version: "version", name: "application.name" };
       programField = "application.programId";

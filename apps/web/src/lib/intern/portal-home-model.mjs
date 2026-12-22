@@ -4,6 +4,7 @@
 
 import { needsPolicyConfirmation } from "./offer-agreement.mjs";
 import { displayDate } from "./schedule.mjs";
+import { countWork, isProjectWork, projectWorkName } from "./project-work.mjs";
 
 const DAY = 86_400_000;
 const IST = "Asia/Kolkata";
@@ -127,9 +128,14 @@ export function nextSteps({ my = {}, journey = {}, handbook, worklog, checkin, r
     add({ id: "starts", tone: "green", title: `Your internship starts ${displayDate(progress.startOn)}`, detail: "Your projects and tasks will appear here when it begins.", href: "/intern/portal/application", cta: "View details" });
   }
   if (active) {
-    const tasks = taskSummary(my.tasks, now);
-    if (tasks.changesRequested) add({ id: "changes", tone: "danger", title: `${tasks.changesRequested} task${tasks.changesRequested === 1 ? " needs" : "s need"} changes`, detail: "Read your mentor’s feedback and submit again.", href: "/intern/portal/submissions?status=changes", cta: "See feedback" });
-    if (tasks.overdue) add({ id: "overdue", tone: "warning", title: `${tasks.overdue} task${tasks.overdue === 1 ? " is" : "s are"} overdue`, detail: "Submit what you have, or message the team if you’re blocked.", href: "/intern/portal/projects", cta: "Open projects" });
+    const today = civilDay(now), open = (my.tasks || []).filter((task) => OPEN.has(task.status));
+    const changes = open.filter((task) => task.status === "Changes requested"), overdue = open.filter((task) => task.dueOn && task.dueOn < today);
+    // One whole project on its own is named, and opens right where it is submitted.
+    const only = (list) => (list.length === 1 && isProjectWork(list[0]) ? list[0] : null);
+    const projectHref = (task) => `/intern/portal/projects/${encodeURIComponent(task.projectId)}`;
+    if (changes.length) add({ id: "changes", tone: "danger", title: only(changes) ? `${projectWorkName(changes[0])} needs changes` : `${countWork(changes)} ${changes.length === 1 ? "needs" : "need"} changes`, detail: "Read your mentor’s feedback and submit again.", href: only(changes) ? projectHref(changes[0]) : "/intern/portal/submissions?status=changes", cta: "See feedback" });
+    if (overdue.length) add({ id: "overdue", tone: "warning", title: only(overdue) ? `${projectWorkName(overdue[0])} is overdue` : `${countWork(overdue)} ${overdue.length === 1 ? "is" : "are"} overdue`, detail: "Submit what you have, or message the team if you’re blocked.", href: only(overdue) ? projectHref(overdue[0]) : "/intern/portal/projects", cta: only(overdue) ? "Submit project" : "Open projects" });
+    for (const task of open) if (isProjectWork(task) && task.status !== "Changes requested" && task.dueOn && [0, 1].includes(daysUntil(task.dueOn, now))) add({ id: `project-due:${task.id}`, tone: "warning", title: `${projectWorkName(task)} is ${dueLabel(task.dueOn, now).toLowerCase()}`, detail: "Submit the whole project when it’s finished.", href: projectHref(task), cta: "Submit project" });
     if (repository?.stage === "connect") add({ id: "github", tone: "blue", title: "Connect GitHub", detail: `${repository.project?.name || "Your project"} uses a GitHub repository; connect once to be invited.`, href: "/intern/portal/profile#github", cta: "Connect" });
     if (repository?.stage === "accept") add({ id: "github-invite", tone: "warning", title: "Accept your GitHub invite", detail: `Open the ${repository.project?.name || "project"} repository.`, href: repository.invite?.acceptUrl, cta: "Accept on GitHub", external: true });
     if (standards?.policy && worklog && !worklog.current) add({ id: "worklog", tone: "blue", title: "Post today’s update", detail: "A line or two on what you worked on today.", href: "#daily-update", cta: "Write update" });
@@ -159,7 +165,7 @@ export function homeKpis({ my = {}, attendancePercent = null } = {}, now = Date.
     ];
   }
   return [
-    { id: "tasks", label: "Tasks approved", value: tasks.approved, footnote: `of ${tasks.total}`, percent: tasks.approvedPercent, tone: "green", href: "/intern/portal/projects" },
+    { id: "tasks", label: (my.tasks || []).some(isProjectWork) ? "Work approved" : "Tasks approved", value: tasks.approved, footnote: `of ${tasks.total}`, percent: tasks.approvedPercent, tone: "green", href: "/intern/portal/projects" },
     { id: "review", label: "Awaiting review", value: reviewed, footnote: tasks.changesRequested ? `${tasks.changesRequested} need changes` : "submissions", tone: "purple", href: "/intern/portal/submissions" },
     { id: "attendance", label: "Attendance", value: attendancePercent, format: "percent", footnote: "of meetings attended", tone: "blue", href: "/intern/portal/attendance" },
     { id: "days", label: progress?.phase === "ended" ? "Internship" : "Days left", value: progress?.phase === "ended" ? null : progress?.remainingDays ?? null, text: progress?.phase === "ended" ? "Complete" : undefined, footnote: progress ? `${progress.percent}% through` : "", tone: "warning" },

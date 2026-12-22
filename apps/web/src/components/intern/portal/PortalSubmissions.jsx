@@ -21,6 +21,8 @@ import {
 } from "lucide-react";
 import { useInternship } from "@/components/intern/InternshipProvider";
 import { SubmitWorkModal } from "./PortalProjects";
+import { useHandbookStatus } from "./HandbookStatus";
+import { latestSubmission, submissionLinks, submissionStatus, workTitle } from "@/lib/intern/project-work.mjs";
 import {
   Button,
   EmptyState,
@@ -33,13 +35,13 @@ import {
   Status,
   WorkGate,
   formatDate,
-  safeUrl,
   useAction,
 } from "./PortalUI";
 import styles from "./portal.module.css";
 
 export default function PortalSubmissions() {
   const { ready, my } = useInternship();
+  const handbook = useHandbookStatus();
   const [tabParam, setTab] = useUrlParam("status", "all", 12);
   const tab = STATUS_TABS.find((item) => item.value === tabParam) || STATUS_TABS[0];
   const filter = tab.status || "all";
@@ -64,7 +66,7 @@ export default function PortalSubmissions() {
     (submission) => filter === "all" || submission.status === filter,
   );
   const active =
-    my.application?.status === "Joined" && my.intern?.status === "Active";
+    my.application?.status === "Joined" && my.intern?.status === "Active" && !handbook.locked;
   async function download(id) {
     await action.run(async () => {
       const { downloadAttachment } = await import(
@@ -75,6 +77,8 @@ export default function PortalSubmissions() {
     });
   }
   const selectedTask = selected ? tasks.get(selected.taskId) : null;
+  // Only the newest version can be revised, or changed while it waits for a review.
+  const editable = active && selected && selected.id === latestSubmission(submissions, selected.taskId)?.id && ["Changes requested", "Under review"].includes(selectedTask?.status);
 
   return (
     <>
@@ -101,7 +105,7 @@ export default function PortalSubmissions() {
               <table className={styles.table}>
                 <thead>
                   <tr>
-                    <th>Task</th>
+                    <th>Work</th>
                     <th>Version</th>
                     <th>Submitted on</th>
                     <th>Status</th>
@@ -123,7 +127,7 @@ export default function PortalSubmissions() {
                             </span>
                             <span>
                               <strong>
-                                {task?.title || "Task submission"}
+                                {workTitle(task)}
                               </strong>
                               <small>
                                 {projects.get(task?.projectId)?.name ||
@@ -139,13 +143,7 @@ export default function PortalSubmissions() {
                         </td>
                         <td>{formatDate(submission.submittedOn)}</td>
                         <td>
-                          <Status
-                            value={
-                              submission.status === "Submitted"
-                                ? "Under review"
-                                : submission.status
-                            }
-                          />
+                          <Status value={submissionStatus(submission)} />
                         </td>
                         <td>
                           <Button
@@ -174,7 +172,7 @@ export default function PortalSubmissions() {
               }
               description={
                 filter === "all"
-                  ? "Start a project task and submit your work when it’s ready for mentor review."
+                  ? "Open a project and submit your work when it’s ready. Everything you send appears here."
                   : "Try another submission status."
               }
             >
@@ -192,39 +190,36 @@ export default function PortalSubmissions() {
         onOpenChange={(open) => {
           if (!open) setSelected(null);
         }}
-        title={selectedTask?.title || "Submission details"}
+        title={workTitle(selectedTask, "Submission details")}
         description={
           selected
-            ? `Version ${selected.version} · Submitted ${formatDate(selected.submittedOn)}`
+            ? `Version ${selected.version} · Submitted ${formatDate(selected.submittedOn)}${selected.late ? " (late)" : ""}`
             : "Review your submitted work and mentor feedback."
         }
       >
         {selected && (
           <>
             <div className={styles.modalToolbar}>
-              <Status
-                value={
-                  selected.status === "Submitted"
-                    ? "Under review"
-                    : selected.status
-                }
-              />
+              <Status value={submissionStatus(selected)} />
               <span>{projects.get(selectedTask?.projectId)?.name}</span>
             </div>
             <ErrorMessage>{action.error}</ErrorMessage>
-            <h3 className={styles.subheading}>Your submission notes</h3>
-            <p className={styles.submissionNotes}>{selected.notes}</p>
+            {selected.notes && <>
+              <h3 className={styles.subheading}>Your submission notes</h3>
+              <p className={styles.submissionNotes}>{selected.notes}</p>
+            </>}
             <div className={styles.actions}>
-              {safeUrl(selected.url) && (
+              {submissionLinks(selected).map((link) => (
                 <a
+                  key={link.url}
                   className={`${styles.button} ${styles.secondary}`}
-                  href={safeUrl(selected.url)}
+                  href={link.url}
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  Open project <ExternalLink size={14} />
+                  {link.label} <ExternalLink size={14} />
                 </a>
-              )}
+              ))}
               {selected.attachmentId && (
                 <Button
                   variant="secondary"
@@ -249,10 +244,10 @@ export default function PortalSubmissions() {
               </Notice>
             ) : (
               <Notice>
-                Your mentor will review your work and share feedback here.
+                {selected.status === "Replaced" ? "You replaced this version with a newer one before it was reviewed." : selected.status === "Submitted" ? "Your mentor will review your work and share feedback here." : "Your mentor left no written feedback."}
               </Notice>
             )}
-            {active && selectedTask?.status === "Changes requested" && (
+            {editable && (
               <div className={styles.formActions}>
                 <Button
                   onClick={() => {
@@ -261,7 +256,7 @@ export default function PortalSubmissions() {
                   }}
                 >
                   <Upload size={14} />
-                  Submit a revision
+                  {selectedTask.status === "Under review" ? "Change submission" : "Submit a revision"}
                 </Button>
               </div>
             )}
@@ -272,6 +267,7 @@ export default function PortalSubmissions() {
         <SubmitWorkModal
           key={revision.id}
           task={revision}
+          latest={latestSubmission(submissions, revision.id)}
           onClose={() => setRevision(null)}
         />
       )}

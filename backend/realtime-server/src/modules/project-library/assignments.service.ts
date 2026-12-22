@@ -1,3 +1,4 @@
+import { isProjectWork } from "../lifecycle/project-work";
 import type { ClientSession, Collection, Document } from "mongodb";
 import { DomainError } from "../../shared/errors";
 import { id } from "../../shared/ids";
@@ -38,7 +39,7 @@ const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
 const message = (error: unknown) => error instanceof DomainError ? error.message : "The portal could not finish this step. Retry, or ask an admin.";
 
 /** What a "project-assigned" email shows (checked again just before it is sent). */
-export type ProjectEmail = { id: string; name: string; startOn: string; dueOn: string; tasks: { title: string; dueOn: string }[] };
+export type ProjectEmail = { id: string; name: string; startOn: string; dueOn: string; tasks: { title: string; dueOn: string }[]; /** They hand in the whole project, by its due date. */ wholeProject?: boolean };
 type FinalTask = { index: number; title: string; description: string; dueOn: string; required: boolean; reminderAfterDays: number | null; dayOffset: number };
 type Final = {
   name: string; description: string; plan: string; links: unknown[]; programId: string; scope: DataScope; teamId: string | null; applicationIds: string[];
@@ -377,7 +378,7 @@ export function createAssignments({ collection, execute, account, library, catal
           await save({ final });
         }
         const project = await execute("project.create", {
-          project: { name: final.name, description: final.description, team: final.teamId ? [] : final.applicationIds, dueOn: final.dueOn, programId: final.programId, plan: final.plan, planVisibleToInterns: true, links: final.links },
+          project: { name: final.name, description: final.description, team: final.teamId ? [] : final.applicationIds, dueOn: final.dueOn, programId: final.programId, plan: final.plan, planVisibleToInterns: true, links: final.links, handIn: "tasks" },
           ...(final.scope === "test" ? { testMode: true } : {}),
         }, actor, stepKey(assignmentId, "project"));
         projectId = String(project.id);
@@ -623,11 +624,12 @@ export function createAssignments({ collection, execute, account, library, catal
     if (!projectId) return null;
     const [project, intern] = await Promise.all([projects.findOne({ _id: projectId }), interns.findOne({ applicationId, status: "Active" }, { projection: { _id: 1 } })]);
     if (!project || !intern || project.status === "Completed" || !(project.team || []).includes(applicationId)) return null;
-    const own = await tasks.find({ projectId, applicationId }, { projection: { title: 1, dueOn: 1 } }).limit(100).toArray();
+    const own = await tasks.find({ projectId, applicationId }, { projection: { title: 1, dueOn: 1, kind: 1 } }).limit(101).toArray();
+    const whole = own.find(isProjectWork);
     own.sort((a, b) => String(a.dueOn ?? "").localeCompare(String(b.dueOn ?? "")));
     return {
       id: String(projectId), name: String(project.name || row?.final?.name || "Your project"), startOn: String(row?.final?.start || ""), dueOn: String(project.dueOn || row?.final?.dueOn || ""),
-      tasks: own.map(task => ({ title: String(task.title || "Task"), dueOn: String(task.dueOn || "") })),
+      tasks: own.filter(task => !isProjectWork(task)).map(task => ({ title: String(task.title || "Task"), dueOn: String(task.dueOn || "") })), ...(whole ? { wholeProject: true } : {}),
     };
   }
 

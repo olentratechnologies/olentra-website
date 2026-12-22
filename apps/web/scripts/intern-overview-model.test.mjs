@@ -53,7 +53,7 @@ const data = {
     { id: "t3", status: "In progress", dueOn: "2026-12-08" },
     { id: "t4", status: "Todo", dueOn: "2026-12-08" },
   ],
-  submissions: [{ status: "Under review" }, { status: "Approved" }],
+  submissions: [{ status: "Submitted" }, { status: "Approved" }],
   certificates: [{ status: "Issued", issuedOn: "2026-12-01" }, { status: "Revoked", issuedOn: "2026-11-01" }],
   projects: [
     { id: "p1", name: "Portal", status: "In progress", progress: 140, dueOn: "2026-12-20", team: ["a4"] },

@@ -1,0 +1,33 @@
+/* The whole-project hand-in on an intern's project page. */
+.panel { display: flex; flex-direction: column; align-items: stretch; gap: 14px; align-self: start; }
+.top { display: flex; align-items: center; gap: 13px; }
+.top > div { display: grid; justify-items: start; gap: 5px; min-width: 0; }
+.panel h2 { margin: 0; }
+.intro, .fact, .latest p, .blocked p { margin: 0 !important; color: var(--ad-muted, #496c9e); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.fact { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; font-weight: 600; }
+.fact > span { font-size: 11px; }
+.fact[data-late] { color: var(--ad-danger, #b93257); }
+.feedback p { margin: 4px 0 0; white-space: pre-wrap; }
+.panel :global(.notice), .panel > div[data-tone] { margin: 0; }
+.latest { display: grid; justify-items: start; gap: 8px; padding-top: 14px; border-top: 1px solid var(--ad-border, #e1e9fa); }
+.latest ul { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; padding: 0; list-style: none; }
+.latest li a { display: inline-flex; align-items: center; gap: 5px; color: var(--ad-blue, #2f6fd0); font-size: 13px; overflow-wrap: anywhere; }
+.latest .file { display: flex; align-items: center; gap: 5px; }
+.blocked { display: grid; justify-items: start; gap: 10px; padding: 13px 15px; border: 1px solid var(--ad-warning-border, #f0ddb8); border-radius: 11px; background: var(--ad-warning-bg, #fff8e9); }
+.submit { width: 100%; min-height: 44px; justify-content: center; }
+
+/* Links on the submission form: one row each. */
+.links { display: grid; gap: 10px; }
+.links legend { margin-bottom: 8px; padding: 0; color: var(--ad-text, #071443); font-size: 13px; font-weight: 600; }
+.linkRow { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.linkRow[data-main] { grid-template-columns: minmax(0, 1fr); }
+.linkRow button { min-width: 40px; }
+.links .addLink { justify-self: start; font-size: 13px; }
+.links small { font-size: 12px; }
+
+@media (max-width: 760px) {
+  /* What to do comes before the long description on a phone. */
+  .panel { order: -1; }
+  .linkRow { grid-template-columns: minmax(0, 1fr) auto; }
+  .linkRow > label:nth-of-type(1) { grid-column: 1 / -1; }
+}

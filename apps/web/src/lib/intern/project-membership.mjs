@@ -22,6 +22,8 @@ export function removalSummary(statuses = {}, total, work = "keepApproved") {
 
 /** "3 tasks", "1 task". */
 export const tasksLabel = count => `${count} ${count === 1 ? "task" : "tasks"}`;
+/** The same for a project that is submitted whole, where the count can hold the project itself: "1 piece of work". */
+export const workLabel = project => project?.handIn === "project" ? count => `${count} ${count === 1 ? "piece" : "pieces"} of work` : tasksLabel;
 
 /** Use the same audience rule as GitHub synchronization and portal snapshots. */
 export const linkIsForIntern = linkIsFor;

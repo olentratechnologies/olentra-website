@@ -1,3 +1,4 @@
+import { isProjectWork } from "../lifecycle/project-work";
 import { createHash, randomUUID } from "node:crypto";
 import type { ClientSession, Collection, Document } from "mongodb";
 import { DomainError } from "../../shared/errors";
@@ -73,7 +74,7 @@ export function createWarnings({ collection, transact, enqueue, notice, tests = 
     const recentDays = Array.from({ length: 31 }, (_, i) => addDays(today, -i));
     const recentWeeks = [...new Set(Array.from({ length: 4 }, (_, i) => isoWeek(new Date(Date.parse(`${today}T12:00:00Z`) - i * 7 * 86_400_000))))];
     const [taskRows, submissionRows, logRows, checkinRows, absenceRows, warnedRows] = await Promise.all([
-      tasks.find({ applicationId: { $in: ids } }, { projection: { applicationId: 1, projectId: 1, title: 1, status: 1, createdOn: 1, dueOn: 1, startedOn: 1, lastWorkedOn: 1, reviewedOn: 1 } }).limit(50_000).toArray(),
+      tasks.find({ applicationId: { $in: ids } }, { projection: { applicationId: 1, projectId: 1, title: 1, kind: 1, status: 1, createdOn: 1, dueOn: 1, startedOn: 1, lastWorkedOn: 1, reviewedOn: 1 } }).limit(50_000).toArray(),
       submissions.find({ applicationId: { $in: ids } }, { projection: { applicationId: 1, taskId: 1, submittedOn: 1, reviewedOn: 1, status: 1 } }).limit(50_000).toArray(),
       worklogs.find({ applicationId: { $in: ids }, day: { $in: recentDays } }, { projection: { applicationId: 1, createdAt: 1, updatedAt: 1 } }).limit(50_000).toArray(),
       checkins.find({ applicationId: { $in: ids }, week: { $in: recentWeeks } }, { projection: { applicationId: 1, week: 1, submittedOn: 1 } }).limit(50_000).toArray(),
@@ -99,14 +100,14 @@ export function createWarnings({ collection, transact, enqueue, notice, tests = 
     for (const task of taskRows) {
       const f = facts.get(String(task.applicationId)); if (!f) continue;
       bump(f.applicationId, task.startedOn); bump(f.applicationId, task.lastWorkedOn);
-      f.tasks.push({ id: String(task._id), title: String(task.title || "Task"), projectId: String(task.projectId || ""), status: String(task.status), createdOn: String(task.createdOn || ""), dueOn: typeof task.dueOn === "string" ? task.dueOn : null, changesRequestedOn: latest(task.reviewedOn, changesOn.get(String(task._id))) });
+      f.tasks.push({ id: String(task._id), title: String(task.title || "Task"), projectId: String(task.projectId || ""), status: String(task.status), createdOn: String(task.createdOn || ""), dueOn: typeof task.dueOn === "string" ? task.dueOn : null, changesRequestedOn: latest(task.reviewedOn, changesOn.get(String(task._id))), ...(isProjectWork(task) ? { wholeProject: true } : {}) });
     }
     // A task in a project becomes available when the earlier-due task before it was handed in.
     const handedIn = new Map<string, string>();
     for (const sub of submissionRows) { const key = String(sub.taskId); handedIn.set(key, latest(handedIn.get(key), sub.submittedOn) || ""); }
     for (const f of facts.values()) for (const task of f.tasks) {
       if (!task.dueOn) continue;
-      for (const other of f.tasks) if (other.projectId === task.projectId && other.dueOn && other.dueOn < task.dueOn) task.availableFrom = latest(task.availableFrom ?? task.createdOn, handedIn.get(other.id)) || task.createdOn;
+      for (const other of f.tasks) if (!other.wholeProject && other.projectId === task.projectId && other.dueOn && other.dueOn < task.dueOn) task.availableFrom = latest(task.availableFrom ?? task.createdOn, handedIn.get(other.id)) || task.createdOn;
     }
     for (const log of logRows) bump(String(log.applicationId), latest(log.createdAt, log.updatedAt));
     for (const row of checkinRows) { const f = facts.get(String(row.applicationId)); if (!f) continue; f.checkinWeeks.push(String(row.week)); bump(f.applicationId, row.submittedOn); }

@@ -46,7 +46,7 @@ type ActionContext = { title: string; params: Record<string, unknown> };
 /** Portal actions worth an entry in the activity log, and how each reads. */
 export const ACTION_LABELS: Record<string, (context: ActionContext) => string> = {
   "task.start": ({ title }) => title ? `Started task “${title}”` : "Started a task",
-  "submission.create": ({ title }) => title ? `Submitted work for “${title}”` : "Submitted work",
+  "submission.create": ({ title }) => title.startsWith("Submit project: ") ? `Submitted the project “${title.slice("Submit project: ".length)}”` : title ? `Submitted work for “${title}”` : "Submitted work",
   "onboarding.save": () => "Saved onboarding details",
   "onboarding.submit": () => "Submitted onboarding",
   "onboarding.document": () => "Uploaded an onboarding document",

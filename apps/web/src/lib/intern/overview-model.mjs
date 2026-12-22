@@ -1,3 +1,4 @@
+import { isProjectWork } from "./project-work.mjs";
 /**
  * The staff Overview (/intern/dashboard), worked out from the dashboard snapshot the page already
  * has. Nothing here touches React or the DOM, so every number on the page is tested with plain Node
@@ -18,6 +19,11 @@ export const PIPELINE_STATUSES = ["Applied", "Under Review", "Shortlisted", "Sel
 export const CLOSED_STATUSES = ["Rejected", "Declined", "Withdrawn"];
 export const AWAITING_REVIEW = ["Applied", "Under Review"];
 const OPEN_TASK_STATUSES = ["Todo", "In progress", "Changes requested"];
+/** "3 tasks", "2 project submissions" (one per intern, for projects submitted whole), or both. */
+const assignedWork = (tasks) => {
+  const whole = tasks.filter(isProjectWork).length, single = tasks.length - whole;
+  return [single ? plural(single, "task") : "", whole ? plural(whole, "project submission") : ""].filter(Boolean).join(" and ");
+};
 
 const list = (value) => (Array.isArray(value) ? value : []);
 const count = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
@@ -264,12 +270,12 @@ export function attentionItems({ data = {}, can = () => false, isAdmin = false, 
     if (onboarding) items.push({ id: "onboarding", severity: "warning", count: onboarding, title: `${plural(onboarding, "onboarding form")} to approve`, detail: "Interns can't start until onboarding is approved", href: "/intern/dashboard/offers", action: "Approve" });
   }
   if (can("submissions.read")) {
-    const pending = list(data.submissions).filter((row) => row.status === "Under review").length;
+    const pending = list(data.submissions).filter((row) => row.status === "Submitted").length;
     if (pending) items.push({ id: "submissions", severity: "info", count: pending, title: `${plural(pending, "submission")} waiting for feedback`, detail: "Interns are waiting on a review", href: "/intern/dashboard/projects", action: "Give feedback" });
   }
   if (can("tasks.read")) {
-    const overdue = list(data.tasks).filter((task) => OPEN_TASK_STATUSES.includes(task.status) && (daysFrom(now, task.dueOn) ?? 0) < 0).length;
-    if (overdue) items.push({ id: "tasks", severity: overdue >= 5 ? "critical" : "warning", count: overdue, title: `${plural(overdue, "task")} overdue`, detail: "Past their due date and not handed in", href: "/intern/dashboard/projects", action: "Check in" });
+    const late = list(data.tasks).filter((task) => OPEN_TASK_STATUSES.includes(task.status) && (daysFrom(now, task.dueOn) ?? 0) < 0);
+    if (late.length) items.push({ id: "tasks", severity: late.length >= 5 ? "critical" : "warning", count: late.length, title: `${assignedWork(late)} overdue`, detail: "Past their due date and not handed in", href: "/intern/dashboard/projects", action: "Check in" });
   }
   if (can("interns.read")) {
     const ending = list(data.interns).filter((intern) => intern.status === "Active" && (daysFrom(now, intern.endOn) ?? -1) >= 0 && daysFrom(now, intern.endOn) <= 7).length;
@@ -325,8 +331,8 @@ export function agenda({ data = {}, can = () => false, isAdmin = false, now = Da
   }
   if (can("tasks.read")) {
     const due = new Map();
-    for (const task of list(data.tasks)) if (OPEN_TASK_STATUSES.includes(task.status) && within(task.dueOn)) due.set(task.dueOn, (due.get(task.dueOn) || 0) + 1);
-    for (const [day, total] of due) events.push({ id: `tasks-${day}`, kind: "tasks", day, at: null, title: `${plural(total, "task")} due`, detail: "Open tasks across projects", href: "/intern/dashboard/projects", tone: "neutral" });
+    for (const task of list(data.tasks)) if (OPEN_TASK_STATUSES.includes(task.status) && within(task.dueOn)) due.set(task.dueOn, [...(due.get(task.dueOn) || []), task]);
+    for (const [day, tasks] of due) events.push({ id: `tasks-${day}`, kind: "tasks", day, at: null, title: `${assignedWork(tasks)} due`, detail: "Open work across projects", href: "/intern/dashboard/projects", tone: "neutral" });
   }
   if (can("programs.view") || isAdmin) {
     for (const program of list(data.programs)) {

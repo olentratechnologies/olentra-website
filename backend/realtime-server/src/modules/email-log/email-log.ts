@@ -116,6 +116,12 @@ export function createEmailLog({ collection }: { collection: (name: string) => C
         label = `${row.type === "taskReminder" ? "Task reminder" : "New task assigned"}${task?.title ? `: ${task.title}` : ""}`;
         break;
       }
+      case "workReviewed": {
+        const submission = await collection("submissions").findOne({ _id: p.submissionId }, { projection: { taskId: 1 } });
+        const task = submission && await collection("tasks").findOne({ _id: submission.taskId }, { projection: { title: 1 } });
+        label = `Work reviewed${task?.title ? `: ${task.title}` : ""}`;
+        break;
+      }
       case "customEmail": {
         const campaign = await collection("custom_email_campaigns").findOne({ _id: p.campaignId }, { projection: { subject: 1 } });
         label = `${p.inviteId ? "Application invite" : "Custom email"}${campaign?.subject ? `: ${campaign.subject}` : ""}`;

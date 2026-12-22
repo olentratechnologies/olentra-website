@@ -19,8 +19,10 @@ import {
   FileUp,
   Github,
   Play,
+  Plus,
   Send,
   Upload,
+  X,
 } from "lucide-react";
 import { useInternship } from "@/components/intern/InternshipProvider";
 import { PlanetArtwork } from "../dashboard/DashboardVisuals";
@@ -42,14 +44,25 @@ import {
   useAction,
 } from "./PortalUI";
 import styles from "./portal.module.css";
+import workStyles from "./project-work.module.css";
+import ProjectWorkPanel from "./ProjectWorkPanel";
+import { MAX_SUBMISSION_LINKS, isProjectWork, latestSubmission, projectProgress, projectWorkName, submissionDraft, submissionPayload, withScheme } from "@/lib/intern/project-work.mjs";
 import { burstFrom } from "@/lib/confetti.mjs";
 import { useHandbookStatus } from "./HandbookStatus";
 
-export function SubmitWorkModal({ task, onClose }) {
+/**
+ * Hands in a task, or a whole project. A revision, or a change while it waits for a review, starts
+ * from what was sent last time (`latest`).
+ */
+export function SubmitWorkModal({ task, latest = null, onClose }) {
   const { commands, notify } = useInternship();
-  const [attachment, setAttachment] = useState(null);
+  const whole = isProjectWork(task), replace = task.status === "Under review", revising = task.status === "Changes requested";
+  const [draft, setDraft] = useState(() => submissionDraft(revising || replace ? latest : null));
   const [uploading, setUploading] = useState(false);
   const action = useAction();
+  const { attachment } = draft;
+  const setAttachment = (value) => setDraft((current) => ({ ...current, attachment: value }));
+  const setLink = (index, patch) => setDraft((current) => ({ ...current, links: current.links.map((link, at) => (at === index ? { ...link, ...patch } : link)) }));
   async function attach(file) {
     if (!file) return;
     action.setError("");
@@ -63,31 +76,16 @@ export function SubmitWorkModal({ task, onClose }) {
       setUploading(false);
     }
   }
-  async function sample() {
-    await attach(
-      new File(
-        [
-          `Project deliverable\n\nTask: ${task.title}\n\nSummary\nImplemented the assigned task and reviewed the result against the requirements.\n\nNext steps\nReady for mentor review and feedback.\n`,
-        ],
-        "sample-project-deliverable.txt",
-        { type: "text/plain" },
-      ),
-    );
-  }
   async function submit(event) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const work = submissionPayload({ ...draft, replace });
+    if (!work.notes && !work.url && !work.attachmentId) return action.setError("Add a link, a file or a few notes about your work first.");
     const trigger = event.nativeEvent?.submitter || event.currentTarget;
     await action.run(
-      () =>
-        commands.submitWork(task.id, {
-          notes: String(form.get("notes") || "").trim(),
-          url: String(form.get("url") || "").trim(),
-          ...(attachment ? { attachmentId: attachment.id } : {}),
-        }),
+      () => commands.submitWork(task.id, work),
       () => {
         burstFrom(trigger);
-        notify("Your work has been submitted for review.");
+        notify(replace ? "Your submission was updated." : whole ? "Your project has been submitted for review." : "Your work has been submitted for review.");
         onClose();
       },
     );
@@ -98,45 +96,60 @@ export function SubmitWorkModal({ task, onClose }) {
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={
-        task.status === "Changes requested"
-          ? "Submit a revision"
-          : "Submit your work"
-      }
-      description={task.title}
+      title={replace ? "Change your submission" : revising ? "Submit a revision" : whole ? "Submit your project" : "Submit your work"}
+      description={whole ? projectWorkName(task) : task.title}
     >
       <form className={styles.form} onSubmit={submit}>
         <ErrorMessage>{action.error}</ErrorMessage>
+        <fieldset className={`${styles.fieldset} ${workStyles.links}`}>
+          <legend>{whole ? "Links to your project" : "Links to your work"}</legend>
+          {draft.links.map((link, index) => (
+            <div className={workStyles.linkRow} data-main={index === 0 || undefined} key={index}>
+              <label className={styles.field}>
+                <input
+                  type="text"
+                  inputMode="url"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  aria-label={index === 0 ? "Main link" : `Link ${index + 1}`}
+                  placeholder={index === 0 ? "https://github.com/you/project" : "https://"}
+                  maxLength={2000}
+                  value={link.url}
+                  onChange={(event) => setLink(index, { url: event.target.value })}
+                  onBlur={(event) => setLink(index, { url: withScheme(event.target.value) })}
+                />
+              </label>
+              {index > 0 && <>
+                <label className={styles.field}>
+                  <input aria-label={`What link ${index + 1} is`} placeholder="e.g. Live site" maxLength={80} value={link.label} onChange={(event) => setLink(index, { label: event.target.value })} />
+                </label>
+                <Button variant="ghost" aria-label={`Remove link ${index + 1}`} onClick={() => setDraft((current) => ({ ...current, links: current.links.filter((_, at) => at !== index) }))}><X size={15} aria-hidden="true" /></Button>
+              </>}
+            </div>
+          ))}
+          {draft.links.length < MAX_SUBMISSION_LINKS && <Button variant="ghost" className={workStyles.addLink} onClick={() => setDraft((current) => ({ ...current, links: [...current.links, { url: "", label: "" }] }))}><Plus size={14} aria-hidden="true" /> Add another link</Button>}
+          <small className={styles.muted}>Make sure your mentor can open each link.</small>
+        </fieldset>
         <label className={styles.field}>
-          What did you do?
+          {whole ? "What did you build?" : "What did you do?"}
           <textarea
-            name="notes"
             rows={4}
             maxLength={5000}
+            value={draft.notes}
+            onChange={(event) => setDraft((current) => ({ ...current, notes: event.target.value }))}
             placeholder="Describe your work, the decisions you made, and anything you’d like your mentor to review."
           />
-        </label>
-        <label className={styles.field}>
-          Link to your work
-          <input
-            name="url"
-            type="url"
-            placeholder="https://"
-          />
-          <small>
-            Share an accessible repository, document, or deployed project.
-          </small>
         </label>
         <div className={styles.uploadBox}>
           <span>
             <FileUp size={24} />
           </span>
           <strong>{attachment?.name || "Add a supporting file"}</strong>
-          <small>Share a document, screenshot, or project deliverable.</small>
+          <small>Share a document, screenshot, or project deliverable. Put several files in one ZIP.</small>
           <div className={styles.actions}>
             <label className={styles.fileButton}>
               <Upload size={14} />
-              {uploading ? "Attaching…" : "Attach file"}
+              {uploading ? "Attaching…" : attachment ? "Replace file" : "Attach file"}
               <input
                 type="file"
                 accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.csv,.txt,.md,.png,.jpg,.jpeg,.gif,.webp,.zip"
@@ -153,8 +166,9 @@ export function SubmitWorkModal({ task, onClose }) {
           </div>
         </div>
         <Notice>
-          Add notes, a work link, or an attachment. Each submission is saved as
-          a new version, so earlier work and mentor feedback stay available.
+          {replace
+            ? "This replaces what your mentor sees. The earlier version stays in your history."
+            : "Add a link, a file or notes. Each submission is saved as a new version, so earlier work and mentor feedback stay available."}
         </Notice>
         <div className={styles.formActions}>
           <Button variant="ghost" disabled={action.busy} onClick={onClose}>
@@ -166,7 +180,7 @@ export function SubmitWorkModal({ task, onClose }) {
             disabled={action.busy || uploading}
           >
             <Send size={14} />
-            Submit for review
+            {replace ? "Save changes" : "Submit for review"}
           </Button>
         </div>
       </form>
@@ -183,8 +197,7 @@ const ACCESS_BADGES = {
 function ProjectCard({ project, tasks, githubAccount, githubEnabled }) {
   const access = repositoryAccess({ links: project.links, githubAccount, githubEnabled });
   const badge = ACCESS_BADGES[access.stage];
-  const approved = tasks.filter((task) => task.status === "Approved").length;
-  const progress = tasks.length ? (approved / tasks.length) * 100 : 0;
+  const work = projectProgress(tasks, project.id);
   return (
     <article className={styles.projectCard}>
       <Link
@@ -213,12 +226,10 @@ function ProjectCard({ project, tasks, githubAccount, githubEnabled }) {
         </h2>
         <p>{project.description}</p>
         <div className={styles.projectProgressLabel}>
-          <span>
-            {approved} of {tasks.length} tasks approved
-          </span>
-          <strong>{Math.round(progress)}%</strong>
+          <span>{work.label}</span>
+          <strong>{work.percent}%</strong>
         </div>
-        <Progress value={progress} label={`${project.name} task completion`} />
+        <Progress value={work.percent} label={`${project.name}: ${work.label}`} />
         <div className={styles.projectCardFooter}>
           <span>
             {project.dueOn
@@ -280,11 +291,10 @@ export function PortalProjectDetail({ projectId }) {
   const action = useAction();
   if (!ready) return <Loading />;
   const project = (my.projects || []).find((item) => item.id === projectId);
-  const tasks = (my.tasks || []).filter((task) => task.projectId === projectId);
+  const { whole, tasks, approvedTasks: approved } = projectProgress(my.tasks, projectId);
   // Tasks can't be started or handed in until a locking handbook is acknowledged.
   const canEdit =
     my.application?.status === "Joined" && my.intern?.status === "Active" && !handbook.locked;
-  const approved = tasks.filter((task) => task.status === "Approved").length;
   const shown = filterTasks(tasks, taskTab);
   async function start(task, trigger) {
     await action.run(
@@ -345,17 +355,26 @@ export function PortalProjectDetail({ projectId }) {
                       </div>
                     )}
                   </div>
-                  <div>
-                    <span>Your assigned tasks</span>
-                    <strong>{tasks.length}</strong>
-                  </div>
-                  <div>
-                    <span>Approved tasks</span>
-                    <strong>{approved}</strong>
-                  </div>
+                  {(tasks.length > 0 || !whole) && <>
+                    <div>
+                      <span>Your assigned tasks</span>
+                      <strong>{tasks.length}</strong>
+                    </div>
+                    <div>
+                      <span>Approved tasks</span>
+                      <strong>{approved}</strong>
+                    </div>
+                  </>}
                 </div>
               </Panel>
-              <Panel className={styles.taskProgressCard}>
+              {whole ? <ProjectWorkPanel
+                task={whole}
+                submissions={my.submissions}
+                application={my.application}
+                intern={my.intern}
+                handbookLocked={handbook.locked}
+                onSubmit={setSubmitting}
+              /> : <Panel className={styles.taskProgressCard}>
                 <span className={styles.summaryIcon} data-tone="blue">
                   <ClipboardCheck size={24} />
                 </span>
@@ -370,7 +389,7 @@ export function PortalProjectDetail({ projectId }) {
                   value={tasks.length ? (approved / tasks.length) * 100 : 0}
                 />
                 <p>Small steps. Meaningful progress.</p>
-              </Panel>
+              </Panel>}
             </div>
             <MyTeamCard team={data?.myTeam} projectId={project.id} />
             {project.links?.length > 0 && (
@@ -382,7 +401,7 @@ export function PortalProjectDetail({ projectId }) {
                 />
               </Panel>
             )}
-            <Panel className={styles.sectionGap}>
+            {(tasks.length > 0 || !whole) && <Panel className={styles.sectionGap}>
               <div className={styles.panelHeader}>
                 <h2>My tasks</h2>
                 <span className={styles.muted}>{tasks.length} assigned</span>
@@ -497,7 +516,7 @@ export function PortalProjectDetail({ projectId }) {
                   description="Your mentor will add tasks here when the project is ready for you."
                 />
               )}
-            </Panel>
+            </Panel>}
           </>
         )}
       </WorkGate>
@@ -505,6 +524,7 @@ export function PortalProjectDetail({ projectId }) {
         <SubmitWorkModal
           key={submitting.id}
           task={submitting}
+          latest={latestSubmission(my.submissions, submitting.id)}
           onClose={() => setSubmitting(null)}
         />
       )}

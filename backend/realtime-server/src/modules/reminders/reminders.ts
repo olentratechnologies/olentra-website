@@ -4,6 +4,7 @@ import type { Principal } from "../../shared/principal";
 import type { Collection, Document } from "mongodb";
 import type { Outbox } from "../outbox/outbox";
 import { OPEN_TASK, deadlineTitle, type DeadlineItem } from "./task-deadlines";
+import { isProjectWork } from "../lifecycle/project-work";
 import { isoWeek } from "../checkins/weeks";
 import { reminderDeadline, reminderStageDue, secondChanceDue, SECOND_CHANCE_WINDOW_MS } from "../public-assignments/public-assignment-config.mjs";
 
@@ -32,10 +33,12 @@ export function isTaskReminderTime(now: Date) {
 export function taskDeadlineStage(task: Record<string, any>, now: Date): "due-soon" | "overdue" | null {
   const dueOn = String(task.dueOn || ""), today = istDay(now);
   if (!OPEN_TASK.includes(task.status)) return null;
+  const created = Date.parse(String(task.createdOn || "")), givenToday = Number.isFinite(created) && istDay(new Date(created)) >= today;
+  // A whole project can be given after its due date; the reminder waits a day, so there is time to submit it.
+  if (dueOn < today && givenToday && isProjectWork(task)) return null;
   if (dueOn < today) return dueOn >= istDay(now, -OVERDUE_WINDOW_DAYS) && task.overdueReminderFor !== dueOn ? "overdue" : null;
   // Not on the day it was given: they were just told about it.
-  const created = Date.parse(String(task.createdOn || ""));
-  if (Number.isFinite(created) && istDay(new Date(created)) >= today) return null;
+  if (givenToday) return null;
   return dueOn <= istDay(now, 1) && task.dueSoonReminderFor !== dueOn ? "due-soon" : null;
 }
 
@@ -86,7 +89,7 @@ export async function runReminders({ collection, outbox, transact, now = new Dat
         await outbox.enqueue("taskReminder", { applicationId, mode: "deadlines", items: JSON.stringify(claimed.map(entry => entry.item)) }, session);
         const projectIds = new Set(claimed.map(entry => String(entry.task.projectId)));
         await collection("notifications").insertOne({
-          _id: `NTF-${randomUUID()}`, recipientRole: "intern", applicationId, title: deadlineTitle(claimed.map(entry => ({ stage: entry.item.stage, title: String(entry.task.title) }))),
+          _id: `NTF-${randomUUID()}`, recipientRole: "intern", applicationId, title: deadlineTitle(claimed.map(entry => ({ stage: entry.item.stage, title: String(entry.task.title), ...(isProjectWork(entry.task) ? { project: String(entry.task.title).replace(/^Submit project: /, "") } : {}) }))),
           body: claimed.map(entry => `${entry.task.title} (due ${entry.item.dueOn})`).join(", "),
           href: projectIds.size === 1 ? `/intern/portal/projects/${encodeURIComponent([...projectIds][0]!)}` : "/intern/portal/projects", createdOn: now.toISOString(),
         }, { session });

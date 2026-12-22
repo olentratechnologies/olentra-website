@@ -18,6 +18,7 @@ import { dropAccess, linkIsFor, linksWithout, recordProjectDepartures, requireLi
 import { checkRoleChange, MAX_PROJECT_LINKS, validateLink } from "./link-input";
 import { changeTeamShares, notifyShared, requireResourceTeams, resourceKey } from "./team-links";
 import { coveredByProjectEmail, libraryAssignmentRunning, queueProjectEmails } from "./project-emails";
+import { createProjectWorkIndexes, isProjectWork, isUntouched, projectWorkDue, PROJECT_WORK, REAL_WORK, syncProjectWork, type HandIn } from "./project-work";
 import { markTeamRevocations } from "../github/team-revocations";
 export { validateLink } from "./link-input";
 import { DEFAULT_ROLE, MAX_ACCESS_DAYS, addDays, effectiveAccess, isRole, validAccessDate } from "../github/repository-roles.mjs";
@@ -60,6 +61,27 @@ function reminderSchedule(days: unknown, assignedOn: string) {
 function projectMarkdown(value: unknown) {
   if (typeof value !== "string" || value.length > 100_000) throw new DomainError("INVALID_REQUEST", "Project plans can contain up to 100,000 characters.");
   return value.trim() ? value : "";
+}
+
+/** How a project's interns hand in: the whole project once, or task by task. */
+function handInMode(value: unknown): HandIn {
+  if (value !== "project" && value !== "tasks") throw new DomainError("INVALID_REQUEST", "Choose how interns submit their work.");
+  return value;
+}
+/** Links beside the main one on a submission (a live site, a document…). */
+const MAX_EXTRA_LINKS = 5;
+function submissionLinks(value: unknown, main: string) {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || value.length > 20) throw new DomainError("INVALID_REQUEST", `Add up to ${MAX_EXTRA_LINKS + 1} links.`);
+  const seen = new Set([main]), links: { label: string; url: string }[] = [];
+  for (const item of value) {
+    const url = validUrl(item?.url);
+    if (!url || seen.has(url)) continue;
+    if (url.length > 2000) throw new DomainError("INVALID_REQUEST", "That link is too long.");
+    seen.add(url); links.push({ label: text(item?.label).replace(/[\r\n]+/g, " ").slice(0, 80), url });
+  }
+  if (links.length > MAX_EXTRA_LINKS) throw new DomainError("INVALID_REQUEST", `Add up to ${MAX_EXTRA_LINKS + 1} links.`);
+  return links;
 }
 
 const MAX_TASK_LINKS = 10;
@@ -140,6 +162,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
       interviews.createIndex({ applicationId: 1 }, { unique: true }),
       projects.createIndex({ team: 1 }),
       tasks.createIndex({ status: 1, reminderDueAt: 1 }),
+      createProjectWorkIndexes(collection),
     ]);
   }
   /**
@@ -410,7 +433,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
     }
     if (["offer.preview", "offer.versions"].includes(method)) return schedules.execute(method, p, actor);
     return transact(key, actor, { method, params: p }, async session => {
-      let submissionProjectId = "";
+      let submissionProjectId = "", wholeProject = false;
       // Tasks a library assignment creates: the intern gets one "new project" email when it finishes, not one per task.
       let quiet = false;
       const result = await (async () => {
@@ -638,7 +661,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         if (input.dueOn && !validDate(input.dueOn)) throw new DomainError("INVALID_REQUEST", "Choose a valid due date.");
         const role = await projectRole(input, opts);
         if (!role) throw new DomainError("INVALID_REQUEST", "Choose a valid internship track.");
-        const project: Row = { _id: newId("PRJ"), name, description, team, dueOn: input.dueOn || day(), createdOn: day(), art: "planet", progress: 0, status: "In progress", program: String(role.name), programId: role._id, ...(testProject ? { test: true } : {}) };
+        const project: Row = { _id: newId("PRJ"), name, description, team, dueOn: input.dueOn || day(), createdOn: day(), art: "planet", progress: 0, status: "In progress", program: String(role.name), programId: role._id, handIn: input.handIn === undefined ? "project" : handInMode(input.handIn), ...(input.handInRequired === false ? { handInRequired: false } : {}), ...(testProject ? { test: true } : {}) };
         const batch = input.batch === undefined ? await sharedBatch(team, opts) : await projectBatch(input.batch, opts);
         if (batch) project.batch = batch;
         const markdown = projectMarkdown(input.plan ?? "");
@@ -650,6 +673,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         }
         await projects.insertOne(project, opts);
         if (markdown) await plans.insertOne({ _id: project._id, markdown, revision: 1 }, opts);
+        await syncProjectWork(collection, project._id, session, now);
         // The library's own step key names its assignment, which emails everyone once its tasks are ready.
         if (team.length && !await libraryAssignmentRunning(collection, /^asg-(.+)-project$/.exec(key)?.[1], actor, session)) await emailProject(project._id, team, session);
         return plain(project);
@@ -838,6 +862,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         if (await projectIsTest(project) !== await tests.isTest(applicationId)) throw new DomainError("CONFLICT", "Test accounts and real interns can't share a project.");
         await touch(await active(applicationId, session), session);
         await projects.updateOne({ _id: projectId }, { $addToSet: { team: applicationId } }, opts);
+        await syncProjectWork(collection, projectId, session, now);
         await emailProject(projectId, [applicationId], session);
         return { id: projectId, applicationId };
       }
@@ -852,14 +877,17 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         if (!project) throw new DomainError("NOT_FOUND", "This intern isn't on the project.");
         const scope = await mentorScope(actor, interns);
         if (scope && !scope.includes(applicationId)) throw new DomainError("FORBIDDEN", "You can only remove interns you mentor.");
-        const theirTasks = await tasks.find({ projectId, applicationId }, opts).project({ _id: 1, status: 1 }).toArray();
-        const doomed = theirTasks.filter(task => work === "deleteAll" || task.status !== "Approved").map(task => String(task._id));
+        const theirTasks = await tasks.find({ projectId, applicationId }, opts).project({ _id: 1, status: 1, kind: 1, submissionVersion: 1 }).toArray();
+        // A project they never handed in isn't work: it goes with them, and needs no task permission.
+        const untouched = theirTasks.filter(isUntouched).map(task => String(task._id)), theirWork = theirTasks.filter(task => !isUntouched(task));
+        const doomed = theirWork.filter(task => work === "deleteAll" || task.status !== "Approved").map(task => String(task._id));
         if (doomed.length && !can(actor, "tasks.manage")) throw new DomainError("FORBIDDEN", "Removing them deletes their tasks, which needs permission to manage tasks.");
         let deletedSubmissions = 0;
         if (doomed.length) {
           deletedSubmissions = (await submissions.deleteMany({ taskId: { $in: doomed }, applicationId }, opts))?.deletedCount ?? 0;
           await tasks.deleteMany({ _id: { $in: doomed }, projectId, applicationId }, opts);
         }
+        if (untouched.length) await tasks.deleteMany({ _id: { $in: untouched }, projectId, applicationId }, opts);
         const update: Record<string, any> = { $pull: { team: applicationId }, $inc: { revision: 1 } };
         // Their access and per-intern settings go; a link only they could use becomes staff-only.
         await recordProjectDepartures(collection, session, project, [applicationId]);
@@ -869,7 +897,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         if (!changed.modifiedCount) throw new DomainError("CONFLICT", "The project changed meanwhile. Reopen it and try again.");
         // Ended internships can be removed too, so this doesn't require an active intern.
         await interns.updateOne({ applicationId }, { $inc: { revision: 1 } }, opts);
-        const detail = { applicationId, work, deletedTasks: doomed.length, keptTasks: theirTasks.length - doomed.length, deletedSubmissions };
+        const detail = { applicationId, work, deletedTasks: doomed.length, keptTasks: theirWork.length - doomed.length, deletedSubmissions };
         await auditDecision(audit, session, actor, "project.memberRemoved", projectId, { name: project.name, ...detail });
         return { id: projectId, ...detail, affectedApplications: [applicationId] };
       }
@@ -887,7 +915,15 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         if (patch.dueOn && !validDate(patch.dueOn)) throw new DomainError("INVALID_REQUEST", "Choose a valid due date.");
         if (input.batch !== undefined && text(input.batch) !== text(project.batch)) patch.batch = await projectBatch(input.batch, opts);
         if (input.progress !== undefined) { const n = Number(input.progress); if (!Number.isFinite(n) || n < 0 || n > 100) throw new DomainError("INVALID_REQUEST", "Progress must be between 0 and 100."); patch.progress = n; }
-        if (input.team !== undefined) { patch.team = await validateTeam(input.team, session, await projectIsTest(project)); for (const removed of (project.team || []).filter((v: string) => !patch.team.includes(v))) if (await tasks.findOne({ projectId: project._id, applicationId: removed, status: { $ne: "Approved" } }, opts)) throw new DomainError("CONFLICT", "Finish this intern's tasks before removing them from the project."); }
+        if (input.team !== undefined) { patch.team = await validateTeam(input.team, session, await projectIsTest(project)); for (const removed of (project.team || []).filter((v: string) => !patch.team.includes(v))) if (await tasks.findOne({ projectId: project._id, applicationId: removed, status: { $ne: "Approved" }, ...REAL_WORK }, opts)) throw new DomainError("CONFLICT", "Finish this intern's tasks before removing them from the project."); }
+        if (input.handInRequired !== undefined) patch.handInRequired = input.handInRequired !== false;
+        if (input.handIn !== undefined && handInMode(input.handIn) !== (project.handIn ?? "tasks")) {
+          if (input.handIn === "tasks") {
+            const submitted = await tasks.countDocuments({ projectId: project._id, kind: PROJECT_WORK, submissionVersion: { $gt: 0 } }, opts);
+            if (submitted) throw new DomainError("CONFLICT", `${submitted} ${submitted === 1 ? "intern has" : "interns have"} already submitted this project, so it can't change to task by task. You can still add tasks to it.`);
+          }
+          patch.handIn = input.handIn;
+        }
         if (patch.team && Array.isArray(project.links)) {
           const removed = (project.team || []).filter((id: string) => !patch.team.includes(id));
           await recordProjectDepartures(collection, session, project, removed);
@@ -898,7 +934,9 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
           patch.teamSources = Object.fromEntries(Object.entries(project.teamSources).filter(([id]) => patch.team.includes(id)));
         }
         if (patch.team) await emailProject(project._id, patch.team.filter((id: string) => !(project.team || []).includes(id)), session);
-        const result = await projects.findOneAndUpdate({ _id: project._id }, { $set: patch }, { ...opts, returnDocument: "after" }); return { ...plain(result!), affectedApplications: [...new Set([...(project.team || []), ...(result?.team || [])])] };
+        const result = await projects.findOneAndUpdate({ _id: project._id }, { $set: patch }, { ...opts, returnDocument: "after" });
+        if (["name", "dueOn", "team", "handIn", "handInRequired"].some(name => patch[name] !== undefined)) await syncProjectWork(collection, project._id, session, now);
+        return { ...plain(result!), affectedApplications: [...new Set([...(project.team || []), ...(result?.team || [])])] };
       }
       if (method === "project.delete") {
         staff(actor);
@@ -974,7 +1012,9 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
       }
       if (method === "task.delete") {
         staff(actor);
-        const task = await tasks.findOneAndDelete({ _id: required(p.id, "task") }, opts);
+        const taskId = required(p.id, "task");
+        if (await tasks.findOne({ _id: taskId, kind: PROJECT_WORK }, opts)) throw new DomainError("CONFLICT", "This is the intern's project submission. To stop collecting it, change how interns submit on the project.");
+        const task = await tasks.findOneAndDelete({ _id: taskId }, opts);
         if (!task) throw new DomainError("NOT_FOUND", "Task not found.");
         const scope = await mentorScope(actor, interns);
         if (scope && !scope.includes(task.applicationId)) throw new DomainError("FORBIDDEN", "You can only delete tasks for interns you mentor.");
@@ -985,7 +1025,19 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
       }
       if (method === "task.update") {
         staff(actor); const task = await tasks.findOne({ _id: required(p.id, "task") }, opts); if (!task) throw new DomainError("NOT_FOUND", "Task not found."); const intern = await active(task.applicationId, session); await touch(intern, session);
-        const input = p.patch || {}, patch: Record<string, any> = {}; if (input.applicationId && input.applicationId !== task.applicationId) throw new DomainError("INVALID_REQUEST", "Create a new task to change the assignee.");
+        const input = p.patch || {}, patch: Record<string, any> = {};
+        if (isProjectWork(task)) {
+          // Only their own date: everything else follows the project.
+          if (Object.keys(input).some(name => name !== "dueOn")) throw new DomainError("INVALID_REQUEST", "Change this on the project. Only the due date can differ for one intern.");
+          if (task.status === "Approved") throw new DomainError("CONFLICT", "This project is already approved.");
+          if (!validDate(input.dueOn)) throw new DomainError("INVALID_REQUEST", "Choose a valid due date.");
+          const project = await projects.findOne({ _id: task.projectId }, opts);
+          if (!project) throw new DomainError("NOT_FOUND", "Project not found.");
+          if (input.dueOn < day() || input.dueOn < String(project.dueOn || "")) throw new DomainError("INVALID_REQUEST", "Choose a later date than the project's due date, from today on.");
+          const extended = await tasks.findOneAndUpdate({ _id: task._id }, { $set: { extendedDueOn: input.dueOn, dueOn: projectWorkDue(project, input.dueOn) } }, { ...opts, returnDocument: "after" });
+          return plain(extended!);
+        }
+        if (input.applicationId && input.applicationId !== task.applicationId) throw new DomainError("INVALID_REQUEST", "Create a new task to change the assignee.");
         for (const name of ["title", "description", "dueOn"]) if (input[name] !== undefined) patch[name] = required(input[name], name, 5000);
         if (patch.dueOn && !validDate(patch.dueOn)) throw new DomainError("INVALID_REQUEST", "Choose a valid task due date."); if (input.required !== undefined) patch.required = !!input.required;
         if (input.links !== undefined) patch.links = validateTaskLinks(input.links);
@@ -1007,24 +1059,37 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
       if (method === "task.start" || method === "submission.create") {
         const taskId = required(p.taskId, "task"), task = await tasks.findOne({ _id: taskId }, opts); if (!task) throw new DomainError("NOT_FOUND", "Task not found."); own(actor, task.applicationId); const intern = await active(task.applicationId, session); await touch(intern, session);
         if (!(await projects.findOne({ _id: task.projectId, team: task.applicationId }, opts))) throw new DomainError("FORBIDDEN", "You are no longer assigned to this project.");
-        if (["Under review", "Approved"].includes(task.status)) throw new DomainError("CONFLICT", "This task is already submitted or approved.");
+        wholeProject = isProjectWork(task);
+        const replacing = method === "submission.create" && task.status === "Under review" && p.replace === true;
+        if (!replacing && ["Under review", "Approved"].includes(task.status)) throw new DomainError("CONFLICT", `This ${wholeProject ? "project" : "task"} is already submitted or approved.`);
+        if (method === "task.start" && wholeProject) throw new DomainError("CONFLICT", "There's nothing to start: work on the project, then submit it when it's finished.");
         // startedOn and lastWorkedOn feed the work-standards check (modules/warnings).
         if (method === "task.start") { await tasks.updateOne({ _id: taskId }, { $set: { status: "In progress", lastWorkedOn: now, ...(task.startedOn ? {} : { startedOn: now }) } }, opts); return { id: taskId, applicationId: task.applicationId }; }
-        const notes = text(p.notes).slice(0, 10000), url = validUrl(p.url), attachmentId = text(p.attachmentId); if (!notes && !url && !attachmentId) throw new DomainError("INVALID_REQUEST", "Add submission notes, a work link, or an attachment.");
+        const notes = text(p.notes).slice(0, 10000), extra = submissionLinks(p.links, validUrl(p.url)), url = validUrl(p.url) || extra.shift()?.url || "", attachmentId = text(p.attachmentId); if (!notes && !url && !attachmentId) throw new DomainError("INVALID_REQUEST", "Add submission notes, a work link, or an attachment.");
         if (attachmentId && !(await files.findOne({ _id: attachmentId, kind: "work", status: "ready", ownerApplicationId: task.applicationId }, opts))) throw new DomainError("FORBIDDEN", "Attachment does not belong to this account.");
-        const version = (task.submissionVersion || 0) + 1; const submission: Row = { _id: newId("SUB"), taskId, applicationId: task.applicationId, version, notes, url, attachmentId: attachmentId || null, submittedOn: now, status: "Submitted", feedback: "", reviewedOn: null };
+        if (replacing) {
+          // The version being replaced stays in the history. If it was reviewed a moment ago, that review stands.
+          const replaced = await submissions.updateOne({ taskId, version: task.submissionVersion, status: "Submitted" }, { $set: { status: "Replaced", replacedOn: now } }, opts);
+          if (!replaced.modifiedCount) throw new DomainError("CONFLICT", "Your work was just reviewed. Refresh to see the feedback.");
+        }
+        const late = validDate(task.dueOn) && day() > task.dueOn;
+        const version = (task.submissionVersion || 0) + 1; const submission: Row = { _id: newId("SUB"), taskId, applicationId: task.applicationId, version, notes, url, ...(extra.length ? { links: extra } : {}), ...(late ? { late } : {}), attachmentId: attachmentId || null, submittedOn: now, status: "Submitted", feedback: "", reviewedOn: null };
         submissionProjectId = task.projectId;
-        await tasks.updateOne({ _id: taskId }, { $set: { status: "Under review", submissionVersion: version, lastWorkedOn: now } }, opts); await submissions.insertOne(submission, opts); return plain(submission);
+        await tasks.updateOne({ _id: taskId }, { $set: { status: "Under review", submissionVersion: version, lastWorkedOn: now, submittedOn: now, submittedLate: late } }, opts); await submissions.insertOne(submission, opts); return plain(submission);
       }
       if (method === "submission.review") {
-        staff(actor); const submission = await submissions.findOne({ _id: required(p.id, "submission"), status: "Submitted" }, opts); if (!submission) throw new DomainError("CONFLICT", "This submission has already been reviewed.");
+        staff(actor); const submission = await submissions.findOne({ _id: required(p.id, "submission") }, opts);
+        if (submission?.status === "Replaced") throw new DomainError("CONFLICT", "The intern has sent a newer version. Refresh to review that one.");
+        if (submission?.status !== "Submitted") throw new DomainError("CONFLICT", "This submission has already been reviewed.");
         const reviewScope = await mentorScope(actor, interns);
         if (reviewScope && !reviewScope.includes(String(submission.applicationId))) throw new DomainError("FORBIDDEN", "You can only review work from interns you mentor.");
         const task = await tasks.findOne({ _id: submission.taskId, submissionVersion: submission.version, status: "Under review" }, opts); if (!task) throw new DomainError("CONFLICT", "Review the latest submission version.");
         const intern = await active(submission.applicationId, session); await touch(intern, session); if (!["Approved", "Changes requested"].includes(p.decision)) throw new DomainError("INVALID_REQUEST", "Choose a review decision."); const feedback = text(p.feedback).slice(0, 10000); if (p.decision === "Changes requested" && !feedback) throw new DomainError("INVALID_REQUEST", "Explain the requested changes.");
         const updated = await submissions.findOneAndUpdate({ _id: submission._id, status: "Submitted" }, { $set: { status: p.decision, feedback, reviewedOn: now, reviewerAccountId: actor!.id } }, { ...opts, returnDocument: "after" });
-        submissionProjectId = task.projectId;
-        await tasks.updateOne({ _id: task._id }, { $set: { status: p.decision, reviewedOn: now } }, opts); return plain(updated!);
+        submissionProjectId = task.projectId; wholeProject = isProjectWork(task);
+        await tasks.updateOne({ _id: task._id }, { $set: { status: p.decision, reviewedOn: now } }, opts);
+        await outbox.enqueue("workReviewed", { submissionId: submission._id, applicationId: String(submission.applicationId) }, session);
+        return plain(updated!);
       }
       if (method === "intern.update") {
         staff(actor); const intern = await interns.findOne({ _id: required(p.id, "intern") }, opts); if (!intern) throw new DomainError("NOT_FOUND", "Intern not found.");
@@ -1032,8 +1097,14 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         // Pausing and resuming go through Warnings & standing, which records why and tells the intern.
         if (next !== intern.status && (next === "Paused" || (intern.status === "Paused" && next === "Active"))) throw new DomainError("CONFLICT", next === "Paused" ? "Pause the internship from Warnings & standing, so the reason is recorded and the intern is told." : "Resume the internship from Warnings & standing, so the intern is told.");
         if (next === "Completed" && !["Active", "Completed"].includes(intern.status)) throw new DomainError("CONFLICT", "Only active internships can be completed.");
-        if (next === "Completed" && await tasks.findOne({ applicationId: intern.applicationId, required: true, status: { $ne: "Approved" } }, opts)) throw new DomainError("CONFLICT", "Approve every required task before completing this internship.");
-        const updated = await interns.findOneAndUpdate({ _id: intern._id }, { $set: { status: next, ...(patch.batch !== undefined ? { batch: text(patch.batch).slice(0, 100) } : {}), ...(next === "Completed" ? { completedOn: intern.completedOn || day() } : {}) }, $inc: { revision: 1 } }, { ...opts, returnDocument: "after" }); return plain(updated!);
+        if (next === "Completed") {
+          const open = await tasks.find({ applicationId: intern.applicationId, required: true, status: { $ne: "Approved" } }, opts).toArray();
+          if (open.length) throw new DomainError("CONFLICT", `Approve every required task and project before completing this internship. Still open: ${open.slice(0, 3).map(task => `“${text(task.title)}”`).join(", ")}${open.length > 3 ? ` and ${open.length - 3} more` : ""}.`);
+        }
+        const updated = await interns.findOneAndUpdate({ _id: intern._id }, { $set: { status: next, ...(patch.batch !== undefined ? { batch: text(patch.batch).slice(0, 100) } : {}), ...(next === "Completed" ? { completedOn: intern.completedOn || day() } : {}) }, $inc: { revision: 1 } }, { ...opts, returnDocument: "after" });
+        // Back at work: they need a way to submit the projects they are still on.
+        if (next === "Active" && intern.status !== "Active") for (const project of await projects.find({ team: intern.applicationId, handIn: "project" }, { ...opts, projection: { _id: 1 } }).toArray()) await syncProjectWork(collection, project._id, session, now);
+        return plain(updated!);
       }
       if (method === "certificate.generate") {
         staff(actor); if (!Array.isArray(p.internIds) || p.internIds.length > 100 || p.internIds.some((v: unknown) => typeof v !== "string")) throw new DomainError("INVALID_REQUEST", "Choose up to 100 interns.");
@@ -1130,9 +1201,10 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
       if (actor?.applicationId && !applicationIds.includes(actor.applicationId)) applicationIds.push(actor.applicationId);
       const labels: Record<string, string> = { "offer.revise": "Internship schedule revision awaiting your decision", "offer.revision.accept": "Schedule revision accepted", "offer.revision.decline": "Schedule revision declined", "offer.revision.withdraw": "Schedule revision withdrawn", "offer.enrollDirect": "Welcome! Your internship is confirmed", "offer.send": "Your internship offer is ready", "application.withdraw": "Application withdrawn", "interview.cancel": "Interview cancelled", "offer.extend": "Your offer deadline was extended", "offer.extendMany": "Your offer deadline was extended", "onboarding.document": "Onboarding document uploaded", "intern.assignMentor": "Your mentor was updated", "onboarding.reviewDocument": "Onboarding document reviewed", "offer.accept": "Internship offer accepted", "offer.decline": "Internship offer declined", "onboarding.submit": "Onboarding ready for approval", "onboarding.approve": "Your onboarding was approved", "project.link.access": "Repository access granted", "project.create": "You joined a project", "project.assign": "You joined a project", "project.removeMember": "You were removed from a project", "project.update": "Your project was updated", "project.delete": "Your project was deleted", "task.create": "A new task is ready", "task.createMany": "A new task is ready", "task.update": "Your task was updated", "task.delete": "Your task was deleted", "submission.create": "Work ready to review", "submission.review": "Your work was reviewed", "intern.update": "Internship status updated", "certificate.generate": "Your certificate is ready", "interview.schedule": "Interview scheduled" };
       const interviewScheduledAt = method === "interview.schedule" && !Array.isArray(result) && "scheduledAt" in result ? text(result.scheduledAt) : "";
+      if (wholeProject) Object.assign(labels, { "submission.create": "A project is ready to review", "submission.review": "Your project was reviewed" });
       const label = (method === "project.link.access" && (result as any)?.status !== "granted") || (method === "offer.extendMany" && !(result as any)?.extended) ? undefined : labels[method];
       if (label && actor && !quiet) {
-        if (applicationIds.length) await notifications.insertMany(applicationIds.map((applicationId: string) => ({ _id: newId("NTF"), recipientRole: actor.role === "company" ? "intern" : "company", applicationId, title: label, body: method === "interview.schedule" ? `Your interview is scheduled for ${interviewScheduledAt}. Open your portal for meeting details.` : label, href: actor.role === "company" ? (method === "project.link.access" ? `/intern/portal/projects/${encodeURIComponent(String((result as any).id))}` : "/intern/portal") : `/intern/dashboard/applications/${applicationId}`, createdOn: new Date().toISOString() })), { session });
+        if (applicationIds.length) await notifications.insertMany(applicationIds.map((applicationId: string) => ({ _id: newId("NTF"), recipientRole: actor.role === "company" ? "intern" : "company", applicationId, title: label, body: method === "interview.schedule" ? `Your interview is scheduled for ${interviewScheduledAt}. Open your portal for meeting details.` : label, href: submissionProjectId ? (actor.role === "company" ? `/intern/portal/projects/${encodeURIComponent(submissionProjectId)}` : `/intern/dashboard/projects/${encodeURIComponent(submissionProjectId)}?tab=tasks`) : actor.role === "company" ? (method === "project.link.access" ? `/intern/portal/projects/${encodeURIComponent(String((result as any).id))}` : "/intern/portal") : `/intern/dashboard/applications/${applicationId}`, createdOn: new Date().toISOString() })), { session });
         const activityApplications = applicationIds.length
           ? await applications.find({ _id: { $in: applicationIds } }, { session }).project({ name: 1, program: 1 }).toArray()
           : [];
