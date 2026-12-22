@@ -4,10 +4,14 @@ import { useEffect, useId, useState } from "react";
 import { useInternQuery, useInternSearch } from "../../useInternQuery";
 import QueryStatus from "../QueryStatus";
 import { Avatar, Pagination, SearchBox, TrackBadge } from "../DashboardUI";
-import { otherBatchNote } from "@/lib/intern/projects-model.mjs";
+import { useInternship } from "../../InternshipProvider";
+import { useBatchScope } from "../BatchScope";
+import { ALL_BATCHES, scopeParams } from "@/lib/intern/batch-scope.mjs";
+import { SCHEDULE_VIEWS, scheduleLabel } from "@/lib/intern/schedule-split.mjs";
+import { otherBatchNote, selectEveryone } from "@/lib/intern/projects-model.mjs";
 import styles from "../portfolio.module.css";
 
-// Moved unchanged from ProjectsPage.jsx: the project cover artwork and the active-intern picker
+// Moved from ProjectsPage.jsx: the project cover artwork and the active-intern picker
 // (the project detail page imports the picker through ProjectsPage.jsx).
 
 /** The "cube" / "sphere" project cover. */
@@ -204,23 +208,93 @@ export function GeometricArtwork({ kind }) {
   );
 }
 
-export function TeamPicker({ selected, onChange, onPeople, label = "Assign team members" }) {
+const PICKER_PAGE = 20;
+/** The most interns one project can have (the server's limit). */
+const TEAM_MAX = 100;
+const SCHEDULES = [{ value: "all", label: "All" }, ...SCHEDULE_VIEWS.map((value) => ({ value, label: scheduleLabel(value) }))];
+const pickerPeople = (items) => items.map((item) => ({ ...item.application, internshipStatus: item.status, internBatch: item.batch })).filter((person) => person.id);
+
+/**
+ * Active interns to tick, narrowed by search, Full-time / Part-time and batch. "Select all" ticks
+ * everyone who matches, on every page. `batch` is the project's: the filter starts there. `fixed` are
+ * people already on the project, who can't be cleared here.
+ */
+export function TeamPicker({ selected, onChange, onPeople, label = "Assign team members", batch = "", fixed = [] }) {
+  const { commands } = useInternship();
+  const { batches } = useBatchScope();
   const [search, setSearch] = useState("");
+  const [schedule, setSchedule] = useState("all");
+  const [batchFilter, setBatchFilter] = useState(batch || ALL_BATCHES);
   const [page, setPage] = useState(1);
+  const [selecting, setSelecting] = useState(false);
+  const [note, setNote] = useState("");
   const debouncedSearch = useInternSearch(search);
-  const peopleQuery = useInternQuery("intern.list", { status: "Active", search: debouncedSearch, page, pageSize: 20 });
+  const filters = { status: "Active", search: debouncedSearch, ...scopeParams({ batch: batchFilter, schedule }) };
+  const peopleQuery = useInternQuery("intern.list", { ...filters, page, pageSize: PICKER_PAGE });
   const listing = peopleQuery.data || { items: [], total: 0 };
-  useEffect(() => { setPage(1); }, [search]);
-  useEffect(() => {
-    if (peopleQuery.data) onPeople(peopleQuery.data.items.map(item => ({ ...item.application, internshipStatus: item.status, internBatch: item.batch })).filter(item => item.id));
-  }, [peopleQuery.data, onPeople]);
+  // Another batch chosen for the project: show that batch's interns.
+  useEffect(() => { setBatchFilter(batch || ALL_BATCHES); }, [batch]);
+  useEffect(() => { setPage(1); setNote(""); }, [search, schedule, batchFilter]);
+  useEffect(() => { if (peopleQuery.data) onPeople(pickerPeople(peopleQuery.data.items)); }, [peopleQuery.data, onPeople]);
   useEffect(() => {
     if (!peopleQuery.data || page <= 1) return;
-    const lastPage = Math.max(1, Math.ceil(peopleQuery.data.total / 20));
+    const lastPage = Math.max(1, Math.ceil(peopleQuery.data.total / PICKER_PAGE));
     if (page > lastPage) setPage(lastPage);
   }, [peopleQuery.data, page]);
-  const displayed = listing.items.map(item => ({ ...item.application, internshipStatus: item.status, internBatch: item.batch })).filter(item => item.id);
-  return <fieldset className={styles.teamPicker} aria-busy={peopleQuery.loading || peopleQuery.refreshing}><legend>{label} <span>{selected.length} selected</span></legend><SearchBox value={search} onChange={value => { setSearch(value); setPage(1); }} placeholder="Search active interns..."/><QueryStatus query={peopleQuery} label="active interns"/><div className={styles.pickerList}>{displayed.map(person => <label className={styles.pickerPerson} key={person.id}><input type="checkbox" checked={selected.includes(person.id)} onChange={event => onChange(event.target.checked ? [...new Set([...selected, person.id])] : selected.filter(id => id !== person.id))}/><Avatar person={person} size={30}/><span><strong>{person.name}</strong><small>{person.program}</small></span><TrackBadge programId={person.programId}/></label>)}{peopleQuery.data && !displayed.length && <p className={styles.pickerEmpty}>No active interns match this search.</p>}</div>{peopleQuery.data && <Pagination page={page} pageSize={20} total={listing.total} onChange={setPage}/>}</fieldset>;
+  const displayed = pickerPeople(listing.items);
+  const clearable = selected.some((id) => !fixed.includes(id));
+
+  async function selectAll() {
+    if (selecting) return;
+    setSelecting(true); setNote("");
+    try {
+      const found = new Map();
+      for (let next = 1; ; next += 1) {
+        const result = await commands.listInterns({ ...filters, page: next, pageSize: 100 });
+        if (!result.ok) { setNote(typeof result.error === "string" ? result.error : "Couldn’t load everyone. Try again."); return; }
+        const people = pickerPeople(result.data.items || []);
+        for (const person of people) found.set(person.id, person);
+        if (!people.length || next * 100 >= result.data.total) break;
+      }
+      onPeople([...found.values()]);
+      const { ids, added, left } = selectEveryone(selected, [...found.keys()], TEAM_MAX);
+      onChange(ids);
+      setNote(left ? `Selected ${added}. A project can have up to ${TEAM_MAX} interns, so ${left} ${left === 1 ? "wasn’t" : "weren’t"} selected.` : added ? `Selected ${added} ${added === 1 ? "intern" : "interns"}.` : "Everyone here is already selected.");
+    } finally { setSelecting(false); }
+  }
+
+  // While typing, wait for the matching list, so "Select all" never picks for the previous search.
+  const settled = Boolean(peopleQuery.data) && !peopleQuery.error && search === debouncedSearch;
+  return <fieldset className={styles.teamPicker} disabled={selecting} aria-busy={peopleQuery.loading || peopleQuery.refreshing || selecting}>
+    <legend>{label} <span>{selected.length} selected</span></legend>
+    <SearchBox value={search} onChange={(value) => { setSearch(value); setPage(1); }} placeholder="Search active interns..." />
+    <div className={styles.pickerFilters}>
+      <div role="group" aria-label="Schedule" className={styles.pickerSchedule}>
+        {SCHEDULES.map((item) => <button type="button" key={item.value} aria-pressed={schedule === item.value} onClick={() => setSchedule(item.value)}>{item.label}</button>)}
+      </div>
+      <select aria-label="Batch of the interns shown" value={batchFilter} onChange={(event) => setBatchFilter(event.target.value)}>
+        <option value={ALL_BATCHES}>All batches</option>
+        {batchFilter !== ALL_BATCHES && !batches.some((row) => row.name === batchFilter) && <option value={batchFilter}>{batchFilter}</option>}
+        {batches.map((row) => <option key={row.name} value={row.name}>{row.name}</option>)}
+      </select>
+    </div>
+    <div className={styles.pickerActions}>
+      <button type="button" disabled={!settled || !listing.total} onClick={() => void selectAll()}>{selecting ? "Selecting…" : settled && listing.total ? `Select all ${listing.total}` : "Select all"}</button>
+      {clearable && <button type="button" onClick={() => { onChange(selected.filter((id) => fixed.includes(id))); setNote(""); }}>Clear selection</button>}
+      <span role="status">{note}</span>
+    </div>
+    <QueryStatus query={peopleQuery} label="active interns" />
+    <div className={styles.pickerList}>
+      {displayed.map((person) => <label className={styles.pickerPerson} key={person.id}>
+        <input type="checkbox" checked={selected.includes(person.id)} disabled={fixed.includes(person.id)} onChange={(event) => { setNote(""); onChange(event.target.checked ? [...new Set([...selected, person.id])] : selected.filter((id) => id !== person.id)); }} />
+        <Avatar person={person} size={30} />
+        <span><strong>{person.name}</strong><small>{[scheduleLabel(person.schedule), person.internBatch, fixed.includes(person.id) ? "Already on the project" : ""].filter(Boolean).join(" · ") || person.program}</small></span>
+        <TrackBadge programId={person.programId} />
+      </label>)}
+      {peopleQuery.data && !displayed.length && <p className={styles.pickerEmpty}>No active interns match these filters.</p>}
+    </div>
+    {peopleQuery.data && <Pagination page={page} pageSize={PICKER_PAGE} total={listing.total} onChange={setPage} />}
+  </fieldset>;
 }
 
 /** Says when picked interns are in another batch than the project. It never blocks adding them. */

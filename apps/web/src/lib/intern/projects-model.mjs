@@ -76,6 +76,14 @@ export function dueState(project, now = Date.now()) {
   return { label: days === 1 ? "Due tomorrow" : `${days} days left`, tone: days <= 3 ? "warning" : "neutral" };
 }
 
+/** Adds everyone found to the selection, up to the project's limit: the new ids, how many were added and how many didn't fit. */
+export function selectEveryone(selected, found, max) {
+  const have = new Set(selected);
+  const fresh = [...new Set(found)].filter((id) => !have.has(id));
+  const added = fresh.slice(0, Math.max(0, max - have.size));
+  return { ids: [...have, ...added], added: added.length, left: fresh.length - added.length };
+}
+
 /** Picked interns whose batch isn't the project's: a sentence to show, or "" when everyone matches. */
 export function otherBatchNote(batch, picked = []) {
   if (!batch) return "";

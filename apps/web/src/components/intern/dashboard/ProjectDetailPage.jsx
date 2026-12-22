@@ -289,7 +289,7 @@ function Team({ project, people, activeIds, canManage, canReadTasks, canManageTa
     </Panel>
     {canManage && <Panel>
       <OtherBatchNote batch={project.batch} ids={added} people={people} interns={data.interns} />
-      <TeamPicker onPeople={rememberPeople} selected={team} onChange={next => setAdded(next.filter(id => !project.team.includes(id)))} label="Add active interns" />
+      <TeamPicker batch={project.batch} fixed={project.team} onPeople={rememberPeople} selected={team} onChange={next => setAdded(next.filter(id => !project.team.includes(id)))} label="Add active interns" />
     </Panel>}
     {removing && <RemoveFromProjectDialog
       project={project}

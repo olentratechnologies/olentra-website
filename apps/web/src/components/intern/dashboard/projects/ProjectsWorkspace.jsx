@@ -340,7 +340,7 @@ export default function ProjectsWorkspace() {
                 </label>
               </div>
               <OtherBatchNote batch={formBatch} ids={form.team} people={people} interns={data.interns} />
-              <TeamPicker onPeople={rememberPeople} selected={form.team} onChange={(team) => setForm({ ...form, team })} />
+              <TeamPicker batch={formBatch} onPeople={rememberPeople} selected={form.team} onChange={(team) => setForm({ ...form, team })} />
             </div>
           </div>
           <div className={art.projectFooter}>
