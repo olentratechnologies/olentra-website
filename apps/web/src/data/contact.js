@@ -1,4 +1,5 @@
-export const registeredOffice = 'Warangal, Telangana, India';
+// Left blank until the move to Hyderabad: the homepage footer hides the line while this is empty.
+export const registeredOffice = '';
 
 export const contactInfo = {
     phone: '',
