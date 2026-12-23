@@ -63,20 +63,22 @@ test("the exit policy states every approved provision and keeps the five ways an
   expect(exit.applies).toContain("only to offers designated Extended / Team Lead");
 });
 
-test("older-wording letters keep their original bytes; current-wording letters use the one-page layout", () => {
-  const hash = (issueDate: string) => createHash("sha256").update(buildOfferLetterPdfBytes({ ...letter, issueDate })).digest("hex");
+test("older-wording letters keep their original bytes apart from the corrected CIN; current-wording letters use the one-page layout", () => {
+  // The CIN was corrected on every letter on 23 Dec 2026. Putting the old one back must give the original bytes: nothing else changed.
+  const hash = (issueDate: string) => createHash("sha256").update(Buffer.from(
+    Buffer.from(buildOfferLetterPdfBytes({ ...letter, issueDate })).toString("latin1").replaceAll("U62020TS2026PTC224838", "U72900TG2023PTC176542"), "latin1",
+  )).digest("hex");
   expect(hash("2026-11-17")).toBe("214cc96f148b37046784ec861d5db5d93bcd1c6a3bc9c9558dcc66de963a3c47");
   // From 3 Dec (every Batch 2 letter) a reopened letter is rebuilt in the one-page layout, same words.
   expect(hash("2026-12-03")).toBe("845c99125a18c79c9ef942b200b8c5551d62b33c2a1075e2de488d130ae1e6ee");
 });
 
-test("letters issued from 23 Dec 2026 carry the correct CIN; earlier letters keep the one they were sent with", () => {
-  const pdf = (issueDate?: string) => Buffer.from(buildOfferLetterPdfBytes({ ...letter, issueDate })).toString();
-  for (const issueDate of ["2026-12-23", "2026-12-23T09:00:00.000Z", undefined]) {
-    expect(pdf(issueDate)).toContain("CIN: U62020TS2026PTC224838");
-    expect(pdf(issueDate)).not.toContain("U72900TG2023PTC176542");
+test("every letter with a company footer carries the correct CIN, whenever it was issued", () => {
+  for (const issueDate of ["2026-11-17", "2026-12-03", "2026-12-23", undefined]) {
+    const pdf = Buffer.from(buildOfferLetterPdfBytes({ ...letter, issueDate })).toString();
+    expect(pdf).toContain("CIN: U62020TS2026PTC224838");
+    expect(pdf).not.toContain("U72900TG2023PTC176542");
   }
-  expect(pdf("2026-12-22T10:00:00.000Z")).toContain("CIN: U72900TG2023PTC176542");
 });
 
 test("new letters distinguish compensation and include five permanent document links, the signed exit policy and the correct notice", () => {
