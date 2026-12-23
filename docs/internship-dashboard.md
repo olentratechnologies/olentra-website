@@ -385,6 +385,9 @@ warnings and the certificate rule work as they do for tasks.
   treated like a task.
 - A project can't change to task by task once someone has submitted it.
 - Interns are emailed each time their work is reviewed.
+- Each row of the **Project submissions** list links to the intern's latest work: every
+  link they sent and their file (`submission` on `task.list` rows with `kind: "project"`,
+  for staff who may see submissions).
 - Several submissions can be reviewed at once with `submission.reviewMany`: one decision
   and message, up to 100 at a time. Each goes through the single review with the version
   the reviewer saw, so newer versions are skipped, and only admins can approve.

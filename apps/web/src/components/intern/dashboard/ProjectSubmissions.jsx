@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CalendarClock, CalendarDays, ChevronDown, ChevronUp, ClipboardCheck, Send } from "lucide-react";
+import { CalendarClock, CalendarDays, ChevronDown, ChevronUp, ClipboardCheck, Download, ExternalLink, Github, Send } from "lucide-react";
 import LoadingIndicator from "@olentra/ui/LoadingIndicator";
 import { useInternship } from "../InternshipProvider";
 import { useInternQuery } from "../useInternQuery";
@@ -10,7 +10,8 @@ import { SubmissionReview } from "./CompanyWorkflow";
 import ProjectBulkReview from "./ProjectBulkReview";
 import { Avatar, Button, EmptyState, Pagination, Panel, StatusBadge, Tabs, formatDate } from "./DashboardUI";
 import { hasStaffPermission } from "./staffAccess";
-import { HAND_IN_FILTERS, canGiveMoreTime, earliestExtension, handInCounts, isLate, pickedSubmissions, workStatus } from "@/lib/intern/project-work.mjs";
+import { HAND_IN_FILTERS, canGiveMoreTime, earliestExtension, handInCounts, isLate, isRepository, pickedSubmissions, submissionLinks, workStatus } from "@/lib/intern/project-work.mjs";
+import { downloadAttachment } from "@/lib/intern-attachments.mjs";
 import review from "./company-workflow.module.css";
 import styles from "./project-submissions.module.css";
 
@@ -94,6 +95,7 @@ function Row({ task, project, open, onToggle, refresh, tick }) {
           <span><CalendarDays size={13} aria-hidden="true" /> Due {formatDate(task.dueOn)}{task.extendedDueOn && task.dueOn > project.dueOn ? " (more time given)" : ""}</span>
           {task.submittedOn && <span>Submitted {formatDate(task.submittedOn)}{task.submissionVersion > 1 ? ` · version ${task.submissionVersion}` : ""}</span>}
         </span>
+        {canRead && task.submission && <QuickLinks submission={task.submission} name={person.name} notify={notify} />}
       </div>
       <div className={styles.state}>
         {late && <span className={styles.late}>{waiting && !task.submittedOn ? "Overdue" : "Late"}</span>}
@@ -119,6 +121,26 @@ function Row({ task, project, open, onToggle, refresh, tick }) {
     </form>}
     {open && canRead && <Submission task={task} person={person} refresh={refresh} />}
   </li>;
+}
+
+/** What an intern handed in, one click away: every link and the file, without opening their review. */
+function QuickLinks({ submission, name, notify }) {
+  const links = submissionLinks(submission);
+  const [busy, setBusy] = useState(false);
+  if (!links.length && !submission.attachmentId) return null;
+  async function download() {
+    if (busy) return;
+    setBusy(true);
+    try { await downloadAttachment(submission.attachmentId); } catch { notify("This file couldn’t be downloaded. Please try again."); } finally { setBusy(false); }
+  }
+  return <ul className={styles.links} aria-label={`${name}’s work`}>
+    {links.map((link, index) => <li key={`${index}-${link.url}`}>
+      <a href={link.url} target="_blank" rel="noopener noreferrer" title={link.url}>
+        {isRepository(link.url) ? <Github size={13} aria-hidden="true" /> : <ExternalLink size={13} aria-hidden="true" />}<span>{link.label}</span><span className={styles.srOnly}> (opens in a new tab)</span>
+      </a>
+    </li>)}
+    {submission.attachmentId && <li><button type="button" disabled={busy} onClick={download}><Download size={13} aria-hidden="true" /><span>{busy ? "Downloading…" : "Download file"}</span></button></li>}
+  </ul>;
 }
 
 function Submission({ task, person, refresh }) {

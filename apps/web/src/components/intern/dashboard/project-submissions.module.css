@@ -9,10 +9,18 @@
 .row { padding: 14px 2px; border-bottom: 1px solid var(--ad-border, #dfe8fa); }
 .row:last-child { border-bottom: 0; }
 .main { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; }
-.who { display: grid; flex: 1 1 220px; gap: 3px; min-width: 0; }
+.who { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1 1 220px; gap: 3px; min-width: 0; }
 .who strong { color: var(--ad-text, #071443); font-size: 14px; overflow-wrap: anywhere; }
 .meta { display: flex; flex-wrap: wrap; gap: 3px 12px; color: var(--ad-subtle, #5a709b); font-size: 12px; }
 .meta > span { display: inline-flex; align-items: center; gap: 5px; }
+.links { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; }
+.links li { display: flex; min-width: 0; max-width: min(280px, 100%); }
+.links a, .links button { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 28px; padding: 4px 10px; border: 1px solid var(--ad-border, #d4e1fb); border-radius: 8px; color: var(--ad-text, #071443); background: var(--ad-blue-soft, #e3eeff); font: inherit; font-size: 12px; font-weight: 600; line-height: 1.3; text-decoration: none; cursor: pointer; }
+.links a:hover, .links button:hover { border-color: var(--ad-blue, #407ef0); }
+.links a:focus-visible, .links button:focus-visible { outline: 2px solid var(--ad-focus, #0064ed); outline-offset: 2px; }
+.links button:disabled { opacity: .6; cursor: default; }
+.links svg { flex: none; color: var(--ad-blue, #407ef0); }
+.links a > span:first-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .state { display: flex; align-items: center; gap: 7px; }
 .late { padding: 3px 8px; border-radius: 6px; color: var(--ad-danger, #b93257); background: var(--ad-danger-bg, #ffe6ee); font-size: 11px; font-weight: 600; }
 .actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
@@ -52,6 +60,7 @@ input.tick:focus-visible { outline: 2px solid var(--ad-focus, #0064ed); outline-
 
 @media (max-width: 680px) {
   .actions { flex: 1 1 100%; justify-content: flex-start; }
+  .links a, .links button { min-height: 40px; padding: 8px 12px; }
   .bulkActions, .dialogActions { flex: 1 1 100%; }
   .bulkActions > *, .dialogActions > * { flex: 1 1 auto; justify-content: center; min-height: 44px; }
 }

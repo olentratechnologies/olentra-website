@@ -56,6 +56,9 @@ export function submissionLinks(submission) {
     .filter((link) => web(link?.url)).map((link) => ({ url: link.url, label: link.label || shortUrl(link.url) }));
 }
 
+/** A code repository, going by its address: staff look for these first. */
+export const isRepository = (url) => { try { return /(^|\.)(github\.com|gitlab\.com|bitbucket\.org)$/.test(new URL(url).hostname); } catch { return false; } };
+
 /** The newest version of one task's submissions. */
 export const latestSubmission = (submissions = [], taskId) => submissions.filter((item) => item.taskId === taskId).sort((a, b) => Number(b.version) - Number(a.version))[0] || null;
 

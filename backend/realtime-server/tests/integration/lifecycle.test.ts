@@ -128,6 +128,8 @@ test("application through approved work and one certificate, with ownership and 
   await call("submission.create", { taskId: handInId, url: "https://example.com/wrong" }, intern);
   const handedIn = await call("submission.create", { taskId: handInId, url: "https://example.com/app", links: [{ label: "Live site", url: "https://example.com/live" }], replace: true }, intern);
   expect((await call("submission.list", { taskId: handInId, sortField: "version", sortDirection: "asc" })).items.map((row: any) => row.status)).toEqual(["Replaced", "Submitted"]);
+  // The list links to the version being reviewed, not the one it replaced.
+  expect((await handIns()).items[0]).toMatchObject({ submissionVersion: 2, submission: { url: "https://example.com/app", links: [{ label: "Live site", url: "https://example.com/live" }] } });
   await call("submission.review", { id: handedIn.id, decision: "Approved" });
   await call("intern.update", { id: active.id, patch: { status: "Completed" } });
   const certificateKey = key(); const generated = await call("certificate.generate", { internIds: [active.id] }, staff, certificateKey);

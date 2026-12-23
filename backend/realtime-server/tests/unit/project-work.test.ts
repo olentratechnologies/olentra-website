@@ -6,6 +6,7 @@ import { reviewEmail } from "../../src/modules/lifecycle/review-email";
 import { createOutbox } from "../../src/modules/outbox/outbox";
 import { runReminders, taskDeadlineStage } from "../../src/modules/reminders/reminders";
 import { deadlineEmail } from "../../src/modules/reminders/task-deadlines";
+import { createInternshipQueries } from "../../src/modules/queries/query.service";
 import { createTeams } from "../../src/modules/teams/teams.service";
 import { DEFAULT_POLICY, evaluateIntern } from "../../src/modules/warnings/policy";
 import { memoryDb } from "./memory-db";
@@ -271,4 +272,31 @@ test("a bulk review keeps the rules of a single one", async () => {
   expect(await fresh.execute("submission.reviewMany", one, admin, "scope-real")).toMatchObject({ reviewed: 0, skipped: [{ reason: "This submission is no longer available." }] });
   expect(rows("submissions").find(row => row.applicationId === "A1").status).toBe("Submitted");
   expect(await fresh.execute("submission.reviewMany", { ...one, testMode: true }, admin, "scope-test")).toMatchObject({ reviewed: 1 });
+});
+
+test("the submissions list links to each intern's latest work, for staff who may see submissions", async () => {
+  const { db, create, rows, work, submit } = setup();
+  await create({ team: ["A1", "A2", "A3"] });
+  await submit("A1", { url: "https://wrong.example.test" });
+  await submit("A1", { replace: true, notes: "Fixed the link", links: [{ label: "Live site", url: "https://shop.example.test" }] });
+  await submit("A2");
+  // The page of rows comes from MongoDB; what is added to it is what this checks.
+  const asked: any[] = [];
+  const collection = (name: string): any => ({
+    ...db.collection(name), collectionName: name,
+    ...(name === "tasks" ? { aggregate: () => ({ toArray: async () => [{ items: structuredClone(work()), total: [{ count: 3 }] }] }) } : {}),
+    ...(name === "submissions" ? { find: (filter: any, options: any) => { asked.push(options.projection); return db.collection(name).find(filter); } } : {}),
+  });
+  const queries = createInternshipQueries(collection);
+  const list = async (params: any, actor: any = admin) => ((await queries.execute("task.list", params, actor)) as any).items as any[];
+  const [one, two, three] = await list({ kind: "project" });
+  expect(one).toMatchObject({ applicationId: "A1", submissionVersion: 2 });
+  expect(one.submission).toEqual({ url: LINK, links: [{ label: "Live site", url: "https://shop.example.test" }], attachmentId: null });
+  expect(two.submission).toEqual({ url: LINK, links: [], attachmentId: null });
+  expect(three).not.toHaveProperty("submission");
+  expect(rows("submissions")).toHaveLength(3);
+  expect(asked).toEqual([{ taskId: 1, url: 1, links: 1, attachmentId: 1 }]);
+  // Seeing tasks isn't enough to see what was handed in, and other task lists stay as they were.
+  for (const items of [await list({ kind: "project" }, staff("viewer", ["tasks.read"])), await list({})]) expect(items.some(row => row.submission)).toBe(false);
+  expect(asked).toHaveLength(1);
 });

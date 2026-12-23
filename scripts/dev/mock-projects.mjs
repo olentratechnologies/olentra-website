@@ -46,7 +46,8 @@ export function createProjectsMock({ sample }) {
       if (!row) return;
       const submittedOn = new Date(Date.now() - (index + 1) * 20 * 3_600_000).toISOString(), late = index === 3;
       const versions = index === 0 ? 2 : 1;
-      for (let version = 1; version <= versions; version++) submissions.push({ id: `SUB-${row.id}-${version}`, taskId: row.id, applicationId: row.applicationId, version, status: version < versions ? "Replaced" : status, notes: version < versions ? "First try." : "Everything in the plan is working. The README explains how to run it.", url: "https://github.com/example/customer-portal", links: [{ label: "Live site", url: "https://portal.example.com" }], ...(late ? { late } : {}), submittedOn, feedback: status === "Submitted" ? "" : status === "Approved" ? "Great work." : "Please add the search page.", reviewedOn: status === "Submitted" ? null : new Date().toISOString() });
+      for (let version = 1; version <= versions; version++) submissions.push({ id: `SUB-${row.id}-${version}`, taskId: row.id, applicationId: row.applicationId, version, status: version < versions ? "Replaced" : status, notes: version < versions ? "First try." : "Everything in the plan is working. The README explains how to run it.", url: index === 5 ? "" : "https://github.com/example/customer-portal", ...(index === 5 ? { attachmentId: "ATT-MOCK-work" } : {}),
+        links: index === 5 ? [] : index === 4 ? [{ label: "", url: "https://customer-portal-revamp-preview-branch-7f3a.example-hosting.app/dashboard/overview" }, { label: "Design file", url: "https://www.figma.com/file/example" }, { label: "Demo video", url: "https://video.example.com/watch" }] : [{ label: "Live site", url: "https://portal.example.com" }], ...(late ? { late } : {}), submittedOn, feedback: status === "Submitted" ? "" : status === "Approved" ? "Great work." : "Please add the search page.", reviewedOn: status === "Submitted" ? null : new Date().toISOString() });
       Object.assign(row, { status: status === "Submitted" ? "Under review" : status, submissionVersion: versions, submittedOn, submittedLate: late });
     });
   }
@@ -151,7 +152,8 @@ export function createProjectsMock({ sample }) {
         if (params.status && params.status !== "all") list = list.filter((row) => row.status === params.status);
         const key = (row) => params.sortField === "name" ? person(row.applicationId).name : String(row[params.sortField || "dueOn"] || ""), dir = params.sortDirection === "desc" ? -1 : 1;
         list = [...list].sort((a, b) => key(a).localeCompare(key(b)) * dir);
-        return { ...page(list.map((row) => ({ ...row, application: person(row.applicationId), project: { id: row.projectId, name: projects.find((item) => item.id === row.projectId)?.name } })), params, 10), counts: { statuses } };
+        const sent = (row) => (params.kind === "project" && submissions.find((item) => item.taskId === row.id && item.version === row.submissionVersion)) || null;
+        return { ...page(list.map((row) => ({ ...row, ...(sent(row) ? { submission: { url: sent(row).url, links: sent(row).links || [], attachmentId: sent(row).attachmentId || null } } : {}), application: person(row.applicationId), project: { id: row.projectId, name: projects.find((item) => item.id === row.projectId)?.name } })), params, 10), counts: { statuses } };
       },
       "submission.list": (params = {}) => {
         let list = submissions;

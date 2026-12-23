@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BULK_REVIEW_CHUNK, canGiveMoreTime, countWork, earliestExtension, handInCounts, isLate, latestSubmission, pickedSubmissions, projectProgress, projectWorkAction, projectWorkName, runBulkReview, submissionDraft, submissionLinks, submissionPayload, withScheme, workStatus, workTitle } from "../src/lib/intern/project-work.mjs";
+import { BULK_REVIEW_CHUNK, canGiveMoreTime, countWork, earliestExtension, handInCounts, isLate, isRepository, latestSubmission, pickedSubmissions, projectProgress, projectWorkAction, projectWorkName, runBulkReview, submissionDraft, submissionLinks, submissionPayload, withScheme, workStatus, workTitle } from "../src/lib/intern/project-work.mjs";
 import { homeKpis, nextSteps } from "../src/lib/intern/portal-home-model.mjs";
 import { attentionItems } from "../src/lib/intern/overview-model.mjs";
 
@@ -95,4 +95,12 @@ test("a bulk review goes out in chunks, and stops with what was done when one fa
   const broken = await runBulkReview(tasks, async (items) => { if (++calls === 2) throw new Error("offline"); return { ok: true, data: { taskIds: items.map((item) => item.taskId) } }; });
   assert.deepEqual([broken.reviewed.length, broken.error], [BULK_REVIEW_CHUNK, "The connection was lost. Please try again."]);
   assert.equal((await runBulkReview(tasks, async () => ({ ok: false, error: "Only an admin can approve submitted work." }))).error, "Only an admin can approve submitted work.");
+});
+
+test("quick links tell repositories from other links, by the site's real address", () => {
+  assert.deepEqual(["https://github.com/me/app", "https://www.gitlab.com/me/app", "https://bitbucket.org/me/app"].map(isRepository), [true, true, true]);
+  assert.deepEqual(["https://github.com.evil.example/me", "https://notgithub.com/me", "https://app.example.com/github.com", "", undefined].map(isRepository), [false, false, false, false, false]);
+  const links = submissionLinks({ url: "https://github.com/me/app", links: [{ label: "Live site", url: "https://app.example.com" }, { label: "Bad", url: "javascript:alert(1)" }] });
+  assert.deepEqual(links.map((link) => link.label), ["github.com/me/app", "Live site"]);
+  assert.deepEqual(submissionLinks({ url: "", links: [], attachmentId: "ATT-1" }), []);
 });

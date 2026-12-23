@@ -202,6 +202,13 @@ export function createInternshipQueries(collection: CollectionOf, tests: TestDir
       if (method === "certificate.list" && !can(actor, "interns.read")) { delete row.application; delete row.intern; }
       return row;
     });
+    // A project's submissions list links straight to each intern's work: the version its row is about, never an older one.
+    if (method === "task.list" && params.kind === "project" && can(actor, "submissions.read")) {
+      const sent = items.filter((row: any) => row.submissionVersion > 0);
+      const latest = sent.length ? await collection("submissions").find({ $or: sent.map((row: any) => ({ taskId: row.id, version: row.submissionVersion })) }, { projection: { taskId: 1, url: 1, links: 1, attachmentId: 1 } }).toArray() : [];
+      const byTask = new Map(latest.map(row => [String(row.taskId), row]));
+      for (const row of sent) { const work = byTask.get(row.id); if (work) row.submission = { url: work.url || "", links: Array.isArray(work.links) ? work.links : [], attachmentId: work.attachmentId || null }; }
+    }
     return { items: method === "project.list" ? (await resolveProjectAudiences(items, collection, undefined, projectScope)).map(row => trimProjectForMentor(row, projectScope)) : items, total: result?.total?.[0]?.count || 0, page, pageSize, counts: { statuses: Object.fromEntries((result?.statuses || []).filter((row: any) => row._id != null).map((row: any) => [row._id, row.count])), programs: Object.fromEntries((result?.programs || []).filter((row: any) => row._id != null).map((row: any) => [row._id, row.count])), ...(result?.schedules ? { schedules: Object.fromEntries(result.schedules.filter((row: any) => row._id).map((row: any) => [row._id, row.count])) } : {}), ...(result?.skills ? { skills: result.skills.map((row: any) => ({ skill: String(row.label || row._id), count: row.count })) } : {}) }, batches: (result?.batches || []).map((row: any) => row._id).filter(Boolean) };
   }
   return { supports: (method: string) => names.has(method), execute };
