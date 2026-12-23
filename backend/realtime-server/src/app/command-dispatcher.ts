@@ -1297,7 +1297,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       const res = await communications.execute(method, params, actor, key);
       if (method === "settings.update" || method === "program.extendDeadline" || method === "program.setResultsShared" || method === "program.setBatchRouting") invalidatePublicData();
       // A new batch gets its Slack channels (when that's switched on). Slack being down never fails creating the batch.
-      if (method === "program.createBatch" && typeof res?.name === "string") return { ...res, slackChannels: await slackAccess.batchCreated(res.name, { id: actor?.id || "staff", name: actor?.name || "An admin" }) };
+      if (method === "program.createBatch" && typeof res?.name === "string" && await slackAccess.batchCreated(res.name, { id: actor?.id || "staff", name: actor?.name || "An admin" })) return { ...res, slackChannels: true };
       return res;
     }
     throw new DomainError("NOT_IMPLEMENTED", "This internship action is not available yet.");
