@@ -370,6 +370,19 @@ On supported MongoDB 8 deployments, the service verifies transactional bulk
 write support before batching settings changes; otherwise it uses the existing
 sequential transaction path.
 
+### Copying projects from another batch
+
+**Copy from a batch** on the Projects page copies projects into the batch chosen in the top
+bar (`project.copyMany`, up to 50 at a time, for staff who may manage projects; not mentors, who couldn't open a
+project with none of their interns on it).
+
+- Only the project is copied: name, description, plan, role, artwork and how interns submit
+  it. Interns, teams, links, tasks and submissions stay with the original.
+- Every copy gets the due date chosen in the window and starts "In progress" with nobody on
+  it, so no one is emailed until interns are added.
+- A project whose name the batch already has is skipped, so copying twice is safe.
+- `copiedFrom` keeps the original's id. The two are separate after that.
+
 ### Submitting a project
 
 `handIn` on a project says how its interns submit: `"project"` (the whole project,

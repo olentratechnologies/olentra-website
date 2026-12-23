@@ -70,6 +70,8 @@ function handInMode(value: unknown): HandIn {
 }
 /** Links beside the main one on a submission (a live site, a document…). */
 const MAX_EXTRA_LINKS = 5;
+/** Projects copied into a batch in one request. */
+const MAX_PROJECT_COPIES = 50;
 function submissionLinks(value: unknown, main: string) {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value) || value.length > 20) throw new DomainError("INVALID_REQUEST", `Add up to ${MAX_EXTRA_LINKS + 1} links.`);
@@ -141,7 +143,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
   const events = collection("events"), notifications = collection("notifications"), activity = collection("activity"), offers = collection("offers"), onboarding = collection("onboarding"), interns = collection("interns"), projects = collection("projects"), tasks = collection("tasks"), submissions = collection("submissions"), certificates = collection("certificates"), interviews = collection("interviews");
   const plans = collection("project_plans");
   const schedules = createOfferSchedules(collection);
-  const names = new Set(["offer.list", "task.createMany", "project.link.shareTeam", "project.link.unshareTeam", "project.link.save", "project.link.delete", "project.link.access", "project.link.overrides", "project.link.members", "project.link.history", "project.removeMember", "offer.enrollDirect", "offer.preview", "offer.versions", "offer.revise", "offer.revision.accept", "offer.revision.decline", "offer.revision.withdraw","intern.assignMentor", "onboarding.document", "onboarding.reviewDocument", "offer.remind", "onboarding.pending", "onboarding.remind", "onboarding.remindAll", "onboarding.reviewQueue", "onboarding.approveMany", "offer.extendable", "offer.extendMany", "offer.expiredNotices", "offer.notifyExpired", "offer.extend", "application.withdraw", "interview.cancel", "offer.send", "offer.accept", "offer.decline", "onboarding.save", "onboarding.submit", "onboarding.approve", "profile.update", "project.plan.get", "project.plan.save", "project.create", "project.assign", "project.update", "project.delete", "task.remind", "task.create", "task.update", "task.delete", "task.start", "submission.create", "submission.review", "submission.reviewMany", "intern.update", "certificate.generate", "interview.schedule"]);
+  const names = new Set(["offer.list", "task.createMany", "project.link.shareTeam", "project.link.unshareTeam", "project.link.save", "project.link.delete", "project.link.access", "project.link.overrides", "project.link.members", "project.link.history", "project.removeMember", "offer.enrollDirect", "offer.preview", "offer.versions", "offer.revise", "offer.revision.accept", "offer.revision.decline", "offer.revision.withdraw","intern.assignMentor", "onboarding.document", "onboarding.reviewDocument", "offer.remind", "onboarding.pending", "onboarding.remind", "onboarding.remindAll", "onboarding.reviewQueue", "onboarding.approveMany", "offer.extendable", "offer.extendMany", "offer.expiredNotices", "offer.notifyExpired", "offer.extend", "application.withdraw", "interview.cancel", "offer.send", "offer.accept", "offer.decline", "onboarding.save", "onboarding.submit", "onboarding.approve", "profile.update", "project.plan.get", "project.plan.save", "project.create", "project.copyMany", "project.assign", "project.update", "project.delete", "task.remind", "task.create", "task.update", "task.delete", "task.start", "submission.create", "submission.review", "submission.reviewMany", "intern.update", "certificate.generate", "interview.schedule"]);
   const emailProject = (projectId: string, applicationIds: string[], session: ClientSession) =>
     queueProjectEmails(collection, (payload, tx) => outbox.enqueue("applicantStatus", payload, tx), projectId, applicationIds, session);
   async function initialize() {
@@ -703,6 +705,44 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         // The library's own step key names its assignment, which emails everyone once its tasks are ready.
         if (team.length && !await libraryAssignmentRunning(collection, /^asg-(.+)-project$/.exec(key)?.[1], actor, session)) await emailProject(project._id, team, session);
         return plain(project);
+      }
+      if (method === "project.copyMany") {
+        // Only the project itself: its interns, teams, links, tasks and submissions stay with the original.
+        // Nobody is on a copy yet, so nobody is emailed.
+        staff(actor);
+        const ids: unknown[] = Array.isArray(p.projectIds) ? p.projectIds : [];
+        if (!ids.length || ids.length > MAX_PROJECT_COPIES || new Set(ids).size !== ids.length || ids.some(value => typeof value !== "string" || !/^[\w-]{1,80}$/.test(value))) throw new DomainError("INVALID_REQUEST", `Choose up to ${MAX_PROJECT_COPIES} projects to copy.`);
+        const batch = await projectBatch(required(p.batch, "batch", 120), opts);
+        if (!validDate(p.dueOn)) throw new DomainError("INVALID_REQUEST", "Choose a valid due date.");
+        // A copy has no interns yet, so someone who only sees their own interns' projects couldn't open it.
+        if (await mentorScope(actor, interns)) throw new DomainError("FORBIDDEN", "Mentors can't copy projects. Ask an admin to copy it for you.");
+        const testProject = dataScope(p, actor) === "test";
+        const sources = new Map((await projects.find({ _id: { $in: ids as string[] } }, opts).toArray()).map(row => [String(row._id), row]));
+        const texts = new Map((await plans.find({ _id: { $in: ids as string[] } }, opts).toArray()).map(row => [String(row._id), text(row.markdown)]));
+        // A project without a batch counts as being in its interns' batch, as on the Projects page.
+        const people = (await interns.find({ batch }, { ...opts, projection: { applicationId: 1 } }).toArray()).map(row => String(row.applicationId));
+        const nameKey = (value: unknown) => text(value).replace(/\s+/g, " ").toLowerCase();
+        const taken = new Set<string>();
+        for (const row of await projects.find({ $or: [{ batch }, { $and: [{ $or: [{ batch: { $exists: false } }, { batch: null }, { batch: "" }] }, { team: { $in: people } }] }] }, { ...opts, projection: { name: 1, test: 1, team: 1 } }).toArray()) if (await projectIsTest(row) === testProject) taken.add(nameKey(row.name));
+        const copied: { id: string; name: string; from: string }[] = [], skipped: { projectId: string; name: string; reason: string }[] = [];
+        for (const projectId of ids as string[]) {
+          const source = sources.get(projectId);
+          if (!source || await projectIsTest(source) !== testProject) { skipped.push({ projectId, name: "", reason: "This project is no longer available." }); continue; }
+          if (taken.has(nameKey(source.name))) { skipped.push({ projectId, name: source.name, reason: `${batch} already has a project with this name.` }); continue; }
+          taken.add(nameKey(source.name));
+          const markdown = texts.get(projectId) || "";
+          const copy: Row = {
+            _id: newId("PRJ"), name: source.name, description: source.description || "", team: [], dueOn: p.dueOn, createdOn: day(), art: source.art || "planet", progress: 0, status: "In progress", batch,
+            ...(source.program ? { program: source.program } : {}), ...(source.programId ? { programId: source.programId } : {}),
+            handIn: source.handIn === "tasks" ? "tasks" : "project", ...(source.handInRequired === false ? { handInRequired: false } : {}),
+            hasPlan: Boolean(markdown), ...(source.planHidden === true ? { planHidden: true } : {}), ...(testProject ? { test: true } : {}), copiedFrom: projectId,
+          };
+          await projects.insertOne(copy, opts);
+          if (markdown) await plans.insertOne({ _id: copy._id, markdown, revision: 1 }, opts);
+          copied.push({ id: String(copy._id), name: copy.name, from: projectId });
+        }
+        if (copied.length) await auditDecision(audit, session, actor, "project.copied", copied.length === 1 ? copied[0]!.id : batch, { batch, count: copied.length, names: copied.slice(0, 20).map(row => row.name), from: copied.map(row => row.from) });
+        return { copied, skipped, batch };
       }
       if (method.startsWith("project.link.")) {
         requirePermission(actor, "projects.read", "projects.manage");

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowUpDown, Check, FileUp, FolderKanban, Plus, SearchX, Sparkles } from "lucide-react";
+import { ArrowUpDown, Check, Copy, FileUp, FolderKanban, Plus, SearchX, Sparkles } from "lucide-react";
 import ProjectPlan from "../../ProjectPlan";
 import { useDashboard } from "../DashboardProvider";
 import { isMentorAccount } from "@/lib/intern/mentoring.mjs";
@@ -22,6 +22,7 @@ import {
   Widget, cx, formatDay, kitStyles, useHotkeys, useNow,
 } from "../kit";
 import { BatchOptions, HandInFields, GeometricArtwork, OtherBatchNote, TeamPicker } from "./ProjectParts";
+import CopyProjectsDialog from "./CopyProjectsDialog";
 import base from "../workspace-page.module.css";
 import common from "../pages.module.css";
 import art from "../portfolio.module.css";
@@ -100,6 +101,9 @@ export default function ProjectsWorkspace() {
   const projectRoles = roles.filter((program) => program.status === "published");
   const defaultRoleId = projectRoles[0]?.id || "software-engineer";
   const [createOpen, setCreateOpen] = useState(false);
+  // Copies go into the batch on screen, so there has to be one. A copy has no interns yet, so a mentor couldn't open it.
+  const [copyOpen, setCopyOpen] = useState(false);
+  const canCopy = canManage && !isMentorAccount(account) && batch !== ALL_BATCHES;
   const [form, setForm] = useState(() => EMPTY_FORM(defaultRoleId));
   // The batch on screen, or the current one while every batch is shown.
   const formBatch = form.batch ?? (batch === ALL_BATCHES ? currentBatch : batch);
@@ -172,7 +176,7 @@ export default function ProjectsWorkspace() {
             <h1 className={base.title}>Projects</h1>
             <p className={base.subtitle}>Build together. Learn by doing. Make an impact. Each project has a role, a team of interns, a plan and a due date.</p>
           </div>
-          {canManage && <div className={base.headerActions}><Button variant="primary" icon={Plus} onClick={() => { setCreateOpen(true); setFormError(""); }}>New project</Button></div>}
+          {canManage && <div className={base.headerActions}>{canCopy && <Button icon={Copy} onClick={() => setCopyOpen(true)}>Copy from a batch</Button>}<Button variant="primary" icon={Plus} onClick={() => { setCreateOpen(true); setFormError(""); }}>New project</Button></div>}
         </header>
 
         <section className={styles.tiles} aria-label="Projects by status">
@@ -351,6 +355,7 @@ export default function ProjectsWorkspace() {
           </div>
         </form>
       </Modal>
+      {copyOpen && canCopy && <CopyProjectsDialog batch={batch} batches={batches} onClose={() => setCopyOpen(false)} onCopied={() => { update(clearedFilters()); listQuery.refresh(); summaryQuery.refresh(); }} />}
       {/* Screen readers hear when a filter is applied. */}
       <p className={kitStyles.srOnly} aria-live="polite">{listing ? `${listing.total} ${listing.total === 1 ? "project" : "projects"}` : ""}</p>
     </KitProvider>

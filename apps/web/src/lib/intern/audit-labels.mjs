@@ -249,6 +249,7 @@ const LABELS = {
     if (detail?.keptTasks) parts.push(`kept ${detail.keptTasks} approved ${detail.keptTasks === 1 ? "task" : "tasks"}`);
     return `Removed an intern from ${detail?.name || "a project"}${parts.length ? `: ${parts.join(", ")}` : ""}`;
   },
+  "project.copied": (detail) => `Copied ${detail?.count === 1 ? `project ${detail?.names?.[0] || ""}`.trim() : `${detail?.count ?? "?"} projects`} to ${detail?.batch || "a batch"}`,
   "project.deleted": (detail) => `Deleted project ${detail?.name || ""}`.trim(),
   "github.invited": (detail) => `Invited ${who(detail)} with ${roleName(detail?.role)} access`,
   "github.granted": (detail) => `${who(detail)} now has ${roleName(detail?.role)} access`,

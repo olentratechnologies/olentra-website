@@ -370,6 +370,7 @@ export function Modal({
   description,
   children,
   className = "",
+  onEscapeKeyDown,
 }) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -377,6 +378,7 @@ export function Modal({
         <Dialog.Overlay className={dashboardStyles.dialogOverlay} />
         <Dialog.Content
           className={`${dashboardStyles.dialogContent} ${styles.modal} ${className}`}
+          onEscapeKeyDown={onEscapeKeyDown}
         >
           <Dialog.Close
             className={dashboardStyles.dialogClose}

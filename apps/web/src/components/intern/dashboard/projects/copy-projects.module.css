@@ -1,0 +1,27 @@
+/* "Copy projects to Batch N" on the Projects page. --ad-* colours only. */
+.dialog { width: min(44rem, calc(100% - 1.5rem)); max-height: calc(100dvh - 2rem); overflow-y: auto; }
+.form { display: grid; gap: 14px; min-width: 0; color: var(--ad-text, #071443); font-size: 14px; }
+.controls { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 14px; }
+.all { display: flex; align-items: center; gap: 10px; padding: 0 13px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.all span { margin-left: auto; color: var(--ad-subtle, #5a709b); font-weight: 400; }
+.form input[type="checkbox"] { flex: none; width: 17px; height: 17px; margin: 0; accent-color: var(--ad-blue, #407ef0); color-scheme: var(--ad-scheme, light); cursor: pointer; }
+.form input[type="checkbox"]:focus-visible { outline: 2px solid var(--ad-focus, #0064ed); outline-offset: 2px; }
+.list { display: grid; align-content: start; gap: 8px; max-height: min(360px, 45dvh); margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.list label { display: flex; align-items: flex-start; gap: 12px; padding: 12px; border: 1px solid var(--ad-border, #d4e1fb); border-radius: 12px; cursor: pointer; }
+.list label:has(input:checked) { border-color: var(--ad-blue, #407ef0); background: color-mix(in srgb, var(--ad-blue-soft, #e3edff) 60%, transparent); }
+.list label[data-disabled] { cursor: default; background: color-mix(in srgb, var(--ad-panel-alt, #edf4ff) 58%, transparent); }
+.list label[data-disabled] input { cursor: default; }
+.list label > span { display: grid; gap: 3px; min-width: 0; }
+.list strong { font-size: 14px; overflow-wrap: anywhere; }
+.list small { color: var(--ad-subtle, #5a709b); font-size: 12px; line-height: 1.5; }
+.list .about { display: -webkit-box; overflow: hidden; color: var(--ad-muted, #365081); -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.empty { margin: 0; padding: 24px 12px; border: 1px dashed var(--ad-border, #d4e1fb); border-radius: 12px; color: var(--ad-muted, #365081); font-size: 13px; text-align: center; }
+.empty button { padding: 0; border: 0; background: none; color: var(--ad-link, #2465d4); font: inherit; font-weight: 600; cursor: pointer; }
+.note { margin: 0; color: var(--ad-subtle, #5a709b); font-size: 12px; }
+.error { display: flex; gap: 7px; margin: 0; padding: 10px 12px; border-radius: 10px; color: var(--ad-danger, #b93257); background: var(--ad-danger-bg, #ffe6ee); font-size: 13px; line-height: 1.5; }
+.error svg { flex: none; margin-top: 3px; }
+.actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.skipped { margin-bottom: 14px; padding: 10px 12px; border-radius: 12px; color: var(--ad-text, #071443); background: var(--ad-warning-bg, #fff4dd); }
+.skipped h3 { margin: 0 0 6px; font-size: 13px; }
+.skipped ul { display: grid; gap: 6px; max-height: 220px; margin: 0; padding: 0; overflow-y: auto; list-style: none; font-size: 13px; line-height: 1.5; }
+@media (max-width: 680px) { .actions > * { flex: 1 1 auto; justify-content: center; min-height: 44px; } }

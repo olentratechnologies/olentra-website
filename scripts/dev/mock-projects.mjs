@@ -21,6 +21,10 @@ export function createProjectsMock({ sample }) {
     ...row, description: DESCRIPTIONS[index % DESCRIPTIONS.length], art: ARTS[index % ARTS.length], createdOn: new Date(Date.now() - (30 - index * 4) * 86_400_000).toISOString(),
     teamIds: [], plan: { markdown: PLAN, revision: 1 }, planHidden: false, handIn: "tasks",
   }));
+  // Finished projects of the batch before, to copy from.
+  [["Campus events app", "Let students find, book and share events on campus."], ["Library kiosk", "A touch-screen kiosk to search the library and borrow books."], ["Customer portal revamp", DESCRIPTIONS[0]]].forEach(([name, description], index) => projects.push({
+    ...projects[0], id: `PRJ-MOCK-B1-${index + 1}`, name, description, batch: "Batch 1", status: "Completed", progress: 100, team: [], dueOn: "2026-10-30", createdOn: "2026-09-28T09:00:00.000Z",
+  }));
   const tasks = sample.tasks.map((row) => ({ ...row, description: "", reminderAfterDays: 1 }));
   const submissions = sample.submissions.map((row) => ({ ...row, version: 1, url: "https://github.com/example/intern-task", notes: "Ready for a look." }));
   let seq = projects.length;
@@ -101,6 +105,19 @@ export function createProjectsMock({ sample }) {
         const project = { id: `PRJ-MOCK-${++seq}`, name: String(input.name || "New project"), description: String(input.description || ""), status: "In progress", progress: 0, dueOn: input.dueOn, batch: input.batch || "", art: input.art || "planet", team: [...new Set(input.team || [])], teamIds: [], programId: input.programId, program: role?.program || input.programId, createdOn: new Date().toISOString(), plan: { markdown: String(input.plan || ""), revision: 1 }, planHidden: input.planVisibleToInterns === false, handIn: input.handIn || "project", handInRequired: input.handInRequired !== false };
         projects.unshift(sync(project));
         return view(project);
+      },
+      "project.copyMany": (params = {}) => {
+        const key = (name) => text(name).replace(/\s+/g, " "), copied = [], skipped = [];
+        const taken = new Set(projects.filter((row) => (row.batch ? row.batch === params.batch : row.team.some((id) => internOf(id)?.batch === params.batch))).map((row) => key(row.name)));
+        for (const projectId of params.projectIds || []) {
+          const source = projects.find((row) => row.id === projectId);
+          if (!source || taken.has(key(source.name))) { skipped.push({ projectId, name: source?.name || "", reason: source ? `${params.batch} already has a project with this name.` : "This project is no longer available." }); continue; }
+          taken.add(key(source.name));
+          const copy = { ...source, id: `PRJ-MOCK-${++seq}`, team: [], teamIds: [], links: undefined, status: "In progress", progress: 0, dueOn: params.dueOn, batch: params.batch, createdOn: new Date().toISOString(), plan: { ...source.plan, revision: 1 }, copiedFrom: projectId };
+          projects.unshift(copy);
+          copied.push({ id: copy.id, name: copy.name, from: projectId });
+        }
+        return { copied, skipped, batch: params.batch };
       },
       "project.update": (params = {}) => {
         const project = find(params.id), patch = params.patch || {}, sent = tasks.filter((row) => row.projectId === project.id && row.kind === "project" && row.submissionVersion).length;
