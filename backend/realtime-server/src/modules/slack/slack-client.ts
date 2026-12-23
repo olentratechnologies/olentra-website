@@ -194,6 +194,8 @@ export function createSlackClient(config: SlackConfig, { fetcher = fetch as Slac
       if (!channel) throw new SlackError("Creating the Slack channel failed (unexpected_reply).", "unexpected_reply", 200);
       return channel;
     },
+    /** Sets a channel's description (Slack calls it the purpose). The app has to be in the channel. */
+    setPurpose: async (channelId: string, purpose: string) => { await call("conversations.setPurpose", "Setting the Slack channel's description", { channel: channelId, purpose: purpose.slice(0, 250) }); },
     /** Adds one person to a channel the app is in. Someone already there counts as added. */
     async invite(channelId: string, userId: string) {
       try { await call("conversations.invite", "Adding someone to the Slack channel", { channel: channelId, users: userId }); }

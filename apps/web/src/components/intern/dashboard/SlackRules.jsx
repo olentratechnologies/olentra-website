@@ -174,6 +174,7 @@ function RuleCard({ rule, options, privateIds, switching, locked, onToggle, onEd
           ))}
         </ul>
       )}
+      {rule.batchChannels && <span className={styles.tag} title="Made with this batch’s Slack channels. Deleting it stops interns of the batch being added to the channel.">Batch channels · {rule.batchChannels}</span>}
       {rule.keepAfterEnd && <span className={styles.tag}>Kept after the internship</span>}
       <div className={styles.ruleFoot}>
         <small>

@@ -14,10 +14,13 @@ export type SlackPerson = {
   intern: Row | undefined;
   email: string;
   eligible: boolean;
+  /** The batch they are in, or will be in once they join (the joining batch, when one is set). */
+  batch: string;
   account: { id: string; name: string; deactivatedOn?: Date } | null;
 };
 
-export const MAX_RULES = 50;
+/** Three rules per batch (slack-batches) on top of the ones admins write. */
+export const MAX_RULES = 200;
 export const MAX_TARGETS_PER_RULE = 20;
 /** Slack writes per sync run (one run every two minutes); the rest wait for the next run. */
 export const MAX_ADDS_PER_RUN = 60;
@@ -50,6 +53,8 @@ type Grant = { _id: string; kind: TargetKind; targetId: string; slackUserId: str
 type Rule = {
   _id: string; name: string; audience: { programIds: string[]; schedules: string[]; batches: string[] }; test: boolean;
   channelIds: string[]; userGroupIds: string[]; keepAfterEnd: boolean; enabled: boolean;
+  /** Set on the rules made with a batch's channels (slack-batches): that batch's name. */
+  batchChannels: string | null;
   createdOn?: Date; updatedOn?: Date; updatedByName?: string;
 };
 type Want = { kind: TargetKind; targetId: string; reasons: string[] };
@@ -79,7 +84,7 @@ export function slackAdvice(error: unknown) {
 function normalizeRule(row: Row): Rule {
   const audience = row.audience && typeof row.audience === "object" ? row.audience : {};
   return {
-    _id: row._id, name: text(row.name), test: row.test === true, keepAfterEnd: row.keepAfterEnd === true, enabled: row.enabled !== false,
+    _id: row._id, name: text(row.name), test: row.test === true, keepAfterEnd: row.keepAfterEnd === true, enabled: row.enabled !== false, batchChannels: text(row.batchChannels) || null,
     audience: { programIds: strings(audience.programIds, 50), schedules: strings(audience.schedules, 2), batches: strings(audience.batches, 50) },
     channelIds: strings(row.channelIds, MAX_TARGETS_PER_RULE), userGroupIds: strings(row.userGroupIds, MAX_TARGETS_PER_RULE),
     createdOn: row.createdOn, updatedOn: row.updatedOn, updatedByName: text(row.updatedByName),
@@ -162,7 +167,7 @@ export function createSlackChannels({ collection, slack, now, logger, people, re
 
   function audienceMatches(rule: Rule, person: SlackPerson) {
     const audience = rule.audience;
-    const programId = text(person.app.programId), schedule = text(person.app.schedule), batch = text(person.intern?.batch) || text(person.app.batch);
+    const programId = text(person.app.programId), schedule = text(person.app.schedule), batch = person.batch;
     return (!audience.programIds.length || audience.programIds.includes(programId))
       && (!audience.schedules.length || audience.schedules.includes(schedule))
       && (!audience.batches.length || audience.batches.includes(batch));
@@ -497,7 +502,7 @@ export function createSlackChannels({ collection, slack, now, logger, people, re
 
   async function options(everyone: SlackPerson[]) {
     const [programRows, config] = await Promise.all([programs.find({}, { projection: { name: 1, order: 1 } }).limit(100).toArray(), settings.findOne({ _id: "program" }, { projection: { defaultBatch: 1 } })]);
-    const batches = new Set<string>([text(config?.defaultBatch), ...everyone.map(person => text(person.intern?.batch) || text(person.app.batch))].filter(Boolean));
+    const batches = new Set<string>([text(config?.defaultBatch), ...everyone.map(person => person.batch)].filter(Boolean));
     return {
       programs: programRows.sort((a, b) => Number(a.order ?? 0) - Number(b.order ?? 0)).map(row => ({ id: row._id, name: text(row.name) || row._id })),
       schedules: SCHEDULES,
@@ -508,7 +513,7 @@ export function createSlackChannels({ collection, slack, now, logger, people, re
   function ruleView(rule: Rule, everyone: SlackPerson[], targets: Targets) {
     const matching = everyone.filter(person => person.eligible && rule.test === (person.app.test === true) && audienceMatches(rule, person));
     return {
-      id: rule._id, name: rule.name, audience: rule.audience, keepAfterEnd: rule.keepAfterEnd, enabled: rule.enabled,
+      id: rule._id, name: rule.name, audience: rule.audience, keepAfterEnd: rule.keepAfterEnd, enabled: rule.enabled, batchChannels: rule.batchChannels,
       channels: rule.channelIds.map(targetId => ({ id: targetId, name: targetName("channel", targetId, targets), problem: targetProblem("channel", targetId, targets) })),
       userGroups: rule.userGroupIds.map(targetId => ({ id: targetId, name: targetName("usergroup", targetId, targets), problem: targetProblem("usergroup", targetId, targets) })),
       matches: matching.length, inSlack: matching.filter(person => person.account && !person.account.deactivatedOn).length,
@@ -709,6 +714,6 @@ export function createSlackChannels({ collection, slack, now, logger, people, re
     throw new DomainError("INVALID_REQUEST", "Unknown Slack action.");
   }
 
-  return { initialize, supports: (method: string) => methods.has(method), execute, apply, problems, summaries, refreshTargets, channelsFor, channelNamesFor, addedCount };
+  return { initialize, supports: (method: string) => methods.has(method), execute, apply, problems, summaries, readTargets, refreshTargets, channelsFor, channelNamesFor, addedCount };
 }
 export type SlackChannels = ReturnType<typeof createSlackChannels>;

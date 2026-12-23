@@ -216,6 +216,12 @@ const LABELS = {
   "slack.ruleSaved": (detail) => `${detail?.created ? "Created" : "Edited"} the Slack access rule “${detail?.name || "?"}”${slackTargets(detail)}`,
   "slack.ruleDeleted": (detail) => `Deleted the Slack access rule “${detail?.name || "?"}”`,
   "slack.channelCreated": (detail) => [`Created the ${detail?.private ? "private " : ""}Slack channel`, detail?.channel].filter(Boolean).join(" "),
+  "slack.batchChannelsCreated": (detail) => `Set up ${detail?.batch || "a batch"}’s Slack channels${Array.isArray(detail?.channels) && detail.channels.length ? ` (${detail.channels.join(", ")})` : ""}${detail?.requestedBy ? `, asked for by ${detail.requestedBy}` : ""}`,
+  "slack.batchSettingsSaved": (detail) => [
+    `Saved the Slack batch settings: channels for new batches ${detail?.autoCreate === false ? "off" : "on"}`,
+    detail?.fromBatch ? `Slack starts with ${detail.fromBatch}` : "every batch included",
+  ].join(", "),
+  "slack.workspaceSwitched": (detail) => `Switched the portal’s Slack workspace from ${detail?.from?.name || detail?.from?.id || "?"} to ${detail?.to?.name || detail?.to?.id || "?"}: ${Number(detail?.unlinked) || 0} links removed, ${Number(detail?.rulesSwitchedOff) || 0} rules switched off`,
   "slack.groupCreated": (detail) => ["Created the Slack user group", detail?.group, detail?.name ? `(${detail.name})` : ""].filter(Boolean).join(" "),
   "slack.accessAdded": (detail) => `Added ${slackPerson(detail)} to ${slackTarget(detail)} by hand`,
   "slack.accessRemoved": (detail) => `Took ${slackPerson(detail)} out of ${slackTarget(detail)} by hand`,

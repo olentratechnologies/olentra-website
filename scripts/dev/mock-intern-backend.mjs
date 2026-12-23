@@ -19,6 +19,7 @@
 //   __mock?admin=1    signs every browser in as a preview admin (MOCK_ADMIN=1 does it at start); admin=0 signs out
 //   __mock?slack=0    Slack not connected yet (MOCK_SLACK=0 at start); slack=1 connects it again
 //   __mock?groups=0   the Slack plan has no user groups; groups=1 brings them back
+//   __mock?slackswitch=1  the server's Slack token is for another workspace ("Switch workspace"); slackswitch=0 undoes it
 //   __mock?paused=34  removals wait for an admin ("Apply removals"); paused=0 lets them through
 //   __mock?link=expired  the workspace invite link has expired; link=expiring (3 days left),
 //                     link=valid (18 days left) or link=missing (no link saved) set it again
@@ -379,7 +380,7 @@ function slackOverview() {
   }
   return {
     enabled: true,
-    workspace: { id: "T07OLENTRA", name: "Olentra Technologies", domain: "olentra", url: SLACK_URL, checkedAt: ago(12) },
+    workspace: { id: "T07OLENTRA", name: slackWorkspaceName, domain: "olentra", url: SLACK_URL, checkedAt: ago(12) },
     bot: { userId: "U07PORTAL0", name: "Olentra Portal" },
     scopes: { missing: ["usergroups:write"] },
     userGroups: slackGroupsAvailable ? "available" : "unavailable",
@@ -391,6 +392,8 @@ function slackOverview() {
       unmatched: slackUnmatched({ show: "unknown" }).counts.unknown,
     },
     problems: [
+      ...(slackSwitchPending ? [{ code: "workspace_changed", message: "The bot token now belongs to the Slack workspace \"Olentra Interns\" (T07INTERNS), but the portal's Slack data is from another workspace. Nothing is synced until an admin presses Switch workspace on the Setup tab." }] : []),
+      ...[...slackBatchRows].filter(([, row]) => row.status === "needs_attention").map(([batch, row]) => ({ code: "batch_channels", message: `${batch}'s Slack channels aren't ready: ${row.error}` })),
       { code: "missing_scopes", message: "The Slack app is missing a permission: usergroups:write. Add it under OAuth & Permissions, reinstall the app, then press Sync now." },
       ...(slackGroupsAvailable ? [] : [{ code: "user_groups_unavailable", message: "User groups need a paid Slack plan, so they're off. Channels still work." }]),
       ...slackAccessProblems(),
@@ -399,6 +402,8 @@ function slackOverview() {
     ],
     invite: slackOverviewInvite(),
     eventsPath,
+    workspaceSwitch: slackSwitchPending ? { from: { id: "T07OLENTRA", name: slackWorkspaceName }, to: { id: "T07INTERNS", name: "Olentra Interns" }, linked: slackInterns.filter((intern) => intern.slackId).length } : null,
+    scope: { fromBatch: slackBatchSettings.fromBatch || null, leftOut: slackBatchSettings.fromBatch ? 1 : 0 },
   };
 }
 
@@ -712,6 +717,52 @@ const SLACK_RULE_LIMIT = 50;
 const CHANNEL_ID = /^[CG][A-Z0-9]{2,}$/;
 const GROUP_ID = /^S[A-Z0-9]{2,}$/;
 let slackGroupsAvailable = true;
+/** Setup → Batch channels: the switch, "Slack starts with batch", and each batch's three channels. */
+let slackSwitchPending = false;
+let slackWorkspaceName = "Olentra Technologies";
+const slackBatchSettings = { autoCreate: true, fromBatch: "Batch 2" };
+const slackBatchKinds = [["fulltime", "announcements-fulltime", true], ["parttime", "announcements-parttime", true], ["help", "help", false]];
+const slackBatchSlug = (batch) => batch.toLowerCase().replace(/[^a-z0-9]+/g, "");
+const slackBatchChannels = (batch) => slackBatchKinds.map(([kind, suffix, isPrivate]) => ({ kind, name: `#${slackBatchSlug(batch)}-${suffix}`, isPrivate, exists: true }));
+const slackBatchRows = new Map([
+  ["Batch 2", { status: "ready", error: null }],
+  ["Batch 3", { status: "needs_attention", error: "There's already a channel called #batch3-announcements-fulltime that the app can't see. In Slack, run /invite @Olentra Portal in it, then press Try again." }],
+]);
+function slackBatches() {
+  const names = [...new Set([...staffRequests["program.batches"]().batches.map((row) => row.name), ...slackBatchRows.keys()])].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+  const outside = (batch) => Boolean(slackBatchSettings.fromBatch) && batch.localeCompare(slackBatchSettings.fromBatch, undefined, { numeric: true, sensitivity: "base" }) < 0;
+  return {
+    enabled: slackOn, autoCreate: slackBatchSettings.autoCreate, fromBatch: slackBatchSettings.fromBatch || null,
+    batches: names.map((batch) => {
+      const row = slackBatchRows.get(batch);
+      return { batch, status: row?.status || "none", error: row?.error || null, channels: row && row.status !== "needs_attention" ? slackBatchChannels(batch) : [], requestedBy: row ? "Mock Admin" : null, requestedOn: null, readyOn: null, outside: outside(batch) };
+    }),
+    pattern: slackBatchKinds.map(([kind, suffix, isPrivate]) => ({ kind, name: `batchN-${suffix}`, isPrivate })),
+  };
+}
+function slackCreateBatchChannels(params) {
+  if (!slackOn) throw new MockError("SERVICE_UNAVAILABLE", SLACK_OFF);
+  const batch = String(params.batch || "");
+  if (!slackBatches().batches.some((row) => row.batch === batch)) throw new MockError("INVALID_REQUEST", "Choose an existing batch.");
+  slackBatchRows.set(batch, { status: "pending", error: null });
+  // The real sync finishes within a couple of minutes; the preview takes a few seconds.
+  setTimeout(() => slackBatchRows.set(batch, { status: "ready", error: null }), 4000).unref?.();
+  return slackBatches();
+}
+function slackSaveBatchSettings(params) {
+  if (params.autoCreate !== undefined) slackBatchSettings.autoCreate = params.autoCreate === true;
+  if (params.fromBatch !== undefined) slackBatchSettings.fromBatch = String(params.fromBatch || "");
+  return slackBatches();
+}
+function slackSwitchWorkspace(params) {
+  if (!slackSwitchPending) throw new MockError("CONFLICT", "The portal is already connected to this workspace.");
+  if (String(params.confirm || "").trim().toLowerCase() !== "olentra interns") throw new MockError("INVALID_REQUEST", "Type the new workspace's name, Olentra Interns, to confirm.");
+  slackSwitchPending = false;
+  slackWorkspaceName = "Olentra Interns";
+  slackBatchRows.clear();
+  for (const rule of slackRules) rule.enabled = false;
+  return { switched: true, workspace: { id: "T07INTERNS", name: "Olentra Interns" }, unlinked: slackInterns.filter((intern) => intern.slackId).length, rulesSwitchedOff: slackRules.length };
+}
 let slackTargetsSyncedAt = Date.now() - 4 * MINUTE;
 /** A wave of removals waiting for an admin (0: none), and what a confirmed wave left for the next sync. */
 let slackRemovalsPaused = 34;
@@ -1421,7 +1472,9 @@ const staffRequests = {
     if (staffRequests["program.batches"]().batches.some((row) => row.name.toLowerCase() === name.toLowerCase())) throw new MockError("INVALID_REQUEST", `There is already a batch called “${name}”.`);
     createdBatches.push(name);
     batchHistory.unshift({ id: `AUD-${batchHistory.length}`, action: "program.batchCreated", actorName: "Mock Admin", at: new Date().toISOString(), detail: { name } });
-    return { name };
+    const slackChannels = slackOn && slackBatchSettings.autoCreate;
+    if (slackChannels) slackCreateBatchChannels({ batch: name });
+    return { name, slackChannels };
   },
   "program.setBatchRouting": (params) => {
     const detail = {};
@@ -1562,6 +1615,10 @@ const staffRequests = {
   "slack.access": slackAccess,
   "slack.access.set": slackSetAccess,
   "slack.settings.save": slackSaveSettings,
+  "slack.batches": slackBatches,
+  "slack.batches.create": slackCreateBatchChannels,
+  "slack.batches.settings": slackSaveBatchSettings,
+  "slack.workspace.switch": slackSwitchWorkspace,
   "slack.invite.send": slackSendInvites,
   "slack.keep": slackKeep,
   "slack.messages": slackMessagesOverview,
@@ -1739,6 +1796,7 @@ const server = Bun.serve({
       if (candidateStage && query.has("internPaused")) candidate.pause(candidateStage, query.get("internPaused") === "1");
       if (query.has("slack")) slackOn = query.get("slack") !== "0";
       if (query.has("groups")) slackGroupsAvailable = query.get("groups") !== "0";
+      if (query.has("slackswitch")) slackSwitchPending = query.get("slackswitch") !== "0";
       if (query.has("paused")) slackRemovalsPaused = Math.max(0, Math.trunc(Number(query.get("paused"))) || 0);
       if (query.has("link")) setSlackLink(query.get("link"));
       if (query.has("email")) slackEmailOn = query.get("email") !== "0";

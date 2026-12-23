@@ -72,7 +72,7 @@ function BatchTable({ data, commands, notify, refresh }) {
     const result = await commands.createBatch(clean);
     setBusy(false);
     if (!result?.ok) { setError(result?.error || "Couldn’t create the batch. Try again."); return; }
-    notify(`${clean} created. Choose it below for new applications, new joiners or a move.`);
+    notify(`${clean} created. Choose it below for new applications, new joiners or a move.${result.data?.slackChannels ? " Its three Slack channels are being made." : ""}`);
     await refresh();
     setName(nextBatchName([...names, clean]));
   }

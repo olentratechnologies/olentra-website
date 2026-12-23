@@ -9,8 +9,9 @@ import { SLACK_SCOPES, SlackError, TOKEN_ERRORS, memberName, slackMember, type S
 import { HANDLED_EVENT_TYPES, SLACK_EVENTS_PATH, type SlackEventDelivery } from "./slack-webhook";
 import { createSlackChannels } from "./slack-channels";
 import { createSlackMessages } from "./slack-messages";
+import { createSlackBatches } from "./slack-batches";
 import { civilToday } from "../programs/schedule.mjs";
-import { batchOf, batchParam } from "../programs/batches";
+import { batchOf, batchParam, isKnownBatch, joiningBatchFor, listBatches } from "../programs/batches";
 
 type Row = Document & { _id: string };
 type Logger = { warn: (message: string, fields?: Record<string, unknown>) => void };
@@ -44,6 +45,8 @@ const EVENT_BATCH = 500;
 /** Unmatched members returned at once (searching narrows it down). */
 const MAX_UNMATCHED = 200;
 const SYNC_ACTOR = { id: "slack", name: "Slack sync" };
+/** Workspace errors that stop the sync altogether: the token is for another workspace than the saved data. */
+const BLOCKING = new Set(["wrong_workspace", "workspace_changed"]);
 const SLACK_USER_ID = /^[UW][A-Z0-9]{2,}$/;
 type UnmatchedKind = "unknown" | "staff" | "ignored";
 const UNMATCHED_KINDS: UnmatchedKind[] = ["unknown", "staff", "ignored"];
@@ -82,7 +85,13 @@ function accountOf(app: Row): SlackAccount | null {
   return account && typeof account === "object" && typeof account.id === "string" && account.id ? account as SlackAccount : null;
 }
 
-type Person = { app: Row; offer: Row | undefined; intern: Row | undefined; email: string; eligible: boolean; account: SlackAccount | null };
+type Person = {
+  app: Row; offer: Row | undefined; intern: Row | undefined; email: string; eligible: boolean; account: SlackAccount | null;
+  /** The batch they are in, or will be in once they join (the joining batch, when one is set). */
+  batch: string;
+  /** From a batch before "Slack starts with batch": left out of Slack unless an admin linked them by hand. */
+  outside: boolean;
+};
 
 /**
  * Slack membership for interns (phase 1: see who's in Slack). Slack is the source of truth for who
@@ -105,14 +114,23 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
 }) {
   const state = collection("slack_state"), events = collection("slack_events"), audit = collection("staff_audit"), invites = collection("slack_invites");
   const applications = collection("applications"), offers = collection("offers"), interns = collection("interns"), accounts = collection("accounts");
-  const methods = new Set(["slack.overview", "slack.list", "slack.unmatched", "slack.sync", "slack.link", "slack.unlink", "slack.ignore", "slack.settings.save", "slack.invite.send", "slack.keep"]);
+  const programSettings = collection("settings");
+  const methods = new Set(["slack.overview", "slack.list", "slack.unmatched", "slack.sync", "slack.link", "slack.unlink", "slack.ignore", "slack.settings.save", "slack.invite.send", "slack.keep", "slack.workspace.switch"]);
   let syncing: Promise<SyncResult> | null = null;
+  /** The token's workspace is checked on the first run after a start, so a changed token is noticed before anything is applied. */
+  let workspaceChecked = false;
   let nudgeTimer: ReturnType<typeof setTimeout> | null = null;
   type SyncResult = { syncedAt: string | null; members: number; linked: number; access: Awaited<ReturnType<typeof channels.apply>> | null; invited: number; messages: Awaited<ReturnType<typeof messaging.deliver>> | null };
   // Phase 2: access rules, channels and user groups.
   const channels = createSlackChannels({ collection, slack, now, logger, people, record, nudge: () => nudge() });
   // Phase 4: welcome and farewell messages, and messages admins send.
   const messaging = createSlackMessages({ collection, now, logger, people, record, nudge: () => nudge(), channelNamesFor: slackUserId => channels.channelNamesFor(slackUserId) });
+  // A batch's three channels and their rules, and "Slack starts with batch".
+  const batches = createSlackBatches({ collection, slack, now, logger, record, nudge: () => nudge(), readTargets: () => channels.readTargets(), refreshTargets: (client, force) => channels.refreshTargets(client, force) });
+  const knownBatches = {
+    has: (batch: string) => isKnownBatch({ applications, interns, settings: programSettings }, batch),
+    names: async () => (await listBatches({ applications, interns, settings: programSettings }, "real")).batches.map(row => row.name),
+  };
 
   async function initialize() {
     await Promise.all([
@@ -144,8 +162,16 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
     };
   }
 
-  /** Everyone who accepted an offer (the same people Quidlo manages), plus anyone already linked to Slack; or only these applications. */
+  /**
+   * Everyone who accepted an offer (the same people Quidlo manages), plus anyone already linked to Slack;
+   * or only these applications. Interns of a batch before "Slack starts with batch" are left out, unless
+   * they're linked to a Slack account (an admin did that on purpose, so they're managed like anyone else).
+   */
   async function people(onlyIds?: string[]): Promise<Person[]> {
+    return (await everyoneWithOffer(onlyIds)).filter(person => !person.outside || person.account);
+  }
+
+  async function everyoneWithOffer(onlyIds?: string[]): Promise<Person[]> {
     const idFilter = onlyIds ? { $in: onlyIds } : null;
     const [offerRows, linkedRows] = await Promise.all([
       offers.find({ status: { $in: ["Accepted", "Withdrawn"] }, ...(idFilter ? { applicationId: idFilter } : {}) }, { projection: { applicationId: 1, status: 1, startOn: 1 } }).limit(20_000).toArray(),
@@ -153,15 +179,19 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
     ]);
     const ids = [...new Set([...offerRows.map(row => text(row.applicationId)), ...linkedRows.map(row => row._id)].filter(Boolean))];
     if (!ids.length) return [];
-    const [appRows, internRows] = await Promise.all([
+    const [appRows, internRows, config, outsideOf] = await Promise.all([
       applications.find({ _id: { $in: ids } }, { projection: { name: 1, email: 1, schedule: 1, status: 1, program: 1, programId: 1, batch: 1, test: 1, slackAccount: 1, slackUnlinked: 1 } }).toArray(),
       interns.find({ applicationId: { $in: ids } }, { projection: { applicationId: 1, status: 1, startOn: 1, batch: 1 } }).toArray(),
+      programSettings.findOne({ _id: "program" }, { projection: { defaultBatch: 1, joiningBatch: 1 } }),
+      batches.outsideCheck(),
     ]);
     const offerBy = new Map(offerRows.map(row => [text(row.applicationId), row]));
     const internBy = new Map(internRows.map(row => [text(row.applicationId), row]));
     return appRows.map(app => {
       const offer = offerBy.get(app._id), intern = internBy.get(app._id);
-      return { app, offer, intern, email: emailValue(app.email), eligible: stillInterning({ offer, application: app, intern }), account: accountOf(app) };
+      // Before they join, an accepted intern counts for the batch they will join, so they aren't put in one batch's channels and moved.
+      const batch = text(intern?.batch).trim() || joiningBatchFor(config, app);
+      return { app, offer, intern, email: emailValue(app.email), eligible: stillInterning({ offer, application: app, intern }), account: accountOf(app), batch, outside: outsideOf(batch) };
     });
   }
 
@@ -188,12 +218,19 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
       await state.updateOne({ _id: "workspace" }, { $set: { error: "wrong_workspace", errorMessage, failedAt: at } }, { upsert: true });
       throw new SlackError(errorMessage, "wrong_workspace", 0);
     }
+    // A token for another workspace than the one the saved data is from: every saved Slack ID would be wrong.
+    const storedTeamId = text(current?.teamId);
+    if (storedTeamId && storedTeamId !== auth.teamId) {
+      const errorMessage = `The bot token now belongs to the Slack workspace "${auth.team || auth.teamId}" (${auth.teamId}), but the portal's Slack data is from "${text(current?.name) || storedTeamId}" (${storedTeamId}). Nothing is synced until an admin presses Switch workspace on the Setup tab.`;
+      await state.updateOne({ _id: "workspace" }, { $set: { error: "workspace_changed", errorMessage, failedAt: at, changedTo: { teamId: auth.teamId, name: auth.team, url: auth.url } } }, { upsert: true });
+      throw new SlackError(errorMessage, "workspace_changed", 0);
+    }
     // A failed plan check keeps the previous answer: it mustn't stop people being matched.
     let userGroups = text(current?.userGroups) || "unknown";
     try { userGroups = await client.userGroupsAvailable() ? "available" : "unavailable"; }
     catch (error) { if (!(error instanceof SlackError && error.code === "missing_scope")) logger.warn("Checking Slack user groups failed", { error: message(error) }); }
     const set = { teamId: auth.teamId, name: auth.team, url: auth.url, botUserId: auth.botUserId, botName: auth.botName, scopes: auth.scopes, userGroups, checkedAt: at };
-    await state.updateOne({ _id: "workspace" }, { $set: set, $unset: { error: "", errorMessage: "", failedAt: "" } }, { upsert: true });
+    await state.updateOne({ _id: "workspace" }, { $set: set, $unset: { error: "", errorMessage: "", failedAt: "", changedTo: "" } }, { upsert: true });
     return { _id: "workspace", ...set };
   }
 
@@ -286,22 +323,30 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
   }
 
   async function run(client: SlackClient, { force, quick, confirmRemovals, approvedBy }: { force: boolean; quick: boolean; confirmRemovals: boolean; approvedBy: { id: string; name: string } | null }): Promise<SyncResult> {
+    let failure: unknown = null;
+    // The workspace comes first: a token for another workspace stops everything, before any event or change is applied.
+    if (!quick || !workspaceChecked) {
+      try { await checkWorkspace(client, force || !workspaceChecked); workspaceChecked = true; }
+      catch (error) { failure = error; }
+    }
+    const blocked = BLOCKING.has(text((await state.findOne({ _id: "workspace" }))?.error));
+    if (blocked) {
+      const stored = await state.findOne({ _id: "workspace" });
+      throw failure ?? new SlackError(text(stored?.errorMessage) || "The Slack workspace has changed.", text(stored?.error), 0);
+    }
     await processEvents();
     let members = (await readMembers()).members;
-    let failure: unknown = null;
-    if (!quick) {
-      try {
-        await checkWorkspace(client, force);
-        members = await refreshMembers(client, force);
-      } catch (error) {
-        failure = error;
-        await state.updateOne({ _id: "members" }, { $set: { error: message(error), failedAt: new Date(now()) } }, { upsert: true });
-      }
+    if (!quick && !failure) {
+      try { members = await refreshMembers(client, force); }
+      catch (error) { failure = error; }
     }
-    // The saved list is still right when Slack can't be reached; a token for another workspace stops everything.
-    const wrongWorkspace = failure instanceof SlackError && failure.code === "wrong_workspace";
-    const linked = wrongWorkspace ? 0 : await linkPeople(members);
+    // The saved list is still right when Slack can't be reached.
+    if (failure) await state.updateOne({ _id: "members" }, { $set: { error: message(failure), failedAt: new Date(now()) } }, { upsert: true });
+    const linked = await linkPeople(members);
     if (failure) throw failure;
+    // A new batch's channels and rules exist before access is applied. A failure there is shown on the batch, and stops nothing else.
+    try { await batches.ensure(client, members); }
+    catch (error) { logger.warn("Creating batch channels in Slack failed", { error: message(error) }); }
     let access: SyncResult["access"] = null;
     try { access = await channels.apply(client, await people(), members, { force, confirmRemovals, approvedBy }); }
     catch (error) {
@@ -472,26 +517,28 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
 
   async function overview(params: Record<string, any>, actor: Principal) {
     if (params.refresh === true && slack) await reconcile({ force: true }).catch(() => undefined); // The failure is saved and shown below.
-    const [workspace, snapshot, pending, failed, last, everyone] = await Promise.all([
+    const [workspace, snapshot, pending, failed, last, withOffer, batchSettings] = await Promise.all([
       state.findOne({ _id: "workspace" }),
       readMembers(),
       events.countDocuments({ status: "received" }),
       events.countDocuments({ status: "failed" }),
       events.findOne({}, { sort: { receivedAt: -1 }, projection: { receivedAt: 1 } }),
-      people(),
+      everyoneWithOffer(),
+      batches.read(),
     ]);
+    const everyone = withOffer.filter(person => !person.outside || person.account);
     const scope = dataScope(params, actor);
     const { rows } = await unmatchedMembers(everyone);
     const missing = Array.isArray(workspace?.scopes) ? SLACK_SCOPES.filter(name => !(workspace!.scopes as string[]).includes(name)) : [];
     const problems: { code: string; message: string }[] = [];
     if (slack) {
       const error = text(workspace?.error);
-      if (error) problems.push({ code: error === "wrong_workspace" ? "wrong_workspace" : TOKEN_ERRORS.has(error) ? "token_rejected" : "slack_unreachable", message: text(workspace?.errorMessage) || "Slack couldn't be reached." });
+      if (error) problems.push({ code: BLOCKING.has(error) ? error : TOKEN_ERRORS.has(error) ? "token_rejected" : "slack_unreachable", message: text(workspace?.errorMessage) || "Slack couldn't be reached." });
       if (missing.length) problems.push({ code: "missing_scopes", message: `The Slack app is missing ${missing.length === 1 ? "a permission" : "permissions"}: ${missing.join(", ")}. Add ${missing.length === 1 ? "it" : "them"} under OAuth & Permissions, reinstall the app, then press Sync now.` });
       if (workspace?.userGroups === "unavailable") problems.push({ code: "user_groups_unavailable", message: "User groups need a paid Slack plan, so they're off. Channels still work." });
       if (!error && workspace?.teamId && !last) problems.push({ code: "no_events_yet", message: "No events from Slack yet. Right after setup that's normal. If people have joined Slack since, check Event Subscriptions in the Slack app: the Request URL and the bot events." });
       if (!error && snapshot.error) problems.push({ code: "sync_failed", message: snapshot.error });
-      if (!error) problems.push(...await channels.problems());
+      if (!error) problems.push(...await channels.problems(), ...await batches.problems());
     }
     const toDeactivate = everyone.filter(person => !person.eligible && person.account && !person.account.deactivatedOn && !person.account.keep && rowInScope(person.app, scope)).length;
     if (slack && toDeactivate) problems.push({ code: "deactivate_needed", message: `${toDeactivate} ${toDeactivate === 1 ? "intern has" : "interns have"} finished but ${toDeactivate === 1 ? "is" : "are"} still active in Slack. Deactivate them in Slack admin (the Pro plan doesn't let the portal do it), or mark them "Kept on purpose".` });
@@ -517,6 +564,13 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
       problems,
       invite: { ...inviteView(settings), notInvited, emailEnabled: Boolean(enqueue) },
       eventsPath: SLACK_EVENTS_PATH,
+      // The token is for another workspace than the saved data: an admin has to confirm the switch.
+      workspaceSwitch: slack && workspace?.error === "workspace_changed" && workspace?.changedTo ? {
+        from: { id: text(workspace.teamId), name: text(workspace.name) },
+        to: { id: text(workspace.changedTo.teamId), name: text(workspace.changedTo.name) },
+        linked: everyone.filter(person => person.account).length,
+      } : null,
+      scope: { fromBatch: batchSettings.fromBatch || null, leftOut: batchSettings.fromBatch ? withOffer.filter(person => person.outside && !person.account && person.eligible && rowInScope(person.app, scope)).length : 0 },
     };
   }
 
@@ -707,6 +761,55 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
     return { enabled: true, status: "not_in_slack", workspaceUrl, inviteUrl: usable(status) ? settings.inviteLink : null, expiresOn: usable(status) ? settings.expiresOn : null };
   }
 
+  /**
+   * Moves the portal to the workspace the token now belongs to. Everything saved about the old
+   * workspace is cleared, because its Slack IDs mean nothing in the new one: links to Slack accounts
+   * (kept on the application as `slackAccountPrevious`), what the portal added where, exceptions,
+   * invite emails and the invite link. Rules are switched off, since their channels are the old
+   * workspace's. Nothing is changed in either Slack workspace. An admin confirms by typing the new
+   * workspace's name.
+   */
+  async function switchWorkspace(params: Record<string, any>, actor: Principal) {
+    const client = requireSlack();
+    while (syncing) await syncing.catch(() => undefined);
+    const current = await state.findOne({ _id: "workspace" });
+    let auth: Awaited<ReturnType<SlackClient["authTest"]>>;
+    try { auth = await client.authTest(); } catch (error) { throw slackFailure(error); }
+    if (teamId && auth.teamId !== teamId) throw new DomainError("CONFLICT", `The bot token belongs to ${auth.team || auth.teamId} (${auth.teamId}), but SLACK_TEAM_ID is ${teamId}. Correct the server settings first.`);
+    const from = text(current?.teamId);
+    if (!from || from === auth.teamId) throw new DomainError("CONFLICT", "The portal is already connected to this workspace.");
+    const typed = stringValue(params.confirm).toLowerCase();
+    if (!typed || (typed !== auth.team.toLowerCase() && typed !== auth.teamId.toLowerCase())) throw new DomainError("INVALID_REQUEST", `Type the new workspace's name, ${auth.team}, to confirm.`);
+    const at = new Date(now());
+    const linkedRows = await applications.find({ $or: [{ slackAccount: { $exists: true } }, { slackUnlinked: { $exists: true } }] }, { projection: { slackAccount: 1, slackUnlinked: 1 } }).limit(50_000).toArray();
+    for (const row of linkedRows) {
+      await applications.updateOne({ _id: row._id }, {
+        $set: { slackAccountPrevious: { teamId: from, ...(row.slackAccount ? { account: row.slackAccount } : {}), ...(row.slackUnlinked ? { unlinked: row.slackUnlinked } : {}), switchedOn: at } },
+        $unset: { slackAccount: "", slackUnlinked: "" },
+      });
+    }
+    const ruleCount = await collection("slack_rules").countDocuments({ enabled: { $ne: false } });
+    await Promise.all([
+      collection("slack_grants").deleteMany({}),
+      collection("slack_overrides").deleteMany({}),
+      invites.deleteMany({}),
+      events.deleteMany({}),
+      collection("slack_rules").updateMany({}, { $set: { enabled: false } }),
+      collection("slack_messages").updateMany({ status: "sending" }, { $set: { status: "done", doneOn: at, error: "The Slack workspace was switched before this was sent." } }),
+      state.deleteMany({ _id: { $in: ["members", "channels", "usergroups", "access", "ignored"] } }),
+      state.updateOne({ _id: "settings" }, { $set: { inviteLink: "", expiresOn: "", autoInvite: false, updatedOn: at, updatedBy: actor.id, updatedByName: actor.name } }),
+      // Nobody gets a welcome or farewell by surprise: both are switched on again by hand.
+      state.updateOne({ _id: "messages" }, { $set: { "welcome.enabled": false, "farewell.enabled": false }, $unset: { eligibleUsers: "" } }),
+      batches.reset(),
+    ]);
+    const set = { teamId: auth.teamId, name: auth.team, url: auth.url, botUserId: auth.botUserId, botName: auth.botName, scopes: auth.scopes, checkedAt: at };
+    await state.updateOne({ _id: "workspace" }, { $set: set, $unset: { error: "", errorMessage: "", failedAt: "", changedTo: "", userGroups: "" } }, { upsert: true });
+    workspaceChecked = true;
+    await record(actor, "slack.workspaceSwitched", "slack", { from: { id: from, name: text(current?.name) }, to: { id: auth.teamId, name: auth.team }, unlinked: linkedRows.filter(row => row.slackAccount).length, rulesSwitchedOff: ruleCount });
+    await reconcile({ force: true }).catch(error => logger.warn("Slack sync after switching workspace failed", { error: message(error) }));
+    return { switched: true, workspace: { id: auth.teamId, name: auth.team }, unlinked: linkedRows.filter(row => row.slackAccount).length, rulesSwitchedOff: ruleCount };
+  }
+
   /** Marks someone who finished but should stay in Slack (hired, say), so they aren't listed for deactivation. */
   async function keep(params: Record<string, any>, actor: Principal) {
     const applicationId = stringValue(params.applicationId);
@@ -729,6 +832,8 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
       // confirmRemovals: an admin checked the rules and lets a large wave of removals go ahead.
       try { return await reconcile({ force: true, confirmRemovals: params.confirmRemovals === true, approvedBy: params.confirmRemovals === true ? { id: actor!.id, name: actor!.name } : null }) as SyncResult; } catch (error) { throw slackFailure(error); }
     }
+    if (method === "slack.workspace.switch") return switchWorkspace(params, actor!);
+    if (batches.supports(method)) return batches.execute(method, params, actor!, knownBatches);
     if (method === "slack.settings.save") return saveSettings(params, actor!);
     if (method === "slack.keep") return keep(params, actor!);
     if (messaging.supports(method)) return messaging.execute(method, params, actor!);
@@ -740,6 +845,6 @@ export function createSlackAccess({ collection, slack, teamId = null, now = Date
     throw new DomainError("INVALID_REQUEST", "Unknown Slack action.");
   }
 
-  return { initialize, supports: (method: string) => methods.has(method) || channels.supports(method) || messaging.supports(method), execute, reconcile, ingest, inviteCheck, internView, enabled: Boolean(slack) };
+  return { initialize, supports: (method: string) => methods.has(method) || channels.supports(method) || messaging.supports(method) || batches.supports(method), execute, reconcile, ingest, inviteCheck, internView, batchCreated: batches.batchCreated, enabled: Boolean(slack) };
 }
 export type SlackAccess = ReturnType<typeof createSlackAccess>;

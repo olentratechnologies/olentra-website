@@ -5,6 +5,7 @@ import { Check, CheckCircle2, CircleAlert, CircleDashed, Copy, Settings2, Webhoo
 import { useDashboard } from "./DashboardProvider";
 import { Button, Panel } from "./DashboardUI";
 import SlackInviteLink from "./SlackInviteLink";
+import SlackBatchChannels, { SlackWorkspaceSwitch } from "./SlackBatchChannels";
 import { slackAgo, slackDateTime, slackWorkspaceUrl } from "@/lib/intern/slack-status.mjs";
 import styles from "./slack.module.css";
 
@@ -14,6 +15,8 @@ const STATE_ICONS = { ok: CheckCircle2, warn: CircleAlert, off: CircleDashed };
 const NOT_CONNECTED = "Not connected yet.";
 // The Invite link card shows the link's own state, so these aren't repeated in the list above it.
 const LINK_PROBLEMS = new Set(["invite_link_expired", "invite_link_expiring"]);
+// The Switch workspace card explains this one and has the button for it.
+const SWITCH_PROBLEMS = new Set(["workspace_changed"]);
 
 function SetupItem({ state, label, children }) {
   const Icon = STATE_ICONS[state] || CircleDashed;
@@ -33,9 +36,11 @@ function SetupItem({ state, label, children }) {
 export default function SlackSetup({ overview, enabled, onApplyRemovals }) {
   const headingId = useId();
   const data = overview.data;
-  const problems = (data?.problems || []).filter((problem) => !LINK_PROBLEMS.has(problem.code));
+  const change = data?.workspaceSwitch || null;
+  const problems = (data?.problems || []).filter((problem) => !LINK_PROBLEMS.has(problem.code) && !(change && SWITCH_PROBLEMS.has(problem.code)));
   return (
     <div className={styles.setup}>
+      {change && <SlackWorkspaceSwitch change={change} onSwitched={() => void overview.refresh()} />}
       {data?.invite && <SlackInviteLink key={data.invite.updatedOn || "never"} invite={data.invite} />}
       {problems.length > 0 && (
         <section className={styles.problems} aria-labelledby={headingId}>
@@ -69,6 +74,7 @@ export default function SlackSetup({ overview, enabled, onApplyRemovals }) {
           )}
         </Panel>
       )}
+      {data && <SlackBatchChannels enabled={enabled && !change} leftOut={data.scope?.leftOut || 0} onChanged={() => void overview.refresh()} />}
       <Panel>
         <div className={styles.panelHead}>
           <h2><Webhook size={18} aria-hidden="true" /> Events URL</h2>

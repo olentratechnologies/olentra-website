@@ -75,6 +75,40 @@ What the portal does, on every sync and within seconds of a change:
 
 **Take out** on something a rule gives is remembered as an exception for that intern.
 
+### Batch channels
+
+Interns have their own workspace, **Olentra Interns**. Each batch gets three channels there:
+
+| Channel | Type | Who the portal puts in it |
+|---|---|---|
+| `batchN-announcements-fulltime` | Private | Full-time interns of that batch |
+| `batchN-announcements-parttime` | Private | Part-time interns of that batch |
+| `batchN-help` | Public | Every intern of that batch |
+
+`batchN` is the batch name in lower case without spaces or punctuation: "Batch 3" gives `batch3`. Slack adds every member to `#general` by itself.
+
+- **When they're made:** creating a batch under Settings → Batches asks for its channels, while **Create channels for new batches** is on (Slack → Setup → Batch channels; off until an admin switches it on). The sync makes them within a couple of minutes. The same card has **Create Slack channels** for any other batch.
+- **What's made:** the three channels, their descriptions, and three access rules (marked "Batch channels" under Access rules). The rules work like any other: interns are added once they're in Slack and taken out when the internship ends.
+- **Staff:** Slack hides a private channel from everyone who isn't in it, owners included. So the app adds the workspace's owners and admins to every channel it makes. Add mentors in Slack by hand.
+- **Existing channels are kept:** a channel that already has the name is used as it is. Nothing is renamed, nobody is added or removed, and its description stays. A private one has to have the app in it first (`/invite @Olentra Portal`); the batch shows **Needs your attention** until then.
+- **Failures:** Slack being down never stops a batch being created. The sync tries five times, then the batch waits with Slack's reason and a **Try again** button. Each step is saved, so a retry continues where it stopped.
+- **Before they join:** an intern who accepted an offer counts for the batch they will join (the joining batch, when one is set), so they aren't put in one batch's channels and moved later.
+- **Two batches with the same channel names** ("Batch 3" and "batch-3"): the second is stopped. Make its channels by hand.
+
+**Slack starts with batch** (same card) leaves earlier batches out of Slack: they aren't listed, invited, linked by email or put in channels. Use it when earlier batches are in another workspace. Someone linked by hand is still managed. Changing it never removes anyone.
+
+### Changing workspace
+
+The portal keeps data for one workspace. When the server gets a token for another one, every saved Slack ID is wrong, so the sync stops and Setup shows **Switch workspace**. Nothing syncs until an admin types the new workspace's name. The switch:
+
+- removes every intern's link to a Slack account, keeping the old one on the application as `slackAccountPrevious`;
+- clears what the portal added where, per-intern changes, sent invites, the invite link, stored events and the ignored list;
+- switches off every access rule (their channels are the old workspace's), automatic invites, and the welcome and farewell messages;
+- forgets every batch's channels;
+- changes nothing inside either Slack workspace.
+
+After it, people are matched again by email as they join. Add the new invite link, set up batch channels, then switch rules and messages back on as needed. Take a database backup first.
+
 ### Invites
 
 Slack's Pro plan doesn't let an app invite people, so the portal emails them the workspace's invite link.
@@ -241,6 +275,7 @@ Access rules need these (Slack admin → **Settings & permissions**):
   - 429 answers wait for Slack's `Retry-After`.
   - 5xx answers and network errors are retried three times with backoff.
 - **Data kept:**
+  - The `slack_state` document `batches` holds the two batch settings and each batch's channels, rules and status.
   - `slack_state`: the workspace check, a copy of Slack's member list (ID, names, email, flags), and the ignored list. Bots, and deactivated people who aren't linked or matched to anyone, are left out.
   - `slack_events`: events for 30 days (TTL index). A member's details are removed from an event once it's applied, and an event ID is stored once (Slack retries).
   - On the application: `slackAccount` (Slack ID, email, name, how it was linked, when it was deactivated) and `slackUnlinked` (an account an admin unlinked). Both go when the application is erased.
@@ -257,6 +292,7 @@ Access rules need these (Slack admin → **Settings & permissions**):
     - `slack.ruleSaved`, `slack.ruleDeleted`, `slack.channelCreated`, `slack.groupCreated`;
     - `slack.accessAdded`, `slack.accessRemoved`;
     - `slack.inviteSent`, `slack.settingsSaved`;
+    - `slack.batchChannelsCreated`, `slack.batchSettingsSaved`, `slack.workspaceSwitched`;
     - `slack.welcomeSent`, `slack.farewellSent`, `slack.messageSent`, `slack.messagesSaved`, `slack.kept`, `slack.unkept`.
 
     Automatic changes are signed "Slack sync".
@@ -272,13 +308,13 @@ Slack stays off locally unless the `SLACK_*` variables are set. The local `.env`
 
 - **Tests** use an in-memory database and a fake Slack:
   ```bash
-  cd backend/realtime-server && bun test tests/unit/slack-client.test.ts tests/unit/slack-events.test.ts tests/unit/slack-access.test.ts
+  cd backend/realtime-server && bun test tests/unit/slack-client.test.ts tests/unit/slack-events.test.ts tests/unit/slack-access.test.ts tests/unit/slack-channels.test.ts tests/unit/slack-batches.test.ts
   ```
 - **The page** can be previewed with the mock backend: the `olentra-mock-backend` and `olentra-web-preview` launch configs.
 
 ## Edge cases
 
-- **The token belongs to another workspace:** with `SLACK_TEAM_ID` set, the sync stops and **Setup** says which workspace the token is for. Nobody is linked.
+- **The token belongs to another workspace:** with `SLACK_TEAM_ID` set to a different one, the sync stops and **Setup** says which workspace the token is for. Nobody is linked. When the token and `SLACK_TEAM_ID` agree but the saved data is from another workspace, see "Changing workspace".
 - **Slack can't be reached:** the saved list stays and **Setup** shows the error. The next sync retries.
 - **A permission is missing:** **Setup** lists it. Add it under OAuth & Permissions, reinstall the app, and press **Sync now**.
 - **A deactivated account while still interning** shows **Deactivated in Slack** with a warning. Reactivating them in Slack turns it back to **In Slack**.

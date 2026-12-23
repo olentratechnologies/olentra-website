@@ -1517,3 +1517,34 @@ button.accessSummary:hover [data-tone] {
     flex: 1 1 auto;
   }
 }
+
+/* Setup → Batch channels, and the workspace switch. */
+.batchChannelNames {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+}
+.batchChannelNames span {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font: 11.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+.switchText {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.switchForm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 12px;
+  margin-top: 12px;
+}
+.switchForm label {
+  flex: 1 1 240px;
+}
+.batchList {
+  margin-top: 12px;
+}
