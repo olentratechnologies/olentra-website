@@ -1,6 +1,6 @@
 "use client";
 
-import { Mail, Phone, MapPin, MessageSquare, Linkedin, Youtube, Instagram, Facebook } from 'lucide-react';
+import { Mail, Phone, MapPin, Building2, MessageSquare, Linkedin, Youtube, Instagram, Facebook } from 'lucide-react';
 import Image from 'next/image';
 import Link from 'next/link';
 
@@ -24,7 +24,7 @@ const socialIcons = {
   Facebook: Facebook,
 };
 
-export default function Footer() {
+export default function Footer({ registeredOffice }) {
   const { isVisibleHref, features } = useSiteFeatures();
   if (!features.footer) return null;
   return (
@@ -34,7 +34,7 @@ export default function Footer() {
     >
       <div className="max-w-6xl mx-auto px-6 md:px-12 pt-12 md:pt-16 pb-10 md:pb-14 relative z-10">
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10 md:gap-8 mb-12">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-[1fr_1fr_0.75fr_minmax(17.5rem,1.25fr)] gap-10 md:gap-8 mb-12">
           {/* Brand Column */}
           <div className="space-y-4">
             <div className="flex items-center gap-3">
@@ -104,17 +104,20 @@ export default function Footer() {
                 <Mail className="w-3.5 h-3.5 text-primary/50 group-hover:text-primary" />
                 {contactInfo.email}
               </a>
-              <div className="flex items-start gap-2 text-xs font-bold text-muted-foreground uppercase tracking-wider leading-relaxed">
-                <MapPin className="w-3.5 h-3.5 text-primary/50 shrink-0 mt-0.5" />
-                <span>
-                  {contactInfo.addresses.map((addr) => (
-                    <span key={addr.label}>
-                      {addr.value}<br />
-                    </span>
-                  ))}
-                </span>
-              </div>
-
+              <address className="space-y-2 whitespace-nowrap text-[11px] min-[360px]:text-xs font-semibold not-italic text-muted-foreground">
+                {contactInfo.addresses.map((addr) => (
+                  <p key={addr.label} className="flex items-center gap-2">
+                    <MapPin className="w-3.5 h-3.5 shrink-0 text-primary/50" />
+                    {addr.value}
+                  </p>
+                ))}
+                {registeredOffice && (
+                  <p className="flex items-center gap-2">
+                    <Building2 className="w-3.5 h-3.5 shrink-0 text-primary/50" />
+                    Registered office: {registeredOffice}
+                  </p>
+                )}
+              </address>
 
               <div className="pt-2">
                 <a
@@ -156,12 +159,11 @@ export default function Footer() {
           </div></Feature>
         </div>
 
-        {/* Very bottom branding */}
-        <div className="pt-6">
-          <div className="h-px w-full bg-white/10" />
-          <div className="pt-4 flex flex-col md:flex-row justify-between items-center gap-4 text-[10px] font-semibold text-muted-foreground/60 tracking-[0.22em] uppercase">
-            <p>© 2026 Olentra Technologies Private Limited. All rights reserved.</p>
-            <div className="flex flex-wrap items-center gap-4">
+        {/* Copyright and legal information */}
+        <div className="pt-6 pb-6 md:pb-2">
+          <div className="grid items-start gap-y-4 border-t border-white/10 pt-5 text-[10px] font-semibold uppercase leading-5 tracking-[0.08em] text-slate-400 lg:grid-cols-2 lg:gap-x-8">
+            <p>© 2026 Olentra Technologies Private Limited.{' '}<span className="whitespace-nowrap">All rights reserved.</span></p>
+            <nav aria-label="Legal and policy links" className="flex flex-wrap gap-x-4 gap-y-2 lg:justify-between lg:gap-x-2 lg:tracking-[0.05em] xl:tracking-[0.08em]">
               {[
                 ...(showPolicyLinks ? [{ label: 'Policy Center', href: POLICY_CENTER }] : []),
                 { label: 'Privacy Policy', href: '/privacy-policy' },
@@ -173,12 +175,12 @@ export default function Footer() {
                 <Link
                   key={item.label}
                   href={item.href}
-                  className="text-muted-foreground/60 hover:text-white transition-colors"
+                  className="whitespace-nowrap transition-colors hover:text-white"
                 >
                   {item.label}
                 </Link>
               ))}
-            </div>
+            </nav>
           </div>
         </div>
       </div>

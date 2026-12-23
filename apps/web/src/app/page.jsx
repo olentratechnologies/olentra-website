@@ -5,6 +5,7 @@ import Hero from "@/components/Hero";
 import Mission from "@/components/Mission";
 import CreativeProcess from "@/components/CreativeProcess";
 import JsonLd from "@/components/JsonLd";
+import { registeredOffice } from "@/data/contact";
 import { Feature } from "@olentra/site-features/react";
 import { buildMetadata, organizationSchema, websiteSchema } from "@/lib/seo";
 
@@ -84,7 +85,7 @@ export default function HomePage() {
       </section></Feature>
       
       <Feature name="home.contact"><ContactForm /></Feature>
-      <Footer />
+      <Footer registeredOffice={registeredOffice} />
       <ScrollToTopProgress />
     </main>
   );

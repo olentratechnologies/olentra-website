@@ -1,3 +1,5 @@
+export const registeredOffice = 'Warangal, Telangana, India';
+
 export const contactInfo = {
     phone: '',
     phoneFull: '',
@@ -8,10 +10,6 @@ export const contactInfo = {
         {
             label: 'Remote operations',
             value: 'Remote operations: Hyderabad, India',
-        },
-        {
-            label: 'Registered office',
-            value: 'Registered office: Warangal, Telangana, India',
         }
     ],
     socials: [
