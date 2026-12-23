@@ -5,6 +5,7 @@ import { buildMetadata, breadcrumbSchema, organizationSchema } from "@/lib/seo";
 import { absoluteUrl } from "@/lib/site";
 
 const leadFounder = founders.find((founder) => founder.id === "manideep");
+const leadPortraitSize = { width: 1254, height: 1254 };
 
 const pageMetadata = buildMetadata({
   title: "About",
@@ -13,8 +14,7 @@ const pageMetadata = buildMetadata({
   path: "/about",
   image: {
     url: leadFounder.image,
-    width: 877,
-    height: 877,
+    ...leadPortraitSize,
     alt: leadFounder.imageAlt,
   },
 });
@@ -44,8 +44,7 @@ export default function AboutPage() {
           primaryImageOfPage: {
             "@type": "ImageObject",
             url: absoluteUrl(leadFounder.image),
-            width: 877,
-            height: 877,
+            ...leadPortraitSize,
           },
           mainEntity: founders.map((founder) => ({
             "@type": "Person",

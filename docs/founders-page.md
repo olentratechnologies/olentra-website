@@ -15,8 +15,8 @@ The sitemap lists `/about` as the destination and excludes the redirected
 ## Content handoff
 
 Edit `apps/web/src/data/founders.js` for founder profiles and chapter copy. Portraits use
-`apps/web/public/Founders Images/mani.png` and `Abhi.png`; Next Image supplies responsive
-optimized versions. The original portrait assets remain unchanged.
+`apps/web/public/Founders Images/Manideep-White.png` and `Abhi.png`. Next Image supplies
+responsive versions. Both `mani.jpg` and `mani.png` redirect to Manideep's current portrait.
 
 Names, titles, portraits, image alternatives, focal points, credits, and chapter
 copy continue to come from the existing data file. No new biographies or

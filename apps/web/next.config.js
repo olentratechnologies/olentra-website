@@ -21,10 +21,10 @@ const nextConfig = {
         destination: '/about#founders',
         permanent: true,
       },
-      // Manideep's portrait moved from .jpg to .png; search engines still have the old address.
+      // Keep both previously indexed URLs for Manideep's portrait working.
       {
-        source: '/Founders%20Images/mani.jpg',
-        destination: '/Founders Images/mani.png',
+        source: '/Founders%20Images/mani.:ext(jpg|png)',
+        destination: '/Founders Images/Manideep-White.png',
         permanent: true,
       },
       // The Day-1 assignment was removed (2026-12-08); old emails and notifications still link to it.
