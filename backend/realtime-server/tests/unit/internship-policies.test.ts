@@ -70,6 +70,15 @@ test("older-wording letters keep their original bytes; current-wording letters u
   expect(hash("2026-12-03")).toBe("845c99125a18c79c9ef942b200b8c5551d62b33c2a1075e2de488d130ae1e6ee");
 });
 
+test("letters issued from 23 Dec 2026 carry the correct CIN; earlier letters keep the one they were sent with", () => {
+  const pdf = (issueDate?: string) => Buffer.from(buildOfferLetterPdfBytes({ ...letter, issueDate })).toString();
+  for (const issueDate of ["2026-12-23", "2026-12-23T09:00:00.000Z", undefined]) {
+    expect(pdf(issueDate)).toContain("CIN: U62020TS2026PTC224838");
+    expect(pdf(issueDate)).not.toContain("U72900TG2023PTC176542");
+  }
+  expect(pdf("2026-12-22T10:00:00.000Z")).toContain("CIN: U72900TG2023PTC176542");
+});
+
 test("new letters distinguish compensation and include five permanent document links, the signed exit policy and the correct notice", () => {
   for (const profile of ["standard", "extended"]) {
     const details = { ...letter, policy: { ...policy, profile }, payType: "commission", issueDate: "2026-12-01" };
