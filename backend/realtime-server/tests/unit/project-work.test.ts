@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { authorizeStaff } from "../../src/modules/access/policy";
 import { createLifecycle } from "../../src/modules/lifecycle/lifecycle.service";
 import { backfillProjectWork } from "../../src/modules/lifecycle/project-work";
 import { reviewEmail } from "../../src/modules/lifecycle/review-email";
@@ -217,4 +218,57 @@ test("a project never counts as not started, but does count as overdue", () => {
   expect([stage("2030-01-16"), stage("2030-01-17")]).toEqual([null, "overdue"]);
   // It doesn't hold back the tasks around it either.
   expect(at("2030-01-11", [whole, { ...whole, id: "T", title: "Later task", dueOn: "2030-01-20", wholeProject: undefined }])).toEqual(["notStarted"]);
+});
+
+test("several submissions are reviewed at once, each with its own email", async () => {
+  const { create, run, rows, work, submit } = setup();
+  await create({ team: ["A1", "A2", "A3"] });
+  await submit("A1"); await submit("A2"); await submit("A3");
+  const pick = (id: string, version = 1) => ({ taskId: work(id)[0]._id, version });
+  // A3 sends a newer version while the reviewer still has the first one on screen.
+  await submit("A3", { replace: true });
+
+  const result = await run("submission.reviewMany", { items: [pick("A1"), pick("A2"), pick("A3")], decision: "Approved", feedback: "Great work" });
+  expect(result).toEqual({ reviewed: 2, taskIds: [work("A1")[0]._id, work("A2")[0]._id], skipped: [{ taskId: work("A3")[0]._id, reason: "The intern has sent a newer version. Refresh to review that one." }] });
+  expect(work().map(row => row.status).sort()).toEqual(["Approved", "Approved", "Under review"]);
+  expect(rows("submissions").filter(row => row.status === "Approved").map(row => row.feedback)).toEqual(["Great work", "Great work"]);
+  expect(rows("outbox").filter(row => row.type === "workReviewed").map(row => row.payload.applicationId).sort()).toEqual(["A1", "A2"]);
+  expect(rows("notifications").filter(row => row.title === "Your project was reviewed").map(row => row.applicationId).sort()).toEqual(["A1", "A2"]);
+
+  // Sending it again changes nothing and emails no one twice.
+  const again = await run("submission.reviewMany", { items: [pick("A1"), pick("A3", 2)], decision: "Changes requested", feedback: "Add tests" });
+  expect(again).toMatchObject({ reviewed: 1, skipped: [{ taskId: work("A1")[0]._id, reason: "This submission has already been reviewed." }] });
+  expect(work("A1")[0].status).toBe("Approved");
+  expect(work("A3")[0].status).toBe("Changes requested");
+  expect(rows("outbox").filter(row => row.type === "workReviewed")).toHaveLength(3);
+});
+
+test("a bulk review keeps the rules of a single one", async () => {
+  const { db, create, run, rows, work, submit } = setup();
+  await create();
+  await submit("A1"); await submit("A2");
+  const items = ["A1", "A2"].map(id => ({ taskId: work(id)[0]._id, version: 1 }));
+  const review = (params: any, actor?: any) => run("submission.reviewMany", { items, decision: "Approved", ...params }, actor);
+  await expect(review({ items: [] })).rejects.toThrow("up to 100");
+  await expect(review({ items: [items[0], items[0]] })).rejects.toThrow("up to 100");
+  await expect(review({ items: [{ taskId: items[0]!.taskId }] })).rejects.toThrow("up to 100");
+  await expect(review({ decision: "Rejected" })).rejects.toThrow("Choose a review decision");
+  await expect(review({ decision: "Changes requested", feedback: "  " })).rejects.toThrow("Explain the requested changes");
+  await expect(review({}, intern("A1"))).rejects.toMatchObject({ code: "FORBIDDEN" });
+
+  // Only an admin approves; a mentor can ask for changes, and only from their own interns.
+  const mentor = staff("mentor", ["submissions.read", "submissions.feedback"]);
+  expect(() => authorizeStaff("submission.reviewMany", { decision: "Approved" }, mentor)).toThrow("Only an admin can approve");
+  expect(() => authorizeStaff("submission.reviewMany", { decision: "Changes requested" }, mentor)).not.toThrow();
+  expect(() => authorizeStaff("submission.reviewMany", { decision: "Changes requested" }, staff("viewer", ["submissions.read"]))).toThrow();
+  await db.collection("interns").updateOne({ _id: "INT-A2" }, { $set: { mentorId: "mentor" } });
+  expect(await review({ decision: "Changes requested", feedback: "Add tests" }, mentor)).toMatchObject({ taskIds: [items[1]!.taskId], skipped: [{ taskId: items[0]!.taskId, reason: "You can only review work from interns you mentor." }] });
+
+  // Test accounts are never reviewed together with real ones.
+  await db.collection("applications").updateOne({ _id: "A1" }, { $set: { test: true } });
+  const fresh = createLifecycle({ collection: db.collection, transact, outbox: createOutbox(db.collection("outbox")) });
+  const one = { items: [items[0]], decision: "Approved" };
+  expect(await fresh.execute("submission.reviewMany", one, admin, "scope-real")).toMatchObject({ reviewed: 0, skipped: [{ reason: "This submission is no longer available." }] });
+  expect(rows("submissions").find(row => row.applicationId === "A1").status).toBe("Submitted");
+  expect(await fresh.execute("submission.reviewMany", { ...one, testMode: true }, admin, "scope-test")).toMatchObject({ reviewed: 1 });
 });

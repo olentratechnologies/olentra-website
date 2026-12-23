@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canGiveMoreTime, countWork, earliestExtension, handInCounts, isLate, latestSubmission, projectProgress, projectWorkAction, projectWorkName, submissionDraft, submissionLinks, submissionPayload, withScheme, workStatus, workTitle } from "../src/lib/intern/project-work.mjs";
+import { BULK_REVIEW_CHUNK, canGiveMoreTime, countWork, earliestExtension, handInCounts, isLate, latestSubmission, pickedSubmissions, projectProgress, projectWorkAction, projectWorkName, runBulkReview, submissionDraft, submissionLinks, submissionPayload, withScheme, workStatus, workTitle } from "../src/lib/intern/project-work.mjs";
 import { homeKpis, nextSteps } from "../src/lib/intern/portal-home-model.mjs";
 import { attentionItems } from "../src/lib/intern/overview-model.mjs";
 
@@ -76,4 +76,23 @@ test("the staff overview counts submissions waiting for a review and late projec
   const titles = attentionItems({ data, can: () => true, now: NOW }).map((item) => item.title);
   assert.ok(titles.includes("1 submission waiting for feedback"), titles.join("; "));
   assert.ok(titles.includes("1 task and 2 project submissions overdue"), titles.join("; "));
+});
+
+test("ticked submissions drop out when the intern sends a newer version", () => {
+  const waiting = [{ id: "A", submissionVersion: 1 }, { id: "B", submissionVersion: 2 }, { id: "C", submissionVersion: 1 }];
+  const { picked, replaced } = pickedSubmissions(waiting, new Map([["A", 1], ["B", 1], ["GONE", 1]]));
+  assert.deepEqual([picked.map((item) => item.id), replaced.map((item) => item.id)], [["A"], ["B"]]);
+  assert.deepEqual(pickedSubmissions(undefined, undefined), { picked: [], replaced: [] });
+});
+
+test("a bulk review goes out in chunks, and stops with what was done when one fails", async () => {
+  const tasks = Array.from({ length: BULK_REVIEW_CHUNK + 5 }, (_, i) => ({ id: `T${i}`, submissionVersion: 1 }));
+  const sizes = [], steps = [];
+  const fine = await runBulkReview(tasks, async (items) => { sizes.push(items.length); return { ok: true, data: { taskIds: items.slice(1).map((item) => item.taskId), skipped: [{ taskId: items[0].taskId, reason: "Newer" }] } }; }, (done) => steps.push(done));
+  assert.deepEqual([sizes, steps], [[BULK_REVIEW_CHUNK, 5], [BULK_REVIEW_CHUNK, BULK_REVIEW_CHUNK + 5]]);
+  assert.deepEqual([fine.reviewed.length, fine.skipped.length, fine.error], [BULK_REVIEW_CHUNK + 3, 2, ""]);
+  let calls = 0;
+  const broken = await runBulkReview(tasks, async (items) => { if (++calls === 2) throw new Error("offline"); return { ok: true, data: { taskIds: items.map((item) => item.taskId) } }; });
+  assert.deepEqual([broken.reviewed.length, broken.error], [BULK_REVIEW_CHUNK, "The connection was lost. Please try again."]);
+  assert.equal((await runBulkReview(tasks, async () => ({ ok: false, error: "Only an admin can approve submitted work." }))).error, "Only an admin can approve submitted work.");
 });

@@ -95,6 +95,30 @@ export function handInCounts(statuses = {}) {
   const all = counts.review + counts.missing + counts.changes + counts.approved;
   return { ...counts, all, submitted: all - counts.missing };
 }
+/** How many submissions one bulk review request carries, so progress shows and no request runs long. */
+export const BULK_REVIEW_CHUNK = 20;
+/**
+ * The ticked submissions, out of everything `waiting` for a review. `chosen` maps each intern's task to
+ * the version that was on screen when it was ticked: one that has been replaced since is in `replaced`,
+ * not `picked`, so nobody approves work they haven't had the chance to see.
+ */
+export function pickedSubmissions(waiting = [], chosen = new Map()) {
+  const ticked = waiting.filter((task) => chosen.has(task.id));
+  return { picked: ticked.filter((task) => chosen.get(task.id) === task.submissionVersion), replaced: ticked.filter((task) => chosen.get(task.id) !== task.submissionVersion) };
+}
+/** Sends one decision for many submissions, in chunks. Stops at the first request that fails, with what was done by then. */
+export async function runBulkReview(tasks, send, onProgress = () => {}) {
+  const reviewed = [], skipped = [];
+  for (let start = 0; start < tasks.length; start += BULK_REVIEW_CHUNK) {
+    const chunk = tasks.slice(start, start + BULK_REVIEW_CHUNK);
+    const result = await Promise.resolve(send(chunk.map((task) => ({ taskId: task.id, version: task.submissionVersion })))).catch(() => null);
+    if (!result?.ok) return { reviewed, skipped, error: typeof result?.error === "string" && result.error ? result.error : "The connection was lost. Please try again." };
+    reviewed.push(...(result.data?.taskIds || []));
+    skipped.push(...(result.data?.skipped || []));
+    onProgress(start + chunk.length);
+  }
+  return { reviewed, skipped, error: "" };
+}
 /** India's calendar day, like every due date here. */
 const indiaDay = (now) => new Date(now + 5.5 * 3_600_000).toISOString().slice(0, 10);
 /** Sent after its due date, or still open past it. */

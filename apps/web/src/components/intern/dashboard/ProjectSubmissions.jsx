@@ -7,9 +7,10 @@ import { useInternship } from "../InternshipProvider";
 import { useInternQuery } from "../useInternQuery";
 import QueryStatus from "./QueryStatus";
 import { SubmissionReview } from "./CompanyWorkflow";
+import ProjectBulkReview from "./ProjectBulkReview";
 import { Avatar, Button, EmptyState, Pagination, Panel, StatusBadge, Tabs, formatDate } from "./DashboardUI";
 import { hasStaffPermission } from "./staffAccess";
-import { HAND_IN_FILTERS, canGiveMoreTime, earliestExtension, handInCounts, isLate, workStatus } from "@/lib/intern/project-work.mjs";
+import { HAND_IN_FILTERS, canGiveMoreTime, earliestExtension, handInCounts, isLate, pickedSubmissions, workStatus } from "@/lib/intern/project-work.mjs";
 import review from "./company-workflow.module.css";
 import styles from "./project-submissions.module.css";
 
@@ -17,9 +18,11 @@ const PAGE_SIZE = 25;
 
 /** Everyone on a project that is submitted whole: who has submitted, and the review, reminder and extra time for each. */
 export default function ProjectSubmissions({ project }) {
+  const { account } = useInternship();
   const [filter, setFilter] = useState("all");
   const [page, setPage] = useState(1);
   const [openId, setOpenId] = useState(null);
+  const [ticked, setTicked] = useState(() => new Map()); // task id → the version on screen when it was ticked
   const chosen = HAND_IN_FILTERS.find((item) => item.id === filter);
   const query = useInternQuery("task.list", {
     projectId: project.id, kind: "project", page, pageSize: PAGE_SIZE, ...(chosen.status ? { status: chosen.status } : {}),
@@ -27,7 +30,13 @@ export default function ProjectSubmissions({ project }) {
     ...(filter === "review" ? { sortField: "submittedOn", sortDirection: "asc" } : { sortField: "name", sortDirection: "asc" }),
   });
   const listing = query.data, counts = handInCounts(listing?.counts?.statuses);
+  // Ticking covers everyone waiting for a review, not only this page of the list.
+  const canReview = hasStaffPermission(account, "submissions.read") && hasStaffPermission(account, "submissions.feedback");
+  const selecting = canReview && counts.review > 0 && ["all", "review"].includes(filter);
+  const waiting = useInternQuery("task.list", { projectId: project.id, kind: "project", status: "Under review", page: 1, pageSize: 100, sortField: "submittedOn", sortDirection: "asc" }, { enabled: selecting });
+  const { picked, replaced } = pickedSubmissions(waiting.data?.items, ticked);
   useEffect(() => { setPage(1); setOpenId(null); }, [filter, project.id]);
+  useEffect(() => { setTicked(new Map()); }, [project.id]);
   useEffect(() => { if (listing) setPage((current) => Math.min(current, Math.max(1, Math.ceil(listing.total / PAGE_SIZE)))); }, [listing]);
 
   return <Panel>
@@ -41,8 +50,10 @@ export default function ProjectSubmissions({ project }) {
     </div>
     <Tabs label="Filter project submissions" value={filter} onChange={setFilter} items={HAND_IN_FILTERS.map((item) => ({ id: item.id, label: item.label, count: listing ? counts[item.id] : undefined }))} />
     <QueryStatus query={query} label="project submissions" />
+    {canReview && <ProjectBulkReview waiting={selecting ? waiting.data : undefined} picked={picked} replaced={replaced} onTicked={setTicked} onReviewed={() => { void query.refresh(); void waiting.refresh(); }} />}
     {listing && (listing.items.length ? <ul className={styles.list}>
-      {listing.items.map((task) => <Row key={task.id} task={task} project={project} open={openId === task.id} onToggle={() => setOpenId((current) => (current === task.id ? null : task.id))} refresh={query.refresh} />)}
+      {listing.items.map((task) => <Row key={task.id} task={task} project={project} open={openId === task.id} onToggle={() => setOpenId((current) => (current === task.id ? null : task.id))} refresh={query.refresh}
+        tick={!selecting ? null : task.status !== "Under review" ? { hidden: true } : { checked: ticked.get(task.id) === task.submissionVersion, onChange: (on) => setTicked((current) => { const next = new Map(current); if (on) next.set(task.id, task.submissionVersion); else next.delete(task.id); return next; }) }} />)}
     </ul> : <EmptyState
       title={counts.all ? "No one here" : "No interns to submit yet"}
       description={counts.all ? "No intern has this status right now." : "Add active interns on the Team tab. Each one can then submit the project."}
@@ -51,7 +62,7 @@ export default function ProjectSubmissions({ project }) {
   </Panel>;
 }
 
-function Row({ task, project, open, onToggle, refresh }) {
+function Row({ task, project, open, onToggle, refresh, tick }) {
   const { account, commands, notify } = useInternship();
   const canManage = hasStaffPermission(account, "tasks.manage"), canRead = hasStaffPermission(account, "submissions.read");
   const [busy, setBusy] = useState(false);
@@ -75,6 +86,7 @@ function Row({ task, project, open, onToggle, refresh }) {
 
   return <li className={styles.row}>
     <div className={styles.main}>
+      {tick && (tick.hidden ? <span className={styles.tick} aria-hidden="true" /> : <input type="checkbox" className={styles.tick} aria-label={`Select ${person.name}’s submission`} checked={tick.checked} onChange={(event) => tick.onChange(event.target.checked)} />)}
       <Avatar person={person} size={36} />
       <div className={styles.who}>
         <strong>{person.name}</strong>

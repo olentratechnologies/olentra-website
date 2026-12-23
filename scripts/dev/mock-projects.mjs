@@ -41,7 +41,7 @@ export function createProjectsMock({ sample }) {
   if (whole) {
     for (let at = tasks.length - 1; at >= 0; at--) if (tasks[at].projectId === whole.id) tasks.splice(at, 1);
     sync(Object.assign(whole, { handIn: "project", team: [...new Set([...whole.team, ...sample.interns.filter((row) => row.status === "Active").map((row) => row.applicationId)])].slice(0, 8) }));
-    ["Submitted", "Changes requested", "Approved", "Submitted"].forEach((status, index) => {
+    ["Submitted", "Changes requested", "Approved", "Submitted", "Submitted", "Submitted"].forEach((status, index) => {
       const row = tasks.filter((item) => item.projectId === whole.id)[index];
       if (!row) return;
       const submittedOn = new Date(Date.now() - (index + 1) * 20 * 3_600_000).toISOString(), late = index === 3;
@@ -64,6 +64,15 @@ export function createProjectsMock({ sample }) {
   const fail = (code, message) => Object.assign(new Error(message), { code });
   const find = (id) => projects.find((row) => row.id === id) || (() => { throw fail("NOT_FOUND", "Project not found."); })();
   const SORTS = { name: "name", status: "status", program: "program", dueOn: "dueOn", createdOn: "createdOn", progress: "progress" };
+
+  const reviewOne = (params = {}) => {
+    const row = submissions.find((item) => item.id === params.id);
+    if (row?.status === "Replaced") throw fail("CONFLICT", "The intern has sent a newer version. Refresh to review that one.");
+    if (row?.status !== "Submitted") throw fail("CONFLICT", "This submission has already been reviewed.");
+    Object.assign(row, { status: params.decision, feedback: params.feedback || "", reviewedOn: new Date().toISOString() });
+    const task = tasks.find((item) => item.id === row.taskId); if (task) task.status = params.decision;
+    return row;
+  };
 
   return {
     projects,
@@ -112,13 +121,14 @@ export function createProjectsMock({ sample }) {
         return Object.assign(row, patch, row.kind === "project" ? { extendedDueOn: patch.dueOn } : {});
       },
       "task.remind": () => ({ queued: true }),
-      "submission.review": (params = {}) => {
-        const row = submissions.find((item) => item.id === params.id);
-        if (row?.status === "Replaced") throw fail("CONFLICT", "The intern has sent a newer version. Refresh to review that one.");
-        if (row?.status !== "Submitted") throw fail("CONFLICT", "This submission has already been reviewed.");
-        Object.assign(row, { status: params.decision, feedback: params.feedback || "", reviewedOn: new Date().toISOString() });
-        const task = tasks.find((item) => item.id === row.taskId); if (task) task.status = params.decision;
-        return row;
+      "submission.review": reviewOne,
+      "submission.reviewMany": (params = {}) => {
+        const taskIds = [], skipped = [];
+        for (const item of params.items || []) {
+          const row = submissions.find((entry) => entry.taskId === item.taskId && entry.version === item.version);
+          try { reviewOne({ ...params, id: row?.id }); taskIds.push(item.taskId); } catch (error) { skipped.push({ taskId: item.taskId, reason: error.message }); }
+        }
+        return { reviewed: taskIds.length, taskIds, skipped };
       },
       "project.delete": (params = {}) => { const index = projects.findIndex((row) => row.id === params.id); if (index >= 0) projects.splice(index, 1); return { ok: true }; },
       "project.assign": (params = {}) => { const project = find(params.projectId); if (!project.team.includes(params.applicationId)) project.team.push(params.applicationId); return view(sync(project)); },

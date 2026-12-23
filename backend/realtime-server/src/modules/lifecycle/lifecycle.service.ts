@@ -117,6 +117,7 @@ const ONBOARDING_REMINDER_GAP_MS = 24 * 3600_000;
 const MAX_ONBOARDING_REMINDERS = 500;
 /** One "Approve selected" request handles this many; the dashboard sends bigger selections in chunks. */
 const MAX_ONBOARDING_APPROVALS = 100;
+const MAX_BULK_REVIEWS = 100;
 /** The email log names entries after the automated email. */
 const ONBOARDING_REMINDER_LABEL = "Onboarding reminder";
 /** One extended-offer email per offer per 10 minutes (double-click safety); one click extends at most this many. */
@@ -140,7 +141,7 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
   const events = collection("events"), notifications = collection("notifications"), activity = collection("activity"), offers = collection("offers"), onboarding = collection("onboarding"), interns = collection("interns"), projects = collection("projects"), tasks = collection("tasks"), submissions = collection("submissions"), certificates = collection("certificates"), interviews = collection("interviews");
   const plans = collection("project_plans");
   const schedules = createOfferSchedules(collection);
-  const names = new Set(["offer.list", "task.createMany", "project.link.shareTeam", "project.link.unshareTeam", "project.link.save", "project.link.delete", "project.link.access", "project.link.overrides", "project.link.members", "project.link.history", "project.removeMember", "offer.enrollDirect", "offer.preview", "offer.versions", "offer.revise", "offer.revision.accept", "offer.revision.decline", "offer.revision.withdraw","intern.assignMentor", "onboarding.document", "onboarding.reviewDocument", "offer.remind", "onboarding.pending", "onboarding.remind", "onboarding.remindAll", "onboarding.reviewQueue", "onboarding.approveMany", "offer.extendable", "offer.extendMany", "offer.expiredNotices", "offer.notifyExpired", "offer.extend", "application.withdraw", "interview.cancel", "offer.send", "offer.accept", "offer.decline", "onboarding.save", "onboarding.submit", "onboarding.approve", "profile.update", "project.plan.get", "project.plan.save", "project.create", "project.assign", "project.update", "project.delete", "task.remind", "task.create", "task.update", "task.delete", "task.start", "submission.create", "submission.review", "intern.update", "certificate.generate", "interview.schedule"]);
+  const names = new Set(["offer.list", "task.createMany", "project.link.shareTeam", "project.link.unshareTeam", "project.link.save", "project.link.delete", "project.link.access", "project.link.overrides", "project.link.members", "project.link.history", "project.removeMember", "offer.enrollDirect", "offer.preview", "offer.versions", "offer.revise", "offer.revision.accept", "offer.revision.decline", "offer.revision.withdraw","intern.assignMentor", "onboarding.document", "onboarding.reviewDocument", "offer.remind", "onboarding.pending", "onboarding.remind", "onboarding.remindAll", "onboarding.reviewQueue", "onboarding.approveMany", "offer.extendable", "offer.extendMany", "offer.expiredNotices", "offer.notifyExpired", "offer.extend", "application.withdraw", "interview.cancel", "offer.send", "offer.accept", "offer.decline", "onboarding.save", "onboarding.submit", "onboarding.approve", "profile.update", "project.plan.get", "project.plan.save", "project.create", "project.assign", "project.update", "project.delete", "task.remind", "task.create", "task.update", "task.delete", "task.start", "submission.create", "submission.review", "submission.reviewMany", "intern.update", "certificate.generate", "interview.schedule"]);
   const emailProject = (projectId: string, applicationIds: string[], session: ClientSession) =>
     queueProjectEmails(collection, (payload, tx) => outbox.enqueue("applicantStatus", payload, tx), projectId, applicationIds, session);
   async function initialize() {
@@ -415,6 +416,31 @@ export function createLifecycle({ collection, transact, outbox, onResumeChanged,
         }
       }
       return { approved: approved.length, applicationIds: approved, skipped };
+    }
+    if (method === "submission.reviewMany") {
+      // One decision and message for several interns. Each goes through the normal single review in its
+      // own transaction, so emails, notifications and limits are the same and one problem never stops the rest.
+      staff(actor);
+      const asked: any[] = Array.isArray(p.items) ? p.items : [], seen = new Map<string, number>();
+      for (const item of asked) if (typeof item?.taskId === "string" && item.taskId && Number.isSafeInteger(item.version) && item.version > 0) seen.set(item.taskId, item.version);
+      if (!seen.size || seen.size > MAX_BULK_REVIEWS || seen.size !== asked.length || key.length > 100) throw new DomainError("INVALID_REQUEST", `Choose up to ${MAX_BULK_REVIEWS} submissions to review.`);
+      if (!["Approved", "Changes requested"].includes(p.decision)) throw new DomainError("INVALID_REQUEST", "Choose a review decision.");
+      if (p.decision === "Changes requested" && !text(p.feedback)) throw new DomainError("INVALID_REQUEST", "Explain the requested changes.");
+      const versions = new Map((await submissions.find({ taskId: { $in: [...seen.keys()] } }, { projection: { taskId: 1, version: 1, applicationId: 1 } }).toArray()).map(row => [`${row.taskId}:${row.version}`, row]));
+      const reviewed: string[] = [], skipped: { taskId: string; reason: string }[] = [];
+      for (const [index, [taskId, version]] of [...seen].entries()) {
+        // The version the reviewer was looking at: if the intern has sent another since, the single review refuses this one.
+        const submission = versions.get(`${taskId}:${version}`);
+        if (!submission || !await tests.inScope(String(submission.applicationId), dataScope(p, actor))) { skipped.push({ taskId, reason: "This submission is no longer available." }); continue; }
+        try {
+          await execute("submission.review", { id: String(submission._id), decision: p.decision, feedback: p.feedback }, actor, `${key}-${index}`);
+          reviewed.push(taskId);
+        } catch (error) {
+          if (!(error instanceof DomainError)) throw error;
+          skipped.push({ taskId, reason: error.message });
+        }
+      }
+      return { reviewed: reviewed.length, taskIds: reviewed, skipped };
     }
     if (method === "onboarding.pending") {
       if (!isAdmin(actor)) throw new DomainError("FORBIDDEN", "Admin access is required to see pending onboarding.");
