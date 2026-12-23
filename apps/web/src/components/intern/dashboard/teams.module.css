@@ -137,8 +137,11 @@
 }
 
 /* ==== Workspace uplift (Teams page on ../kit) ===================================================
-   The tiles, card grid, cards and "Not in a team" list in the kit's look. --ad-* / --ws-* only. */
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: var(--ws-space-3); }
+   The summary line, card grid, cards and "Not in a team" list in the kit's look. --ad-* / --ws-* only. */
+/* One line: how much of the batch is in a team. */
+.summary { display: grid; gap: 10px; padding: 16px 20px; border: 1px solid var(--ad-border, #d4e0ff); border-radius: var(--ws-radius-xl, 16px); background: var(--ad-panel, #fff); }
+.summary p { margin: 0; color: var(--ad-muted, #344f87); font-size: 14px; }
+.summary strong { color: var(--ad-text, #071443); }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: var(--ws-space-4); transition: opacity var(--ws-duration-fast); }
 .grid[data-stale] { opacity: 0.55; pointer-events: none; }
 .card { display: flex; flex-direction: column; gap: var(--ws-space-2); min-width: 0; padding: var(--ws-space-4); color: var(--ad-text); border: 1px solid var(--ad-border); border-radius: var(--ws-radius-xl); background: var(--ad-panel); box-shadow: var(--ws-elevation-1); transition: box-shadow var(--ws-duration-fast); }
@@ -164,7 +167,7 @@
 .cardLink:hover { text-decoration: underline; }
 .unassignedSearch { max-width: 360px; margin-bottom: var(--ws-space-3); }
 .unassignedList { display: grid; margin: 0; padding: 0; list-style: none; }
-.unassignedList li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ws-space-3); padding: var(--ws-space-3) 0; border-top: 1px solid color-mix(in srgb, var(--ad-border) 60%, transparent); }
+.unassignedList li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ws-space-3); padding: var(--ws-space-3); border-top: 1px solid color-mix(in srgb, var(--ad-border) 60%, transparent); }
 .unassignedList li:first-child { border-top: 0; }
 .unassignedList .personText { flex: 1 1 200px; display: grid; gap: 2px; min-width: 0; font-size: var(--ws-text-sm); }
 .unassignedList .personText small { color: var(--ad-subtle); font-size: var(--ws-text-xs); }

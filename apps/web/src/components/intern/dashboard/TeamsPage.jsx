@@ -12,13 +12,13 @@ import QueryStatus from "./QueryStatus";
 import { Avatar, Button, Modal, Pagination, SearchBox, exportCsv } from "./DashboardUI";
 import { pickListing } from "@/lib/intern/offers-model.mjs";
 import { internQueryScope } from "@/lib/intern-query-scope.mjs";
-import { PAGE_SIZE, averageScore, batchTiles, coverage, readListState, teamProgress, teamSkills, writeListState } from "@/lib/intern/teams-model.mjs";
+import { PAGE_SIZE, averageScore, batchSummary, readListState, teamProgress, teamSkills, writeListState } from "@/lib/intern/teams-model.mjs";
 import { ALL_BATCHES } from "@/lib/intern/batch-scope.mjs";
 import { useBatchScope } from "./BatchScope";
 import { buildTeams, spreadMentors } from "@/lib/intern/team-setup.mjs";
 import StandupPlanner, { useStandupPlanner } from "./StandupPlanner";
 import {
-  Avatar as KitAvatar, Button as KitButton, EmptyState as KitEmptyState, ErrorState, IconButton, KitProvider, KpiTile, Meter, Pager, Pill, SearchField, Segmented, Skeleton,
+  Avatar as KitAvatar, Button as KitButton, EmptyState as KitEmptyState, ErrorState, IconButton, KitProvider, Meter, Pager, Pill, SearchField, Segmented, Skeleton,
   Widget, cx, kitStyles, useHotkeys,
 } from "./kit";
 import common from "./pages.module.css";
@@ -38,16 +38,6 @@ const MIX_OPTIONS = [
   { id: "strength", label: "Balance strength (résumé scores)", profiles: true },
 ];
 const teamHref = id => `/intern/dashboard/teams/${encodeURIComponent(id)}`;
-
-/** Batch options: every batch with active interns, showing how many still need a team. */
-function BatchSelect({ batches, value, onChange, label = "Batch", allLabel }) {
-  return <label className={common.field}>{label}
-    <select value={value} onChange={event => onChange(event.target.value)}>
-      {allLabel && <option value="all">{allLabel}</option>}
-      {batches.map(item => <option key={item.batch || "none"} value={item.batch}>{item.batch || "No batch"} · {item.unassigned} without a team</option>)}
-    </select>
-  </label>;
-}
 
 function TeamSettingsDialog({ settings, onClose }) {
   const { commands, notify } = useInternship();
@@ -103,7 +93,7 @@ function UnassignedPicker({ batch, selected, onChange }) {
       {items.map(person => <li key={person.id}><label>
         <input type="checkbox" checked={selected.includes(person.id)} onChange={event => onChange(event.target.checked ? [...selected, person.id] : selected.filter(id => id !== person.id))} />
         <Avatar person={person} size={28} />
-        <span><strong>{person.name}</strong><small>{[person.college, person.batch].filter(Boolean).join(" · ")}</small><PersonSkills person={person} /></span>
+        <span><strong>{person.name}</strong><small>{[person.college, !batch || batch === "all" ? person.batch : ""].filter(Boolean).join(" · ")}</small><PersonSkills person={person} /></span>
       </label></li>)}
       {query.data && !items.length && <li className={common.muted}>{term ? "No interns match this search." : "Everyone in this batch is already in a team."}</li>}
     </ul>
@@ -111,11 +101,10 @@ function UnassignedPicker({ batch, selected, onChange }) {
   </fieldset>;
 }
 
-function NewTeamDialog({ batches, initialBatch = "all", onClose }) {
+/** Create one team in the top-bar batch. */
+function NewTeamDialog({ batch, onClose }) {
   const { commands, notify } = useInternship();
   const [name, setName] = useState("");
-  // Starts in the top-bar batch when it has active interns.
-  const [batch, setBatch] = useState(batches.find(item => item.batch === initialBatch)?.batch ?? batches[0]?.batch ?? "");
   const [members, setMembers] = useState([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -129,12 +118,9 @@ function NewTeamDialog({ batches, initialBatch = "all", onClose }) {
     notify(`${name.trim()} created.`);
     onClose(result.data.ids?.[0]);
   }
-  return <Modal open onOpenChange={open => { if (!open && !busy) onClose(); }} title="New team" description="Create one team and choose its members. You can add more members later." className={styles.wideDialog}>
+  return <Modal open onOpenChange={open => { if (!open && !busy) onClose(); }} title={`New team in ${batch}`} description="Create one team and choose its members. You can add more members later." className={styles.wideDialog}>
     <form onSubmit={create} className={styles.stack}>
-      <div className={common.formGrid}>
-        <label className={common.field}>Team name<input value={name} maxLength={80} placeholder="e.g. Orion" onChange={event => setName(event.target.value)} /></label>
-        <BatchSelect batches={batches} value={batch} onChange={value => { setBatch(value); setMembers([]); }} />
-      </div>
+      <label className={common.field}>Team name<input value={name} maxLength={80} placeholder="e.g. Orion" onChange={event => setName(event.target.value)} /></label>
       <UnassignedPicker batch={batch} selected={members} onChange={setMembers} />
       {error && <p role="alert" className={common.error}>{error}</p>}
       <div className={common.formActions}>
@@ -146,13 +132,12 @@ function NewTeamDialog({ batches, initialBatch = "all", onClose }) {
 }
 
 /**
- * Build teams for a whole batch: choose, preview and adjust, then (for admins) choose mentors,
+ * Build teams for the whole top-bar batch: choose, preview and adjust, then (for admins) choose mentors,
  * projects and standups, and create everything at once. If anything can't be saved, nothing is.
  */
-function BuildTeamsDialog({ batches, initialBatch = "all", settings, programs, onClose }) {
+function BuildTeamsDialog({ batch, unassigned, settings, programs, onClose }) {
   const { commands, notify } = useInternship();
-  const firstWithInterns = batches.find(item => item.batch === initialBatch) || batches.find(item => item.unassigned > 0) || batches[0];
-  const [form, setForm] = useState({ batch: firstWithInterns?.batch ?? "", program: "all", size: settings.size, leftover: settings.leftover, mix: "random", prefix: "Team", seed: 1 });
+  const [form, setForm] = useState({ batch, program: "all", size: settings.size, leftover: settings.leftover, mix: "random", prefix: "Team", seed: 1 });
   const [plan, setPlan] = useState(null);
   // "setup" comes after the preview: mentors, projects and standups.
   const [step, setStep] = useState("teams");
@@ -163,7 +148,6 @@ function BuildTeamsDialog({ batches, initialBatch = "all", settings, programs, o
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const set = (name, value) => setForm(current => ({ ...current, [name]: value }));
-  const selectedBatch = batches.find(item => item.batch === form.batch);
 
   async function preview(seed = form.seed) {
     const size = Number(form.size);
@@ -207,10 +191,9 @@ function BuildTeamsDialog({ batches, initialBatch = "all", settings, programs, o
   }
 
   const sizes = plan?.teams.filter(team => team.members.length).map(team => team.members.length) || [];
-  return <Modal open onOpenChange={open => { if (!open && !busy) onClose(); }} title="Build teams" description={step === "setup" ? "Choose mentors, projects and standups now, or leave any of them for later." : plan ? "Check the teams. Rename them or move interns before creating." : "Split a batch into teams in one go."} className={styles.wideDialog}>
+  return <Modal open onOpenChange={open => { if (!open && !busy) onClose(); }} title={`Build teams for ${batch}`} description={step === "setup" ? "Choose mentors, projects and standups now, or leave any of them for later." : plan ? "Check the teams. Rename them or move interns before creating." : "Split everyone without a team into teams in one go."} className={styles.wideDialog}>
     {!plan ? <form className={styles.stack} onSubmit={event => { event.preventDefault(); void preview(); }}>
       <div className={common.formGrid}>
-        <BatchSelect batches={batches} value={form.batch} onChange={value => set("batch", value)} />
         <label className={common.field}>Program
           <select value={form.program} onChange={event => set("program", event.target.value)}>
             <option value="all">All programs</option>
@@ -220,7 +203,7 @@ function BuildTeamsDialog({ batches, initialBatch = "all", settings, programs, o
         <label className={common.field}>Team size<input type="number" min="1" max="50" value={form.size} onChange={event => set("size", event.target.value)} /></label>
         <label className={common.field}>Team names start with<input value={form.prefix} maxLength={40} onChange={event => set("prefix", event.target.value)} /></label>
       </div>
-      {selectedBatch && <p className={styles.estimate}>{estimate(selectedBatch.unassigned, Number(form.size), form.leftover)}</p>}
+      {unassigned > 0 && <p className={styles.estimate}>{estimate(unassigned, Number(form.size), form.leftover)}</p>}
       <fieldset className={styles.choices}>
         <legend>When interns don’t divide evenly</legend>
         {LEFTOVER_OPTIONS.map(option => <label key={option.id} className={styles.choice} data-checked={form.leftover === option.id}>
@@ -427,8 +410,9 @@ function estimate(count, size, leftover) {
   return `${count} interns → ${full} teams, ${rest} of them with ${size + 1} members.`;
 }
 
-/** One team: members, batch and role, projects, mentor and task progress. */
-export function TeamCard({ team, usualSize, disabled = false }) {
+/** One team: members, role, projects, mentor and task progress. The batch shows only when several are listed together. */
+export function TeamCard({ team, usualSize, disabled = false, showBatch = false }) {
+  const meta = [showBatch ? team.batch || "No batch" : "", team.program].filter(Boolean).join(" · ");
   const shown = team.members.slice(0, 6);
   const percent = teamProgress(team);
   return <article className={styles.card} data-disabled={disabled || undefined}>
@@ -436,7 +420,7 @@ export function TeamCard({ team, usualSize, disabled = false }) {
       <h2><Link href={teamHref(team.id)} aria-disabled={disabled || undefined} tabIndex={disabled ? -1 : undefined} onClick={event => { if (disabled) event.preventDefault(); }}>{team.name}</Link></h2>
       {team.status === "Archived" ? <Pill tone="neutral" dot={false}>Archived</Pill> : team.memberCount > usualSize && <Pill tone="warning" dot={false}>Above usual size</Pill>}
     </div>
-    <p className={styles.meta}>{[team.batch || "No batch", team.program].filter(Boolean).join(" · ")}</p>
+    {meta && <p className={styles.meta}>{meta}</p>}
     <div className={styles.avatars} aria-label={`${team.memberCount} members`}>
       {shown.map(member => <KitAvatar key={member.id} name={member.name} initials={member.initials} color={member.avatarColor} size={30} />)}
       {team.memberCount > shown.length && <span className={styles.more}>+{team.memberCount - shown.length}</span>}
@@ -455,16 +439,16 @@ export function TeamCard({ team, usualSize, disabled = false }) {
 }
 
 /**
- * Teams: batch tiles (who still needs a team), Active / Archived, batch and search, all kept in the
- * address bar, and the team cards. Build teams, New team and Team settings open the same dialogs as
+ * Teams of the top-bar batch, the only place the batch is chosen: one line saying who still needs a
+ * team, the team cards, and the interns without one. With "All batches" the page is for looking only,
+ * because a team belongs to one batch. Active / Archived and search are kept in the address bar. Build teams, New team and Team settings open the same dialogs as
  * before. While another filter loads, the cards on screen stay but can't be opened; another
  * account's or Test mode's never show.
  */
 export default function TeamsPage() {
   const { data, account, commands, notify, testMode } = useInternship();
-  // Teams belong to one batch: the top-bar batch (the tiles below switch it too). Teams can mix
-  // full-time and part-time interns, so there's no schedule level here.
-  const { batch: topBatch, setBatch } = useBatchScope();
+  // Teams can mix full-time and part-time interns, so there's no schedule level here.
+  const { batch: topBatch } = useBatchScope();
   const batch = topBatch === ALL_BATCHES ? "all" : topBatch;
   const canManage = canManageTeams(account);
   const scope = `${internQueryScope(account, testMode)}|${batch}`;
@@ -484,15 +468,18 @@ export default function TeamsPage() {
   const batchesQuery = useInternQuery("team.batches", {});
   const settingsQuery = useInternQuery("team.settings", {});
   const settings = settingsQuery.data || { size: 5, leftover: "smaller" };
-  const batches = batchesQuery.data?.batches || [];
-  const tiles = batchTiles(batches);
-  const without = batches.filter((item) => batch === "all" || item.batch === batch).reduce((sum, item) => sum + item.unassigned, 0);
+  const everyBatch = batch === "all";
+  const summary = batchSummary(batchesQuery.data?.batches, batch);
+  const without = summary.unassigned;
+  const noInterns = Boolean(batchesQuery.data) && !summary.active;
   const last = useRef(null);
   if (list.data && list.data !== last.current?.data) last.current = { scope, data: list.data };
   const shown = pickListing(list.data, last.current, scope);
   const listing = shown.data;
   const stale = shown.stale || (Boolean(listing) && state.search.trim() !== term.trim());
   const counts = listing?.counts || {};
+  // Nothing to filter, search or download until the first team exists.
+  const noTeams = Boolean(listing) && !stale && state.status === "Active" && !term && !counts.Active && !counts.Archived;
 
   async function download() {
     setExporting(true);
@@ -509,50 +496,49 @@ export default function TeamsPage() {
       <header className={base.header}>
         <div>
           <h1 className={base.title}>Teams</h1>
-          <p className={base.subtitle}>Group interns into teams and give each team a project. Build teams splits a whole batch in one go.</p>
+          <p className={base.subtitle}>{everyBatch ? `Teams from every batch.${canManage ? " To make teams, choose one batch at the top of the page." : ""}` : `Group ${batch} interns into teams and give each team a project.`}</p>
         </div>
         <div className={base.headerActions}>
-          <KitButton icon={Download} onClick={() => void download()} disabled={exporting}>{exporting ? "Preparing…" : "Download CSV"}</KitButton>
+          {!noTeams && <KitButton icon={Download} onClick={() => void download()} disabled={exporting}>{exporting ? "Preparing…" : "Download CSV"}</KitButton>}
           {canManage && <>
             <IconButton label="Team settings" icon={Settings2} onClick={() => setDialog("settings")} disabled={!settingsQuery.data} />
-            <KitButton icon={Plus} onClick={() => setDialog("new")} disabled={!batchesQuery.data}>New team</KitButton>
-            <KitButton variant="primary" icon={UsersRound} onClick={() => setDialog("build")} disabled={!batchesQuery.data || !settingsQuery.data}>Build teams</KitButton>
+            {!everyBatch && <>
+              <KitButton icon={Plus} onClick={() => setDialog("new")}>New team</KitButton>
+              <KitButton variant="primary" icon={UsersRound} onClick={() => setDialog("build")} disabled={!without || !settingsQuery.data} title={noInterns ? "No active interns in this batch yet" : batchesQuery.data && !without ? "Everyone is already in a team" : undefined}>Build teams</KitButton>
+            </>}
           </>}
         </div>
       </header>
 
-      <section className={styles.tiles} aria-label="Batches">
-        {batchesQuery.data ? tiles.map((tile, index) => (
-          <KpiTile key={tile.id || "none"} label={tile.label} value={tile.active} tone={tile.unassigned ? "warning" : "green"} stagger={index} footnote={`active · ${coverage(tile)}`}
-            selected={batch === tile.id} onSelect={() => setBatch(tile.id || ALL_BATCHES)} />
-        )) : Array.from({ length: 3 }, (_, index) => <Skeleton key={index} height={104} radius={18} />)}
-      </section>
-      {batchesQuery.error && !batchesQuery.data && <ErrorState message="The batches couldn't load." onRetry={batchesQuery.refresh} />}
+      {batchesQuery.data ? summary.active > 0 && <section className={styles.summary} aria-label="Who is in a team">
+        <p><strong>{summary.placed} of {summary.active}</strong> interns are in a team{without > 0 && <span> · {without} still {without === 1 ? "needs" : "need"} one</span>}</p>
+        <Meter value={summary.placed} max={summary.active} tone={without ? "blue" : "green"} label={`${summary.placed} of ${summary.active} interns are in a team`} />
+      </section> : !batchesQuery.error && <Skeleton height={62} radius={18} />}
+      {batchesQuery.error && !batchesQuery.data && <ErrorState message="The number of interns in teams couldn't load." onRetry={batchesQuery.refresh} />}
 
       <section className={cx(kitStyles.widget, base.listCard)} aria-labelledby="teams-list-title" aria-busy={list.loading || list.refreshing || undefined}>
         <h2 id="teams-list-title" className={kitStyles.srOnly}>Team list</h2>
         {(list.refreshing || shown.stale) && <span className={base.progress} aria-hidden="true" />}
-        <div className={base.toolbar}>
+        {!noTeams && <div className={base.toolbar}>
           <Segmented label="Team status" value={state.status} onChange={status => update({ status })} items={[{ value: "Active", label: "Active", count: listing ? counts.Active || 0 : undefined }, { value: "Archived", label: "Archived", count: listing ? counts.Archived || 0 : undefined }]} />
           <SearchField ref={searchRef} className={base.search} value={state.search} onChange={value => update({ search: value })} placeholder="Search teams or interns…" label="Search teams" shortcut="/" />
           {state.search && <button type="button" className={kitStyles.linkButton} onClick={() => update({ search: "" })}>Clear search</button>}
-        </div>
+        </div>}
         {list.error && !listing ? <ErrorState message={typeof list.error === "string" ? list.error : "The teams couldn't load."} onRetry={list.refresh} />
           : !listing ? <div className={styles.grid}>{Array.from({ length: 6 }, (_, index) => <Skeleton key={index} height={230} radius={18} />)}</div>
             : listing.items.length ? <div className={styles.grid} data-stale={stale || undefined}>
-              {listing.items.map(team => <TeamCard key={team.id} team={team} usualSize={settings.size} disabled={stale} />)}
+              {listing.items.map(team => <TeamCard key={team.id} team={team} usualSize={settings.size} disabled={stale} showBatch={everyBatch} />)}
             </div>
-              : <KitEmptyState icon={state.status === "Archived" ? Archive : term ? SearchX : UsersRound} title={state.status === "Archived" ? "No archived teams" : term ? "No teams match" : batch !== "all" ? `No teams in ${batch} yet` : "No teams yet"}
-                action={canManage && state.status === "Active" && !term ? <KitButton variant="primary" icon={UsersRound} onClick={() => setDialog("build")}>Build teams</KitButton> : null}>
-                {state.status === "Archived" ? "Teams you archive appear here." : canManage ? "Use Build teams to split a batch into teams, or create one team at a time." : isMentorAccount(account) ? "Teams you mentor appear here once an admin makes you their mentor." : "Teams will appear here once they’re created."}
+              : <KitEmptyState icon={state.status === "Archived" ? Archive : term ? SearchX : UsersRound} title={state.status === "Archived" ? "No archived teams" : term ? "No teams match" : "No teams yet"}>
+                {state.status === "Archived" ? "Teams you archive appear here." : term ? "Try another name, or clear the search." : canManage ? everyBatch ? "Choose one batch at the top of the page to make its teams." : noInterns ? "There are no active interns in this batch yet." : "Use Build teams to split everyone at once, or New team to choose the members yourself." : isMentorAccount(account) ? "Teams you mentor appear here once an admin makes you their mentor." : "Teams will appear here once they’re created."}
               </KitEmptyState>}
         {listing && listing.total > PAGE_SIZE && <Pager page={state.page} size={PAGE_SIZE} total={listing.total} summary={`Showing ${(state.page - 1) * PAGE_SIZE + 1}–${Math.min(listing.total, state.page * PAGE_SIZE)} of ${listing.total}`} onPage={page => update({ page }, true)} />}
       </section>
       {without > 0 && state.status === "Active" && <Unassigned canManage={canManage} batch={batch} />}
     </div>
     {dialog === "settings" && <TeamSettingsDialog settings={settings} onClose={() => setDialog(null)} />}
-    {dialog === "new" && <NewTeamDialog batches={batches} initialBatch={batch} onClose={() => setDialog(null)} />}
-    {dialog === "build" && <BuildTeamsDialog batches={batches} initialBatch={batch} settings={settings} programs={data.programs || []} onClose={() => setDialog(null)} />}
+    {dialog === "new" && !everyBatch && <NewTeamDialog batch={batch} onClose={() => setDialog(null)} />}
+    {dialog === "build" && !everyBatch && <BuildTeamsDialog batch={batch} unassigned={without} settings={settings} programs={data.programs || []} onClose={() => setDialog(null)} />}
   </KitProvider>;
 }
 
@@ -578,11 +564,11 @@ function Unassigned({ canManage, batch }) {
     <ul className={styles.unassignedList}>
       {(query.data?.items || []).map(person => <li key={person.id}>
         <KitAvatar name={person.name} initials={person.initials} color={person.avatarColor} size={32} />
-        <span className={styles.personText}><strong>{person.name}</strong><small>{[person.college, person.batch, person.program].filter(Boolean).join(" · ")}</small></span>
-        {canManage && <label className={styles.inlineSelect}><span className={styles.srOnly}>Add {person.name} to a team</span>
-          <select value="" disabled={busy === person.id || !teamsQuery.data?.items.length} onChange={event => event.target.value && add(person, event.target.value)}>
-            <option value="">{teamsQuery.data?.items.length ? "Add to team…" : "No teams yet"}</option>
-            {(teamsQuery.data?.items || []).filter(team => !person.batch || !team.batch || team.batch === person.batch).map(team => <option key={team.id} value={team.id}>{team.name} ({team.memberCount})</option>)}
+        <span className={styles.personText}><strong>{person.name}</strong><small>{[person.college, batch === "all" ? person.batch : "", person.program].filter(Boolean).join(" · ")}</small></span>
+        {canManage && teamsQuery.data?.items.length > 0 && <label className={styles.inlineSelect}><span className={styles.srOnly}>Add {person.name} to a team</span>
+          <select value="" disabled={busy === person.id} onChange={event => event.target.value && add(person, event.target.value)}>
+            <option value="">Add to team…</option>
+            {teamsQuery.data.items.filter(team => !person.batch || !team.batch || team.batch === person.batch).map(team => <option key={team.id} value={team.id}>{team.name} ({team.memberCount})</option>)}
           </select>
         </label>}
       </li>)}

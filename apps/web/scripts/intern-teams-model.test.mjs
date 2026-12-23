@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DEFAULT_STATE, batchTiles, coverage, readListState, teamProgress, teamSkills, writeListState } from "../src/lib/intern/teams-model.mjs";
+import { DEFAULT_STATE, batchSummary, readListState, teamProgress, teamSkills, writeListState } from "../src/lib/intern/teams-model.mjs";
 
 test("state round-trips; Active is the default and stays out of the address", () => {
   const state = { ...DEFAULT_STATE, status: "Archived", search: "nova", page: 2 };
@@ -9,13 +9,14 @@ test("state round-trips; Active is the default and stays out of the address", ()
   assert.deepEqual(readListState("?status=Gone&page=x"), { ...DEFAULT_STATE });
 });
 
-test("batch tiles add up and say who still needs a team", () => {
-  const tiles = batchTiles([{ batch: "Batch 1", active: 4, unassigned: 0 }, { batch: "Batch 2", active: 9, unassigned: 3 }, { batch: "", active: 1, unassigned: 1 }]);
-  assert.deepEqual(tiles.map((tile) => [tile.id, tile.label, tile.active, tile.unassigned]), [["all", "All batches", 14, 4], ["Batch 1", "Batch 1", 4, 0], ["Batch 2", "Batch 2", 9, 3], ["", "No batch", 1, 1]]);
-  assert.equal(coverage(tiles[1]), "Everyone in a team");
-  assert.equal(coverage(tiles[2]), "3 without a team");
-  // A mentor with no interns yet (or an empty batch) isn't told everyone is in a team.
-  assert.equal(coverage({ active: 0, unassigned: 0 }), "No interns yet");
+test("the summary counts only the top-bar batch, or every batch together", () => {
+  const batches = [{ batch: "Batch 1", active: 4, unassigned: 0 }, { batch: "Batch 2", active: 9, unassigned: 3 }, { batch: "", active: 1, unassigned: 1 }];
+  assert.deepEqual(batchSummary(batches, "Batch 2"), { active: 9, unassigned: 3, placed: 6 });
+  assert.deepEqual(batchSummary(batches, "Batch 1"), { active: 4, unassigned: 0, placed: 4 });
+  assert.deepEqual(batchSummary(batches, "all"), { active: 14, unassigned: 4, placed: 10 });
+  // A batch with no active interns, and before the counts have loaded.
+  assert.deepEqual(batchSummary(batches, "Batch 3"), { active: 0, unassigned: 0, placed: 0 });
+  assert.deepEqual(batchSummary(undefined, "Batch 2"), { active: 0, unassigned: 0, placed: 0 });
 });
 
 test("team progress", () => {
