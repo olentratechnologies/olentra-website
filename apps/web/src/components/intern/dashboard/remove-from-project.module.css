@@ -4,7 +4,7 @@
 .muted { margin: 0; color: var(--ad-muted, #5f6f86); font-size: .82rem; line-height: 1.5; }
 
 .counts { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; padding: .7rem .8rem; border: 1px solid var(--ad-border, #d6deea); border-radius: .85rem; background: var(--ad-panel-alt, #f4f7fb); }
-.count { display: inline-flex; align-items: baseline; gap: .3rem; padding: .2rem .65rem; border-radius: 999px; font-size: .78rem; font-weight: 600; }
+.count { display: inline-flex; align-items: baseline; gap: .3rem; padding: .2rem .65rem; border-radius: var(--ws-radius-pill, 999px); font-size: .78rem; font-weight: 600; }
 .count strong { font-size: .95rem; }
 .count[data-tone="green"] { color: var(--ad-success, #1f7a4d); background: var(--ad-success-bg, #e6f5ec); }
 .count[data-tone="amber"] { color: var(--ad-warning, #9a6200); background: var(--ad-warning-bg, #fff4dd); }

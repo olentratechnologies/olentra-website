@@ -7,7 +7,7 @@
   max-width: 260px;
   padding: 0 12px;
   border: 1px solid color-mix(in srgb, var(--ad-blue, #2563eb) 30%, var(--ad-border, #dce7fb));
-  border-radius: 999px;
+  border-radius: var(--ws-radius-pill, 999px);
   background: color-mix(in srgb, var(--ad-blue-soft, #dbe7ff) 40%, var(--ad-panel, #fff));
   color: var(--ad-text, #10203f);
   font: inherit;
@@ -34,7 +34,7 @@
   text-align: left;
 }
 .triggerText small {
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 650;
   letter-spacing: 0.4px;
   text-transform: uppercase;
@@ -50,10 +50,10 @@
   flex: none;
   margin-left: 6px;
   padding: 1px 7px;
-  border-radius: 999px;
+  border-radius: var(--ws-radius-pill, 999px);
   background: color-mix(in srgb, var(--ad-success, #16a34a) 15%, transparent);
   color: var(--ad-success, #15803d);
-  font-size: 10.5px;
+  font-size: 12px;
   font-style: normal;
   font-weight: 700;
 }
@@ -152,7 +152,7 @@
   min-height: 22px;
   padding: 0 9px;
   border: 1px solid var(--ad-border, #dce7fb);
-  border-radius: 999px;
+  border-radius: var(--ws-radius-pill, 999px);
   background: var(--ad-panel, #fff);
   color: var(--ad-muted, #385781);
   font-size: 12px;

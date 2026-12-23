@@ -77,7 +77,7 @@
 .notice p { flex: 1 1 260px; margin: 0; }
 .noticeActions { display: flex; align-items: center; gap: var(--ws-space-2); margin-left: auto; }
 .chipRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ws-space-2); }
-.bulkBar { position: sticky; top: 8px; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: var(--ws-space-2) var(--ws-space-3); padding: var(--ws-space-2) var(--ws-space-3); border: 1px solid var(--ad-blue-border); border-radius: var(--ws-radius-md); background: color-mix(in srgb, var(--ad-blue-soft) 92%, var(--ad-panel)); box-shadow: var(--ws-elevation-1); animation: fadeIn var(--ws-duration-fast) var(--ws-ease-standard); }
+.bulkBar { position: sticky; top: calc(var(--cmd-sticky-top, 0px) + 8px); z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: var(--ws-space-2) var(--ws-space-3); padding: var(--ws-space-2) var(--ws-space-3); border: 1px solid var(--ad-blue-border); border-radius: var(--ws-radius-md); background: color-mix(in srgb, var(--ad-blue-soft) 92%, var(--ad-panel)); box-shadow: var(--ws-elevation-1); animation: fadeIn var(--ws-duration-fast) var(--ws-ease-standard); }
 .bulkBar > strong { color: var(--ad-link); font-size: var(--ws-text-sm); }
 .bulkActions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ws-space-2); margin-left: auto; }
 @keyframes fadeIn { from { opacity: 0; transform: translateY(-2px); } }
@@ -180,3 +180,9 @@
 .letterNote { margin: 0; color: var(--ad-muted); font-size: var(--ws-text-sm); }
 .letterTools { display: flex; flex-wrap: wrap; gap: var(--ws-space-2); }
 .letterFrame { width: 100%; height: min(72dvh, 980px); border: 1px solid var(--ad-border); border-radius: var(--ws-radius-md); background: var(--ad-panel-alt); }
+
+/* ==== Command skin (needs html[data-staff-ui="command"]): the column headings sit on a quiet band. */
+:global(html[data-staff-ui="command"]) .table th { color: var(--ad-subtle); border-bottom-color: transparent; background: var(--ad-panel-alt); font-size: 0.71875rem; letter-spacing: 0.05em; text-transform: uppercase; }
+:global(html[data-staff-ui="command"]) .table th:first-child { border-radius: 6px 0 0 6px; }
+:global(html[data-staff-ui="command"]) .table th:last-child { border-radius: 0 6px 6px 0; }
+:global(html[data-staff-ui="command"]) .table th:is(.stickyCheck, .stickyStart, .stickyEnd) { background: var(--ad-panel-alt); }

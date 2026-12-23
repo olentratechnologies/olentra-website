@@ -48,7 +48,7 @@
 .notice p { flex: 1 1 260px; margin: 0; }
 .noticeActions { display: flex; align-items: center; gap: var(--ws-space-2); margin-left: auto; }
 .chipRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ws-space-2); }
-.bulkBar { position: sticky; top: 8px; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: var(--ws-space-2) var(--ws-space-3); padding: var(--ws-space-2) var(--ws-space-3); border: 1px solid var(--ad-blue-border); border-radius: var(--ws-radius-md); background: color-mix(in srgb, var(--ad-blue-soft) 92%, var(--ad-panel)); box-shadow: var(--ws-elevation-1); animation: fadeIn var(--ws-duration-fast) var(--ws-ease-standard); }
+.bulkBar { position: sticky; top: calc(var(--cmd-sticky-top, 0px) + 8px); z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: var(--ws-space-2) var(--ws-space-3); padding: var(--ws-space-2) var(--ws-space-3); border: 1px solid var(--ad-blue-border); border-radius: var(--ws-radius-md); background: color-mix(in srgb, var(--ad-blue-soft) 92%, var(--ad-panel)); box-shadow: var(--ws-elevation-1); animation: fadeIn var(--ws-duration-fast) var(--ws-ease-standard); }
 .bulkBar > strong { color: var(--ad-link); font-size: var(--ws-text-sm); }
 .bulkActions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ws-space-2); margin-left: auto; }
 @keyframes fadeIn { from { opacity: 0; transform: translateY(-2px); } }
@@ -216,7 +216,21 @@
 .aiSuggests {
   display: block;
   margin-top: 2px;
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--ad-blue, #2876ff);
 }
+
+/* ==== Command skin (staff dashboard only: needs html[data-staff-ui="command"]) ================ */
+:global(html[data-staff-ui="command"]) .title { font-family: var(--ws-font-display); font-size: clamp(1.5rem, 1.2rem + 0.75vw, 1.75rem); font-weight: 800; letter-spacing: -0.02em; }
+:global(html[data-staff-ui="command"]) .subtitle { font-size: var(--ws-text-md); }
+:global(html[data-staff-ui="command"]) .sectionTitle { font-family: var(--ws-font-display); }
+:global(html[data-staff-ui="command"]) .table th { color: var(--ad-subtle); background: var(--ad-panel-alt); font-size: 0.71875rem; letter-spacing: 0.05em; text-transform: uppercase; }
+:global(html[data-staff-ui="command"]) .table th { border-bottom-color: transparent; }
+:global(html[data-staff-ui="command"]) .table th:first-child { padding-left: 10px; border-radius: 6px 0 0 6px; }
+:global(html[data-staff-ui="command"]) .table th:last-child { padding-right: 10px; border-radius: 0 6px 6px 0; }
+:global(html[data-staff-ui="command"]) .table td:first-child { padding-left: 10px; }
+:global(html[data-staff-ui="command"]) .table td:last-child { padding-right: 10px; }
+:global(html[data-staff-ui="command"]) .table th:is(.stickyCheck, .stickyStart, .stickyEnd) { background: var(--ad-panel-alt); }
+:global(html[data-staff-ui="command"]) .countdown,
+:global(html[data-staff-ui="command"]) .linkChip { border-radius: 6px; }

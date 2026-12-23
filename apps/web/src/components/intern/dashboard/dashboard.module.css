@@ -1415,3 +1415,98 @@
     flex-wrap: wrap;
   }
 }
+
+/* ==== Command skin =============================================================================
+   The staff dashboard's look. Every rule below needs html[data-staff-ui="command"], which only
+   command/CommandSkin.jsx sets (for /intern/dashboard), so the candidate portal keeps these shared
+   classes exactly as they are above. The frame itself is in command/command-shell.module.css. */
+:global(html[data-staff-ui="command"]) .dashboard { background: var(--ad-bg); background-attachment: scroll; }
+:global(html[data-staff-ui="command"]) .dashboard h1 {
+  font-family: var(--ws-font-display);
+  font-size: clamp(1.5rem, 1.2rem + 0.75vw, 1.75rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+:global(html[data-staff-ui="command"]) .dashboard h2 { letter-spacing: -0.01em; }
+:global(html[data-staff-ui="command"]) .dashboard :focus-visible,
+:global(html[data-staff-ui="command"]) .popover :focus-visible,
+:global(html[data-staff-ui="command"]) .dialogContent :focus-visible { outline-color: var(--ad-focus); outline-offset: 2px; }
+:global(html[data-staff-ui="command"]) .panel { border-radius: 12px; }
+:global(html[data-staff-ui="command"]) .popover,
+:global(html[data-staff-ui="command"]) .dialogContent {
+  border-radius: 12px;
+  background: var(--ad-panel);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:global(html[data-staff-ui="command"]) .popover { padding: 16px; }
+:global(html[data-staff-ui="command"]) .dialogContent { padding: 24px; }
+:global(html[data-staff-ui="command"]) .dialogOverlay,
+:global(html[data-staff-ui="command"]) .sidebarBackdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
+:global(html[data-staff-ui="command"]) .dialogClose { top: 14px; right: 14px; width: 32px; height: 32px; border-radius: 8px; }
+:global(html[data-staff-ui="command"]) .dialogTitle { font-family: var(--ws-font-display); font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+:global(html[data-staff-ui="command"]) .dialogDescription { color: var(--ad-muted); font-size: 13px; line-height: 1.5; }
+:global(html[data-staff-ui="command"]) .formLabel { color: var(--ad-muted); font-size: 13px; font-weight: 600; }
+:global(html[data-staff-ui="command"]) .formLabel input,
+:global(html[data-staff-ui="command"]) .formLabel select,
+:global(html[data-staff-ui="command"]) .formLabel textarea {
+  min-height: 40px;
+  padding: 9px 12px;
+  color: var(--ad-text);
+  border-color: var(--ad-border-strong);
+  border-radius: 8px;
+  background: var(--ad-field);
+  font-size: 14px;
+}
+:global(html[data-staff-ui="command"]) .formLabel input:focus-visible,
+:global(html[data-staff-ui="command"]) .formLabel select:focus-visible,
+:global(html[data-staff-ui="command"]) .formLabel textarea:focus-visible { outline: none; border-color: var(--ad-focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ad-focus) 20%, transparent); }
+:global(html[data-staff-ui="command"]) .primaryButton {
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: 8px;
+  font-weight: 600;
+  box-shadow: var(--ad-primary-shadow);
+}
+:global(html[data-staff-ui="command"]) .previewNote { color: var(--ad-subtle); font-size: 12px; }
+:global(html[data-staff-ui="command"]) .popoverHeading h2 { font-size: 15px; }
+:global(html[data-staff-ui="command"]) .profilePopover { min-width: 240px; }
+:global(html[data-staff-ui="command"]) .activityLine strong { font-size: 13px; letter-spacing: 0; }
+:global(html[data-staff-ui="command"]) .activityLine time { font-size: 12px; }
+:global(html[data-staff-ui="command"]) .activityList li p { font-size: 12.5px; }
+:global(html[data-staff-ui="command"]) .activityIcon { background: var(--ad-blue-soft); box-shadow: none; }
+:global(html[data-staff-ui="command"]) .activityIcon[data-tone="green"] { background: var(--ad-success-bg); }
+:global(html[data-staff-ui="command"]) .activityIcon[data-tone="orange"] { background: var(--ad-warning-bg); }
+:global(html[data-staff-ui="command"]) .activityIcon[data-tone="purple"] { background: var(--ad-purple-soft); }
+:global(html[data-staff-ui="command"]) .toast {
+  right: 24px;
+  bottom: 24px;
+  color: var(--ad-text);
+  border-color: var(--ad-success-border);
+  border-radius: 10px;
+  background: var(--ad-panel);
+  box-shadow: var(--ad-modal-shadow);
+  font-size: 13.5px;
+}
+:global(html[data-staff-ui="command"]) .liveAlert {
+  top: calc(var(--cmd-topbar-height, 64px) + 12px);
+  border-color: var(--ad-success-border);
+  border-radius: 10px;
+  background: var(--ad-panel);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: var(--ad-modal-shadow);
+  font-size: 13px;
+}
+:global(html[data-staff-ui="command"]) .liveAlertIcon { border-radius: 8px; background: #0e8f68; }
+:global(html[data-staff-ui="command"]) .liveAlert strong { font-size: 13.5px; }
+:global(html[data-staff-ui="command"]) .testModeBanner { margin-bottom: 20px; border-color: var(--ad-warning-border); border-radius: 10px; }
+:global(html[data-staff-ui="command"]) .testModeBanner > svg { color: var(--ad-warning); }
+:global(html[data-staff-ui="command"]) .testModeBanner button { min-height: 36px; border-radius: 8px; background: var(--ad-warning); }
+:global(html[data-staff-ui="command"][data-intern-theme="dark"]) .testModeBanner button { color: #1f1500; }
+@media (max-width: 680px) {
+  :global(html[data-staff-ui="command"]) .toast { right: 16px; bottom: 16px; font-size: 13px; }
+  :global(html[data-staff-ui="command"]) .liveAlert { top: 68px; right: 16px; }
+  :global(html[data-staff-ui="command"]) .dialogContent { padding: 20px 18px; }
+}

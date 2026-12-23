@@ -203,3 +203,9 @@
 .taskCounts dt { color: var(--ad-subtle); font-size: var(--ws-text-2xs); }
 .taskCounts dd { margin: 2px 0 0; font-size: var(--ws-text-lg, 18px); font-weight: var(--ws-weight-bold); }
 .taskCounts dd[data-warn] { color: var(--ad-danger); }
+
+/* ==== Command skin (needs html[data-staff-ui="command"]): the column headings sit on a quiet band. */
+:global(html[data-staff-ui="command"]) .table th { color: var(--ad-subtle); border-bottom-color: transparent; background: var(--ad-panel-alt); font-size: 0.71875rem; letter-spacing: 0.05em; text-transform: uppercase; }
+:global(html[data-staff-ui="command"]) .table th:first-child { border-radius: 6px 0 0 6px; }
+:global(html[data-staff-ui="command"]) .table th:last-child { border-radius: 0 6px 6px 0; }
+:global(html[data-staff-ui="command"]) .table th:is(.stickyCheck, .stickyStart, .stickyEnd) { background: var(--ad-panel-alt); }

@@ -54,7 +54,7 @@
 .statusHeading p {
   margin: 4px 0 0;
   color: var(--ad-muted, #455b86);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.55;
 }
 .form {
@@ -65,7 +65,7 @@
   display: grid;
   gap: 7px;
   color: var(--ad-subtle, #405984);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 .field input,
@@ -94,7 +94,7 @@
 }
 .fieldHint {
   color: var(--ad-muted, #637899);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 400;
   line-height: 1.45;
 }
@@ -124,10 +124,10 @@
   min-height: 27px;
   padding: 3px 5px 3px 9px;
   border: 1px solid var(--ad-border, #cbd7e7);
-  border-radius: 999px;
+  border-radius: var(--ws-radius-pill, 999px);
   color: var(--ad-text, #1b2940);
   background: var(--ad-field, #ffffff);
-  font-size: 10px;
+  font-size: 12px;
 }
 .recipientToken > span {
   overflow-wrap: anywhere;
@@ -151,7 +151,7 @@
 }
 .moreRecipients {
   color: var(--ad-muted, #526984);
-  font-size: 10px;
+  font-size: 12px;
 }
 .recipientBlock {
   display: grid;
@@ -171,17 +171,17 @@
 .uploadText p {
   margin: 4px 0 0;
   color: var(--ad-muted, #536b94);
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.55;
 }
 .count {
   flex: none;
   padding: 5px 8px;
   border: 1px solid var(--ad-border, #d4def1);
-  border-radius: 999px;
+  border-radius: var(--ws-radius-pill, 999px);
   color: var(--ad-subtle, #506891);
   background: var(--ad-panel-alt, #f0f4fb);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
@@ -214,7 +214,7 @@
   border-radius: 8px;
   color: var(--ad-link, #1954c6);
   background: var(--ad-panel, #fff);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 650;
   cursor: pointer;
 }
@@ -234,7 +234,7 @@
 .error,
 .helper {
   margin: -8px 0 0;
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.55;
 }
 .success {
@@ -263,12 +263,12 @@
   gap: 8px;
   margin-top: -10px;
   color: var(--ad-subtle, #50668e);
-  font-size: 10px;
+  font-size: 12px;
 }
 .importedList :global(button) {
   min-height: 28px;
   padding: 4px 8px;
-  font-size: 10px !important;
+  font-size: 12px !important;
 }
 .recipientPreview {
   margin-top: -9px;
@@ -277,7 +277,7 @@
   border-radius: 9px;
   color: var(--ad-subtle, #50668e);
   background: color-mix(in srgb, var(--ad-panel, #fff) 62%, transparent);
-  font-size: 10px;
+  font-size: 12px;
 }
 .recipientPreview summary {
   cursor: pointer;
@@ -305,7 +305,7 @@
 .sendRow p {
   margin: 0;
   color: var(--ad-muted, #536991);
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.5;
 }
 .sendRow button {
@@ -319,7 +319,7 @@
   display: block;
   margin-bottom: 5px;
   color: var(--ad-blue, #386ac0);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 750;
   letter-spacing: 1px;
 }
@@ -328,7 +328,7 @@
   margin: 0;
   padding: 5px 8px;
   border: 1px solid var(--ad-border, #d3def0);
-  border-radius: 999px;
+  border-radius: var(--ws-radius-pill, 999px);
   white-space: nowrap;
 }
 .subjectPreview {
@@ -342,14 +342,14 @@
 }
 .subjectPreview span {
   color: var(--ad-muted, #637899);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.6px;
   text-transform: uppercase;
 }
 .subjectPreview strong {
   color: var(--ad-text, #26354e);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.5;
   overflow-wrap: anywhere;
@@ -400,14 +400,14 @@
 .statusMessage {
   margin: -5px 0 0;
   color: var(--ad-muted, #536991);
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.55;
   overflow-wrap: anywhere;
 }
 .progressTrack {
   height: 7px;
   overflow: hidden;
-  border-radius: 99px;
+  border-radius: var(--ws-radius-pill, 99px);
   background: var(--ad-panel-soft, #e7edf7);
 }
 .progressTrack span {
@@ -422,7 +422,7 @@
   flex-wrap: wrap;
   gap: 8px 18px;
   color: var(--ad-muted, #536991);
-  font-size: 10px;
+  font-size: 12px;
 }
 .deliveryCounts b {
   color: var(--ad-text, #26354e);
@@ -432,7 +432,7 @@
   border-top: 1px solid var(--ad-border, #dbe3f0);
   padding-top: 10px;
   color: var(--ad-danger, #be3156);
-  font-size: 10px;
+  font-size: 12px;
 }
 .failedList summary {
   cursor: pointer;
@@ -454,7 +454,7 @@
   border-radius: 9px;
   color: var(--ad-subtle, #405984);
   background: var(--ad-panel-alt, #eef5ff);
-  font-size: 10px;
+  font-size: 12px;
   line-height: 1.55;
 }
 .invitesPanel {
@@ -477,7 +477,7 @@
 .invitesSummary {
   margin: -4px 0 0;
   color: var(--ad-muted, #536991);
-  font-size: 10px;
+  font-size: 12px;
 }
 .invitesTableWrap {
   overflow-x: auto;
@@ -488,13 +488,13 @@
   width: 100%;
   min-width: 640px;
   border-collapse: collapse;
-  font-size: 11px;
+  font-size: 12px;
 }
 .invitesTable th {
   padding: 9px 12px;
   color: var(--ad-muted, #536991);
   background: var(--ad-panel-alt, #f0f4fb);
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.6px;
   text-align: left;
@@ -515,7 +515,7 @@
   display: block;
   margin-top: 2px;
   color: var(--ad-muted, #637899);
-  font-size: 10px;
+  font-size: 12px;
   overflow-wrap: anywhere;
 }
 .inviteStatus {
@@ -523,10 +523,10 @@
   align-items: center;
   padding: 3px 8px;
   border: 1px solid var(--ad-border, #d4def1);
-  border-radius: 999px;
+  border-radius: var(--ws-radius-pill, 999px);
   color: var(--ad-subtle, #506891);
   background: var(--ad-panel-alt, #f0f4fb);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 650;
   white-space: nowrap;
 }
@@ -549,7 +549,7 @@
   display: block;
   margin-top: 4px;
   color: var(--ad-link, #1954c6);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
 }
 .inviteActions {
@@ -559,14 +559,14 @@
 .inviteActions :global(button) {
   min-height: 28px;
   padding: 4px 9px;
-  font-size: 10px !important;
+  font-size: 12px !important;
 }
 .revokeConfirm {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   color: var(--ad-subtle, #50668e);
-  font-size: 10px;
+  font-size: 12px;
 }
 .invitesTools {
   display: flex;
@@ -579,9 +579,9 @@
   margin-top: 5px !important;
   padding: 1px 7px;
   border: 1px solid var(--ad-border, #d4def1);
-  border-radius: 999px;
+  border-radius: var(--ws-radius-pill, 999px);
   color: var(--ad-muted, #637899) !important;
-  font-size: 9px !important;
+  font-size: 11px !important;
   font-weight: 650;
   letter-spacing: 0.3px;
 }
@@ -595,7 +595,7 @@
 }
 .linkResult input {
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace) !important;
-  font-size: 11px !important;
+  font-size: 12px !important;
 }
 .shareRow {
   display: flex;
@@ -609,7 +609,7 @@
   gap: 7px;
   min-height: 36px;
   padding: 8px 14px;
-  border-radius: 999px;
+  border-radius: var(--ws-radius-pill, 999px);
   color: #fff;
   background: #1fa855;
   font-size: 12px;

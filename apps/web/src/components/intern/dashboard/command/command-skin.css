@@ -1,0 +1,214 @@
+/* Command skin: the staff dashboard's look (navy side menu, white cards, dense tables).
+   It only re-points the shared palette (--ad-*) and shape (--ws-*) tokens while
+   html[data-staff-ui="command"] is set, which CommandSkin.jsx does for /intern/dashboard only.
+   The candidate portal, the sign-in pages and the company workspace never carry that attribute,
+   so they keep the sky look untouched. */
+
+/* ---- Shape, type and depth: every theme ---------------------------------------------------- */
+html[data-staff-ui="command"][data-intern-theme] {
+  --ws-font-display: var(--font-manrope), var(--font-inter), "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ws-radius-xs: 4px;
+  --ws-radius-sm: 6px;
+  --ws-radius-md: 8px;
+  --ws-radius-lg: 10px;
+  --ws-radius-xl: 12px;
+  --ws-radius-pill: 8px;
+  --ws-tracking-display: -0.02em;
+  --ws-weight-regular: 400;
+  --ws-weight-medium: 500;
+  --ws-weight-semibold: 600;
+  --ws-weight-bold: 700;
+  /* Rail: the navy side menu is the same in light and dark. */
+  --cmd-rail: #071443;
+  --cmd-rail-line: #ffffff1a;
+  --cmd-rail-ink: #ffffff;
+  --cmd-rail-mute: #a9b6d9;
+  --cmd-rail-label: #8794bd;
+  --cmd-rail-hover: #ffffff12;
+  --cmd-rail-active: #0045f8;
+  --cmd-rail-width: 256px;
+  --cmd-topbar-height: 64px;
+}
+
+/* ---- Light ---------------------------------------------------------------------------------- */
+html[data-staff-ui="command"][data-intern-theme="light"] {
+  --ad-scheme: light;
+  --ad-bg: #f3f5fa;
+  --ad-panel: #ffffff;
+  --ad-panel-alt: #f7f9fc;
+  --ad-panel-soft: #eef2f9;
+  --ad-sidebar: #071443;
+  --ad-topbar: #ffffff;
+  --ad-border: #e2e7f0;
+  --ad-border-strong: #cad3e2;
+  --ad-text: #0a1538;
+  --ad-muted: #37445f;
+  --ad-subtle: #5b6883;
+  --ad-blue: #0045f8;
+  --ad-link: #0036c4;
+  --ad-blue-soft: #e9f0ff;
+  --ad-blue-border: #c3d4ff;
+  --ad-purple: #5a2fc9;
+  --ad-purple-soft: #efeaff;
+  --ad-primary-gradient: linear-gradient(180deg, #0045f8, #0045f8);
+  --ad-primary-text: #ffffff;
+  --ad-primary-border: #0045f8;
+  --ad-primary-button-border: #0045f8;
+  --ad-primary-shadow: 0 1px 2px #0a153826;
+  --ad-primary-shadow-hover: 0 2px 6px #0a153833;
+  --ad-nav-active-text: #ffffff;
+  --ad-success: #0b6b4f;
+  --ad-success-bg: #e0f5ec;
+  --ad-success-border: #b5e3cf;
+  --ad-warning: #855000;
+  --ad-warning-bg: #fff3d9;
+  --ad-warning-border: #f0d49a;
+  --ad-danger: #a51d3a;
+  --ad-danger-bg: #fdeaed;
+  --ad-danger-border: #f3c2cd;
+  --ad-chart-grid: #e2e7f0;
+  --ad-chart-series-1: #0045f8;
+  --ad-chart-series-2: #7a4df0;
+  --ad-chart-series-3: #0a7682;
+  --ad-chart-series-4: #5b6883;
+  --ad-map: #cad3e2;
+  --ad-glow: #c9d9ff;
+  --ad-lilac-glow: #dcd3ff;
+  --ad-ambient: #ffffff00;
+  --ad-backdrop: #07144370;
+  --ad-shadow: 0 1px 2px #0a15380d, 0 1px 1px #0a153808;
+  --ad-shadow-lift: 0 8px 20px -8px #0a15382e, 0 1px 2px #0a15380f;
+  --ad-frame: #f7f9fc;
+  --ad-frame-border: #e2e7f0;
+  --ad-accent-glow: 0 1px 2px #0a153826;
+  --ad-card: linear-gradient(#ffffff, #ffffff);
+  --ad-stage: linear-gradient(#f3f5fa, #f3f5fa);
+  --ad-glass: #ffffff;
+  --ad-chip: #eef2f9;
+  --ad-icon-bg: linear-gradient(#e9f0ff, #e9f0ff);
+  --ad-icon-border: #c3d4ff;
+  --ad-button-bg: #ffffff;
+  --ad-button-text: #0a1538;
+  --ad-button-hover: #f7f9fc;
+  --ad-field: #ffffff;
+  --ad-input-bg: #ffffff;
+  --ad-switch-off: #b9c4d8;
+  --ad-switch-off-border: #a3afc6;
+  --ad-accent-border: #c3d4ff;
+  --ad-selection: #c9d9ff;
+  --ad-selection-text: #0a1538;
+  --ad-focus: #0045f8;
+  --ad-modal-shadow: 0 24px 64px -16px #07144352, 0 6px 18px -6px #07144329;
+  --ad-hero-bg: linear-gradient(120deg, #ffffff, #f1f5ff);
+  --ad-hero-ring: #c3d4ff;
+  --ad-hero-ring-glow: #e9f0ff;
+  --ad-hero-copy: #37445f;
+  --ad-hero-accent: #0045f8;
+  --ad-hero-chip: #eef2f9;
+  --ad-inverse: #071443;
+  --ad-avatar-bg: linear-gradient(#e9f0ff, #e9f0ff);
+  --ad-avatar-text: #0036c4;
+  --ad-promo-bg: #ffffff;
+  --ad-promo-border: #c3d4ff;
+  --ad-mobile-primary-bg: linear-gradient(180deg, #0045f8, #0045f8);
+  --ad-brand-ink: #0a1538;
+}
+
+/* ---- Dark (the default night palette; the three optional dark designs keep their own colours) */
+html[data-staff-ui="command"][data-intern-theme="dark"]:not([data-intern-dark-preset="obsidian-blue"], [data-intern-dark-preset="carbon-silver"], [data-intern-dark-preset="black-emerald"]) {
+  --ad-scheme: dark;
+  --ad-bg: #070b17;
+  --ad-panel: #0f1628;
+  --ad-panel-alt: #131c31;
+  --ad-panel-soft: #19243d;
+  --ad-sidebar: #050916;
+  --ad-topbar: #0f1628;
+  --ad-border: #1f2a44;
+  --ad-border-strong: #34425f;
+  --ad-text: #eef2fc;
+  --ad-muted: #c2cbdf;
+  --ad-subtle: #93a0bc;
+  --ad-blue: #6b9bff;
+  --ad-link: #93b4ff;
+  --ad-blue-soft: #16264f;
+  --ad-blue-border: #2b458a;
+  --ad-purple: #b9a3ff;
+  --ad-purple-soft: #261d52;
+  --ad-primary-gradient: linear-gradient(180deg, #2f66ff, #2f66ff);
+  --ad-primary-text: #ffffff;
+  --ad-primary-border: #2f66ff;
+  --ad-primary-button-border: #2f66ff;
+  --ad-primary-shadow: 0 1px 2px #0000004d;
+  --ad-primary-shadow-hover: 0 2px 6px #00000066;
+  --ad-nav-active-text: #ffffff;
+  --ad-success: #57d6a4;
+  --ad-success-bg: #0d2f27;
+  --ad-success-border: #1d5a48;
+  --ad-warning: #f5bd5c;
+  --ad-warning-bg: #33260e;
+  --ad-warning-border: #6b5220;
+  --ad-danger: #ff8d9c;
+  --ad-danger-bg: #3a1620;
+  --ad-danger-border: #70303f;
+  --ad-chart-grid: #1f2a44;
+  --ad-chart-series-1: #6b9bff;
+  --ad-chart-series-2: #b9a3ff;
+  --ad-chart-series-3: #5fd3de;
+  --ad-chart-series-4: #93a0bc;
+  --ad-map: #2a3a60;
+  --ad-glow: #1b3fa8;
+  --ad-lilac-glow: #2a1a70;
+  --ad-ambient: #00000000;
+  --ad-backdrop: #02050ea8;
+  --ad-shadow: 0 1px 2px #00000059;
+  --ad-shadow-lift: 0 10px 24px -8px #000000a6, 0 0 0 1px #ffffff0a;
+  --ad-frame: #131c31;
+  --ad-frame-border: #1f2a44;
+  --ad-accent-glow: 0 1px 2px #0000004d;
+  --ad-card: linear-gradient(#0f1628, #0f1628);
+  --ad-stage: linear-gradient(#070b17, #070b17);
+  --ad-glass: #0f1628;
+  --ad-chip: #19243d;
+  --ad-icon-bg: linear-gradient(#16264f, #16264f);
+  --ad-icon-border: #2b458a;
+  --ad-button-bg: #131c31;
+  --ad-button-text: #eef2fc;
+  --ad-button-hover: #19243d;
+  --ad-field: #0b1121;
+  --ad-input-bg: #0b1121;
+  --ad-switch-off: #2a3654;
+  --ad-switch-off-border: #34425f;
+  --ad-accent-border: #2b458a;
+  --ad-selection: #2a4fb0;
+  --ad-selection-text: #ffffff;
+  --ad-focus: #93b4ff;
+  --ad-modal-shadow: 0 28px 70px -14px #000000cc, 0 0 0 1px #ffffff0a;
+  --ad-hero-bg: linear-gradient(120deg, #0f1628, #131c31);
+  --ad-hero-ring: #2b458a;
+  --ad-hero-ring-glow: #16264f;
+  --ad-hero-copy: #c2cbdf;
+  --ad-hero-accent: #93b4ff;
+  --ad-hero-chip: #19243d;
+  --ad-inverse: #050916;
+  --ad-avatar-bg: linear-gradient(#16264f, #16264f);
+  --ad-avatar-text: #a9c6ff;
+  --ad-promo-bg: #0f1628;
+  --ad-promo-border: #2b458a;
+  --ad-mobile-primary-bg: linear-gradient(180deg, #2f66ff, #2f66ff);
+  --ad-brand-ink: #eef2fc;
+  --cmd-rail: #050916;
+  --cmd-rail-line: #1f2a44;
+  --cmd-rail-active: #2f66ff;
+}
+
+/* The optional dark designs: their own colours, the Command shapes (flat cards, plain canvas). */
+html[data-staff-ui="command"][data-intern-theme="dark"][data-intern-dark-preset]:is([data-intern-dark-preset="obsidian-blue"], [data-intern-dark-preset="carbon-silver"], [data-intern-dark-preset="black-emerald"]) {
+  --ad-card: linear-gradient(var(--ad-panel), var(--ad-panel));
+  --ad-stage: linear-gradient(var(--ad-bg), var(--ad-bg));
+  --ad-glass: var(--ad-panel);
+  --ad-accent-glow: 0 1px 2px #0000004d;
+  --cmd-rail: var(--ad-sidebar, #050916);
+  --cmd-rail-line: var(--ad-border);
+}
+
+html[data-staff-ui="command"] ::selection { color: var(--ad-selection-text); background: var(--ad-selection); }

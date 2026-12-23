@@ -43,7 +43,7 @@
   width: 110px;
   height: 6px;
   overflow: hidden;
-  border-radius: 999px;
+  border-radius: var(--ws-radius-pill, 999px);
   background: var(--ad-panel-soft, #e3edff);
 }
 .progressTrack > span {
@@ -61,7 +61,7 @@
   width: min(340px, calc(100vw - 32px));
   padding: 16px;
   border: 1px solid var(--ad-danger-border, #f3c3cf);
-  border-radius: 14px;
+  border-radius: var(--ws-radius-lg, 14px);
   background: var(--ad-panel, #fff);
   box-shadow: var(--ad-shadow-lift, 0 16px 40px #041a5626);
   color: var(--ad-text, #13265b);
@@ -103,7 +103,7 @@
   border-radius: 12px;
   background: color-mix(in srgb, var(--ad-panel-alt, #eef4ff) 60%, transparent);
 }
-.keyFacts dt { color: var(--ad-subtle, #5a709b); font-size: 11px; }
+.keyFacts dt { color: var(--ad-subtle, #5a709b); font-size: 12px; }
 .keyFacts dd { margin: 6px 0 0; color: var(--ad-text, #071443); font-size: 14px; font-weight: 650; }
 .form { display: grid; }
 
@@ -117,10 +117,10 @@
 .panelHeading h2 { margin: 0; }
 .panelHeading > span {
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--ws-radius-pill, 999px);
   background: var(--ad-panel-soft, #e3edff);
   color: var(--ad-muted, #344f87);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 650;
 }
 .memberList { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
@@ -135,13 +135,13 @@
 }
 .memberText { display: grid; gap: 2px; flex: 1; min-width: 0; }
 .memberText strong { color: var(--ad-text, #071443); font-size: 13px; overflow-wrap: anywhere; }
-.memberText span { display: inline-flex; align-items: center; gap: 4px; color: var(--ad-subtle, #5a709b); font-size: 11px; overflow-wrap: anywhere; }
+.memberText span { display: inline-flex; align-items: center; gap: 4px; color: var(--ad-subtle, #5a709b); font-size: 12px; overflow-wrap: anywhere; }
 .newBadge {
   padding: 2px 8px;
-  border-radius: 999px;
+  border-radius: var(--ws-radius-pill, 999px);
   background: var(--ad-success-bg, #e6f5ec);
   color: var(--ad-success, #1f7a4d);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 650;
 }
 .srOnly { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
@@ -162,11 +162,11 @@
 .teamsOnProject { display: grid; gap: 8px; margin-bottom: 18px; padding-bottom: 16px; border-bottom: 1px solid var(--ad-border, #d4e0ff); }
 .teamsOnProject h2 { margin: 0; font-size: 15px; }
 .teamsOnProject ul { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.teamsOnProject li { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--ad-border, #d4e0ff); border-radius: 999px; font-size: 12px; }
+.teamsOnProject li { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border: 1px solid var(--ad-border, #d4e0ff); border-radius: var(--ws-radius-pill, 999px); font-size: 12px; }
 .teamsOnProject li a { color: var(--ad-link, #2465d4); font-weight: 650; }
 .teamsOnProject li span { color: var(--ad-subtle, #5a709b); }
-.teamsOnProject p { margin: 0; color: var(--ad-subtle, #5a709b); font-size: 11px; }
-.teamTag { margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--ad-blue-soft, #e3edff); color: var(--ad-link, #2465d4); font-size: 10px; font-weight: 650; }
+.teamsOnProject p { margin: 0; color: var(--ad-subtle, #5a709b); font-size: 12px; }
+.teamTag { margin-left: 8px; padding: 1px 8px; border-radius: var(--ws-radius-pill, 999px); background: var(--ad-blue-soft, #e3edff); color: var(--ad-link, #2465d4); font-size: 12px; font-weight: 650; }
 /* Delete confirm: points to removing one intern instead. */
 .deleteHint { margin: .35rem 0 0; font-size: .8rem; color: var(--ad-muted, #5f6f86); }
 /* Removing one member from the team (only their own work). */

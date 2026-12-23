@@ -20,7 +20,7 @@
   height: 20px;
   border-radius: 50%;
   border: 1px solid var(--ad-border, #c9d9fa);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
 }
 .steps li[data-state="current"] {

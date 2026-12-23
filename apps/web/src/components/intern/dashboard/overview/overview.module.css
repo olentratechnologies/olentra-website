@@ -164,7 +164,7 @@ a.agendaItem:focus-visible { outline: none; box-shadow: var(--ws-focus-ring); }
 .chart:focus-visible { box-shadow: var(--ws-focus-ring); }
 .chart svg { display: block; overflow: visible; }
 .gridLine { stroke: var(--ad-chart-grid); stroke-dasharray: 3 4; }
-.axisLabel { fill: var(--ad-subtle); font-size: 11px; font-family: var(--ws-font-sans); font-variant-numeric: tabular-nums; }
+.axisLabel { fill: var(--ad-subtle); font-size: 12px; font-family: var(--ws-font-sans); font-variant-numeric: tabular-nums; }
 .crosshair { stroke: var(--ad-border-strong); stroke-width: 1; }
 .chartTooltip {
   position: absolute;
@@ -242,7 +242,7 @@ a.stage:focus-visible { outline: none; box-shadow: var(--ws-focus-ring); }
 .person a:hover { color: var(--ad-link); text-decoration: underline; }
 .person a:focus-visible { outline: none; box-shadow: var(--ws-focus-ring); border-radius: 4px; }
 .person small { display: block; overflow: hidden; max-width: 24ch; color: var(--ad-subtle); font-size: var(--ws-text-xs); text-overflow: ellipsis; white-space: nowrap; }
-.newBadge { margin-left: var(--ws-space-2); padding: 1px 6px; color: var(--ad-primary-text); border-radius: var(--ws-radius-pill); background: var(--ad-primary-gradient); font-size: 10px; font-weight: var(--ws-weight-bold); letter-spacing: 0.04em; text-transform: uppercase; vertical-align: 1px; }
+.newBadge { margin-left: var(--ws-space-2); padding: 1px 6px; color: var(--ad-primary-text); border-radius: var(--ws-radius-pill); background: var(--ad-primary-gradient); font-size: 12px; font-weight: var(--ws-weight-bold); letter-spacing: 0.04em; text-transform: uppercase; vertical-align: 1px; }
 .roleChip { display: inline-flex; align-items: center; gap: 6px; max-width: 18ch; color: var(--ad-muted); font-size: var(--ws-text-xs); white-space: nowrap; }
 .roleChip span:last-child { overflow: hidden; text-overflow: ellipsis; }
 .roleDot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--swatch); }
@@ -382,3 +382,13 @@ a.stage:focus-visible { outline: none; box-shadow: var(--ws-focus-ring); }
   font-weight: 650;
   cursor: pointer;
 }
+
+/* ==== Command skin (needs html[data-staff-ui="command"]): the column headings sit on a quiet band. */
+:global(html[data-staff-ui="command"]) .appTable th { color: var(--ad-subtle); border-bottom-color: transparent; background: var(--ad-panel-alt); font-size: 0.71875rem; letter-spacing: 0.05em; text-transform: uppercase; }
+:global(html[data-staff-ui="command"]) .appTable th:first-child { border-radius: 6px 0 0 6px; }
+:global(html[data-staff-ui="command"]) .appTable th:last-child { border-radius: 0 6px 6px 0; }
+
+/* ==== Command skin (needs html[data-staff-ui="command"]): the column headings sit on a quiet band. */
+:global(html[data-staff-ui="command"]) .roleTable th { color: var(--ad-subtle); border-bottom-color: transparent; background: var(--ad-panel-alt); font-size: 0.71875rem; letter-spacing: 0.05em; text-transform: uppercase; }
+:global(html[data-staff-ui="command"]) .roleTable th:first-child { border-radius: 6px 0 0 6px; }
+:global(html[data-staff-ui="command"]) .roleTable th:last-child { border-radius: 0 6px 6px 0; }

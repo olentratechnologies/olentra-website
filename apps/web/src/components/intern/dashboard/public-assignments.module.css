@@ -10,10 +10,10 @@
 .testTag {
   margin-left: 6px;
   padding: 1px 7px;
-  border-radius: 999px;
+  border-radius: var(--ws-radius-pill, 999px);
   background: color-mix(in srgb, #f79009 16%, transparent);
   color: color-mix(in srgb, #f79009 70%, var(--ad-text, #1a2d57));
-  font-size: 10.5px;
+  font-size: 12px;
   font-style: normal;
   font-weight: 650;
 }
@@ -96,7 +96,7 @@
   gap: 16px;
   padding: 16px 18px;
   border: 1px solid var(--ad-border, #cbdcfe);
-  border-radius: 15px;
+  border-radius: var(--ws-radius-lg, 15px);
   background: var(--ad-panel, #f9fcff);
 }
 .card[data-archived="true"] {
@@ -120,10 +120,10 @@
 .badges span {
   padding: 3px 9px;
   border: 1px solid var(--ad-border, #d2dfff);
-  border-radius: 999px;
+  border-radius: var(--ws-radius-pill, 999px);
   background: var(--ad-panel-alt, #eef3ff);
   color: var(--ad-subtle, #48669f);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
 }
 .badges span[data-tone="on"] {
@@ -154,7 +154,7 @@
 }
 .editorBar {
   position: sticky;
-  top: 8px;
+  top: calc(var(--cmd-sticky-top, 0px) + 8px);
   z-index: 3;
   display: flex;
   flex-wrap: wrap;
@@ -162,7 +162,7 @@
   gap: 10px;
   padding: 10px 12px;
   border: 1px solid var(--ad-border, #d4e0ff);
-  border-radius: 14px;
+  border-radius: var(--ws-radius-lg, 14px);
   background: color-mix(in srgb, var(--ad-panel, #ffffff) 92%, transparent);
   backdrop-filter: blur(8px);
 }
@@ -204,7 +204,7 @@
   gap: 7px;
   padding: 7px 12px;
   border: 1px solid var(--ad-border, #c2d3f6);
-  border-radius: 999px;
+  border-radius: var(--ws-radius-pill, 999px);
   background: var(--ad-panel, #f9fcff);
   color: var(--ad-muted, #294478);
   font-size: 13px;
@@ -262,13 +262,13 @@
   display: inline-flex;
   padding: 3px;
   border: 1px solid var(--ad-border, #d2dfff);
-  border-radius: 999px;
+  border-radius: var(--ws-radius-pill, 999px);
   background: var(--ad-panel-alt, #eef3ff);
 }
 .modeTabs button {
   padding: 5px 14px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--ws-radius-pill, 999px);
   background: transparent;
   color: var(--ad-subtle, #48669f);
   font: inherit;

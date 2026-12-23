@@ -4,7 +4,7 @@ import LoadingIndicator from "@olentra/ui/LoadingIndicator";
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import CompanyBrand from "@/components/intern/CompanyBrand";
+import Image from "next/image";
 import EmailProgressBar from "./EmailProgressBar";
 import * as Dialog from "@radix-ui/react-dialog";
 import { InternThemeToggle } from "../InternTheme";
@@ -16,12 +16,16 @@ import { Clock3, LibraryBig, MailSearch, UserPlus as UserPlusIcon, UsersRound, V
 import { usePathname, useRouter } from "next/navigation";
 import { exportCsv } from "./DashboardUI";
 import styles from "./dashboard.module.css";
+import shell from "./command/command-shell.module.css";
+import { groupNavigation } from "./command/nav-groups.mjs";
 import { useSiteFeatures } from "@olentra/site-features/react";
 import WorkspaceLoading from "@/components/intern/WorkspaceLoading";
 import useWorkspaceNavigation from "@/components/intern/useWorkspaceNavigation";
 import { canOpenInternSection, firstOpenInternSection, hasStaffPermission, internDashboardHref } from "./staffAccess";
 import ProjectSummary from "./ProjectSummary";
 import { BatchPicker, BatchScopeProvider, useBatchScope } from "./BatchScope";
+
+const BRAND_MARK = "/images/branding/Logo/Olentra-Logo-Without-Background.png";
 
 const icons = {
   home: House,
@@ -255,210 +259,237 @@ function Shell({ children }) {
     </ol>
   );
 
+  const navGroups = groupNavigation(data.navigation.filter(item => canOpenInternSection(account, item.id)));
+  const roleLabel = account?.staffRoleName || (account?.staffRole === "admin" ? "Admin" : /^ROLE-/i.test(account?.staffRole || "") ? "Staff" : account?.staffRole || data.user.role);
+  const canSearch = can("applications.read") || can("interns.read") || can("projects.read");
+
   return (
     <div
-      className={styles.dashboard}
+      className={`${styles.dashboard} ${shell.frame}`}
       data-demo-ready={ready}
       aria-busy={Boolean(contentState || pendingPathname)}
     >
       {mobileNav && (
         <button
-          className={styles.sidebarBackdrop}
+          className={shell.backdrop}
           aria-label="Close navigation"
           onClick={() => setMobileNav(false)}
         />
       )}
       <aside
-        className={`${styles.sidebar} ${mobileNav ? styles.sidebarOpen : ""}`}
+        className={`${shell.rail} ${mobileNav ? shell.railOpen : ""}`}
         id="intern-dashboard-sidebar"
         aria-label="Internship workspace"
       >
         <Link
           href={featuresReady && features.internships ? "/careers/intern" : "/intern/dashboard"}
-          className={styles.brand}
+          className={shell.brand}
           aria-label="Olentra Technologies"
         >
-          <CompanyBrand variant="sidebar" />
+          <Image className={shell.brandMark} src={BRAND_MARK} width={68} height={68} sizes="34px" alt="" priority />
+          <span className={shell.brandWords} aria-hidden="true">
+            <span className={shell.brandName}>OLENTRA</span>
+            <span className={shell.brandSub}>TECHNOLOGIES</span>
+          </span>
         </Link>
         <button
-          className={styles.closeNav}
+          className={shell.closeNav}
           onClick={() => setMobileNav(false)}
           aria-label="Close navigation"
         >
           <X size={20} />
         </button>
-        <nav className={styles.navigation} aria-label="Dashboard navigation">
-          {data.navigation.filter(item => canOpenInternSection(account, item.id)).map((item) => {
-            const Icon = icons[item.icon] || House;
-            return (
-              <Link
-                key={item.id}
-                prefetch={true}
-                href={
-                  item.id === "dashboard"
-                    ? "/intern/dashboard"
-                    : `/intern/dashboard/${item.id}`
-                }
-                className={`${styles.navItem} ${selectedSection === item.id ? styles.navActive : ""}`}
-                onNavigate={event => {
-                  event.preventDefault();
-                  navigate(item.id);
-                }}
-                aria-current={section === item.id ? "page" : undefined}
-              >
-                <Icon size={24} strokeWidth={1.7} />
-                <span>{item.label}</span>
-                {item.id === "applications" && newApplications > 0 && (
-                  <b className={styles.navCount} aria-label={`${newApplications} new`}>{newApplications > 9 ? "9+" : newApplications}</b>
-                )}
-              </Link>
-            );
-          })}
+        <nav className={shell.nav} aria-label="Dashboard navigation">
+          {navGroups.map((group) => (
+            <div key={group.id} className={shell.group} role="group" aria-labelledby={`intern-nav-${group.id}`}>
+              <span className={shell.groupLabel} id={`intern-nav-${group.id}`}>{group.label}</span>
+              {group.items.map((item) => {
+                const Icon = icons[item.icon] || House;
+                return (
+                  <Link
+                    key={item.id}
+                    prefetch={true}
+                    href={
+                      item.id === "dashboard"
+                        ? "/intern/dashboard"
+                        : `/intern/dashboard/${item.id}`
+                    }
+                    className={`${shell.item} ${selectedSection === item.id ? shell.itemActive : ""}`}
+                    onNavigate={event => {
+                      event.preventDefault();
+                      navigate(item.id);
+                    }}
+                    aria-current={section === item.id ? "page" : undefined}
+                  >
+                    <Icon size={18} strokeWidth={1.8} aria-hidden="true" />
+                    <span className={shell.itemLabel}>{item.label}</span>
+                    {item.id === "applications" && newApplications > 0 && (
+                      <b className={shell.count} aria-label={`${newApplications} new`}>{newApplications > 9 ? "9+" : newApplications}</b>
+                    )}
+                  </Link>
+                );
+              })}
+            </div>
+          ))}
         </nav>
-        <div className={styles.sidebarFooter}>
+        <div className={shell.railFooter}>
           <p>{data.organization.legalName}</p>
-          <span>{data.organization.version}</span>
+          {data.organization.version && <p>{data.organization.version}</p>}
         </div>
       </aside>
 
-      <main className={styles.main}>
-        <header className={styles.topbar}>
-          <button
-            className={styles.menuButton}
-            aria-label="Open navigation"
-            aria-controls="intern-dashboard-sidebar"
-            aria-expanded={mobileNav}
-            onClick={() => setMobileNav(true)}
-          >
-            <Menu size={23} />
-          </button>
-          {(can("applications.read") || can("interns.read") || can("projects.read")) && <div className={styles.searchField}>
-            <Search size={21} />
-            <input
-              ref={searchRef}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search your workspace..."
-              aria-label="Search your workspace"
-            />
-            <kbd>⌘ K</kbd>
-            {query && (
+      <main className={shell.main}>
+        <div className={shell.topbar}>
+          <header className={shell.bar}>
+            <div className={shell.barStart}>
               <button
-                className={styles.clearSearch}
-                onClick={() => setQuery("")}
-                aria-label="Clear search"
+                className={shell.menuButton}
+                aria-label="Open navigation"
+                aria-controls="intern-dashboard-sidebar"
+                aria-expanded={mobileNav}
+                onClick={() => setMobileNav(true)}
               >
-                <X size={15} />
+                <Menu size={22} />
               </button>
-            )}
-          </div>}
-          <div className={styles.topbarActions}>
-            {workspaceReady && <BatchPicker canManage={account?.staffRole === "admin"} />}
-            {account?.staffRole === "admin" && (
-              <button type="button" role="switch" aria-checked={testMode} className={styles.testModeSwitch} data-on={testMode} onClick={() => setTestMode(!testMode)} title={testMode ? "Back to real interns" : "Work on test accounts only"}>
-                <FlaskConical size={16} aria-hidden="true" /><span>Test mode</span><i aria-hidden="true" />
-              </button>
-            )}
-            <InternThemeToggle />
-            {can("notifications.read") && <Popover.Root>
-              <Popover.Trigger asChild>
+              <Link href="/intern/dashboard" className={shell.barBrand} aria-label="Olentra Technologies, dashboard home">
+                <Image src={BRAND_MARK} width={56} height={56} sizes="28px" alt="" />
+                <span aria-hidden="true">OLENTRA</span>
+              </Link>
+            </div>
+            <div className={shell.barEnd}>
+              <InternThemeToggle className={shell.themeToggle} />
+              {can("notifications.read") && <Popover.Root>
+                <Popover.Trigger asChild>
+                  <button
+                    className={shell.iconButton}
+                    aria-label={`Notifications, ${unreadCount} unread`}
+                    disabled={!workspaceReady}
+                  >
+                    <Bell size={18} strokeWidth={1.8} />
+                    {unreadCount > 0 && <span className={shell.iconBadge}>{unreadCount > 99 ? "99+" : unreadCount}</span>}
+                  </button>
+                </Popover.Trigger>
+                <Popover.Portal>
+                  <Popover.Content
+                    className={`${styles.popover} ${styles.notificationsPopover}`}
+                    align="end"
+                    sideOffset={14}
+                    collisionPadding={16}
+                  >
+                    <div className={styles.popoverHeading}>
+                      <h2>Notifications</h2>
+                      <button onClick={() => commands.markNotificationsRead(noticeHistory.items.filter(item => item.unread).slice(0, 100).map(item => item.id))}>
+                        Mark loaded as read
+                      </button>
+                    </div>
+                    {activityList(true)}
+                    {noticeHistory.loading && <LoadingIndicator label="Loading notifications…" compact />}
+                    {noticeHistory.error && <p role="alert">{noticeHistory.error}</p>}
+                    {noticeHistory.hasMore && <button onClick={noticeHistory.loadMore} disabled={noticeHistory.loading}>Load older notifications</button>}
+                    <Popover.Arrow className={styles.popoverArrow} />
+                  </Popover.Content>
+                </Popover.Portal>
+              </Popover.Root>}
+              <span className={shell.divider} />
+              <Popover.Root>
+                <Popover.Trigger asChild>
+                  <button className={shell.profile} aria-label={`Account: ${data.user.name}, ${roleLabel}`}>
+                    <span className={shell.avatar} aria-hidden="true">
+                      {data.user.initials}
+                    </span>
+                    <span className={shell.profileText}>
+                      <strong>{data.user.name}</strong>
+                      <span>{roleLabel}</span>
+                    </span>
+                    <ChevronDown size={16} aria-hidden="true" />
+                  </button>
+                </Popover.Trigger>
+                <Popover.Portal>
+                  <Popover.Content
+                    className={`${styles.popover} ${styles.profilePopover}`}
+                    align="end"
+                    sideOffset={12}
+                  >
+                    <p>
+                      Signed in as
+                      <br />
+                      <strong>{data.user.email}</strong>
+                    </p>
+                    {account?.staffRole === "admin" && <Popover.Close asChild>
+                      <button onClick={() => navigate("settings")}>
+                        <Settings size={16} /> Account settings
+                      </button>
+                    </Popover.Close>}
+                    {featuresReady && features.internships && <Link href="/careers/intern">
+                      <ArrowRight size={16} /> Internship website
+                    </Link>}
+                    <button
+                      onClick={() => {
+                        signOut();
+                        router.replace("/intern/login?role=company&switch=1");
+                      }}
+                    >
+                      <Users size={16} /> Switch account
+                    </button>
+                    <button
+                      onClick={() => {
+                        signOut();
+                        router.replace(
+                          "/intern/login?role=company&notice=signed-out",
+                        );
+                      }}
+                    >
+                      <LogOut size={16} /> Sign out
+                    </button>
+                  </Popover.Content>
+                </Popover.Portal>
+              </Popover.Root>
+            </div>
+          </header>
+          <div className={shell.tools}>
+            {canSearch && <div className={shell.search}>
+              <Search size={17} aria-hidden="true" />
+              <input
+                ref={searchRef}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Search your workspace..."
+                aria-label="Search your workspace"
+              />
+              {query ? (
                 <button
-                  className={styles.bellButton}
-                  aria-label={`Notifications, ${unreadCount} unread`}
-                  disabled={!workspaceReady}
+                  className={shell.clearSearch}
+                  onClick={() => setQuery("")}
+                  aria-label="Clear search"
                 >
-                  <Bell size={26} strokeWidth={1.6} />
-                  {unreadCount > 0 && <span>{unreadCount}</span>}
+                  <X size={15} />
                 </button>
-              </Popover.Trigger>
-              <Popover.Portal>
-                <Popover.Content
-                  className={`${styles.popover} ${styles.notificationsPopover}`}
-                  align="end"
-                  sideOffset={14}
-                  collisionPadding={16}
-                >
-                  <div className={styles.popoverHeading}>
-                    <h2>Notifications</h2>
-                    <button onClick={() => commands.markNotificationsRead(noticeHistory.items.filter(item => item.unread).slice(0, 100).map(item => item.id))}>
-                      Mark loaded as read
-                    </button>
-                  </div>
-                  {activityList(true)}
-                  {noticeHistory.loading && <LoadingIndicator label="Loading notifications…" compact />}
-                  {noticeHistory.error && <p role="alert">{noticeHistory.error}</p>}
-                  {noticeHistory.hasMore && <button onClick={noticeHistory.loadMore} disabled={noticeHistory.loading}>Load older notifications</button>}
-                  <Popover.Arrow className={styles.popoverArrow} />
-                </Popover.Content>
-              </Popover.Portal>
-            </Popover.Root>}
-            <span className={styles.topbarDivider} />
-            <Popover.Root>
-              <Popover.Trigger asChild>
-                <button className={styles.profileButton}>
-                  <span className={styles.profileAvatar}>
-                    {data.user.initials}
-                  </span>
-                  <span className={styles.profileText}>
-                    <strong>{data.user.name}</strong>
-                    <span>{account?.staffRoleName || (account?.staffRole === "admin" ? "Admin" : /^ROLE-/i.test(account?.staffRole || "") ? "Staff" : account?.staffRole || data.user.role)}</span>
-                  </span>
-                  <ChevronDown size={16} />
+              ) : <kbd>⌘ K</kbd>}
+            </div>}
+            <span className={shell.toolsSpacer} />
+            <div className={shell.scope}>
+              {workspaceReady && <BatchPicker canManage={account?.staffRole === "admin"} />}
+              {account?.staffRole === "admin" && (
+                <button type="button" role="switch" aria-checked={testMode} className={shell.testMode} data-on={testMode} onClick={() => setTestMode(!testMode)} title={testMode ? "Back to real interns" : "Work on test accounts only"}>
+                  <FlaskConical size={16} aria-hidden="true" /><span>Test mode</span><i aria-hidden="true" />
                 </button>
-              </Popover.Trigger>
-              <Popover.Portal>
-                <Popover.Content
-                  className={`${styles.popover} ${styles.profilePopover}`}
-                  align="end"
-                  sideOffset={12}
-                >
-                  <p>
-                    Signed in as
-                    <br />
-                    <strong>{data.user.email}</strong>
-                  </p>
-                  {account?.staffRole === "admin" && <Popover.Close asChild>
-                    <button onClick={() => navigate("settings")}>
-                      <Settings size={16} /> Account settings
-                    </button>
-                  </Popover.Close>}
-                  {featuresReady && features.internships && <Link href="/careers/intern">
-                    <ArrowRight size={16} /> Internship website
-                  </Link>}
-                  <button
-                    onClick={() => {
-                      signOut();
-                      router.replace("/intern/login?role=company&switch=1");
-                    }}
-                  >
-                    <Users size={16} /> Switch account
-                  </button>
-                  <button
-                    onClick={() => {
-                      signOut();
-                      router.replace(
-                        "/intern/login?role=company&notice=signed-out",
-                      );
-                    }}
-                  >
-                    <LogOut size={16} /> Sign out
-                  </button>
-                </Popover.Content>
-              </Popover.Portal>
-            </Popover.Root>
+              )}
+            </div>
           </div>
-        </header>
-        {account?.role === "company" && workspaceReady && <EmailProgressBar />}
-        {testMode && (
-          <div className={styles.testModeBanner} role="status">
-            <FlaskConical size={18} aria-hidden="true" />
-            <p><strong>Test mode.</strong> You&apos;re seeing and changing test accounts only. Real interns are hidden, and nothing you do here reaches them.</p>
-            <button type="button" onClick={() => setTestMode(false)}>Back to real data</button>
-          </div>
-        )}
+        </div>
+        <div className={shell.content}>
+          {account?.role === "company" && workspaceReady && <EmailProgressBar />}
+          {testMode && (
+            <div className={styles.testModeBanner} role="status">
+              <FlaskConical size={18} aria-hidden="true" />
+              <p><strong>Test mode.</strong> You&apos;re seeing and changing test accounts only. Real interns are hidden, and nothing you do here reaches them.</p>
+              <button type="button" onClick={() => setTestMode(false)}>Back to real data</button>
+            </div>
+          )}
 
-        <div key={`${account?.id || "none"}:${account?.staffRole || ""}:${(account?.permissions || []).join(",")}:${testMode ? "test" : "real"}:${batchScope.scoped ? batchScope.batch : ""}`}>
-          {pendingPathname || contentState ? <WorkspaceLoading pathname={pendingPathname || pathname} state={pendingPathname ? "loading" : contentState} onRetry={retryWorkspace} /> : !allowed ? (fallbackHref ? <WorkspaceLoading pathname={fallbackHref} state="loading" onRetry={retryWorkspace} /> : <section role="alert" className={styles.popover}><h2>Access unavailable</h2><p>Your internship role does not have permission to open this page. Contact an internship admin if access is needed.</p></section>) : section === "projects" && !can("projects.read") ? <ProjectSummary /> : children}
+          <div key={`${account?.id || "none"}:${account?.staffRole || ""}:${(account?.permissions || []).join(",")}:${testMode ? "test" : "real"}:${batchScope.scoped ? batchScope.batch : ""}`}>
+            {pendingPathname || contentState ? <WorkspaceLoading pathname={pendingPathname || pathname} state={pendingPathname ? "loading" : contentState} onRetry={retryWorkspace} /> : !allowed ? (fallbackHref ? <WorkspaceLoading pathname={fallbackHref} state="loading" onRetry={retryWorkspace} /> : <section role="alert" className={shell.notice}><h2>Access unavailable</h2><p>Your internship role does not have permission to open this page. Contact an internship admin if access is needed.</p></section>) : section === "projects" && !can("projects.read") ? <ProjectSummary /> : children}
+          </div>
         </div>
       </main>
       <Dialog.Root

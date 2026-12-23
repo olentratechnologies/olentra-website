@@ -266,7 +266,7 @@
 
 .aside {
   position: sticky;
-  top: var(--ws-space-4);
+  top: calc(var(--cmd-sticky-top, 0px) + var(--ws-space-4));
   display: grid;
   gap: var(--ws-space-3);
 }

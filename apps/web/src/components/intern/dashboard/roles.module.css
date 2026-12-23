@@ -38,7 +38,7 @@
   grid-template-rows: auto 1fr;
   overflow: hidden;
   border: 1px solid var(--ad-border, #d4e0ff);
-  border-radius: 18px;
+  border-radius: var(--ws-radius-xl, 18px);
   background: var(--ad-panel, #fff);
   color: var(--ad-text, #10203f);
   transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
@@ -71,7 +71,7 @@
   width: 64px;
   height: 64px;
   flex-shrink: 0;
-  border-radius: 16px;
+  border-radius: var(--ws-radius-xl, 16px);
   background: color-mix(in srgb, var(--role-accent, #2583ff) 25%, white);
   color: color-mix(in srgb, var(--role-accent, #2583ff) 70%, #0b1530);
 }
@@ -96,7 +96,7 @@
   outline: none;
 }
 .tileTitle a:focus-visible::after {
-  border-radius: 18px;
+  border-radius: var(--ws-radius-xl, 18px);
   outline: 2px solid var(--ad-border-strong, #5a8cff);
   outline-offset: -2px;
 }
@@ -126,10 +126,10 @@
   align-items: center;
   gap: 4px;
   padding: 3px 9px;
-  border-radius: 999px;
+  border-radius: var(--ws-radius-pill, 999px);
   background: var(--ad-panel-alt, #eef3ff);
   color: var(--ad-muted, #385781);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 650;
   white-space: nowrap;
 }
@@ -268,7 +268,7 @@
   gap: 10px;
 }
 .counter {
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--ad-subtle, #7b91b7);
   font-variant-numeric: tabular-nums;
@@ -336,7 +336,7 @@
   display: grid;
   gap: 14px;
   position: sticky;
-  top: 16px;
+  top: calc(var(--cmd-sticky-top, 0px) + 16px);
 }
 .sideTitle {
   margin: 0 0 8px;
@@ -430,7 +430,7 @@
   border-radius: 12px;
   background: linear-gradient(160deg, #f5f9ff, #e3eeff);
   color: #23375f;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -560,7 +560,7 @@
 
 /* Preview */
 .previewFrame {
-  border-radius: 20px;
+  border-radius: var(--ws-radius-xl, 20px);
   overflow: hidden;
 }
 
@@ -624,7 +624,7 @@
   gap: 6px;
   padding: 26px 18px;
   border: 1.5px dashed var(--ad-border-strong, #8fb0ff);
-  border-radius: 14px;
+  border-radius: var(--ws-radius-lg, 14px);
   background: var(--ad-panel-alt, #f4f7ff);
   color: var(--ad-blue, #2563eb);
   text-align: center;
@@ -670,7 +670,7 @@
   background: var(--ad-panel-alt, #eef3ff);
 }
 .uploadPreview small {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--ad-subtle, #6c84aa);
   overflow-wrap: anywhere;
 }
@@ -684,7 +684,7 @@
   grid-template-rows: auto 1fr;
   overflow: hidden;
   border: 1px solid var(--ad-border, #d4e0ff);
-  border-radius: 14px;
+  border-radius: var(--ws-radius-lg, 14px);
   background: var(--ad-panel, #fff);
 }
 .thumb {

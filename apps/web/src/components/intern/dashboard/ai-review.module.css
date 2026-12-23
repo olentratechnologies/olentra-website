@@ -82,7 +82,7 @@
   position: relative;
   flex: 1;
   height: 6px;
-  border-radius: 99px;
+  border-radius: var(--ws-radius-pill, 99px);
   background: var(--ad-panel-alt, #eef3ff);
   overflow: hidden;
 }

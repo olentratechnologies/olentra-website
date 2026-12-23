@@ -535,3 +535,46 @@ button.kpi:focus-visible { outline: none; box-shadow: var(--ws-focus-ring); }
   .stepDot { width: 24px; height: 24px; }
   .step::before { top: 11px; }
 }
+
+/* ==== Command skin =============================================================================
+   The staff dashboard's look: flat white cards, crisp corners, calmer accents. Every rule needs
+   html[data-staff-ui="command"] (set only for /intern/dashboard by command/CommandSkin.jsx), so the
+   candidate portal, which shares this kit, is not changed. Corners, card fills and shadows already
+   follow the tokens that command-skin.css re-points; only what tokens can't say is here. */
+:global(html[data-staff-ui="command"]) .widgetTitle { font-family: var(--ws-font-display); font-size: 0.96875rem; font-weight: 700; letter-spacing: -0.01em; }
+:global(html[data-staff-ui="command"]) .widgetIcon { width: 28px; height: 28px; border-color: transparent; border-radius: 8px; }
+:global(html[data-staff-ui="command"]) .button { box-shadow: 0 1px 2px #0a153814; }
+:global(html[data-staff-ui="command"]) .button[data-variant="ghost"] { box-shadow: none; }
+:global(html[data-staff-ui="command"]) .button[data-variant="primary"] { box-shadow: var(--ad-primary-shadow); }
+:global(html[data-staff-ui="command"]) .button[data-variant="primary"]:hover { filter: brightness(1.08); }
+:global(html[data-staff-ui="command"]) .button:hover { border-color: var(--ad-border-strong); color: var(--ad-text); background: var(--ad-button-hover); }
+:global(html[data-staff-ui="command"]) .button[data-variant="primary"]:hover { color: var(--ad-primary-text); border-color: var(--ad-primary-border); background: var(--ad-primary-gradient); }
+:global(html[data-staff-ui="command"]) .button[data-variant="ghost"]:hover { border-color: transparent; background: var(--ad-panel-soft); }
+:global(html[data-staff-ui="command"]) .button[data-variant="danger"]:hover { color: #fff; border-color: transparent; background: var(--ad-danger); }
+:global(html[data-staff-ui="command"][data-intern-theme="dark"]) .button[data-variant="danger"]:hover { color: #2b0a14; }
+:global(html[data-staff-ui="command"]) .segmented { padding: 3px; border-color: transparent; background: var(--ad-panel-soft); }
+:global(html[data-staff-ui="command"]) .segment { min-height: 30px; border-radius: 6px; font-size: var(--ws-text-sm); }
+:global(html[data-staff-ui="command"]) .segment[data-state="on"] { color: var(--ad-text); background: var(--ad-panel); box-shadow: 0 1px 2px #0a153824, 0 0 0 1px #0a15380a; }
+:global(html[data-staff-ui="command"]) .pill { border-color: transparent; border-radius: 6px; }
+:global(html[data-staff-ui="command"]) .delta { border-radius: 6px; }
+:global(html[data-staff-ui="command"]) .chip { border-radius: 6px; }
+:global(html[data-staff-ui="command"]) .kpi { border-radius: var(--ws-radius-xl); }
+:global(html[data-staff-ui="command"]) .kpi::after { display: none; }
+:global(html[data-staff-ui="command"]) .kpiLabel { color: var(--ad-muted); font-weight: 600; }
+:global(html[data-staff-ui="command"]) .kpiIcon { width: 28px; height: 28px; border-radius: 8px; }
+:global(html[data-staff-ui="command"]) .kpiValue { font-family: var(--ws-font-display); font-weight: 800; letter-spacing: -0.02em; }
+:global(html[data-staff-ui="command"]) a.kpi:hover,
+:global(html[data-staff-ui="command"]) button.kpi:hover { transform: none; border-color: var(--ad-border-strong); box-shadow: var(--ws-elevation-2); }
+:global(html[data-staff-ui="command"]) .kpi[aria-pressed="true"] { border-color: var(--ad-blue); box-shadow: 0 0 0 1px var(--ad-blue); background: var(--ad-panel); }
+:global(html[data-staff-ui="command"]) .pageButton[aria-current="page"] { box-shadow: none; }
+:global(html[data-staff-ui="command"]) .overlay { -webkit-backdrop-filter: none; backdrop-filter: none; }
+:global(html[data-staff-ui="command"]) .dialogHeader h2,
+:global(html[data-staff-ui="command"]) .drawerHeading h2 { font-family: var(--ws-font-display); font-weight: 800; }
+:global(html[data-staff-ui="command"]) .dataTable th { color: var(--ad-subtle); background: var(--ad-panel-alt); }
+:global(html[data-staff-ui="command"]) .tabCount { border-radius: 6px; }
+:global(html[data-staff-ui="command"]) .stateIcon { border-color: transparent; border-radius: 12px; }
+:global(html[data-staff-ui="command"]) .avatar { box-shadow: none; }
+/* The side sheet runs the full height of the window on tablets and up (it stays a bottom sheet on phones). */
+@media (min-width: 601px) {
+  :global(html[data-staff-ui="command"]) .drawer { inset: 0 0 0 auto; width: min(var(--drawer-width, 560px), calc(100vw - 48px)); border-width: 0 0 0 1px; border-radius: 0; }
+}

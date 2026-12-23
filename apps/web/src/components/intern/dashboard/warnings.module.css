@@ -4,8 +4,8 @@
   align-items: center;
   gap: 4px;
   padding: 3px 9px;
-  border-radius: 999px;
-  font-size: 11px;
+  border-radius: var(--ws-radius-pill, 999px);
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
   color: var(--ad-success, #159c75);
@@ -63,8 +63,8 @@
 }
 .mode {
   padding: 3px 10px;
-  border-radius: 999px;
-  font-size: 11px;
+  border-radius: var(--ws-radius-pill, 999px);
+  font-size: 12px;
   font-weight: 700;
   color: var(--ad-subtle, #6b7fa3);
   background: var(--ad-panel-alt, #eef3fb);
@@ -202,7 +202,7 @@
   display: flex;
   gap: 12px;
   padding: 14px 16px;
-  border-radius: 14px;
+  border-radius: var(--ws-radius-lg, 14px);
   border: 1px solid var(--ad-success-border, #bfe7d8);
   background: color-mix(in srgb, var(--ad-success-bg, #e5f8f0) 70%, transparent);
   color: var(--ad-text, #1d2a44);
@@ -253,7 +253,7 @@
   gap: 10px;
   padding: 14px 16px;
   border: 1px solid color-mix(in srgb, var(--ad-border, #d5e1f2) 90%, transparent);
-  border-radius: 14px;
+  border-radius: var(--ws-radius-lg, 14px);
   background: color-mix(in srgb, var(--ad-panel-alt, #f4f8ff) 60%, transparent);
 }
 .actionForm > p {

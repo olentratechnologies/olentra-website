@@ -51,8 +51,8 @@
 }
 .checks span {
   padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 11.5px;
+  border-radius: var(--ws-radius-pill, 999px);
+  font-size: 12px;
   font-weight: 600;
   color: var(--ad-subtle, #6c84aa);
   background: var(--ad-panel-alt, #edf3ff);

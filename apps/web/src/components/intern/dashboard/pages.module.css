@@ -907,3 +907,43 @@ span.bookmarkToggle {
 .emptyState p { max-width: 44ch; font-size: var(--ws-text-sm); line-height: var(--ws-leading-normal); }
 .statGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: var(--ws-space-3); }
 @media (max-width: 560px) { .statGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ws-space-2); } }
+
+/* ==== Command skin =============================================================================
+   Staff dashboard only: every rule needs html[data-staff-ui="command"] (command/CommandSkin.jsx),
+   so the candidate portal's dialogs, which share this file, keep the look above. */
+:global(html[data-staff-ui="command"]) .pageHeader h1 { font-family: var(--ws-font-display); font-size: clamp(1.5rem, 1.2rem + 0.75vw, 1.75rem); font-weight: 800; letter-spacing: -0.02em; }
+:global(html[data-staff-ui="command"]) .pageHeader p { font-size: var(--ws-text-md); }
+:global(html[data-staff-ui="command"]) .panelTitle { font-family: var(--ws-font-display); font-size: 1rem; }
+:global(html[data-staff-ui="command"]) .panelTitle h2 { font-family: var(--ws-font-display); font-size: 1rem; font-weight: 700; letter-spacing: -0.01em; }
+:global(html[data-staff-ui="command"]) .button { box-shadow: var(--ad-primary-shadow); }
+:global(html[data-staff-ui="command"]) .secondary { box-shadow: 0 1px 2px #0a153814; }
+:global(html[data-staff-ui="command"]) .secondary:hover { color: var(--ad-text); border-color: var(--ad-border-strong); }
+:global(html[data-staff-ui="command"]) .ghost,
+:global(html[data-staff-ui="command"]) .danger { box-shadow: none; }
+:global(html[data-staff-ui="command"]) .tableWrap { border-radius: var(--ws-radius-xl); }
+:global(html[data-staff-ui="command"]) .table th { color: var(--ad-subtle); background: var(--ad-panel-alt); font-size: 0.71875rem; letter-spacing: 0.05em; text-transform: uppercase; }
+:global(html[data-staff-ui="command"]) .pagination { border-radius: 0 0 var(--ws-radius-xl) var(--ws-radius-xl); background: var(--ad-panel); }
+:global(html[data-staff-ui="command"]) .pagination button[aria-current="page"] { box-shadow: none; }
+:global(html[data-staff-ui="command"]) .statusBadge { border-color: transparent; border-radius: 6px; }
+:global(html[data-staff-ui="command"]) .trackBadge { padding: 4px 8px; border-radius: 6px; font-size: var(--ws-text-xs); }
+:global(html[data-staff-ui="command"]) .aiBadge { padding: 4px 8px; border-radius: 6px; font-size: var(--ws-text-xs); font-weight: var(--ws-weight-semibold); }
+:global(html[data-staff-ui="command"]) .aiBadge[data-tone="good"] { color: var(--ad-link); background: var(--ad-blue-soft); }
+:global(html[data-staff-ui="command"]) .badge { padding: 3px 8px; border-radius: 6px; font-size: var(--ws-text-xs); }
+:global(html[data-staff-ui="command"]) .rowMenuTrigger { border-radius: 6px; background: transparent; }
+:global(html[data-staff-ui="command"]) .rowMenu > * { font-size: var(--ws-text-sm); border-radius: 6px; }
+:global(html[data-staff-ui="command"]) .filterPopover label { font-size: var(--ws-text-xs); }
+:global(html[data-staff-ui="command"]) .filterPopover select,
+:global(html[data-staff-ui="command"]) .filterPopover input { color: var(--ad-text); border-color: var(--ad-border-strong); border-radius: 8px; background: var(--ad-field); font-size: var(--ws-text-sm); }
+:global(html[data-staff-ui="command"]) .emptyState > svg { border-color: transparent; border-radius: 12px; background: var(--ad-blue-soft); }
+:global(html[data-staff-ui="command"]) .avatar { border-color: var(--ad-panel); box-shadow: none; }
+:global(html[data-staff-ui="command"]) .error { font-size: var(--ws-text-xs); }
+:global(html[data-staff-ui="command"]) .link { font-size: var(--ws-text-sm); }
+:global(html[data-staff-ui="command"]) .muted { font-size: var(--ws-text-sm); }
+@media (max-width: 680px) {
+  :global(html[data-staff-ui="command"]) .pageHeader p { font-size: var(--ws-text-sm); }
+  :global(html[data-staff-ui="command"]) .table { font-size: var(--ws-text-sm); }
+  :global(html[data-staff-ui="command"]) .table th { font-size: 0.6875rem; }
+  :global(html[data-staff-ui="command"]) .tabs > button { font-size: var(--ws-text-sm); }
+  :global(html[data-staff-ui="command"]) .pagination,
+  :global(html[data-staff-ui="command"]) .pagination button { font-size: var(--ws-text-xs); }
+}

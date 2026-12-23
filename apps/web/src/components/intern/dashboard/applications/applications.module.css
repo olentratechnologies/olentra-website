@@ -65,7 +65,7 @@
 
 /* ---- Chips and bulk bar -------------------------------------------------------------------- */
 .chipRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ws-space-2); }
-.bulkBar { position: sticky; top: 8px; z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: var(--ws-space-2) var(--ws-space-3); padding: var(--ws-space-2) var(--ws-space-3); border: 1px solid var(--ad-blue-border); border-radius: var(--ws-radius-md); background: color-mix(in srgb, var(--ad-blue-soft) 92%, var(--ad-panel)); box-shadow: var(--ws-elevation-1); animation: fadeIn var(--ws-duration-fast) var(--ws-ease-standard); }
+.bulkBar { position: sticky; top: calc(var(--cmd-sticky-top, 0px) + 8px); z-index: 3; display: flex; flex-wrap: wrap; align-items: center; gap: var(--ws-space-2) var(--ws-space-3); padding: var(--ws-space-2) var(--ws-space-3); border: 1px solid var(--ad-blue-border); border-radius: var(--ws-radius-md); background: color-mix(in srgb, var(--ad-blue-soft) 92%, var(--ad-panel)); box-shadow: var(--ws-elevation-1); animation: fadeIn var(--ws-duration-fast) var(--ws-ease-standard); }
 .bulkBar > strong { color: var(--ad-link); font-size: var(--ws-text-sm); }
 .bulkActions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ws-space-2); margin-left: auto; }
 .working { color: var(--ad-muted); font-size: var(--ws-text-xs); }
@@ -98,7 +98,7 @@
 .name:hover { color: var(--ad-link); text-decoration: underline; }
 .name:focus-visible { outline: none; box-shadow: var(--ws-focus-ring); border-radius: 4px; }
 .videoMark { display: inline-grid; place-items: center; width: 20px; height: 20px; color: var(--ad-purple); border-radius: 50%; background: var(--ad-purple-soft); }
-.newBadge { padding: 1px 6px; color: var(--ad-primary-text); border-radius: var(--ws-radius-pill); background: var(--ad-primary-gradient); font-size: 10px; font-weight: var(--ws-weight-bold); letter-spacing: 0.04em; text-transform: uppercase; }
+.newBadge { padding: 1px 6px; color: var(--ad-primary-text); border-radius: var(--ws-radius-pill); background: var(--ad-primary-gradient); font-size: 12px; font-weight: var(--ws-weight-bold); letter-spacing: 0.04em; text-transform: uppercase; }
 .roleChip { display: inline-flex; align-items: center; gap: 6px; max-width: 20ch; white-space: nowrap; }
 .roleChip i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--swatch); }
 .roleChip span { overflow: hidden; text-overflow: ellipsis; }
@@ -143,3 +143,9 @@
 .modalForm { display: grid; gap: var(--ws-space-3); }
 .modalActions { display: flex; justify-content: flex-end; gap: var(--ws-space-2); }
 .scrollList { max-height: 180px; overflow-y: auto; }
+
+/* ==== Command skin (needs html[data-staff-ui="command"]): the column headings sit on a quiet band. */
+:global(html[data-staff-ui="command"]) .table th { color: var(--ad-subtle); border-bottom-color: transparent; background: var(--ad-panel-alt); font-size: 0.71875rem; letter-spacing: 0.05em; text-transform: uppercase; }
+:global(html[data-staff-ui="command"]) .table th:first-child { border-radius: 6px 0 0 6px; }
+:global(html[data-staff-ui="command"]) .table th:last-child { border-radius: 0 6px 6px 0; }
+:global(html[data-staff-ui="command"]) .table th:is(.stickyCheck, .stickyStart, .stickyEnd) { background: var(--ad-panel-alt); }

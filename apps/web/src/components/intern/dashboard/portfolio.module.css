@@ -25,7 +25,7 @@
   overflow: hidden;
   border: 1px solid var(--ad-border, #cbd9ff);
   border-top-color: color-mix(in srgb, var(--ad-border, #ffffff) 86%, transparent);
-  border-radius: 17px;
+  border-radius: var(--ws-radius-xl, 17px);
   background: linear-gradient(135deg, color-mix(in srgb, var(--ad-panel, #ffffff) 88%, transparent), color-mix(in srgb, var(--ad-panel, #f3f6ff) 77%, transparent));
   box-shadow:
     0 4px 12px #446cca12,
@@ -83,7 +83,7 @@
   align-items: center;
   gap: 6px;
   color: #c0d4fa;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 500;
   letter-spacing: 1.2px;
 }
@@ -98,7 +98,7 @@
   border: 1px solid #adc9ff4d;
   background: #dce9ff21;
   color: #d2e5ff;
-  font-size: 9px;
+  font-size: 11px;
   backdrop-filter: blur(6px);
 }
 .planetArt {
@@ -151,7 +151,7 @@
   -webkit-line-clamp: 3;
   margin-top: 9px !important;
   color: var(--ad-subtle, #57709c);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.6;
 }
 .projectMeta {
@@ -161,10 +161,10 @@
   gap: 7px;
   margin-top: 18px;
   color: var(--ad-subtle, #7588aa);
-  font-size: 10px;
+  font-size: 12px;
 }
 .projectMeta > span:first-child {
-  font-size: 9px;
+  font-size: 11px;
   padding: 5px 7px;
 }
 .progressLabel {
@@ -173,11 +173,11 @@
   justify-content: space-between;
   margin-top: 20px;
   color: var(--ad-subtle, #5d739a);
-  font-size: 10px;
+  font-size: 12px;
 }
 .progressLabel strong {
   color: var(--ad-subtle, #305acb);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
 }
 .progressTrack {
@@ -230,7 +230,7 @@
   border: 0;
   background: transparent;
   color: var(--ad-blue, #2868f0);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -245,7 +245,7 @@
   padding-top: 11px;
   border-top: 1px solid var(--ad-border, #dbe4fb);
   color: var(--ad-subtle, #7c8fb1);
-  font-size: 9px;
+  font-size: 11px;
 }
 .contributionsPanel {
   margin-top: 23px;
@@ -264,7 +264,7 @@
   border: 0;
   background: transparent;
   color: var(--ad-blue, #2862e3);
-  font-size: 11px;
+  font-size: 12px;
   white-space: nowrap;
 }
 .contributionSearch {
@@ -301,7 +301,7 @@
 }
 .contributionCopy > p {
   color: var(--ad-subtle, #5c75a0);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.5;
 }
 .contributionCopy > button {
@@ -314,14 +314,14 @@
   border: 0;
   background: transparent;
   color: var(--ad-subtle, #4d76ca);
-  font-size: 10px;
+  font-size: 12px;
   text-align: left;
 }
 .contributionRow > time {
   flex: none;
   padding-top: 2px;
   color: var(--ad-subtle, #7b8faf);
-  font-size: 10px;
+  font-size: 12px;
   white-space: nowrap;
 }
 /* New project: close to the full window, two columns. Doubled so the shared dialog width never wins. */
@@ -360,7 +360,7 @@
   min-height: 40px;
   padding: 0 16px;
   border: 1px solid var(--ad-border, #cfddff);
-  border-radius: 999px;
+  border-radius: var(--ws-radius-pill, 999px);
   color: var(--ad-text, #13265b);
   background: var(--ad-panel-alt, #e5eeff);
   font-weight: 600;
@@ -483,7 +483,7 @@
   border-radius: 10px;
   background: var(--ad-panel-soft, #e1eaff);
   color: var(--ad-subtle, #4a68a6);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 400;
 }
 .teamPicker > label {
@@ -503,13 +503,13 @@
   gap: 2px;
   padding: 3px;
   border: 1px solid var(--ad-border, #cfddff);
-  border-radius: 999px;
+  border-radius: var(--ws-radius-pill, 999px);
 }
 .pickerSchedule button {
   min-height: 32px;
   padding: 0 14px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--ws-radius-pill, 999px);
   color: var(--ad-text, #13265b);
   background: transparent;
   font-size: 13px;
@@ -534,7 +534,7 @@
   min-height: 32px;
   padding: 0 14px;
   border: 1px solid var(--ad-border, #cfddff);
-  border-radius: 999px;
+  border-radius: var(--ws-radius-pill, 999px);
   color: var(--ad-text, #13265b);
   background: var(--ad-panel-alt, #e5eeff);
   font-size: 13px;
@@ -585,14 +585,14 @@
 .pickerPerson strong {
   display: block;
   color: var(--ad-muted, #34517f);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 550;
 }
 .pickerPerson small {
   display: block;
   margin-top: 3px;
   color: var(--ad-subtle, #7a8dae);
-  font-size: 10px;
+  font-size: 12px;
 }
 .pickerPerson > span:last-child {
   margin-left: auto;
@@ -600,12 +600,12 @@
 .pickerHint {
   margin: 8px 0 0 !important;
   color: var(--ad-subtle, #8495b1);
-  font-size: 10px;
+  font-size: 12px;
 }
 .pickerEmpty {
   padding: 18px;
   color: var(--ad-subtle, #7d8fae);
-  font-size: 11px;
+  font-size: 12px;
   text-align: center;
 }
 .detailOverview {
@@ -621,7 +621,7 @@
   align-items: center;
   gap: 6px;
   color: var(--ad-subtle, #6e83a8);
-  font-size: 11px;
+  font-size: 12px;
 }
 .selectedMembers {
   margin-top: 23px;
@@ -640,7 +640,7 @@
   border-radius: 8px;
   background: var(--ad-panel-soft, #e1eaff);
   color: var(--ad-subtle, #4b6ba4);
-  font-size: 10px;
+  font-size: 12px;
 }
 .selectedMembers > div {
   display: flex;
@@ -655,10 +655,10 @@
   gap: 5px;
   padding: 3px 6px 3px 3px;
   border: 1px solid var(--ad-border, #d3def5);
-  border-radius: 20px;
+  border-radius: var(--ws-radius-xl, 20px);
   background: var(--ad-panel, #f8faff);
   color: var(--ad-subtle, #4c6694);
-  font-size: 10px;
+  font-size: 12px;
 }
 .selectedMembers > div > span > button {
   display: flex;
@@ -678,7 +678,7 @@
 }
 .selectedMembers > p {
   color: var(--ad-subtle, #8596b1);
-  font-size: 11px;
+  font-size: 12px;
 }
 .certificatesPanel {
   margin-top: 0;
@@ -744,7 +744,7 @@
   display: grid;
   gap: 3px;
   color: var(--ad-success, #628f83);
-  font-size: 10px;
+  font-size: 12px;
 }
 .eligibilityBanner strong {
   color: var(--ad-success, #268a70);
@@ -759,12 +759,12 @@
   gap: 9px;
   margin: 16px 0 10px;
   color: var(--ad-muted, #42628f);
-  font-size: 11px;
+  font-size: 12px;
 }
 .selectAll > span {
   margin-left: auto;
   color: var(--ad-subtle, #8395af);
-  font-size: 10px;
+  font-size: 12px;
 }
 .eligibleList {
   max-height: 320px;
@@ -823,7 +823,7 @@
   align-items: center;
   gap: 6px;
   color: var(--ad-subtle, #6880a5);
-  font-size: 11px;
+  font-size: 12px;
 }
 .certificateSheet {
   position: relative;
@@ -1043,10 +1043,10 @@
     min-height: 56px;
   }
   .projectMeta {
-    font-size: 11px;
+    font-size: 12px;
   }
   .projectLink {
-    font-size: 11px;
+    font-size: 12px;
   }
 }
 @media (max-width: 1250px) {
@@ -1070,7 +1070,7 @@
     min-height: 40px;
   }
   .projectDescription {
-    font-size: 10px;
+    font-size: 12px;
   }
   .projectFooter {
     flex-wrap: wrap;
@@ -1080,7 +1080,7 @@
   }
   .coverEyebrow {
     left: 13px;
-    font-size: 8px;
+    font-size: 11px;
   }
   .projectMeta {
     align-items: flex-start;
@@ -1106,7 +1106,7 @@
     font-size: 17px !important;
   }
   .projectDescription {
-    font-size: 11px;
+    font-size: 12px;
   }
   .certificateNote {
     flex-wrap: wrap;
@@ -1167,7 +1167,7 @@
     font-size: 9px !important;
   }
   .projectDue {
-    font-size: 10px;
+    font-size: 12px;
   }
   .contributionsPanel {
     margin-top: 18px;
@@ -1182,29 +1182,29 @@
   .contributionRow > time {
     padding: 0 0 0 46px;
     margin-top: -4px;
-    font-size: 9px;
+    font-size: 11px;
   }
   .contributionCopy {
     flex-basis: calc(100% - 50px);
   }
   .contributionCopy > p {
-    font-size: 10px;
+    font-size: 12px;
   }
   .contributionCopy > strong {
-    font-size: 11px;
+    font-size: 12px;
   }
   .pickerPerson {
     gap: 7px;
     padding: 10px 8px;
   }
   .pickerPerson > span:last-child {
-    font-size: 8px;
+    font-size: 11px;
   }
   .pickerPerson strong {
-    font-size: 10px;
+    font-size: 12px;
   }
   .pickerPerson small {
-    font-size: 9px;
+    font-size: 11px;
   }
   .detailOverview {
     margin-bottom: 20px;
@@ -1213,7 +1213,7 @@
     flex-wrap: wrap;
   }
   .printControls > span {
-    font-size: 10px;
+    font-size: 12px;
   }
   .certificateSheet {
     padding: 8px;
@@ -1290,7 +1290,7 @@
     font-size: 15px;
   }
   .allCertified p {
-    font-size: 11px;
+    font-size: 12px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
