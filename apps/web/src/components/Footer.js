@@ -24,7 +24,7 @@ const socialIcons = {
   Facebook: Facebook,
 };
 
-export default function Footer({ registeredOffice }) {
+export default function Footer({ registeredOffice, cin }) {
   const { isVisibleHref, features } = useSiteFeatures();
   if (!features.footer) return null;
   return (
@@ -162,7 +162,10 @@ export default function Footer({ registeredOffice }) {
         {/* Copyright and legal information */}
         <div className="pt-6 pb-6 md:pb-2">
           <div className="grid items-start gap-y-4 border-t border-white/10 pt-5 text-[10px] font-semibold uppercase leading-5 tracking-[0.08em] text-slate-400 lg:grid-cols-2 lg:gap-x-8">
-            <p>© 2026 Olentra Technologies Private Limited.{' '}<span className="whitespace-nowrap">All rights reserved.</span></p>
+            <div>
+              <p>© 2026 Olentra Technologies Private Limited.{' '}<span className="whitespace-nowrap">All rights reserved.</span></p>
+              {cin && <p>CIN: {cin}</p>}
+            </div>
             <nav aria-label="Legal and policy links" className="flex flex-wrap gap-x-4 gap-y-2 lg:justify-between lg:gap-x-2 lg:tracking-[0.05em] xl:tracking-[0.08em]">
               {[
                 ...(showPolicyLinks ? [{ label: 'Policy Center', href: POLICY_CENTER }] : []),

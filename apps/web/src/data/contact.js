@@ -1,6 +1,8 @@
 // Left blank until the move to Hyderabad: the homepage footer hides the line while this is empty.
 export const registeredOffice = '';
 
+export const companyCin = 'U62020TS2026PTC224838';
+
 export const contactInfo = {
     phone: '',
     phoneFull: '',
