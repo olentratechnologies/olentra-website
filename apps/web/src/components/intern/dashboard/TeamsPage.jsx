@@ -13,7 +13,7 @@ import { Avatar, Button, Modal, Pagination, SearchBox, exportCsv } from "./Dashb
 import { pickListing } from "@/lib/intern/offers-model.mjs";
 import { internQueryScope } from "@/lib/intern-query-scope.mjs";
 import { PAGE_SIZE, averageScore, batchSummary, readListState, teamProgress, teamSkills, writeListState } from "@/lib/intern/teams-model.mjs";
-import { ALL_BATCHES } from "@/lib/intern/batch-scope.mjs";
+import { ALL_BATCHES, batchParams } from "@/lib/intern/batch-scope.mjs";
 import { useBatchScope } from "./BatchScope";
 import { buildTeams, spreadMentors } from "@/lib/intern/team-setup.mjs";
 import StandupPlanner, { useStandupPlanner } from "./StandupPlanner";
@@ -221,7 +221,7 @@ function BuildTeamsDialog({ batch, unassigned, settings, programs, onClose }) {
         <Button variant="ghost" disabled={busy} onClick={onClose}>Cancel</Button>
         <Button type="submit" disabled={busy}>{busy ? "Preparing…" : "Preview teams"} <ArrowRight size={15} /></Button>
       </div>
-    </form> : step === "setup" ? <TeamSetupStep plan={plan} choices={choices} onChoices={setChoices} busy={busy} error={error} onBack={() => { setStep("teams"); setError(""); }} onCreate={create} /> : <div className={styles.stack}>
+    </form> : step === "setup" ? <TeamSetupStep batch={batch} plan={plan} choices={choices} onChoices={setChoices} busy={busy} error={error} onBack={() => { setStep("teams"); setError(""); }} onCreate={create} /> : <div className={styles.stack}>
       <p className={styles.estimate}><Sparkles size={14} aria-hidden="true" /> {plan.total} {plan.total === 1 ? "intern" : "interns"} → {[sizes.length ? `${sizes.length} ${sizes.length === 1 ? "team" : "teams"} (${describeSizes(sizes)})` : "", plan.individuals.length ? `${plan.individuals.length} working on their own` : ""].filter(Boolean).join(", ")}.</p>
       <PlanPreview plan={plan} onRename={(key, name) => setPlan(current => ({ ...current, teams: current.teams.map(item => item.key === key ? { ...item, name } : item) }))} onMove={move} />
       {error && <p role="alert" className={common.error}>{error}</p>}
@@ -248,10 +248,10 @@ function createLabel(rows) {
 }
 
 /** Who mentors each team, what it works on and when it meets. Everything here is optional. */
-function TeamSetupStep({ plan, choices, onChoices, busy, error, onBack, onCreate }) {
+function TeamSetupStep({ batch, plan, choices, onChoices, busy, error, onBack, onCreate }) {
   const mentorsQuery = useInternQuery("staff.mentors", {});
   const setup = useInternQuery("attendance.setup", {});
-  const projectsQuery = useInternQuery("project.list", { page: 1, pageSize: 100, status: "all" });
+  const projectsQuery = useInternQuery("project.list", { ...batchParams(batch), page: 1, pageSize: 100, status: "all" });
   const mentors = mentorsQuery.data || [];
   const state = choices || { mentors: "spread", one: "", each: {}, projects: "library", project: {}, standups: true, alone: true };
   const set = patch => onChoices({ ...state, ...patch });
@@ -296,6 +296,8 @@ function TeamSetupStep({ plan, choices, onChoices, busy, error, onBack, onCreate
         <input type="radio" name="team-projects" checked={state.projects === option.id} onChange={() => set({ projects: option.id })} />
         <span><strong>{option.label}</strong><small>{option.hint}</small></span>
       </label>)}
+      {state.projects === "existing" && <QueryStatus query={projectsQuery} label="projects" compact />}
+      {state.projects === "existing" && projectsQuery.data && !open.length && <p className={common.muted}>No open projects{batch === ALL_BATCHES ? "" : ` in ${batch}`} yet. Add or copy one on the <Link href={`/intern/dashboard/projects?batch=${encodeURIComponent(batch)}`}>Projects page</Link>, or decide later.</p>}
     </fieldset>
 
     {(state.mentors === "each" || (state.mentors === "spread" && mentors.length > 0) || state.projects === "existing") && <ul className={styles.setupRows}>

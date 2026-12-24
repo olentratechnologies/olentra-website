@@ -51,6 +51,7 @@ const audience = (eligibility) => `${eligibility?.batches?.length ? eligibility.
  */
 export default function AttendancePage() {
   const { account } = useDashboard();
+  const { batch } = useBatchScope();
   const isAdmin = account?.role === "company" && account?.staffRole === "admin";
   const query = useInternQuery("attendance.setup", {}, { enabled: isAdmin });
   const [editing, setEditing] = useState(null);
@@ -91,7 +92,7 @@ export default function AttendancePage() {
         </div>
       )}
       {open && <SeriesPanel key={open.id} series={open} team={openTeam} connection={data.connection} batches={data.batches || []} section={section} onSection={setSection} day={missing ? "" : day} onDay={setDay} onEdit={() => setEditing(open)} onChanged={() => query.refresh()} />}
-      {data && (data.teams.length > 0 || data.standupHost) && <TeamStandups teams={data.teams} series={series} host={data.standupHost} zoomReady={data.connection.zoom && data.connection.linkKey} onChanged={() => query.refresh()} openId={open?.id} onOpen={(id) => { setOpenId(id); window.scrollTo({ top: 0, behavior: "smooth" }); }} />}
+      {data && (data.teams.length > 0 || data.standupHost) && <TeamStandups batch={batch} teams={data.teams.filter((team) => batch === ALL_BATCHES || team.batch === batch)} series={series} host={data.standupHost} zoomReady={data.connection.zoom && data.connection.linkKey} onChanged={() => query.refresh()} openId={open?.id} onOpen={(id) => { setOpenId(id); window.scrollTo({ top: 0, behavior: "smooth" }); }} />}
       {editing && <SeriesDialog series={editing === "new" ? null : editing} batches={data?.batches || []} onClose={() => setEditing(null)} onSaved={async (saved) => { setEditing(null); if (saved.id !== open?.id) setOpenId(saved.id); await query.refresh(); }} />}
     </div>
     </KitProvider>
@@ -109,10 +110,10 @@ function standupCell(team, item) {
 }
 
 /**
- * Every team and its standup, so gaps are easy to see. The portal runs standups on one company Zoom
- * account, chosen here once; "Set up all" plans them for every team that has none.
+ * Every team in the top-bar batch and its standup, so gaps are easy to see. The portal runs standups on one company Zoom
+ * account, chosen here once; "Set up all" plans them for each of those teams that has none.
  */
-function TeamStandups({ teams, series, host, zoomReady, onChanged, openId, onOpen }) {
+function TeamStandups({ batch, teams, series, host, zoomReady, onChanged, openId, onOpen }) {
   const [dialog, setDialog] = useState("");
   const without = teams.filter((team) => team.status === "Active" && !team.seriesId && !team.plan && team.memberCount);
   const byId = new Map(series.map((item) => [item.id, item]));
@@ -123,7 +124,7 @@ function TeamStandups({ teams, series, host, zoomReady, onChanged, openId, onOpe
       <div className={standupStyles.panelHead}>
         <div>
           <h2 id="team-standups" className={standupStyles.heading}>Team standups</h2>
-          <p className={styles.muted}>{running} of {active.length} active {active.length === 1 ? "team has" : "teams have"} a standup running. {host?.hostEmail ? <>Hosted by {host.hostEmail}. <button type="button" className={standupStyles.textButton} onClick={() => setDialog("host")}>Change</button></> : ""}</p>
+          <p className={styles.muted}>{teams.length ? `${running} of ${active.length} active ${active.length === 1 ? "team has" : "teams have"} a standup running.` : `No teams${batch === ALL_BATCHES ? "" : ` in ${batch}`} yet.`} {host?.hostEmail ? <>Hosted by {host.hostEmail}. <button type="button" className={standupStyles.textButton} onClick={() => setDialog("host")}>Change</button></> : ""}</p>
         </div>
         {host?.hostEmail && without.length > 0 && <Button disabled={!zoomReady} onClick={() => setDialog("all")}><CalendarPlus size={16} aria-hidden="true" /> Set up all ({without.length})</Button>}
       </div>

@@ -7,6 +7,7 @@ import { TaskEditor } from "./CompanyWorkflow";
 import QueryStatus from "./QueryStatus";
 import { useInternQuery, useInternSearch } from "../useInternQuery";
 import { Button, Modal, Pagination } from "./DashboardUI";
+import { batchParams } from "@/lib/intern/batch-scope.mjs";
 import layout from "./applicant.module.css";
 import styles from "./pages.module.css";
 
@@ -94,7 +95,7 @@ export function AssignExistingProject({ application, onClose }) {
   const [error, setError] = useState("");
   const term = useInternSearch(search);
   const pageSize = 10;
-  const query = useInternQuery("project.list", { availableFor: application.id, search: term, page, pageSize, sortField: "name", sortDirection: "asc" });
+  const query = useInternQuery("project.list", { ...batchParams(application.batch), availableFor: application.id, search: term, page, pageSize, sortField: "name", sortDirection: "asc" });
   const project = query.data?.items.find(item => item.id === selected);
 
   async function assign(event) {
@@ -119,7 +120,7 @@ export function AssignExistingProject({ application, onClose }) {
   }
 
   return (
-    <Modal open title="Assign existing project" description={`Add ${application.name} to a project team.`}
+    <Modal open title="Assign existing project" description={`Add ${application.name} to a project team.${application.batch ? ` Only ${application.batch} projects are listed.` : ""}`}
       className={layout.assignmentDialog} onOpenChange={open => { if (!open && !busy) onClose(); }}>
       <form onSubmit={assign} className={styles.formGrid}>
         <label className={`${styles.field} ${styles.fullWidth}`}>Search projects
@@ -134,7 +135,7 @@ export function AssignExistingProject({ application, onClose }) {
             </select>
           </label>
         )}
-        {query.data?.total === 0 && <p className={styles.fullWidth}>{search ? "No matching projects." : "No projects available to assign."}</p>}
+        {query.data?.total === 0 && <p className={styles.fullWidth}>{search ? "No matching projects." : application.batch ? `No other projects in ${application.batch}.` : "No projects available to assign."}</p>}
         {query.data?.total > pageSize && <div className={styles.fullWidth}><Pagination page={page} pageSize={pageSize} total={query.data.total}
           onChange={next => { setPage(next); setSelected(""); }} /></div>}
         {error && <p role="alert" className={styles.fullWidth}>{error}</p>}

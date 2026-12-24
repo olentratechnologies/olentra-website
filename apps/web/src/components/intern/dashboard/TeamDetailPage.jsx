@@ -14,6 +14,8 @@ import TeamUpdates from "./TeamUpdates";
 import TeamResources from "./TeamResources";
 import TeamStandup from "./TeamStandup";
 import { canRunStandup } from "@/lib/intern/team-standup.mjs";
+import { batchParams } from "@/lib/intern/batch-scope.mjs";
+import { isMentorAccount } from "@/lib/intern/mentoring.mjs";
 import { UnassignedPicker } from "./TeamsPage";
 import common from "./pages.module.css";
 import styles from "./teams.module.css";
@@ -95,7 +97,7 @@ export default function TeamDetailPage({ teamId, initialTab = "overview" }) {
       {tab === "overview" && <Overview team={team} editable={editable} run={run} busy={busy} onTab={selectTab} isAdmin={account?.staffRole === "admin" && active} />}
       {tab === "members" && <Members team={team} editable={editable} run={run} busy={busy} />}
       {/* Picking a project lists them all, so it also needs project access (teams.manage alone forms teams). */}
-      {tab === "projects" && <Projects team={team} editable={editable && (canReadProjects || hasStaffPermission(account, "projects.summary"))} run={run} busy={busy} />}
+      {tab === "projects" && <Projects team={team} editable={editable && (canReadProjects || hasStaffPermission(account, "projects.summary"))} canCopy={canReadProjects && hasStaffPermission(account, "projects.manage") && !isMentorAccount(account)} run={run} busy={busy} />}
       {tab === "resources" && canReadProjects && <TeamResources team={team} canManage={active && hasStaffPermission(account, "projects.manage")} onAssign={() => selectTab("projects")} />}
       {tab === "tasks" && hasStaffPermission(account, "tasks.read") && <TeamTasks team={team} canAssign={active && hasStaffPermission(account, "tasks.manage")} />}
       {tab === "standup" && standup && <TeamStandup team={team} />}
@@ -213,12 +215,13 @@ export function Members({ team, editable, run, busy }) {
   </div>;
 }
 
-export function Projects({ team, editable, run, busy }) {
+export function Projects({ team, editable, canCopy, run, busy }) {
   const [search, setSearch] = useState("");
   const [choice, setChoice] = useState("");
   const [removing, setRemoving] = useState(null);
   const term = useInternSearch(search);
-  const projectQuery = useInternQuery("project.list", { search: term, page: 1, pageSize: 20, status: "all" }, { enabled: editable });
+  // Only the team's own batch: its projects, or ones without a batch that its interns are on.
+  const projectQuery = useInternQuery("project.list", { ...batchParams(team.batch), search: term, page: 1, pageSize: 20, status: "all" }, { enabled: editable });
   const available = (projectQuery.data?.items || []).filter(project => !team.projects.some(item => item.id === project.id));
   return <div className={styles.stack}>
     <Panel>
@@ -249,11 +252,12 @@ export function Projects({ team, editable, run, busy }) {
         <label className={common.field}>Search projects<input type="search" value={search} placeholder="Project name…" onChange={event => { setSearch(event.target.value); setChoice(""); }} /></label>
         <label className={common.field}>Project
           <select value={choice} onChange={event => setChoice(event.target.value)}>
-            <option value="">{projectQuery.data ? (available.length ? "Choose a project" : "No matching projects") : "Loading…"}</option>
+            <option value="">{projectQuery.data ? (available.length ? "Choose a project" : term || !team.batch ? "No matching projects" : `No other projects in ${team.batch}`) : "Loading…"}</option>
             {available.map(project => <option key={project.id} value={project.id}>{project.name} · {project.status}</option>)}
           </select>
         </label>
       </div>
+      {team.batch && <p className={common.muted}>Only {team.batch} projects are listed. {canCopy ? <>To use one from another batch, copy it on the <Link href={`/intern/dashboard/projects?batch=${encodeURIComponent(team.batch)}`}>Projects page</Link> first.</> : "To use one from another batch, ask an admin to copy it first."}</p>}
       <div className={common.formActions}>
         <Button disabled={!choice || busy === "team.assignProject"} onClick={async () => { const project = available.find(item => item.id === choice); if (await run("team.assignProject", { projectId: choice }, `${team.name} assigned to ${project?.name || "the project"}.`)) setChoice(""); }}>Assign to {team.name}</Button>
       </div>

@@ -7,6 +7,8 @@ import { useInternQuery, useInternSearch } from "../useInternQuery";
 import QueryStatus from "./QueryStatus";
 import { Button, EmptyState, Modal, Panel, SearchBox } from "./DashboardUI";
 import { SlackSwitchRow } from "./SlackParts";
+import { useBatchScope } from "./BatchScope";
+import { ALL_BATCHES, batchParams } from "@/lib/intern/batch-scope.mjs";
 import {
   SLACK_MESSAGE_MAX, SLACK_MESSAGE_MAX_RECIPIENTS, SLACK_RECIPIENT_REASONS, SLACK_RECIPIENT_STATUS_LABELS, SLACK_STATUS_LABELS, slackCanMessage, slackCount, slackDateTime,
   slackErrorText, slackFillMessage, slackMessageCountsText, slackMessageProblem, slackMessageSentText, slackMessageState,
@@ -211,6 +213,8 @@ function Preview({ label, text }) {
  */
 export function SlackMessageDialog({ initialRecipients = NO_ROWS, enabled, onClose, onSent }) {
   const { commands, notify } = useDashboard();
+  const { batch } = useBatchScope();
+  const inBatch = batch === ALL_BATCHES ? "" : batch;
   const textId = useId(), channelId = useId(), textRef = useRef(null);
   const [mode, setMode] = useState("people");
   const [recipients, setRecipients] = useState(() => new Map(initialRecipients.filter(slackCanMessage).slice(0, SLACK_MESSAGE_MAX_RECIPIENTS).map((row) => [row.applicationId, row])));
@@ -222,8 +226,8 @@ export function SlackMessageDialog({ initialRecipients = NO_ROWS, enabled, onClo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  // Everyone in Slack, interning or not: the list filters one status at a time, so take a full page and keep those.
-  const people = useInternQuery("slack.list", { ...(term ? { search: term } : {}), pageSize: 100 }, { enabled: mode === "people" });
+  // Everyone in Slack from the top-bar batch, interning or not: the list filters one status at a time, so take a full page and keep those.
+  const people = useInternQuery("slack.list", { ...batchParams(batch), ...(term ? { search: term } : {}), pageSize: 100 }, { enabled: mode === "people" });
   const options = (people.data?.items || NO_ROWS).filter(slackCanMessage);
   const targets = useInternQuery("slack.targets", {}, { enabled: mode === "channel" });
   const channels = targets.data?.channels || NO_ROWS;
@@ -315,7 +319,7 @@ export function SlackMessageDialog({ initialRecipients = NO_ROWS, enabled, onClo
             </div>
             {mode === "people" ? (
               <fieldset className={styles.choiceGroup}>
-                <legend>People <small>(only interns in Slack can be chosen; at most {SLACK_MESSAGE_MAX_RECIPIENTS})</small></legend>
+                <legend>People <small>(only {inBatch ? `${inBatch} ` : ""}interns in Slack can be chosen; at most {SLACK_MESSAGE_MAX_RECIPIENTS})</small></legend>
                 {chosen.length > 0 && (
                   <div className={styles.recipientChips}>
                     {chosen.slice(0, 30).map((row) => (
@@ -333,7 +337,7 @@ export function SlackMessageDialog({ initialRecipients = NO_ROWS, enabled, onClo
                 </div>
                 <QueryStatus query={people} label="interns in Slack" compact />
                 {people.data && !options.length ? (
-                  <p className={styles.pickNote}>{term ? `Nobody in Slack matches “${term}”.` : "No intern is in Slack yet."}</p>
+                  <p className={styles.pickNote}>{term ? `Nobody in Slack${inBatch ? ` from ${inBatch}` : ""} matches “${term}”.` : `No ${inBatch ? `${inBatch} ` : ""}intern is in Slack yet.`}</p>
                 ) : options.length > 0 && (
                   <ul className={styles.pickList}>
                     {options.map((row) => {
