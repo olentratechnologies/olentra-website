@@ -18,6 +18,7 @@
     "promote-admin": "bun scripts/promote-admin.ts",
     "healthcheck": "bun scripts/healthcheck.ts",
     "admin-access": "bun scripts/admin-access.ts",
+    "staff-keys": "bun scripts/staff-keys.ts",
     "storage:smoke": "bun scripts/storage-smoke.ts",
     "ai-review:backfill": "bun scripts/ai-review-backfill.ts",
     "ai-review:sample": "bun scripts/ai-review-sample.ts",

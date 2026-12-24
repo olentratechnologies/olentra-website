@@ -145,6 +145,27 @@ account, its credentials and sessions, while protecting the last active admin.
 Use the same database, signing secret and workspace origin as the service.
 See [workspace recovery](../../apps/admin/README.md#locked-out-recovery).
 
+## Staff API (admin MCP server)
+
+A read-only API for staff lookups, used by the admin MCP server on the same
+machine (see [the guide](../../docs/admin-mcp-server.md)). It is off unless
+`STAFF_API_PORT` is set, for example to `3014`. It then listens on `127.0.0.1`
+only, under `/staff/v1`, and is never served on the public port. A value that
+cannot be used leaves it off, and the start-up log says why.
+
+Every request carries one staff member's own key (`osk_…`) and gets that
+person's role and permissions. An operator manages the keys, with the same
+database settings as the service:
+
+    bun run staff-keys -- list
+    bun run staff-keys -- create --email EMAIL --label "LABEL" --scope real --yes
+    bun run staff-keys -- revoke --id KEY_ID --yes
+
+`--scope test` makes a key that sees Test mode accounts only. `--days` sets how
+long a key lasts (30 when left out), and `--out FILE` writes the key to a file
+only you can read instead of printing it. Without `--yes`, `create` and
+`revoke` only show what they would do.
+
 ## OCI direct file uploads
 
 See [deployment and API guide](../../docs/oci-file-storage.md) and [implementation plan](../../docs/plans/oci-uploads.md). Uploads remain on GridFS until `INTERNSHIP_FILE_STORAGE=oci` is configured with private buckets, workload IAM and ClamAV.

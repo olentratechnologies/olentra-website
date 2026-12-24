@@ -11,6 +11,8 @@ export type RealtimeEnvironment = {
   jwtSecret?: string;
   /** Private loopback port for the AI agent API (`/agent/v1`); null keeps it off (the default). */
   agentApiPort: number | null;
+  /** Private loopback port for the staff API (`/staff/v1`); null keeps it off (the default). */
+  staffApiPort: number | null;
 };
 
 export type InternshipEnvironment = RealtimeEnvironment & {
@@ -84,6 +86,7 @@ export function readRealtimeEnvironment(env: NodeJS.ProcessEnv = process.env): R
     mongodbUri,
     jwtSecret,
     agentApiPort: agentApiPort(env),
+    staffApiPort: staffApiPort(env),
   };
 }
 
@@ -95,6 +98,34 @@ export function agentApiPort(env: NodeJS.ProcessEnv = process.env): number | nul
   const value = env.AGENT_API_PORT?.trim();
   if (!value || /^(0|off|false|no)$/i.test(value)) return null;
   return integerValue(value, "AGENT_API_PORT", 0, 1, 65535);
+}
+
+/**
+ * The staff API (`/staff/v1`, docs/admin-mcp-server.md) has its own loopback-only port as well.
+ * Unlike AGENT_API_PORT, a value that cannot be used never stops the server: the staff API stays
+ * off and staffApiPortProblem says why, so a mistake in this optional setting costs nothing else.
+ */
+function readStaffApiPort(env: NodeJS.ProcessEnv): { port: number | null; problem: string | null } {
+  const value = env.STAFF_API_PORT?.trim();
+  if (!value || /^(0|off|false|no)$/i.test(value)) return { port: null, problem: null };
+  const port = /^\d{1,5}$/.test(value) ? Number(value) : 0;
+  if (port < 1 || port > 65535) return { port: null, problem: "STAFF_API_PORT is not a port. Set it to a whole number from 1 to 65535, or remove it. The staff API stays off." };
+  // A shared port has to be caught here, not when the listener opens: on macOS a loopback listener
+  // can open a port the public listener already holds, and would then take its local traffic.
+  const realtimePort = Number(readEnvironmentValue(env, "REALTIME_PORT", ["INTERNSHIP_PORT", "INTERN_PORT", "PORT"]) || 3003);
+  if (port === realtimePort) return { port: null, problem: `STAFF_API_PORT is ${port}, the port the realtime server itself listens on. Give the staff API a port of its own; until then it stays off.` };
+  if (port === Number(env.AGENT_API_PORT?.trim())) return { port: null, problem: `STAFF_API_PORT is ${port}, the same as AGENT_API_PORT. Give the staff API a port of its own; until then it stays off.` };
+  return { port, problem: null };
+}
+
+/** The staff API's own loopback port. Unset, not a port, or equal to another listener's port means off. */
+export function staffApiPort(env: NodeJS.ProcessEnv = process.env): number | null {
+  return readStaffApiPort(env).port;
+}
+
+/** A sentence for the start-up log when STAFF_API_PORT was given but cannot be used; otherwise null. */
+export function staffApiPortProblem(env: NodeJS.ProcessEnv = process.env): string | null {
+  return readStaffApiPort(env).problem;
 }
 
 /** Returns the strict configuration used by legacy internship-only commands. */

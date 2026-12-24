@@ -49,6 +49,9 @@ import { affectsInsights, createPublicInsights, throttle } from "../modules/insi
 import { createMediaStore } from "../infrastructure/files/media-store";
 import { MEDIA_READ_PATTERN, MEDIA_UPLOAD_PATH, createMediaRoutes } from "../interfaces/http/media.routes";
 import { MAX_AGENT_BODY_BYTES, createAgentRoutes } from "../interfaces/http/agent.routes";
+import { createStaffRoutes, type StaffRoutes } from "../interfaces/http/staff.routes";
+import { createStaffKeys } from "../modules/staff-access/staff-keys";
+import { STAFF_API_LIMITS, createStaffApi } from "../modules/staff-access/staff-api";
 
 type Domain = ReturnType<typeof createInternshipDomain>;
 /** Portal actions that record an intern's agreement to offer terms; their receipts note the connection's IP address and browser. */
@@ -67,6 +70,8 @@ type InternshipRuntime = {
   publicAssignmentRoutes: ReturnType<typeof createPublicAssignmentRoutes>;
   mediaRoutes: ReturnType<typeof createMediaRoutes>;
   agentRoutes: ReturnType<typeof createAgentRoutes>;
+  /** Null unless the staff API's own port is set. */
+  staffRoutes: StaffRoutes | null;
   directUploads?: DirectUploads;
   limiter: RateLimiter;
   siteFeatures: ReturnType<typeof createSiteFeatureStore>;
@@ -87,6 +92,8 @@ type RealtimeServerOptions = {
   presenceLog?: boolean;
   /** Loopback-only port for the AI agent API; omitted or null keeps it off. */
   agentApiPort?: number | null;
+  /** Loopback-only port for the staff API (docs/admin-mcp-server.md); omitted or null keeps it off. */
+  staffApiPort?: number | null;
 };
 
 type InternshipAttachOptions = {
@@ -463,6 +470,8 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
     const mediaRoutes = createMediaRoutes({ verify: async token => (await auth.verify(token)).account, ingest: domain.mediaIngest, read: domain.mediaRead, sendJson, limiter });
     const inviteRoutes = createInviteRoutes({ execute: (method, params, actor) => domain.execute(method, params, actor), limiter, sendJson });
     const agentRoutes = createAgentRoutes({ resolveKey: bearer => domain.resolveAgentKey(bearer), api: domain.agentApi, limiter, logger });
+    // The staff API is built only when its port is set, so a server without STAFF_API_PORT never reads the staff keys.
+    const staffRoutes = options.staffApiPort ? createStaffRoutes({ resolveKey: createStaffKeys(domain).resolve, api: createStaffApi({ account: domain.account, execute: domain.execute, collection: domain.collection, logger }), port: options.staffApiPort, logger }) : null;
     // Project library: expire unreviewed projects and resume assignments a restart interrupted.
     const stopProjectLibrary = runLeasedJob(jobLeases, "project-library", 15_000, () => domain.runProjectLibrary(), error => logger.error("Project library upkeep failed", { error }));
     // Project automation: assign strong library matches to interns who need work (when an admin has
@@ -487,6 +496,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
       publicAssignmentRoutes,
       mediaRoutes,
       agentRoutes,
+      staffRoutes,
       directUploads,
       limiter,
       siteFeatures,
@@ -757,9 +767,31 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
       : Response.json({ ok: false, error: { code: "SERVICE_UNAVAILABLE", message: "The internship service is starting. Retry shortly." } }, { status: 503, headers: { "Cache-Control": "no-store" } }),
   }) : null;
 
+  // The staff API (docs/admin-mcp-server.md) has its own loopback-only listener as well, for the admin
+  // MCP server on this machine. A busy port must not keep the realtime server from starting, so a
+  // failed start only leaves the staff API off.
+  function startStaffServer(port: number) {
+    try {
+      return Bun.serve({
+        port,
+        hostname: "127.0.0.1",
+        idleTimeout: 60,
+        maxRequestBodySize: STAFF_API_LIMITS.maxBodyBytes + 16 * 1024,
+        fetch: request => runtime?.staffRoutes
+          ? runtime.staffRoutes.handle(request)
+          : Response.json({ ok: false, error: { code: "SERVICE_UNAVAILABLE", message: "The internship service is starting. Retry shortly." } }, { status: 503, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } }),
+      });
+    } catch (error) {
+      logger.warn(`The staff API could not start on port ${port}; it stays off.`, { error });
+      return null;
+    }
+  }
+  const staffServer = options.staffApiPort ? startStaffServer(options.staffApiPort) : null;
+
   return {
     server,
     agentServer,
+    staffServer,
     getStats: presence.getStats,
     attachInternship,
     async stop() {
@@ -768,12 +800,13 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
       await runtime?.close();
       presence.stop();
       await Promise.all([server.stop(true), agentServer?.stop(true)]);
+      await staffServer?.stop(true);
     },
   };
 }
 
-export async function createInternshipServer({ domain, secret, port = 3003, hostname = "127.0.0.1", allowedOrigins = [], mailer = createInternshipMailer(undefined, undefined, id => domain.readAutomatedEmailTemplate(id)), siteOrigin = internshipEnv("INTERNSHIP_SITE_ORIGIN", "INTERN_SITE_ORIGIN") || "http://localhost:3000", agentApiPort = null }: { domain: Domain; secret: string; port?: number; hostname?: string; agentApiPort?: number | null; allowedOrigins?: string[]; mailer?: ReturnType<typeof createInternshipMailer>; siteOrigin?: string }) {
-  const instance = createRealtimeServer({ port, hostname, allowedOrigins, agentApiPort });
+export async function createInternshipServer({ domain, secret, port = 3003, hostname = "127.0.0.1", allowedOrigins = [], mailer = createInternshipMailer(undefined, undefined, id => domain.readAutomatedEmailTemplate(id)), siteOrigin = internshipEnv("INTERNSHIP_SITE_ORIGIN", "INTERN_SITE_ORIGIN") || "http://localhost:3000", agentApiPort = null, staffApiPort = null }: { domain: Domain; secret: string; port?: number; hostname?: string; agentApiPort?: number | null; staffApiPort?: number | null; allowedOrigins?: string[]; mailer?: ReturnType<typeof createInternshipMailer>; siteOrigin?: string }) {
+  const instance = createRealtimeServer({ port, hostname, allowedOrigins, agentApiPort, staffApiPort });
   const internship = await instance.attachInternship({ domain, secret, mailer, siteOrigin });
   return { ...instance, auth: internship.auth };
 }

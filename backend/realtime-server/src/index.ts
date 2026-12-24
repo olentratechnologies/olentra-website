@@ -1,7 +1,7 @@
 import { createIntakeCheck } from "./modules/programs/intake-cache";
 import { connectInternDatabase, createInternshipDomain } from "./app/command-dispatcher";
 import { createRealtimeServer } from "./app/create-service";
-import { readRealtimeEnvironment } from "./config/env";
+import { readRealtimeEnvironment, staffApiPortProblem } from "./config/env";
 import { loadJwtSecret } from "./config/jwt-secret";
 import { logger } from "./infrastructure/observability/logger";
 
@@ -13,12 +13,18 @@ const realtime = createRealtimeServer({
   presenceBroadcastIntervalMs: environment.presenceBroadcastIntervalMs,
   presenceLog: environment.presenceLog,
   agentApiPort: environment.agentApiPort,
+  staffApiPort: environment.staffApiPort,
 });
+
+// A STAFF_API_PORT that cannot be used leaves the staff API off instead of stopping the server, so the reason is logged.
+const staffApiProblem = staffApiPortProblem();
+if (staffApiProblem) logger.warn(staffApiProblem);
 
 logger.info("Realtime server listening", {
   url: realtime.server.url.toString(),
   internship: "initializing asynchronously",
   agentApi: realtime.agentServer ? realtime.agentServer.url.toString() : "off (set AGENT_API_PORT to enable)",
+  staffApi: realtime.staffServer ? realtime.staffServer.url.toString() : environment.staffApiPort || staffApiProblem ? "off (see the warning above)" : "off (set STAFF_API_PORT to enable)",
 });
 
 let connection: Awaited<ReturnType<typeof connectInternDatabase>> | null = null;
