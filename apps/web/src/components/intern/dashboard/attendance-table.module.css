@@ -1,0 +1,49 @@
+/* The attendance table is wider than most windows. The last column (Correct / Excuse) stays pinned to
+   the right edge while the rest scrolls under it, and long reasons wrap instead of stretching the row. */
+.table th:last-child,
+.table td:last-child {
+  position: sticky;
+  right: -1px; /* covers a hairline gap at the edge */
+  z-index: 2;
+  /* The panel colour can be see-through, so it sits on a solid one. */
+  background: linear-gradient(var(--ad-panel, #ffffff), var(--ad-panel, #ffffff)), Canvas;
+  box-shadow: -1px 0 0 var(--ad-border, #d4e0ff), -10px 0 14px -12px rgb(0 0 0 / 45%);
+}
+.table td.status {
+  min-width: 190px;
+  max-width: 280px;
+  white-space: normal;
+}
+.status small {
+  overflow-wrap: anywhere;
+}
+/* Keeps the status badge as wide as its text. */
+.status > span {
+  justify-items: start;
+}
+/* The pinned cell paints its own background, so it needs the row highlight too. */
+.table tbody tr:hover td:last-child {
+  background: linear-gradient(var(--ad-panel-alt, #eaf1ff), var(--ad-panel-alt, #eaf1ff)), Canvas;
+}
+/* On a phone the button is just its icon, so the other columns can still be read. */
+@media (max-width: 680px) {
+  .table th:last-child,
+  .table td:last-child {
+    padding-left: 4px;
+    padding-right: 4px;
+  }
+  .table td:last-child button {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+  .actionText {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

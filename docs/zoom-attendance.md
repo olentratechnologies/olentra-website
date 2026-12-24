@@ -14,7 +14,7 @@ Only Zoom connection times are recorded. There is no camera, screen or activity 
 2. **The day's session.** Two hours before the meeting, the day's session is created with a snapshot of who is expected. The snapshot is topped up when the meeting starts, then never changes, so interns who join or leave the programme later don't rewrite history. The attendance policy is copied onto the session too.
 3. **During the meeting.** Zoom's webhook sends joins and leaves. They are verified, stored and acknowledged at once, then applied every minute in the background. Admins see live, provisional attendance (refreshed every 20 seconds).
 4. **After the meeting.** Zoom's participant list (`GET /past_meetings/{uuid}/participants`, or the report API if that isn't allowed) is fetched 2, 5, 10, 20, 30, 60, 120 and 180 minutes after the end. The result is final only when Zoom's list is complete: every row has a leave time, and everyone seen live is in it. After the last try, the session shows **Requires review**. An admin can then retry, or finalize with the data available.
-5. **Records.** One record per intern per session. Admin corrections need a reason, go to the audit log, and are never overwritten by a later sync.
+5. **Records.** One record per intern per session. Admins change or excuse a result with **Correct / Excuse** at the end of the intern's row. Corrections need a reason, go to the audit log, and are never overwritten by a later sync.
 
 ### Identity
 

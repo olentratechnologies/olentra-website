@@ -13,6 +13,7 @@ import { scheduleLabel } from "@/lib/intern/schedule-split.mjs";
 import common from "./pages.module.css";
 import offerStyles from "./offers.module.css";
 import styles from "./attendance.module.css";
+import tableStyles from "./attendance-table.module.css";
 
 
 const TZ = "Asia/Kolkata";
@@ -197,7 +198,7 @@ function SessionDay({ sessionId, onChanged }) {
         <QueryStatus query={query} label="attendance" />
         {!items.length ? <EmptyState title="No interns to show" description="Nobody matches these filters." /> : (
           <div className={common.tableWrap}>
-            <table className={common.table}>
+            <table className={`${common.table} ${tableStyles.table}`}>
               <thead><tr><th>Intern</th><th>Zoom email</th><th>First join</th><th>Last leave</th><th>Time counted</th><th>%</th><th>Status</th><th><span className={common.srOnly}>Actions</span></th></tr></thead>
               <tbody>
                 {items.map((item) => {
@@ -210,7 +211,7 @@ function SessionDay({ sessionId, onChanged }) {
                       <td>{item.connectedNow ? <span className={styles.liveDot}><Wifi size={13} /> In meeting</span> : clock(item.metrics?.lastLeaveAt)}</td>
                       <td><span className={styles.cellStack}>{duration(item.metrics?.creditedSeconds)}{item.metrics?.connections > 1 && <small>{item.metrics.connections} connections · {duration(item.metrics.connectedSeconds)} online</small>}</span></td>
                       <td>{percent(item.metrics?.percent)}</td>
-                      <td>
+                      <td className={tableStyles.status}>
                         <span className={styles.cellStack}>
                           <StatusBadge status={item.effectiveStatus} />
                           {shownCalc && shownCalc !== item.effectiveStatus && <small>{item.provisional ? "heading for" : "calculated"}: {shownCalc}</small>}
@@ -218,7 +219,7 @@ function SessionDay({ sessionId, onChanged }) {
                           {item.flags.map((flag) => <small key={flag} className={styles.error}>{FLAG_TEXT[flag] || flag}</small>)}
                         </span>
                       </td>
-                      <td><Button variant="ghost" onClick={() => setCorrecting(item)} disabled={session.status === "Cancelled"}><PencilLine size={14} /> Correct</Button></td>
+                      <td><Button variant="ghost" title="Correct / Excuse" onClick={() => setCorrecting(item)} disabled={session.status === "Cancelled"}><PencilLine size={14} aria-hidden="true" /> <span className={tableStyles.actionText}>Correct / Excuse</span><span className={common.srOnly}> {item.name}</span></Button></td>
                     </tr>
                   );
                 })}
