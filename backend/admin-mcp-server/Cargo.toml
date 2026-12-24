@@ -1,0 +1,76 @@
+[package]
+name = "olentra-admin-mcp"
+version = "0.1.0"
+edition = "2024"          # resolver 3: prefers dependency versions that build on rust-version
+rust-version = "1.88"     # rmcp 3.17.0's minimum
+publish = false
+
+[lib]
+name = "olentra_admin_mcp"
+path = "src/lib.rs"       # build_app(config) -> axum::Router, so tests/ can start the real router
+
+[[bin]]
+name = "olentra-admin-mcp"
+path = "src/main.rs"
+
+[features]
+default = []
+# Probe tools (spike_key_tag, spike_schema, spike_panic). The integration tests that prove the key
+# reaches a tool, the argument-schema rules and the panic guard need them: `cargo test --features spike`.
+# Never enable this in a build that serves real data.
+spike = []
+
+[dependencies]
+# default-features = false drops chrono (RUSTSEC-2026-0543, informational) and skill-digest.
+# transport-streamable-http-server turns on server-side-http (base64, tower, uuid, http, http-body, sse-stream),
+# and server turns on schemars, so neither base64 nor schemars needs listing. Nothing axum-specific is needed:
+# StreamableHttpService is a tower Service. Never enable `local` (it removes the tower module).
+rmcp = { version = "=3.17.0", default-features = false, features = ["server", "macros", "transport-streamable-http-server"] }
+tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "net", "time", "signal", "sync"] }
+axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }   # the set rmcp's own tests use
+reqwest = { version = "0.13.5", default-features = false, features = ["json"] }        # no TLS, no HTTP/2, no system proxy
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+schemars = "1.2.3"                                   # rmcp needs ^1.0; one shared copy
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }   # catch_unwind, join_all
+jiff = { version = "1.1.1", default-features = false, features = ["std"] }            # +05:30 dates; rmcp already builds exactly this
+sha2 = "0.11.3"                                      # key tag for logs, cache and rate-limit keys
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", default-features = false, features = ["fmt", "std"] }   # no env-filter: avoids regex-automata
+
+[dev-dependencies]
+# Merged with the line above for test builds only: adds rmcp's client and its reqwest transport (plain http, no TLS feature).
+rmcp = { version = "=3.17.0", default-features = false, features = ["client", "transport-streamable-http-client-reqwest"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]               # a panic inside a tool hangs the request in rmcp 3.17.0 (issue 1755)
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+string_slice = "deny"
+# tests/it/main.rs and #[cfg(test)] modules start with
+# #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+
+[profile.dev]
+debug = "line-tables-only"   # file:line in backtraces; far smaller target folder than full debug info
+
+[profile.dev.package."*"]
+debug = false                # no debug info for the dependencies
+
+[profile.release]
+opt-level = 3
+lto = false                  # per-crate thin-local LTO only: fastest build, lowest memory; the server is I/O bound
+codegen-units = 16
+debug = false
+strip = "debuginfo"          # keep symbol names for panic backtraces
+panic = "unwind"             # required: abort would kill the process on a tool panic
+overflow-checks = true
+
+[profile.dist]               # for the later deploy build only; not used on a small development machine
+inherits = "release"
+lto = "thin"                 # never "fat" with one codegen unit on an 8 GB machine
+codegen-units = 8
+strip = "symbols"

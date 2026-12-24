@@ -1,0 +1,3 @@
+# Half the cores: keeps peak memory low while the dev servers run on this machine.
+[build]
+jobs = 4
