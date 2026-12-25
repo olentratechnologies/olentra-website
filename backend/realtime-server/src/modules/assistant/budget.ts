@@ -9,6 +9,7 @@ import type { ModelUsage } from "./model-adapter";
 type Price = { input: number; output: number; cacheRead: number; cacheWrite: number };
 export const PRICES: Record<string, Price> = {
   "claude-haiku-5-5": { input: 0.10, output: 0.50, cacheRead: 0.01, cacheWrite: 0.125 },
+  "claude-sonnet-5-6": { input: 2, output: 10, cacheRead: 0.10, cacheWrite: 2.5 },
   "claude-opus-5-5": { input: 4, output: 20, cacheRead: 0.20, cacheWrite: 5 },
 };
 const FALLBACK: Price = PRICES["claude-opus-5-5"]!;

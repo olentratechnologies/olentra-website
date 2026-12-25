@@ -12,7 +12,7 @@ import styles from "./settings.module.css";
 const MODES = [["off", "Off"], ["test", "Test accounts only (admins)"], ["on", "On"]];
 const CHANGES = [["off", "Off (it only looks things up)"], ["test", "Test accounts only"], ["on", "On"]];
 const WHO = [["admins", "Admins"], ["staff", "All staff (each sees what their role allows)"]];
-const MODELS = [["claude-haiku-5-5", "Claude Haiku 5.5 (fast, low cost)"], ["claude-opus-5-5", "Claude Opus 5.5 (strongest, about 40× the cost)"]];
+const MODELS = [["claude-haiku-5-5", "Claude Haiku 5.5 (fast, low cost)"], ["claude-sonnet-5-6", "Claude Sonnet 5.6 (stronger, about 20× the cost)"], ["claude-opus-5-5", "Claude Opus 5.5 (strongest, about 40× the cost)"]];
 const EFFORTS = [["low", "Low (fastest)"], ["medium", "Medium"], ["high", "High (slowest)"]];
 const usd = value => `$${value > 0 && value < 0.01 ? value.toFixed(4) : value.toFixed(2)}`;
 

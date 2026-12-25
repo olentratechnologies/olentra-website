@@ -205,3 +205,18 @@ test("the MCP client only talks to this machine, and never repeats what a failur
   const broken = createMcpClient({ url: "http://127.0.0.1:1/mcp", fetcher: async () => { throw new Error("Bearer k leaked"); } });
   await expect(broken.listTools("k")).rejects.toThrow("could not be reached");
 });
+
+test("thinking goes back to the model during its own question, and not with later ones", async () => {
+  const thinking = { type: "thinking", thinking: "", signature: "s" }, raw = (block: object) => [thinking, block];
+  const t = await setup({ script: [
+    () => reply({ toolCalls: [call("list_offers")], stop: "tool_use", raw: raw({ type: "tool_use", id: "c1", name: "list_offers", input: {} }) }),
+    () => reply({ text: "One offer.", raw: raw({ type: "text", text: "One offer." }) }),
+    () => reply({ text: "Yes." }),
+  ] });
+  await t.ask(admin, "Which offers are open?");
+  await t.ask(admin, "Is that all?");
+  expect(JSON.stringify(t.requests[1]!.messages)).toContain('"thinking"');
+  const later = t.requests[2]!.messages as any[];
+  expect(JSON.stringify(later)).not.toContain('"thinking"');
+  expect(later.filter(row => row.role === "assistant").map(row => row.raw?.[0].type)).toEqual(["tool_use", undefined]);
+});

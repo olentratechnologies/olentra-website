@@ -76,6 +76,15 @@ async function pooled<T, R>(items: T[], size: number, run: (item: T) => Promise<
 }
 const escapeTags = (text: string) => text.replace(/</g, "\\u003c");
 const wrap = (text: string, max: number) => { const safe = escapeTags(text); return `<tool_data>${safe.length > max ? `${safe.slice(0, max)}… [cut: look it up again for the rest]` : safe}</tool_data>`; };
+/**
+ * An earlier question's own turns, minus the thinking. A model ties its thinking to the exact messages
+ * before it, and earlier lookups are shortened here, so sending it back would be refused.
+ */
+const withoutThinking = (raw: unknown) => {
+  if (!Array.isArray(raw)) return raw;
+  const kept = raw.filter(block => block?.type !== "thinking" && block?.type !== "redacted_thinking");
+  return kept.length ? kept : undefined;
+};
 const titleOf = (text: string) => { const clean = text.replace(/\s+/g, " ").trim(); return clean.length > TITLE_CHARS ? `${clean.slice(0, TITLE_CHARS - 1).trimEnd()}…` : clean; };
 /** Whom a message is about, so erasing an applicant can find the chats that hold their data (privacy/erase.ts). */
 const peopleIn = (text: string) => [...new Set([...applicationIdsIn(text), ...(text.match(EMAIL) || []).map(email => email.toLowerCase())])].slice(0, 2000);
@@ -229,7 +238,7 @@ export function createStaffAssistant({ collection, model, mcp, keys, changes = n
     rows.sort((a, b) => first.get(a.turnId)! - first.get(b.turnId)! || a.seq - b.seq);
     return rows.map((row: any): NeutralMessage => row.role === "user" ? { role: "user", text: row.text }
       : row.role === "note" ? { role: "note", text: row.text }
-      : row.role === "assistant" ? { role: "assistant", text: row.text || "", toolCalls: row.toolCalls || [], provider: row.provider, raw: row.raw }
+      : row.role === "assistant" ? { role: "assistant", text: row.text || "", toolCalls: row.toolCalls || [], provider: row.provider, raw: withoutThinking(row.raw) }
       : { role: "tool", results: (row.results || []).map((result: ToolResult) => ({ ...result, content: result.content.length > REPLAY_CHARS ? `${result.content.slice(0, REPLAY_CHARS)}… [cut: look it up again for the rest]</tool_data>` : result.content })) });
   }
 
