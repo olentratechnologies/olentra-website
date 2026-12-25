@@ -6,14 +6,16 @@ Single source of truth for backend services, frontend routes, and environment va
 
 ## Backend Services
 
-Three independent, dedicated servers. Each has its own directory, `package.json`, dependencies, `.env`, and README.
+Four independent, dedicated servers. Each has its own directory, dependencies, settings and README (three run on Bun with a `package.json`; the admin MCP server is a Rust crate).
 
 ```
 backend/
 ├── email-server/        Port 3001 — Central email HTTP REST (Elysia + Google SMTP)
 ├── realtime-server/     Port 3003 — Presence + internship WebSocket/HTTP (Bun native)
 │                        Port 3013 — Private agent API, loopback only, off unless AGENT_API_PORT is set
-└── mcp-server/          Port 3004 — MCP server for AI agents (Bun, official MCP SDK), no secrets
+│                        Port 3014 — Private staff API (read-only), loopback only, off unless STAFF_API_PORT is set
+├── mcp-server/          Port 3004 — MCP server for AI agents (Bun, official MCP SDK), no secrets
+└── admin-mcp-server/    Port 3005 — Read-only MCP server for staff lookups (Rust, official MCP SDK), loopback only, no secrets
 ```
 
 ### 1. Email Server (`backend/email-server` → `:3001`)
@@ -52,6 +54,12 @@ backend/
   names) and add reusable projects to the project library; staff approve them and
   assign them to interns by skills in `/intern/dashboard/project-library`. See
   [agent-portal-connection.md](agent-portal-connection.md).
+- **Staff API**: `/staff/v1/*` on its own loopback-only listener
+  (`STAFF_API_PORT`, off by default), never on the public port. It is read-only:
+  a fixed list of 53 reads, each with the settings it may take. Every request
+  carries one staff member's own key (`osk_…`) and runs with that person's role
+  and permissions. AI tools reach it only through the admin MCP server. See
+  [admin-mcp-server.md](admin-mcp-server.md).
 
 ### 3. MCP Server (`backend/mcp-server` → `:3004`)
 
@@ -62,6 +70,23 @@ backend/
 - **Tools**: `get_program_context`, `list_library`, `list_recent_projects`,
   `submit_library_projects`, `withdraw_library_project`.
 - **Exposure**: `https://mcp.olentratechnologies.com/mcp` through the Cloudflare tunnel; `GET /health`.
+
+### 4. Admin MCP Server (`backend/admin-mcp-server` → `:3005`)
+
+- **What**: A stateless Model Context Protocol server (Streamable HTTP, `POST /mcp`,
+  plain JSON replies) in Rust. An AI tool on the same machine (Claude Code, Cursor,
+  VS Code, Codex, Gemini CLI, …) connects with a staff member's own key
+  (`Authorization: Bearer osk_…`) and looks things up in the internship portal with
+  that person's role. It forwards each read to the private staff API and holds no
+  secrets of its own. **Read-only**: it cannot change anything.
+- **Tools** (18): `whoami`, `get_dashboard_overview`, `search_applications`,
+  `get_applicant`, `search_emails`, `list_offers`, `list_followups`,
+  `list_assignment_submissions`, `get_roles_and_setup`, `list_certificates`,
+  `list_interns`, `get_intern_work`, `get_warnings_and_standing`,
+  `find_interns_needing_work`, `list_intern_projects`, `list_tasks_and_handins`,
+  `list_teams`, `get_attendance`.
+- **Exposure**: `127.0.0.1` only; not deployed. `GET /healthz`. See
+  [admin-mcp-server.md](admin-mcp-server.md).
 
 ---
 
@@ -245,11 +270,18 @@ SLACK_SIGNING_SECRET=<the Slack app's signing secret>
 SLACK_TEAM_ID=<optional workspace ID, T…>
 # AI agent API (docs/agent-portal-connection.md): a loopback-only port; unset keeps it off.
 AGENT_API_PORT=3013
+# Staff API for the admin MCP server (docs/admin-mcp-server.md): a loopback-only port; unset keeps it off.
+STAFF_API_PORT=3014
 ```
 
 The MCP server (`backend/mcp-server`) reads `MCP_PORT` (3004), `MCP_HOST`
 (127.0.0.1), `AGENT_API_URL` (http://127.0.0.1:3013) and `MCP_ALLOWED_HOSTS`;
 see [`backend/mcp-server/.env.example`](../backend/mcp-server/.env.example). It needs no secrets.
+
+The admin MCP server (`backend/admin-mcp-server`) reads `ADMIN_MCP_PORT` (3005),
+`ADMIN_MCP_HOST` (127.0.0.1), `ADMIN_MCP_STAFF_API_URL` (http://127.0.0.1:3014),
+`ADMIN_MCP_ALLOWED_HOSTS`, `ADMIN_MCP_ALLOWED_ORIGINS` and two limits per staff key;
+see [`backend/admin-mcp-server/.env.example`](../backend/admin-mcp-server/.env.example). It needs no secrets.
 
 `INTERNSHIP_PORT`, `INTERNSHIP_HOST`, `INTERNSHIP_ALLOWED_ORIGINS`, generic
 `PORT`, `HOST`, `ALLOWED_ORIGINS`, `MONGODB_URI`, `MONGODB`, and the previous
@@ -332,6 +364,11 @@ presence HTTP routes are `/health` and `/stats`; its WebSocket endpoints are
 | Agent API | `POST` | `/agent/v1/library/:id/withdraw` | Withdraw a pending library project |
 | MCP | `POST` | `/mcp` | MCP Streamable HTTP endpoint for AI tools (program key required) |
 | MCP | `GET` | `/health` | MCP server liveness and whether the agent API answers |
+| Staff API (loopback `:3014`) | `GET` | `/staff/v1/whoami` | The key, the staff member behind it, and which reads that role can use |
+| Staff API | `POST` | `/staff/v1/call` | One read from the fixed list, with that staff member's role (read-only) |
+| Staff API | `POST` | `/staff/v1/batch` | Up to 16 reads in one request, one sign-in check for all |
+| Admin MCP (loopback `:3005`) | `POST` | `/mcp` | MCP Streamable HTTP endpoint for staff lookups (staff key required, read-only) |
+| Admin MCP | `GET` | `/healthz` | Admin MCP server liveness |
 
 Internship portal and staff operations are JSON-RPC methods over `/ws/intern`;
 this cleanup does not rename methods, event topics, or the WebSocket path.
@@ -361,3 +398,8 @@ npm run test:all         # Run the configured repository test suite
 The internship integration suite runs only when
 `INTERNSHIP_TEST_MONGODB_URI` is explicitly configured for an isolated test
 database.
+
+The admin MCP server is a Rust crate and has no `npm` script: in
+`backend/admin-mcp-server` run `cargo test --locked` (the real router against a
+stand-in staff API; no database and no network), `cargo fmt --check` and
+`cargo clippy --all-targets --locked -- -D warnings`.
