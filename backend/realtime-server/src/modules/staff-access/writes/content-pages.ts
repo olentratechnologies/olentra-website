@@ -151,14 +151,16 @@ export const PAGE_CHANGES: Record<string, ChangeRule> = {
       return {
         params: { id: book.id, changeNote: input.what_changed ?? "", important }, phrase: book.title, title: `Publish "${book.title}", version ${version}`,
         fields: [
-          { label: "For", value: await audienceText(ctx, book.audience) }, { label: "Now", value: first ? "Never published" : `Version ${book.version}` }, { label: "Becomes", value: `Version ${version}, ${important ? "which everyone acknowledges" : "a minor change; earlier acknowledgements still count"}` },
+          { label: "For", value: await audienceText(ctx, book.audience) }, { label: "Now", value: first ? "Never published" : `Version ${book.version}` }, { label: "Becomes", value: `Version ${version}, ${!important ? "a minor change; earlier acknowledgements still count" : !book.requireAck ? "sent to everyone it is for" : "which everyone acknowledges"}` },
           ...(input.what_changed ? [{ label: "What changed", value: input.what_changed }] : []), { label: "Rules", value: rulesText(book) }, { label: "Text", value: book.body },
           ...(invited.count ? await emailText(ctx, "handbook-published", { handbookTitle: book.title, handbookVersion: String(version) }) : []), invitedField(invited),
         ],
         ...(narrows ? { note: `"${original.title}" covers both schedules now. It will keep only ${scheduleName(book.audience.schedules[0] === "full_time" ? "part_time" : "full_time")}.` } : {}),
       };
     },
-    outcome: (row: { title: string; version: number; invited: number }) => `"${row.title}" version ${row.version} is published. ${row.invited ? `${plural(row.invited, "intern")} emailed.` : "Nobody was emailed."}`,
+    run: async (plan, ctx) => ({ ...await ctx.execute("handbook.publish", plan.params, ctx.key), again: ctx.again === true }),
+    // `invited` counts this run only, and a first try may have emailed people before its answer was lost.
+    outcome: (row: { title: string; version: number; invited: number; again?: boolean }) => row.again ? `"${row.title}" version ${row.version} is published. Its page shows who has been emailed.` : `"${row.title}" version ${row.version} is published. ${row.invited ? `${plural(row.invited, "intern")} emailed.` : "Nobody was emailed."}`,
   },
 
   archive_handbook: {

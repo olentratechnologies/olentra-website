@@ -45,7 +45,7 @@ const assignments: Sample[] = [
   { action: "remind_people_about_assignment", input: () => ({ assignment_copy_ids: [copies["Meera Nair"]] }), emails: 1, card: ["Meera Nair", "1 reminder"] },
   { action: "remind_everyone_about_assignment", input: () => ({ assignment_id: w.bag.task }), emails: 3, card: ["Dev Rao", "reminded in the last hour 1"] },
   { action: "extend_assignment", input: () => ({ assignment_copy_id: copies["Dev Rao"], hours: 24, send_email: true }), emails: 1, card: ["1 email with the new deadline"], after: async () => expect((await copy("Dev Rao")).extendedAt).toBeTruthy() },
-  { action: "extend_assignment", input: () => ({ assignment_copy_id: copies["Dev Rao"], hours: 12, send_email: false }), card: ["None."] },
+  { action: "extend_assignment", input: () => ({ assignment_copy_id: copies["Dev Rao"], hours: 12, send_email: false }), card: ["None now."] },
   { action: "resend_assignment", input: () => ({ assignment_copy_id: copies["Dev Rao"] }), emails: 1, card: ["It doesn't change", "Dev Rao"] },
   { action: "review_assignment", input: async () => { for (const name of ["Meera Nair", "Dev Rao", "Kabir Shah"]) await handIn(name); return { assignment_copy_id: copies["Meera Nair"], scores: { [w.bag.criteria[0]]: 5, [w.bag.criteria[1]]: 4 }, decision: "Qualified", notes: "Neat work." }; }, card: ["Code: 5 of 5", "Neat work.", "The applicant isn't told"], after: async (_w, outcome) => { expect((await copy("Meera Nair")).review.decision).toBe("Qualified"); expect(outcome).toContain("9 of 10"); } },
   { action: "review_assignment", input: () => ({ assignment_copy_id: copies["Meera Nair"], scores: { [w.bag.criteria[0]]: 2, [w.bag.criteria[1]]: 2 }, decision: "On hold" }), card: ["Review now", "Neat work.", "The earlier review is replaced."] },
@@ -61,7 +61,7 @@ const welcome: Sample[] = [
   { action: "send_batch_welcome", input: () => ({ ...first(), starts_at: trial }), test: true, emails: 1, card: ["Tom Trial"] },
   { action: "send_batch_welcome_to_new_people", input: async () => { await accepted("Yash Goel"); await accepted("Nila Das"); return { batch, application_ids: [id("Yash Goel")] }; }, emails: 1, card: ["Yash Goel", "left out from now on: Nila Das"] },
   { action: "retry_batch_welcome", input: async () => { await w.c("outbox").updateOne({ "payload.status": "batch-welcome", "payload.applicationId": id("Rhea Sen"), "payload.testTo": { $exists: false } } as any, { $set: { status: "failed", lastError: "Mailbox full" } }); return { batch, application_id: id("Rhea Sen") }; }, emails: 1, card: ["Mailbox full", "Rhea Sen"] },
-  { action: "move_batch_session", input: async () => { await w.c("outbox").updateMany({ "payload.status": "batch-welcome", "payload.applicationId": id("Vik Jain") } as any, { $set: { status: "sent", sentAt: new Date() } }); return { batch, starts_at: moved }; }, emails: 1, card: ["Vik Jain", "1 email about the new time", "3 in the portal"], after: (_w, outcome) => { expect(zoom.asked).toContain("update"); expect(outcome).toContain("1 person emailed."); } },
+  { action: "move_batch_session", input: async () => { await w.c("outbox").updateMany({ "payload.status": "batch-welcome", "payload.applicationId": id("Vik Jain") } as any, { $set: { status: "sent", sentAt: new Date() } }); return { batch, starts_at: moved }; }, emails: 1, card: ["Vik Jain", "1 email about the new time", "3 in the portal"], after: (_w, outcome) => { expect(zoom.asked).toContain("update"); expect(outcome).toContain("Up to 1 person emailed"); } },
 ];
 const samples = [...assignments, ...welcome], TABLE = { ...ASSIGNMENT_CHANGES, ...BATCH_WELCOME_CHANGES };
 
@@ -71,6 +71,19 @@ test("every change does what its card says, and queues the emails the card promi
 }, 60_000);
 
 const code = (scope: "real" | "test", action: string, params: Record<string, unknown>) => w.changes.prepare(w.key(scope), { action, params }).then(() => "accepted", error => `${error.code}: ${error.message}`);
+test("a hand-in replaced after the card was made is shown before anything is recorded", async () => {
+  const turnId = crypto.randomUUID(), one = copies["Kabir Shah"]!, scores = { [w.bag.criteria[0]]: 4, [w.bag.criteria[1]]: 4 };
+  await w.changes.prepare(w.key("real", turnId), { action: "review_assignment", params: { assignment_copy_id: one, scores, decision: "Qualified" } });
+  const [card] = await w.changes.cards({ turnId });
+  expect(JSON.stringify(card!.preview)).toContain("version 1");
+  await w.c("applicant_assignments").updateOne({ _id: one } as any, { $set: { "submission.version": 2 } });
+  const { action } = await w.changes.approve(w.admin, { actionId: card!.id, version: card!.version });
+  expect(action.status).toBe("proposed");
+  expect(JSON.stringify(action.preview)).toContain("version 2");
+  expect((await copy("Kabir Shah")).review ?? null).toBeNull();
+  await w.changes.reject(w.admin, { actionId: card!.id });
+});
+
 test("Test mode reaches no real person, and a real chat no test account", async () => {
   await accepted("Paul Roy");
   const before = await w.dump(), through: string[] = [], assignment_id = w.bag.task, real = copies["Kabir Shah"]!, scores = { [w.bag.criteria[0]]: 3, [w.bag.criteria[1]]: 3 };

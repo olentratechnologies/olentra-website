@@ -83,6 +83,13 @@ export const PROJECT_CHANGES: Record<string, ChangeRule> = {
         const sent = await ctx.collection("tasks").countDocuments({ projectId: project.id, kind: PROJECT_WORK, submissionVersion: { $gt: 0 } });
         if (sent) refuse(`${plural(sent, "intern has", "interns have")} already submitted ${project.name}, so it can't change to task by task. Tasks can still be added to it.`);
       }
+      // What switching the way of handing in does to people's work (lifecycle/project-work.ts).
+      if (patch.handIn) {
+        const rows: Row[] = await ctx.collection("tasks").find({ projectId: project.id, kind: PROJECT_WORK }, { projection: { applicationId: 1, status: 1, kind: 1, submissionVersion: 1 } }).toArray();
+        const working: Row[] = await ctx.collection("interns").find({ applicationId: { $in: project.team.map(person => person.id) }, status: { $in: ["Active", "Paused"] } }, { projection: { applicationId: 1 } }).toArray();
+        const made = working.filter(one => !rows.some(task => task.applicationId === one.applicationId)).length, gone = rows.filter(isUntouched).length, required = (patch.handInRequired ?? row.handInRequired) !== false;
+        if (patch.handIn === "project" ? made : gone) changes.push({ label: "Their work", value: patch.handIn === "project" ? `${plural(made, "intern")} get${made === 1 ? "s" : ""} a new ${required ? "required " : ""}task: submit the whole project${required ? ". Their internship can't be completed without it" : ""}` : `The unused "submit project" task of ${plural(gone, "intern")} is deleted` });
+      }
       const movesDue = patch.dueOn && (patch.handIn ?? row.handIn) === "project";
       return {
         params: { id: project.id, patch }, ...projectRecord(project), detail: { name: project.name }, title: `Change ${project.name}`,
@@ -141,7 +148,7 @@ export const PROJECT_CHANGES: Record<string, ChangeRule> = {
       return {
         params: { projectId: project.id, applicationIds: people.map(person => person.id) }, people: toPeople(people), records: [{ kind: "project", id: project.id }], detail: { name: project.name, names: Object.fromEntries(people.map(person => [person.id, person.name])) },
         title: `Put ${people.length === 1 ? people[0]!.name : `${people.length} interns`} on ${project.name}`,
-        fields: [who(toPeople(people)), { label: "Project", value: `${project.name}, due ${onDay(project.row.dueOn)}` }, { label: "Emails", value: `${plural(people.length, "\"new project\" email")}, right away` }, { label: "Notifications", value: `${people.length}, in their portal` }, ...githubFor(open)],
+        fields: [who(toPeople(people)), { label: "Project", value: `${project.name}, due ${onDay(project.row.dueOn)}` }, { label: "Emails", value: `${plural(people.length, "\"new project\" email")}, right away` }, { label: "Notifications", value: `${people.length}, in their portal` }, ...(project.row.handIn === "project" ? [{ label: "Their work", value: `Each gets a ${project.row.handInRequired === false ? "" : "required "}task: submit the whole project` }] : []), ...githubFor(open)],
         ...(on.length ? { note: `${names(toPeople(on))} ${on.length === 1 ? "is" : "are"} already on it and left as they are.` } : {}),
       };
     },

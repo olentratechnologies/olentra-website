@@ -65,7 +65,7 @@ export const MESSAGE_CHANGES: Record<string, ChangeRule> = {
       const audience = test ? "All test interns" : role ? `${role} interns` : "All interns";
       return {
         params: { subject: input.subject, message: input.message, audience: input.role_id ?? "all-interns", ...testMode(ctx) }, title: `Announce to ${role && !test ? audience : audience.toLowerCase()}`, phrase: audience, detail: { count },
-        fields: [{ label: "Who sees it", value: `${audience}, ${count} now` }, { label: "Subject", value: input.subject }, { label: "Message", value: input.message }, { label: "Notifications", value: `${count} in the portal. No email.` }],
+        fields: [{ label: "Who sees it", value: `${audience}, ${count} now` }, { label: "Subject", value: input.subject }, { label: "Message", value: input.message }, { label: "Notifications", value: `${count} in the portal. No email.` }, ...(test ? [] : [{ label: "Also seen by", value: "Anyone who joins later, interns who left but are still at Joined, and test accounts" }])],
         note: "It can't be edited or taken back.",
       };
     },

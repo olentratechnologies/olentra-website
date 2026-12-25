@@ -231,6 +231,23 @@ test("a request that makes no sense is refused before there is a card", async ()
   expect(await refused("resend_quidlo_invitation", { application_id: id("Vik Jain") })).toMatch(/no pending/);
 });
 
+test("a test account's story is never published on the public careers page", async () => {
+  await w.c("stories").insertOne({ _id: "STORY-test", applicationId: id("Theo Trial"), name: "Theo T.", quote: "It was a fine practice run.", status: "Pending", submittedOn: today } as any);
+  await expect(w.make("review_success_story", { story_id: "STORY-test", decision: "Approved" }, "test")).rejects.toThrow("careers page is public");
+});
+
+test("a document uploaded again after the card was made is shown before it is approved", async () => {
+  const applicationId = id("Sana Mir"), turnId = crypto.randomUUID(), upload = (uploadedOn: string) => w.c("onboarding").updateOne({ applicationId } as any, { $set: { status: "Draft", "documents.id-proof": { attachmentId: "FILE-1", name: "id.pdf", status: "Submitted", uploadedOn } } }, { upsert: true });
+  await upload("2026-12-20T06:00:00.000Z");
+  await w.changes.prepare(w.key("real", turnId), { action: "review_onboarding_document", params: { application_id: applicationId, document: "ID proof", decision: "Approved" } });
+  const [card] = await w.changes.cards({ turnId });
+  await upload("2026-12-20T06:05:00.000Z");
+  const { action } = await w.changes.approve(w.admin, { actionId: card!.id, version: card!.version });
+  expect(action.status).toBe("proposed");
+  expect(action.version).not.toBe(card!.version);
+  expect((await w.c("onboarding").findOne({ applicationId } as any) as any).documents["id-proof"].status).toBe("Submitted");
+});
+
 test("the last day's reminder needs a second yes", async () => {
   const soon = endOfDayIst(today);
   await w.c("offers").updateOne({ applicationId: id("Kabir Shah") } as any, { $set: { expiresOn: soon, reminderSentFor: soon, reminderSentVersion: 1 } });

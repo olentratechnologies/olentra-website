@@ -152,7 +152,7 @@ export function safeUrl(url: string) {
   return url;
 }
 /** One link as it reads on a card. */
-export const linkText = (link: Row) => `${str(link.label)} (${str(link.kind) || "other"}): ${str(link.url)}${str(link.note) ? `. Note: ${str(link.note)}` : ""}${link.visibleToInterns === false ? ". Staff only" : ""}`;
+export const linkText = (link: Row) => `${str(link.label)} (${str(link.kind) || "other"}): ${str(link.url)}${str(link.note) ? `. Note: ${str(link.note)}` : ""}${str(link.kind) === "repository" ? `. Access level: ${levelOf(link.role)}` : ""}${link.visibleToInterns === false ? ". Staff only" : ""}`;
 
 /** One link of a project, with everyone who can use it now. */
 export async function linkOf(ctx: PlanContext, project: Project, one: string) {

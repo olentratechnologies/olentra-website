@@ -189,6 +189,8 @@ export const LINK_CHANGES: Record<string, ChangeRule> = {
     async plan(input, ctx) {
       if (!input.link_ids && !input.new_links) throw invalid("Give \"link_ids\", \"new_links\" or both.");
       const { project, team, links, users } = await sharing(input, ctx), added = (input.new_links ?? []).map((link: Row) => toLink(link, ctx.actor as Principal));
+      const same = added.find((link: Row) => (project.row.links ?? []).some((old: Row) => str(old.url).replace(/\/+$/, "").toLowerCase() === str(link.url).replace(/\/+$/, "").toLowerCase()));
+      if (same) refuse(`${same.url} is already a link of ${project.name}. Share that one with link_ids; project_links has its id.`);
       const hidden = links.find(link => link.visibleToInterns === false);
       if (hidden) refuse(`${hidden.label} is for staff only. Open it with set_link_audience first.`);
       const has = links.filter(link => link.teamIds?.includes(team.id) || (!link.teamIds?.length && !Array.isArray(link.members))), rest = links.filter(link => !has.includes(link));

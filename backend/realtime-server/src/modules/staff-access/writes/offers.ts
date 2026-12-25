@@ -98,6 +98,7 @@ const OTHER_CHANGES: Record<string, ChangeRule> = {
       const story = await ctx.collection("stories").findOne({ _id: input.story_id });
       if (!story) return missing("That story was not found. The intern may have withdrawn it.");
       const people = peopleOf(await applicationsFor(ctx, [String(story.applicationId)])), publish = input.decision === "Approved";
+      if (publish && ctx.scope === "test") refuse("The careers page is public, so a test account's story isn't published from here.");
       if (story.status === input.decision) refuse(publish ? "That story is already approved." : "That story is already turned down.");
       return {
         params: { id: input.story_id, decision: input.decision }, people, title: `${publish ? "Publish" : "Turn down"} ${str(story.displayName)}'s story`,

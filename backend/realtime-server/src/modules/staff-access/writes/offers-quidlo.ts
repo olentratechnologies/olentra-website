@@ -59,11 +59,11 @@ export const QUIDLO_CHANGES: Record<string, ChangeRule> = {
         more = Math.max(0, due.length - MOST);
         rows = await applicationsFor(ctx, due.slice(0, MOST));
       }
-      const people = peopleOf(rows);
+      const people = peopleOf(rows), back = input.application_ids ? (await standing(ctx, rows).then(stands => rows.filter(row => stands.get(row.id)!.status === "removed"))) : [];
       return {
         params: { applicationIds: rows.map(row => row.id), ...testMode(ctx) }, people, detail: { names: nameById(rows) }, title: `Invite ${rows.length === 1 ? rows[0]!.name : plural(rows.length, "intern")} to Quidlo`,
         fields: [everyone(people), ...(input.everyone_not_invited ? [{ label: "Chosen", value: `Everyone not invited yet${[input.batch, input.schedule?.replace("_", "-")].filter(Boolean).map(part => `, ${part}`).join("")}` }] : []), { label: "Emails", value: `${plural(rows.length, "invitation")}, sent by Quidlo right away` }],
-        note: ["Quidlo is checked first, and anyone who is already there is left out.", why ? `Left out: ${why}` : "", more ? `${more} more aren't invited yet. Ask again afterwards for them.` : ""].filter(Boolean).join(" "),
+        note: [back.length ? `Removed from Quidlo before, and invited again: ${names(peopleOf(back))}.` : "", "Quidlo is checked first, and anyone who is already there is left out.", why ? `Left out: ${why}` : "", more ? `${more} more aren't invited yet. Ask again afterwards for them.` : ""].filter(Boolean).join(" "),
       };
     },
     async run(plan, ctx) {
@@ -74,13 +74,14 @@ export const QUIDLO_CHANGES: Record<string, ChangeRule> = {
           total.invited += part.invited; total.skipped += part.skipped; total.failed.push(...part.failed);
         } catch (error) {
           // The first part is already out: say so, instead of calling the whole thing failed.
-          if (!start || !(error instanceof DomainError)) throw error;
-          total.stopped = error.message;
+          if (!(error instanceof DomainError) || (!start && ids.length <= MAX_INVITES_PER_REQUEST)) throw error;
+          total.stopped ||= error.message;
         }
       }
+      if (!total.invited && !total.skipped && !total.failed.length && total.stopped) throw new DomainError("CONFLICT", total.stopped);
       return total;
     },
-    outcome: (result, plan) => `Quidlo invited ${plural(result.invited, "person", "people")}.${result.skipped ? ` ${result.skipped} already had access or an invitation.` : ""}${problems(result.failed.map((row: any) => ({ id: row.applicationId, error: "Quidlo didn't accept this address." })), plan.detail?.names)}${result.stopped ? ` Then it stopped: ${result.stopped}` : ""}`,
+    outcome: (result, plan) => `Quidlo invited ${plural(result.invited, "person", "people")}.${result.skipped ? ` ${result.skipped} already had access or an invitation.` : ""}${problems(result.failed.map((row: any) => ({ id: row.applicationId, error: "Quidlo didn't accept this address." })), plan.detail?.names)}${result.stopped ? ` Part of it wasn't done: ${result.stopped}` : ""}`,
   },
 
   resend_quidlo_invitation: {

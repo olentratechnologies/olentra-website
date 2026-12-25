@@ -105,6 +105,8 @@ async function reminding(ctx: PlanContext, copies: Copy[], narrowed: Record<stri
   };
 }
 const reminded = (result: { reminded: number; skipped: { reason: string }[] }) => `${plural(result.reminded, "reminder")} queued.${skippedNote(result.skipped)}`;
+/** Which hand-in was looked at. A newer one, before the approval, changes this line and so asks again. */
+const handedIn = (copy: Copy) => copy.row.submission?.submittedAt ? `${when(copy.row.submission.submittedAt)}, version ${Number(copy.row.submission.version) || 1}${copy.row.submission.late ? ", late" : ""}` : "Nothing";
 const reviewText = (review: any) => !review ? "Not reviewed" : [`${review.decision}, by ${review.reviewerName}`, review.max ? `${review.total} of ${review.max}` : "", review.notes].filter(Boolean).join("\n");
 
 export const ASSIGNMENT_CHANGES: Record<string, ChangeRule> = {
@@ -218,7 +220,8 @@ export const ASSIGNMENT_CHANGES: Record<string, ChangeRule> = {
       const next = past ? `${input.hours} hours from the moment you approve` : when(extendedDueAt(before, input.hours, ctx.now.getTime()));
       return {
         params: { id: copy!.id, hours: input.hours, notify: input.send_email }, people: people([copy!]), records: records([copy!]), title: `Give ${name} ${input.hours} more hours`,
-        fields: [who(people([copy!])), { label: "Assignment", value: title }, { label: "Now", value: `${deadline(row)}${past ? " (passed)" : ""}` }, { label: "Becomes", value: `${row.dueAt ? "Due" : "Start by"} ${next}` }, ...(input.send_email ? await emailText(ctx, "public-assignment-extended", { assignmentTitle: title }) : []), { label: "Emails", value: input.send_email ? "1 email with the new deadline" : "None. They only see it if they open their link." }],
+        fields: [who(people([copy!])), { label: "Assignment", value: title }, { label: "Now", value: `${deadline(row)}${past ? " (passed)" : ""}` }, { label: "Becomes", value: `${row.dueAt ? "Due" : "Start by"} ${next}` }, ...(input.send_email ? await emailText(ctx, "public-assignment-extended", { assignmentTitle: title }) : []), { label: "Emails", value: input.send_email ? "1 email with the new deadline" : "None now. They only see it if they open their link." }],
+        ...(row.reminderSentAt || row.submission?.late ? { note: [row.reminderSentAt ? "If reminders are on, they can get the automatic reminder again before the new deadline." : "", row.submission?.late ? "Their hand-in is no longer marked late if it was in before the new deadline." : ""].filter(Boolean).join(" ") } : {}),
       };
     },
     outcome: (row: { dueAt: string | null; startBy: string | null }) => `Done. ${deadline(row)}.`,
@@ -248,7 +251,7 @@ export const ASSIGNMENT_CHANGES: Record<string, ChangeRule> = {
       if (criteria.length !== Object.keys(input.scores).length || criteria.some(item => !Object.hasOwn(input.scores, item.id))) throw invalid(`Every criterion needs the person's score, and nothing else: ${criteria.map(item => `${item.id} (${item.label})`).join(", ")}.`);
       return {
         params: { id: copy!.id, scores: input.scores, decision: input.decision, notes: input.notes ?? "" }, people: people([copy!]), records: records([copy!]), title: `${input.decision}: ${name}'s assignment`,
-        fields: [who(people([copy!])), { label: "Assignment", value: `${title} (${status.toLowerCase()})` }, ...(row.review ? [{ label: "Review now", value: reviewText(row.review) }] : []), { label: "Decision", value: input.decision }, { label: "Scores", value: criteria.map(item => `${item.label}: ${input.scores[item.id]} of 5`).join("\n") }, ...(input.notes ? [{ label: "Notes", value: input.notes }] : []), { label: "Emails", value: "None. The applicant isn't told." }],
+        fields: [who(people([copy!])), { label: "Assignment", value: `${title} (${status.toLowerCase()})` }, { label: "Handed in", value: handedIn(copy!) }, ...(row.review ? [{ label: "Review now", value: reviewText(row.review) }] : []), { label: "Decision", value: input.decision }, { label: "Scores", value: criteria.map(item => `${item.label}: ${input.scores[item.id]} of 5`).join("\n") }, ...(input.notes ? [{ label: "Notes", value: input.notes }] : []), { label: "Emails", value: "None. The applicant isn't told." }],
         note: `${row.review ? "The earlier review is replaced. " : ""}Their application stays where it is, and their link becomes read-only.`,
       };
     },
@@ -272,7 +275,7 @@ export const ASSIGNMENT_CHANGES: Record<string, ChangeRule> = {
     async plan(input, ctx) {
       const all = await copiesFor(ctx, input.assignment_copy_ids), go = all.filter(copy => copy.row.submission?.submittedAt && !copy.row.review);
       if (!go.length) refuse("None of them can be marked: they are reviewed already, or nothing was handed in.");
-      return { params: { ids: go.map(copy => copy.id), ...testMode(ctx) }, people: people(go), records: records(go), title: go.length === 1 ? `Mark ${go[0]!.name}'s hand-in as Qualified` : `Mark ${go.length} hand-ins as Qualified`, fields: [who(people(go)), { label: "Assignment", value: titles(go) }, { label: "Now", value: tally(go.map(copy => copy.status)) }, { label: "Becomes", value: "Reviewed: Qualified, without scores" }, { label: "Emails", value: "None" }], ...(all.length > go.length ? { note: `Left out, because they are reviewed or not handed in: ${names(all.filter(copy => !go.includes(copy)))}.` } : {}) };
+      return { params: { ids: go.map(copy => copy.id), ...testMode(ctx) }, people: people(go), records: records(go), title: go.length === 1 ? `Mark ${go[0]!.name}'s hand-in as Qualified` : `Mark ${go.length} hand-ins as Qualified`, fields: [who(people(go)), { label: "Assignment", value: titles(go) }, { label: "Handed in", value: go.map(copy => `${copy.name}: ${handedIn(copy)}`).join("\n") }, { label: "Now", value: tally(go.map(copy => copy.status)) }, { label: "Becomes", value: "Reviewed: Qualified, without scores" }, { label: "Emails", value: "None" }], ...(all.length > go.length ? { note: `Left out, because they are reviewed or not handed in: ${names(all.filter(copy => !go.includes(copy)))}.` } : {}) };
     },
     outcome: (result: { qualified: string[]; skipped: { reason: string }[] }) => `${plural(result.qualified.length, "hand-in")} marked as Qualified.${skippedNote(result.skipped)}`,
   },

@@ -1,6 +1,6 @@
 import { planDeadlineExtension } from "../../programs/deadline";
 
-import { MAX_ROLES, PREREQUISITE_ICONS, ROLE_ART, ROLE_FORM_MODES, RoleContentError, changedRoleFields, normalizeRoleContent, rolePublishProblem, roleSlugProblem, slugifyRole } from "../../programs/role-content.mjs";
+import { MAX_ROLES, roleMediaRefs, PREREQUISITE_ICONS, ROLE_ART, ROLE_FORM_MODES, RoleContentError, changedRoleFields, normalizeRoleContent, rolePublishProblem, roleSlugProblem, slugifyRole } from "../../programs/role-content.mjs";
 import { parseDuration, durationLabel } from "../../programs/schedule.mjs";
 import { parseWindowPatch, resolveRoleWindow, storedWindow } from "../../programs/window";
 import { invalid } from "../param-check";
@@ -30,6 +30,12 @@ const windowText = (enabled: boolean, window: { mode: string; opensAt: string | 
 const extendedText = (plan: { reopened: boolean; deadline: string; amount: number; unit: string }) => plan.reopened ? `Open again for ${span(plan)}, counted from the moment you approve` : `Closes ${when(plan.deadline)}`;
 const span = (plan: { amount: number; unit: string }) => plural(plan.amount, plan.unit.replace(/s$/, ""));
 const MOVING = "The website shows this at once.";
+/** Roles that start or are scheduled to take applications because the program itself is switched on or its deadline moves. `chosen` are on the card already. */
+function alsoOpen(items: any[], config: any, deadline: unknown, at: number, chosen: readonly string[] = []) {
+  const phase = (row: any, settings: any) => resolveRoleWindow({ ...row, window: row.windowConfig }, settings, at).phase;
+  return items.filter(row => row.status === "published" && !chosen.includes(row.id) && !["open", "upcoming"].includes(phase(row, config)) && ["open", "upcoming"].includes(phase(row, { ...config, programEnabled: true, applicationDeadline: deadline })));
+}
+const opensField = (rows: any[]): CardField[] => rows.length ? [{ label: "Also takes applications then", value: rows.map(row => `${row.name}${row.windowConfig.mode === "custom" && row.windowConfig.closesAt ? `, until ${when(row.windowConfig.closesAt)}` : ""}`).join("\n") }] : [];
 const strings = (about?: string): FieldSpec => anyOf(text(160), 20, about);
 
 export const ROLE_CHANGES: Record<string, ChangeRule> = {
@@ -89,13 +95,13 @@ export const ROLE_CHANGES: Record<string, ChangeRule> = {
     description: "Makes a role's draft public on the website, at once. It doesn't open applications; that is set_role_applications or open_roles.", words: "live website release track", methods: ["program.publish", "program.get"],
     params: { role_id: roleId, what_changed: text(500, "A note for staff.") }, required: ["role_id"],
     async plan(input, ctx) {
-      const role = await roleFor(ctx, input.role_id), next = content(role.draft), problem = rolePublishProblem(next), first = !role.publishedRevision;
+      const role = await roleFor(ctx, input.role_id), next = content(role.draft), problem = rolePublishProblem(next), first = !role.publishedRevision, pictures = [...new Set(roleMediaRefs(next))].length;
       notArchived(role);
       if (problem) refuse(problem.message);
       if (!first && !changedRoleFields(role.published, next).length) refuse(`Nothing has changed since revision ${role.publishedRevision}.`);
       return {
         params: { id: role.id, expectedVersion: role.version, note: input.what_changed ?? "" }, title: `Publish ${next.name}`,
-        fields: [{ label: "Now", value: first ? "Never published" : `Revision ${role.publishedRevision}` }, { label: "Becomes", value: `Revision ${role.publishedRevision + 1}, public at /careers/intern/${role.id}` }, ...(first ? [{ label: "Summary", value: next.summary }, { label: "Description", value: next.description || "(empty)" }] : differences(role.published, next, NAMES)), ...(input.what_changed ? [{ label: "Note", value: input.what_changed }] : []), nobody],
+        fields: [{ label: "Now", value: first ? "Never published" : `Revision ${role.publishedRevision}` }, { label: "Becomes", value: `Revision ${role.publishedRevision + 1}, public at /careers/intern/${role.id}` }, ...(first ? differences({}, next, NAMES).map(field => ({ ...field, value: field.value.replace(/^\(empty\) → |^None → /, "") })) : differences(role.published, next, NAMES)), ...(pictures ? [{ label: "Pictures", value: `${plural(pictures, "picture")} on the page, public with it` }] : []), ...(input.what_changed ? [{ label: "Note", value: input.what_changed }] : []), nobody],
         ...(first ? { note: "It stays closed for applications until someone opens it." } : {}),
       };
     },
@@ -273,7 +279,7 @@ export const ROLE_CHANGES: Record<string, ChangeRule> = {
       if (off && ctx.actor.staffRole !== "admin") refuse("The internship program is switched off. Ask an admin to open these roles.");
       return {
         params: { ids: input.role_ids, opensAt: input.opens_at ?? null, closesAt: input.closes_at }, title: `${next.opensAt ? "Schedule" : "Open"} ${plural(rows.length, "role")} for applications`, detail: { names: rows.map((row: any) => row.name).join(", "), window: windowText(true, next, null) },
-        fields: [{ label: "Now", value: rows.map((row: any) => `${row.name}: ${windowText(row.enabled, storedWindow({ window: row.windowConfig }), config.applicationDeadline)}`).join("\n") }, { label: "Becomes", value: windowText(true, next, null) }, ...(off ? [{ label: "Also", value: "The internship program is switched on" }] : []), { label: "Notifications", value: "1 in the staff dashboard. No email." }], note: MOVING,
+        fields: [{ label: "Now", value: rows.map((row: any) => `${row.name}: ${windowText(row.enabled, storedWindow({ window: row.windowConfig }), config.applicationDeadline)}`).join("\n") }, { label: "Becomes", value: windowText(true, next, null) }, ...(off ? [{ label: "Also", value: "The internship program is switched on" }, ...opensField(alsoOpen(items, config, config.applicationDeadline, ctx.now.getTime(), input.role_ids))] : []), { label: "Notifications", value: "1 in the staff dashboard. No email." }], note: MOVING,
       };
     },
     outcome: (_result, plan) => `${plan.detail!.names}: ${plan.detail!.window}.`,
@@ -285,10 +291,11 @@ export const ROLE_CHANGES: Record<string, ChangeRule> = {
     words: "reopen longer window intake", methods: ["program.extendDeadline"], params: { amount, unit }, required: ["amount", "unit"],
     async plan(input, ctx) {
       const config = await program(ctx), next = planDeadlineExtension(config.applicationDeadline, input.amount, input.unit, ctx.now.getTime(), config.programEnabled === true);
-      const own = (await ctx.read("program.list")).items.filter((row: any) => row.status === "published" && row.windowConfig.mode === "custom").map((row: any) => row.name);
+      const items: any[] = (await ctx.read("program.list")).items, opens = alsoOpen(items, config, next.deadline, ctx.now.getTime());
+      const own = items.filter((row: any) => row.status === "published" && row.windowConfig.mode === "custom" && !opens.includes(row)).map((row: any) => row.name);
       return {
         params: { amount: input.amount, unit: input.unit }, title: `${next.reopened ? "Reopen applications for" : "Extend applications by"} ${span(next)}`,
-        fields: [{ label: "Now", value: `${next.reopened ? "Closed" : "Open"}. Deadline: ${config.applicationDeadline ? when(config.applicationDeadline) : "none"}` }, { label: "Becomes", value: extendedText(next) }, ...(config.programEnabled === true ? [] : [{ label: "Also", value: "The internship program is switched on" }]), ...(config.resultsSharedAt ? [{ label: "Also cleared", value: "The \"results have been shared\" line on the careers page" }] : []), { label: "Notifications", value: "1 in the staff dashboard. No email." }],
+        fields: [{ label: "Now", value: `${next.reopened ? "Closed" : "Open"}. Deadline: ${config.applicationDeadline ? when(config.applicationDeadline) : "none"}` }, { label: "Becomes", value: extendedText(next) }, ...(config.programEnabled === true ? [] : [{ label: "Also", value: "The internship program is switched on" }]), ...opensField(opens), ...(config.resultsSharedAt ? [{ label: "Also cleared", value: "The \"results have been shared\" line on the careers page" }] : []), { label: "Notifications", value: "1 in the staff dashboard. No email." }],
         note: `${MOVING}${own.length ? ` These roles have their own deadline and don't change: ${own.join(", ")}.` : ""}`,
       };
     },

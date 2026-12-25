@@ -94,13 +94,13 @@ export const BATCH_WELCOME_CHANGES: Record<string, ChangeRule> = {
       if (!status.zoom.ready) refuse(status.zoom.problem ?? "Zoom isn't ready.");
       const { clash } = await ctx.read("batchWelcome.preview", { batch: status.batch, session: next });
       if (clash) refuse(clash);
-      const people = peopleOf(status.recipients), told = status.recipients.filter(row => row.delivery?.status === "sent").length;
+      const people = peopleOf(status.recipients), told = status.recipients.filter(row => row.delivery?.status === "sent" && row.stillInAudience).length;
       return {
         params: { batch: status.batch, startsAt: next.startsAt, minutes: next.minutes, confirm: status.batch, ...testMode(ctx) }, people, phrase: status.batch, title: `Move ${status.batch}'s first session`,
         fields: [who(people), { label: "Now", value: session(before) }, { label: "Becomes", value: session(next) }, ...(told ? await emailText(ctx, "batch-welcome-moved", { batchName: status.batch }) : []), { label: "Emails", value: told ? `${plural(told, "email")} about the new time, right away` : "None. Nobody has received the welcome email yet, and it will show the new time." }, { label: "Notifications", value: `${people.length} in the portal` }, { label: "Zoom", value: "The meeting is moved. Everyone's link stays the same." }],
       };
     },
-    outcome: (result: { told: number; startsAt: string }) => `The session is now ${sessionTimeLabel(result.startsAt)}. ${result.told ? `${plural(result.told, "person", "people")} emailed.` : "Nobody needed an email."}`,
+    outcome: (result: { told: number; startsAt: string }) => `The session is now ${sessionTimeLabel(result.startsAt)}. ${result.told ? `Up to ${plural(result.told, "person", "people")} emailed; anyone who has left since is skipped.` : "Nobody needed an email."}`,
   },
 
   retry_batch_welcome: {

@@ -74,6 +74,18 @@ test("a request that makes no sense is refused before there is a card", async ()
   expect(await refused("mark_results_shared", { shared: true })).toMatch(/already/);
 });
 
+test("switching the program on names the other roles that open with it", async () => {
+  await w.c("settings").updateOne({ _id: "program" } as any, { $set: { programEnabled: false } });
+  await w.c("programs").updateOne({ _id: role_id } as any, { $set: { status: "published", enabled: true, window: { mode: "custom", opensAt: null, closesAt: later } } });
+  const card = async (action: string, params: Record<string, unknown>) => { const turnId = crypto.randomUUID(); await w.changes.prepare(w.key("real", turnId), { action, params }); return ((await w.changes.cards({ turnId }))[0]!.preview as any); };
+  const named = (preview: any) => preview.fields.find((field: any) => field.label === "Also takes applications then")?.value ?? "";
+  const extended = await card("extend_program_applications", { amount: 3, unit: "days" });
+  expect(named(extended)).toContain("Growth Intern, until");
+  expect(extended.note).not.toContain("Growth Intern");
+  expect(named(await card("open_roles", { role_ids: ["software-engineer"], closes_at: later }))).toContain("Growth Intern");
+  expect(named(await card("open_roles", { role_ids: ["software-engineer", role_id], closes_at: later }))).not.toContain("Growth Intern");
+});
+
 test("the role history lookup shows its fields and changes nothing", async () => {
   expect(await checkLookups(w, [{ lookup: "role_history", params: () => ({ id: role_id }), shows: () => ["First version", "Asha Admin"] }, { lookup: "role_history", params: () => ({ id: role_id }), test: true }])).toEqual([]);
 });

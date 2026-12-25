@@ -25,6 +25,8 @@ async function onboardingOf(ctx: PlanContext, id: string) {
   const checklist = (Array.isArray(config?.onboardingDocuments) ? config.onboardingDocuments : []) as ChecklistItem[];
   return { form, offer, intern, config, checklist, documents: (form?.documents ?? {}) as Record<string, any> };
 }
+/** To the minute, so a file uploaded again after the card was made shows as a change. */
+const moment = (iso: unknown) => str(iso) ? formatDeadline(str(iso)) : "date not recorded";
 const day = (iso: unknown) => str(iso) ? displayDate(civilToday(new Date(str(iso)))) : "";
 
 export const ONBOARDING_CHANGES: Record<string, ChangeRule> = {
@@ -52,7 +54,7 @@ export const ONBOARDING_CHANGES: Record<string, ChangeRule> = {
           { label: "Documents", value: checklist.map(item => `${item.label}: ${str(documents[item.id]?.status) || "not uploaded (optional)"}`).join("\n") || "None asked for" },
           { label: "Internship", value: start ? `${displayDate(start)} to ${displayDate(end)}` : "No dates on record" },
           { label: "Becomes", value: joined ? "Onboarding complete. They are already an intern" : `An active intern in ${joiningBatchFor(config, row!.row) || "no batch"}` },
-          { label: "Emails", value: emailsRightAway(1, "Onboarding approved") }, { label: "Also", value: "A notification in their portal" },
+          { label: "Emails", value: emailsRightAway(1, "Onboarding approved") }, { label: "Also", value: "A notification in their portal. If automatic Slack invitations are on and they have none yet, Slack may email one." },
         ],
         note: `${draft ? `Their onboarding form is ${DRAFT}. They joined without it, and approving closes the form as it is. ` : ""}An approval can't be undone here.`,
       };
@@ -72,21 +74,25 @@ export const ONBOARDING_CHANGES: Record<string, ChangeRule> = {
       const why = left.map(row => `${row.name}: ${items.get(row.id)?.blocked ?? "Onboarding isn't waiting for approval."}`).join(" ");
       if (!ready.length) refuse(`Nobody here is ready to be approved. ${why}`);
       const people = peopleOf(ready), waiting = ready.flatMap(row => (items.get(row.id).pendingDocs as string[]).map(id => labels.get(id) ?? id));
-      const forms = await ctx.collection("onboarding").find({ applicationId: { $in: ready.map(row => row.id) } }, { projection: { applicationId: 1, status: 1 } }).toArray();
+      const forms = await ctx.collection("onboarding").find({ applicationId: { $in: ready.map(row => row.id) } }, { projection: { applicationId: 1, status: 1, documents: 1 } }).toArray();
+      const uploads = ready.flatMap(row => (items.get(row.id).pendingDocs as string[]).map(id => `${row.name}: ${labels.get(id) ?? id}, uploaded ${moment(forms.find((form: any) => form.applicationId === row.id)?.documents?.[id]?.uploadedOn)}`));
       const drafts = ready.filter(row => forms.find((form: any) => form.applicationId === row.id)?.status !== "Submitted"), joined = ready.filter(row => items.get(row.id).joined);
       return {
         params: { applicationIds: ready.map(row => row.id), ...testMode(ctx) }, people, detail: { names: nameById(ready) }, title: `Approve onboarding for ${plural(ready.length, "person", "people")}`,
         fields: [
           everyone(people), { label: "Onboarding forms", value: `Submitted ${ready.length - drafts.length}${drafts.length ? `, still a draft ${drafts.length}` : ""}` },
-          { label: "Documents approved with it", value: waiting.length ? `${plural(waiting.length, "document")} nobody has approved yet: ${tally(waiting)}` : "None are waiting" },
+          { label: "Documents approved with it", value: waiting.length ? `${plural(waiting.length, "document")} nobody has approved yet: ${tally(waiting)}\n${uploads.join("\n")}` : "None are waiting" },
           { label: "Becomes", value: [joined.length < ready.length ? `${ready.length - joined.length} become active interns` : "", joined.length ? `${joined.length} already joined, and their onboarding is completed` : ""].filter(Boolean).join(". ") },
-          { label: "Emails", value: emailsRightAway(ready.length, "Onboarding approved") }, { label: "Also", value: "Notifications in their portal, for the approval and for each document" },
+          { label: "Emails", value: emailsRightAway(ready.length, "Onboarding approved") }, { label: "Also", value: "Notifications in their portal, for the approval and for each document. If automatic Slack invitations are on, anyone without one may get it from Slack." },
         ],
         note: [drafts.length ? `The onboarding form of ${names(drafts)} is ${DRAFT}. They joined without it.` : "", left.length ? `Left out: ${why}` : "", "An approval can't be undone here."].filter(Boolean).join(" "),
         phrase: `APPROVE ${ready.length}`,
       };
     },
-    outcome: (result, plan) => `Onboarding approved for ${plural(result.approved, "person", "people")}.${problems(skippedRows(result.skipped), plan.detail?.names)}`,
+    run: async (plan, ctx) => ({ ...await ctx.execute("onboarding.approveMany", plan.params, ctx.key), again: ctx.again === true }),
+    // The handler looks at who is still waiting, so whoever the first try approved is "skipped" by the second.
+    outcome: (result, plan) => result.again ? `Tried again: ${plural(result.approved, "person", "people")} approved now. ${result.skipped.length ? `${result.skipped.length} weren't waiting any more, most likely because the first try had approved them. ` : ""}The Offers page shows where each one stands.`
+      : `Onboarding approved for ${plural(result.approved, "person", "people")}.${problems(skippedRows(result.skipped), plan.detail?.names)}`,
   },
 
   review_onboarding_document: {
@@ -109,7 +115,7 @@ export const ONBOARDING_CHANGES: Record<string, ChangeRule> = {
       const people = peopleOf([row!]);
       return {
         params: { applicationId: row!.id, docId: item.id, decision: input.decision, ...(changes ? { note: input.note } : {}) }, people, detail: { label: item.label }, title: `${changes ? "Ask for a new" : "Approve"} ${item.label} from ${row!.name}`,
-        fields: [who(people), { label: "Document", value: item.label }, { label: "Uploaded", value: day(entry.uploadedOn) || "Date not recorded" }, { label: "Now", value: str(entry.status) || "Submitted" }, { label: "Becomes", value: input.decision }, ...(changes ? [{ label: "Note they can read", value: input.note }] : []), { label: "Emails", value: "None. They get a notification in their portal." }],
+        fields: [who(people), { label: "Document", value: item.label }, { label: "Uploaded", value: moment(entry.uploadedOn) }, { label: "Now", value: str(entry.status) || "Submitted" }, { label: "Becomes", value: input.decision }, ...(changes ? [{ label: "Note they can read", value: input.note }] : []), { label: "Emails", value: "None. They get a notification in their portal." }],
       };
     },
     outcome: (_result, plan) => `${plan.detail?.label}: ${plan.params.decision}.`,
