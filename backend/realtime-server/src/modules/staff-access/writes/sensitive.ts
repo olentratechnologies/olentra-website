@@ -49,7 +49,9 @@ const staffLine = (person: Pick<Staff, "name" | "email">): CardField => ({ label
 /** The saved program settings, as the handler that changes them reads them. */
 const program = async (ctx: PlanContext): Promise<Record<string, any>> => (await ctx.collection("settings").findOne({ _id: "program" })) ?? {};
 const onOff = (value: unknown) => value ? "On" : "Off";
-const day = (value: unknown) => typeof value === "string" && value ? `${new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" }).format(new Date(value))} India time` : "None";
+// Date and time apart: together, some systems write "1 Feb 2027 at 18:00" and others "1 Feb 2027, 18:00".
+const DATE = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", dateStyle: "medium" }), CLOCK = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", timeStyle: "short" });
+const day = (value: unknown) => typeof value === "string" && value ? `${DATE.format(new Date(value))} at ${CLOCK.format(new Date(value))} India time` : "None";
 type Change = { label: string; now: string; next: string; patch: Record<string, any> };
 /** A settings card: only what really changes, each as "now → becomes". */
 function settingsPlan(title: string, changes: Change[], note?: string) {
