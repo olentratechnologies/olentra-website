@@ -1,3 +1,6 @@
 # Half the cores: keeps peak memory low while the dev servers run on this machine.
+# No incremental cache: it grew to 1.4 GB within a day (one cache per feature set and per
+# command), and a full build of this crate takes about ten seconds without it.
 [build]
 jobs = 4
+incremental = false
