@@ -1,0 +1,175 @@
+{
+  "items": [
+    {
+      "id": "INT-CANARY-intern-id-1",
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "batch": "Batch 1",
+      "joinedOn": "2026-10-05",
+      "startOn": "2026-10-12",
+      "endOn": "2027-01-11",
+      "offerVersion": 2,
+      "duration": { "quantity": 3, "unit": "months" },
+      "durationLabel": "CANARY-durationLabel",
+      "status": "Active",
+      "projectIds": ["PRJ-CANARY-projectIds"],
+      "revision": 9,
+      "route": "CANARY-route",
+      "mentorId": "ACC-CANARY-mentorId",
+      "mentorName": "Ishaan Rao (desk 98765 43210)",
+      "standing": {
+        "level": 1,
+        "lastWarningAt": "CANARY-lastWarningAt",
+        "pauseRecommendedAt": "CANARY-pauseRecommendedAt",
+        "resumedAt": "CANARY-resumedAt"
+      },
+      "application": {
+        "id": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+        "name": "Asha Verma",
+        "email": "asha.verma@example.com",
+        "program": "Software Engineer Intern",
+        "programId": "software-engineer",
+        "college": "CANARY-college",
+        "schedule": "full_time",
+        "status": "CANARY-application-status",
+        "initials": "CANARY-initials",
+        "avatarColor": "CANARY-avatarColor",
+        "appliedOn": "CANARY-appliedOn",
+        "accountId": "ACC-CANARY-accountId",
+        "skills": ["CANARY-skill"],
+        "bio": "CANARY-bio",
+        "resumeSummary": "CANARY-resumeSummary",
+        "github": "https://github.com/CANARY-github",
+        "linkedin": "https://www.linkedin.com/in/CANARY-linkedin",
+        "videoUrl": "https://video.example.com/CANARY-videoUrl",
+        "aiScore": 8.4,
+        "aiRecommendation": "CANARY-aiRecommendation",
+        "hasResume": true
+      },
+      "projects": [
+        { "id": "PRJ-11111111-2222-4333-8444-000000000001", "name": "Applicant portal redesign", "status": "In progress", "program": "CANARY-project-program" },
+        { "id": "PRJ-11111111-2222-4333-8444-000000000002", "name": "Landing page (standup on https://zoom.us/j/98765432101?pwd=HIDDENzoompwd)", "status": "In review", "program": "CANARY-project-program" },
+        { "id": "PRJ-11111111-2222-4333-8444-000000000003", "name": "Email templates", "status": "Completed", "program": "CANARY-project-program" },
+        { "id": "PRJ-11111111-2222-4333-8444-000000000004", "name": "Onboarding checklist", "status": "Completed", "program": "CANARY-project-program" },
+        { "id": "PRJ-11111111-2222-4333-8444-000000000005", "name": "Team chat https://join.slack.com/t/example/shared_invite/zt-HIDDENslackinvite", "status": "Planning", "program": "CANARY-project-program" },
+        { "id": "PRJ-CANARY-sixth-project", "name": "CANARY-sixth-project-name", "status": "Planning", "program": "CANARY-project-program" },
+        { "id": "PRJ-CANARY-seventh-project", "name": "CANARY-seventh-project-name", "status": "Planning", "program": "CANARY-project-program" }
+      ]
+    },
+    {
+      "id": "INT-CANARY-intern-id-2",
+      "applicationId": "OL-1c2d3e4f-5678-4012-b456-789012345678",
+      "batch": "Batch 1",
+      "joinedOn": "2026-10-06",
+      "startOn": "2026-10-12",
+      "endOn": "2027-01-11",
+      "offerVersion": 1,
+      "durationLabel": "CANARY-durationLabel",
+      "status": "Paused",
+      "projectIds": [],
+      "revision": 14,
+      "mentorId": "ACC-CANARY-mentorId",
+      "mentorName": "Meera Nair",
+      "standing": {
+        "level": 3,
+        "lastWarningAt": "CANARY-lastWarningAt",
+        "pausedAt": "2026-12-15T04:30:00.000Z",
+        "pausedReason": "CANARY-pausedReason",
+        "pausedBy": { "id": "ACC-CANARY-pausedBy", "name": "CANARY-pausedBy-name" }
+      },
+      "application": {
+        "id": "OL-1c2d3e4f-5678-4012-b456-789012345678",
+        "name": "Rohan Mehta",
+        "email": "rohan.mehta@example.com",
+        "program": "Product Design Intern",
+        "programId": "product-design",
+        "college": "CANARY-college",
+        "schedule": "part_time",
+        "status": "CANARY-application-status",
+        "initials": "CANARY-initials",
+        "avatarColor": "CANARY-avatarColor",
+        "appliedOn": "CANARY-appliedOn",
+        "accountId": "ACC-CANARY-accountId"
+      },
+      "projects": []
+    },
+    {
+      "id": "INT-CANARY-intern-id-3",
+      "applicationId": "OL-2d3e4f50-6789-4123-8567-890123456789",
+      "batch": "Batch 1",
+      "joinedOn": "2026-10-20",
+      "startOn": "2026-10-26",
+      "endOn": "2027-01-25",
+      "offerVersion": 1,
+      "durationLabel": "CANARY-durationLabel",
+      "status": "Active",
+      "projectIds": [],
+      "revision": 4,
+      "standing": {
+        "level": 0,
+        "excusedUntil": "2026-12-31",
+        "excusedReason": "CANARY-excusedReason"
+      },
+      "application": {
+        "id": "OL-2d3e4f50-6789-4123-8567-890123456789",
+        "name": "Zoya Khan",
+        "email": "zoya.khan@example.com",
+        "program": "Software Engineer Intern",
+        "programId": "software-engineer",
+        "college": "CANARY-college",
+        "schedule": "full_time",
+        "status": "CANARY-application-status",
+        "initials": "CANARY-initials",
+        "avatarColor": "CANARY-avatarColor",
+        "appliedOn": "CANARY-appliedOn",
+        "accountId": "ACC-CANARY-accountId"
+      },
+      "projects": [
+        { "id": "PRJ-11111111-2222-4333-8444-000000000001", "name": "Applicant portal redesign", "status": "In progress", "program": "CANARY-project-program" }
+      ]
+    },
+    {
+      "id": "INT-CANARY-intern-id-4",
+      "applicationId": "OL-3e4f5061-7890-4234-9678-901234567890",
+      "batch": "Batch 1",
+      "joinedOn": "2026-07-01",
+      "startOn": "2026-07-06",
+      "endOn": "2026-10-05",
+      "completedOn": "2026-10-05",
+      "offerVersion": 1,
+      "durationLabel": "CANARY-durationLabel",
+      "status": "Completed",
+      "projectIds": [],
+      "revision": 21,
+      "mentorId": "ACC-CANARY-mentorId",
+      "mentorName": "Ishaan Rao",
+      "application": {
+        "id": "OL-3e4f5061-7890-4234-9678-901234567890",
+        "name": "Kabir Das",
+        "email": "kabir.das@example.com",
+        "program": "Software Engineer Intern",
+        "programId": "software-engineer",
+        "college": "CANARY-college",
+        "schedule": "full_time",
+        "status": "CANARY-application-status",
+        "initials": "CANARY-initials",
+        "avatarColor": "CANARY-avatarColor",
+        "appliedOn": "CANARY-appliedOn",
+        "accountId": "ACC-CANARY-accountId"
+      },
+      "projects": [
+        { "id": "PRJ-11111111-2222-4333-8444-000000000003", "name": "Email templates", "status": "Completed", "program": "CANARY-project-program" },
+        { "id": "PRJ-11111111-2222-4333-8444-000000000004", "name": "Onboarding checklist", "status": "Completed", "program": "CANARY-project-program" }
+      ]
+    }
+  ],
+  "total": 4,
+  "page": 1,
+  "pageSize": 25,
+  "counts": {
+    "statuses": { "Active": 2, "Paused": 1, "Completed": 1 },
+    "programs": { "CANARY-counts-program": 4 },
+    "schedules": { "CANARY-counts-schedule": 4 },
+    "skills": [{ "skill": "CANARY-counts-skill", "count": 3 }]
+  },
+  "batches": ["CANARY-batches-list"]
+}

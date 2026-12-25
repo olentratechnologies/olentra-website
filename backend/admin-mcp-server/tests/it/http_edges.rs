@@ -706,12 +706,12 @@ async fn no_reply_may_be_cached() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// The request budget.
+// The request budget of the gate. (The tool-call budget is in `limits.rs`.)
 // ---------------------------------------------------------------------------------------------
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_rate_limit_answers_429_with_retry_after_and_is_per_key() {
-    let server = TestServer::start_with(|config| config.calls_per_minute = 3).await;
+    let server = TestServer::start_with(|config| config.requests_per_minute = 3).await;
     let client = http_client();
 
     for call in 1..=3 {
@@ -1050,8 +1050,18 @@ async fn every_tool_has_a_schema_every_client_can_use() {
         .unwrap();
     let body = json_reply(response, 200).await;
     let tools = body["result"]["tools"].as_array().unwrap();
-    #[cfg(feature = "spike")]
-    assert_eq!(tools.len(), 3, "{body}");
+    // The real tools, and with the spike feature its four probes. The list is not pinned here:
+    // a new tool is checked by this test without anyone touching it.
+    let probes = tools
+        .iter()
+        .filter(|tool| tool["name"].as_str().unwrap().starts_with("spike_"))
+        .count();
+    assert_eq!(
+        probes,
+        if cfg!(feature = "spike") { 4 } else { 0 },
+        "{body}"
+    );
+    assert!(tools.len() - probes >= 2, "{body}");
 
     let mut problems = Vec::new();
     for tool in tools {
@@ -1075,6 +1085,11 @@ async fn every_tool_has_a_schema_every_client_can_use() {
                 .as_str()
                 .is_some_and(|text| !text.is_empty()),
             "{name}"
+        );
+        // What a model reads is on one line each: the tool's description and every argument's.
+        assert!(
+            !tool.to_string().contains("\\n"),
+            "{name}: a description has a line break in it"
         );
         assert_eq!(
             tool["annotations"],
@@ -1103,11 +1118,28 @@ async fn the_argument_patterns_give_plain_single_type_schemas() {
         .unwrap();
     let body = json_reply(response, 200).await;
     let tools = body["result"]["tools"].as_array().unwrap();
+    // The list is in alphabetical order, with the probes among the real tools.
     let names: Vec<&str> = tools
         .iter()
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
-    assert_eq!(names, ["spike_key_tag", "spike_panic", "spike_schema"]);
+    let mut sorted = names.clone();
+    sorted.sort_unstable();
+    assert_eq!(names, sorted);
+    let probes: Vec<&str> = names
+        .iter()
+        .copied()
+        .filter(|name| name.starts_with("spike_"))
+        .collect();
+    assert_eq!(
+        probes,
+        [
+            "spike_empty_batch",
+            "spike_key_tag",
+            "spike_panic",
+            "spike_schema"
+        ]
+    );
 
     let schema = tools
         .iter()
@@ -1244,5 +1276,23 @@ async fn arguments_are_checked_and_a_bad_one_is_a_tool_error() {
         let body = json_reply(response, 200).await;
         assert_eq!(body["result"]["isError"], true, "{why}: {body}");
         assert!(body.get("error").is_none(), "{why}: {body}");
+        // Whoever noticed the mistake, the SDK or the tool, the error starts with the same code.
+        assert!(
+            text_of(&body).starts_with("INVALID_REQUEST: "),
+            "{why}: {body}"
+        );
     }
+
+    // What the SDK says about the mistake is passed on, so the caller can correct it.
+    let response = server
+        .post_legacy(&client, &call(4, json!({ "status": "applied", "limt": 5 })))
+        .send()
+        .await
+        .unwrap();
+    let body = json_reply(response, 200).await;
+    assert_eq!(
+        text_of(&body),
+        "INVALID_REQUEST: The arguments do not fit this tool: unknown field `limt`, expected one \
+         of `query`, `limit`, `status`, `sections`. Check them against the tool's input schema."
+    );
 }

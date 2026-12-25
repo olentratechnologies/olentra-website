@@ -15,29 +15,48 @@ use axum::http::{Uri, uri::Authority};
 pub const DEFAULT_PORT: u16 = 3005;
 /// Where the staff API listens when `ADMIN_MCP_STAFF_API_URL` is not set.
 pub const DEFAULT_STAFF_API_URL: &str = "http://127.0.0.1:3014";
-/// Requests one staff key may make per minute when `ADMIN_MCP_CALLS_PER_MINUTE` is not set.
+/// POSTs one staff key may send to `/mcp` per minute when `ADMIN_MCP_REQUESTS_PER_MINUTE` is not
+/// set. A client spends several of them around each tool call (a handshake, the tool list, the
+/// call itself), so this is far above [`DEFAULT_CALLS_PER_MINUTE`].
+pub const DEFAULT_REQUESTS_PER_MINUTE: u32 = 600;
+/// Upper bound for `ADMIN_MCP_REQUESTS_PER_MINUTE`. The limiter remembers one time stamp per
+/// request, so this also bounds its memory.
+pub const MAX_REQUESTS_PER_MINUTE: u32 = 6_000;
+/// Tool calls one staff key may make per minute when `ADMIN_MCP_CALLS_PER_MINUTE` is not set.
 pub const DEFAULT_CALLS_PER_MINUTE: u32 = 60;
-/// Upper bound for `ADMIN_MCP_CALLS_PER_MINUTE`. The limiter remembers one time stamp per call,
-/// so this also bounds its memory.
-pub const MAX_CALLS_PER_MINUTE: u32 = 6_000;
+/// Upper bound for `ADMIN_MCP_CALLS_PER_MINUTE`. One tool call makes one to a few reads, and the
+/// staff API allows a key 300 reads a minute.
+pub const MAX_CALLS_PER_MINUTE: u32 = 600;
 /// How long one request to `/mcp` may run before the server answers 504.
 pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long one request to the staff API may take, from connecting to the last byte of the reply.
+/// It has to stay under [`DEFAULT_REQUEST_TIMEOUT`]. A tool call makes several such requests one
+/// after another, so this alone does not keep a call inside the request's time: all the requests
+/// of one tool call together get a little less than [`DEFAULT_REQUEST_TIMEOUT`] (27 of its 30
+/// seconds, see `tool_call_time` in `server.rs`), so that a slow staff API is answered as a
+/// tool error the caller can read and not as a 504 from the gate.
+pub const DEFAULT_STAFF_API_TIMEOUT: Duration = Duration::from_secs(20);
+const _: () = assert!(DEFAULT_STAFF_API_TIMEOUT.as_secs() < DEFAULT_REQUEST_TIMEOUT.as_secs());
+// A tool call is one of several POSTs a client sends.
+const _: () = assert!(DEFAULT_CALLS_PER_MINUTE < DEFAULT_REQUESTS_PER_MINUTE);
 
 const HOST: &str = "ADMIN_MCP_HOST";
 const PORT: &str = "ADMIN_MCP_PORT";
 const STAFF_API_URL: &str = "ADMIN_MCP_STAFF_API_URL";
 const ALLOWED_HOSTS: &str = "ADMIN_MCP_ALLOWED_HOSTS";
 const ALLOWED_ORIGINS: &str = "ADMIN_MCP_ALLOWED_ORIGINS";
+const REQUESTS_PER_MINUTE: &str = "ADMIN_MCP_REQUESTS_PER_MINUTE";
 const CALLS_PER_MINUTE: &str = "ADMIN_MCP_CALLS_PER_MINUTE";
 const ALLOW_NON_LOOPBACK: &str = "ADMIN_MCP_ALLOW_NON_LOOPBACK";
 
 /// Every variable [`Config::from_env`] reads.
-const VARIABLES: [&str; 7] = [
+const VARIABLES: [&str; 8] = [
     HOST,
     PORT,
     STAFF_API_URL,
     ALLOWED_HOSTS,
     ALLOWED_ORIGINS,
+    REQUESTS_PER_MINUTE,
     CALLS_PER_MINUTE,
     ALLOW_NON_LOOPBACK,
 ];
@@ -49,7 +68,7 @@ pub struct Config {
     pub host: IpAddr,
     /// Port to bind.
     pub port: u16,
-    /// Base URL of the staff API: `http://` plus a loopback IP literal, no path.
+    /// Base URL of the staff API: `http://127.0.0.1:<port>`, no path.
     pub staff_api_url: String,
     /// `Host` header values the MCP endpoint accepts (`host` or `host:port`). An empty list
     /// means the default list for [`Config::port`], never "accept any host".
@@ -57,10 +76,18 @@ pub struct Config {
     /// `Origin` header values the MCP endpoint accepts (`scheme://host:port`). Empty means every
     /// request that carries an `Origin` header is refused; requests without one always pass.
     pub allowed_origins: Vec<String>,
-    /// Requests one staff key may make per minute.
+    /// POSTs one staff key may send to `/mcp` per minute, whatever they are (handshake, tool
+    /// list, tool call). Over it the gate answers 429 with `Retry-After`.
+    pub requests_per_minute: u32,
+    /// Tool calls one staff key may make per minute. Over it the call is answered as a tool
+    /// error (`RATE_LIMITED: ...`) that the AI model reads, not as an HTTP error.
     pub calls_per_minute: u32,
     /// How long one request to `/mcp` may run before the server answers 504.
     pub request_timeout: Duration,
+    /// How long one request to the staff API may take. Not read from the environment: tests
+    /// shorten it in code. The client never waits longer than [`Config::request_timeout`], and
+    /// never past the time the tool call it works for has left.
+    pub staff_api_timeout: Duration,
 }
 
 /// A setting that cannot be used, named by its environment variable.
@@ -98,8 +125,10 @@ impl Config {
             staff_api_url: DEFAULT_STAFF_API_URL.to_owned(),
             allowed_hosts: default_allowed_hosts(port),
             allowed_origins: Vec::new(),
+            requests_per_minute: DEFAULT_REQUESTS_PER_MINUTE,
             calls_per_minute: DEFAULT_CALLS_PER_MINUTE,
             request_timeout: DEFAULT_REQUEST_TIMEOUT,
+            staff_api_timeout: DEFAULT_STAFF_API_TIMEOUT,
         }
     }
 
@@ -195,18 +224,26 @@ impl Config {
                 .map_err(|problem| ConfigError::new(ALLOWED_ORIGINS, problem))?;
         }
 
-        let calls_per_minute = match setting(CALLS_PER_MINUTE) {
-            None => DEFAULT_CALLS_PER_MINUTE,
+        let per_minute = |name: &'static str, default: u32, most: u32| match setting(name) {
+            None => Ok(default),
             Some(value) => match value.parse::<u32>() {
-                Ok(calls) if (1..=MAX_CALLS_PER_MINUTE).contains(&calls) => calls,
-                _ => {
-                    return Err(ConfigError::new(
-                        CALLS_PER_MINUTE,
-                        format!("must be a whole number from 1 to {MAX_CALLS_PER_MINUTE}"),
-                    ));
-                }
+                Ok(count) if (1..=most).contains(&count) => Ok(count),
+                _ => Err(ConfigError::new(
+                    name,
+                    format!("must be a whole number from 1 to {most}"),
+                )),
             },
         };
+        let requests_per_minute = per_minute(
+            REQUESTS_PER_MINUTE,
+            DEFAULT_REQUESTS_PER_MINUTE,
+            MAX_REQUESTS_PER_MINUTE,
+        )?;
+        let calls_per_minute = per_minute(
+            CALLS_PER_MINUTE,
+            DEFAULT_CALLS_PER_MINUTE,
+            MAX_CALLS_PER_MINUTE,
+        )?;
 
         Ok(Self {
             host,
@@ -214,8 +251,10 @@ impl Config {
             staff_api_url,
             allowed_hosts,
             allowed_origins,
+            requests_per_minute,
             calls_per_minute,
             request_timeout: DEFAULT_REQUEST_TIMEOUT,
+            staff_api_timeout: DEFAULT_STAFF_API_TIMEOUT,
         })
     }
 
@@ -245,20 +284,26 @@ pub fn default_allowed_hosts(port: u16) -> Vec<String> {
     ]
 }
 
-/// Accepts only `http://` plus a loopback IP literal (with an optional port) and returns it
-/// without a trailing slash. The staff key travels over this hop in clear text, so it must never
-/// leave the machine, and an IP literal needs no name lookup.
+/// Accepts only `http://127.0.0.1:<port>` and returns it without a trailing slash.
+///
+/// The staff key travels over this hop in clear text, so it must never leave the machine, and
+/// an IP literal needs no name lookup. It is this one address and no other loopback address,
+/// because that is the only one that can work: the staff API listens on IPv4 `127.0.0.1` alone
+/// (`backend/realtime-server/src/app/create-service.ts`) and answers only requests that name it
+/// `127.0.0.1:<port>` or `localhost:<port>` (`interfaces/http/staff.routes.ts`). With `[::1]` or
+/// `127.0.0.2` the server would start and then fail every tool call.
 pub fn check_staff_api_url(value: &str) -> Result<String, String> {
+    const EXAMPLE: &str = "http://127.0.0.1:3014";
     let uri: Uri = value
         .parse()
-        .map_err(|_| "is not a URL; expected something like http://127.0.0.1:3014".to_owned())?;
+        .map_err(|_| format!("is not a URL; expected something like {EXAMPLE}"))?;
     if uri.scheme_str() != Some("http") {
         return Err(
             "must start with http:// (the staff API is a loopback listener without TLS)".to_owned(),
         );
     }
     let Some(authority) = uri.authority() else {
-        return Err("has no address; expected something like http://127.0.0.1:3014".to_owned());
+        return Err(format!("has no address; expected something like {EXAMPLE}"));
     };
     if authority.as_str().contains('@') {
         return Err("must not contain a user name or password".to_owned());
@@ -269,11 +314,26 @@ pub fn check_staff_api_url(value: &str) -> Result<String, String> {
         .and_then(|rest| rest.strip_suffix(']'))
         .unwrap_or(host);
     let ip: IpAddr = literal.parse().map_err(|_| {
-        "must use an IP address such as 127.0.0.1, not a host name such as localhost".to_owned()
+        format!(
+            "must use the IP address 127.0.0.1, not a host name such as localhost: the staff \
+             API listens on IPv4 only, and a name may be looked up as another address. \
+             Expected something like {EXAMPLE}"
+        )
     })?;
     if !ip.is_loopback() {
         return Err(format!(
-            "points at {ip}, which is not this machine; only 127.0.0.1 or [::1] are accepted"
+            "points at {ip}, which is not this machine; only http://127.0.0.1:<port> is accepted"
+        ));
+    }
+    if ip != IpAddr::V4(Ipv4Addr::LOCALHOST) {
+        return Err(format!(
+            "points at {ip}. The staff API listens on 127.0.0.1 only and answers to no other \
+             address of this machine, so every lookup would fail; use http://127.0.0.1:<port>"
+        ));
+    }
+    if authority.port_u16().is_none_or(|port| port == 0) {
+        return Err(format!(
+            "needs the staff API's port (the STAFF_API_PORT of the realtime server), as in {EXAMPLE}"
         ));
     }
     if !matches!(uri.path(), "" | "/") || uri.query().is_some() {
@@ -387,8 +447,10 @@ mod tests {
             ["127.0.0.1:3005", "localhost:3005", "[::1]:3005"]
         );
         assert!(config.allowed_origins.is_empty());
+        assert_eq!(config.requests_per_minute, 600);
         assert_eq!(config.calls_per_minute, 60);
         assert_eq!(config.request_timeout, Duration::from_secs(30));
+        assert_eq!(config.staff_api_timeout, Duration::from_secs(20));
     }
 
     #[test]
@@ -399,6 +461,7 @@ mod tests {
             (STAFF_API_URL, "  "),
             (ALLOWED_HOSTS, "   "),
             (ALLOWED_ORIGINS, ""),
+            (REQUESTS_PER_MINUTE, ""),
             (CALLS_PER_MINUTE, " "),
         ])
         .unwrap();
@@ -487,13 +550,12 @@ mod tests {
     }
 
     #[test]
-    fn the_staff_api_url_must_be_plain_http_on_a_loopback_ip() {
+    fn the_staff_api_url_must_be_plain_http_on_127_0_0_1_with_a_port() {
         for good in [
             ("http://127.0.0.1:3014", "http://127.0.0.1:3014"),
             ("http://127.0.0.1:3014/", "http://127.0.0.1:3014"),
-            ("http://127.0.0.1", "http://127.0.0.1"),
-            ("http://[::1]:3014", "http://[::1]:3014"),
-            ("http://127.0.0.9:43001", "http://127.0.0.9:43001"),
+            ("http://127.0.0.1:43001", "http://127.0.0.1:43001"),
+            ("http://127.0.0.1:80", "http://127.0.0.1:80"),
         ] {
             assert_eq!(
                 check_staff_api_url(good.0).as_deref(),
@@ -516,6 +578,16 @@ mod tests {
             "ftp://127.0.0.1",
             "http://",
             "not a url",
+            // Loopback addresses the staff API does not listen on or answer to.
+            "http://[::1]:3014",
+            "http://127.0.0.9:43001",
+            "http://127.1.2.3:3014",
+            "http://[::ffff:127.0.0.1]:3014",
+            // No port: that would be port 80, where nobody runs a staff API.
+            "http://127.0.0.1",
+            "http://127.0.0.1/",
+            "http://127.0.0.1:0",
+            "http://127.0.0.1:",
         ] {
             assert!(check_staff_api_url(bad).is_err(), "{bad} should be refused");
             assert_eq!(
@@ -524,6 +596,58 @@ mod tests {
                 "{bad}"
             );
         }
+    }
+
+    #[test]
+    fn a_staff_api_address_that_can_never_work_is_refused_with_the_reason() {
+        // Every one of these would let the server start and then fail every tool call: the
+        // staff API listens on IPv4 127.0.0.1 only, and answers only to that name.
+        for (address, shown) in [
+            ("http://[::1]:3014", "::1"),
+            ("http://127.0.0.9:3014", "127.0.0.9"),
+        ] {
+            assert_eq!(
+                from(&[(STAFF_API_URL, address)]).unwrap_err().to_string(),
+                format!(
+                    "ADMIN_MCP_STAFF_API_URL points at {shown}. The staff API listens on 127.0.0.1 \
+                     only and answers to no other address of this machine, so every lookup would \
+                     fail; use http://127.0.0.1:<port>"
+                )
+            );
+        }
+        assert_eq!(
+            from(&[(STAFF_API_URL, "http://127.0.0.1")])
+                .unwrap_err()
+                .to_string(),
+            "ADMIN_MCP_STAFF_API_URL needs the staff API's port (the STAFF_API_PORT of the realtime \
+             server), as in http://127.0.0.1:3014"
+        );
+        let other_machine = from(&[(STAFF_API_URL, "http://10.0.0.5:3014")]).unwrap_err();
+        assert_eq!(
+            other_machine.to_string(),
+            "ADMIN_MCP_STAFF_API_URL points at 10.0.0.5, which is not this machine; only \
+             http://127.0.0.1:<port> is accepted"
+        );
+        // No refusal recommends an address that would be refused in turn.
+        for bad in [
+            "http://localhost:3014",
+            "http://[::1]:3014",
+            "http://10.0.0.5:3014",
+            "http://127.0.0.1",
+            "nonsense",
+            "http://",
+        ] {
+            let problem = check_staff_api_url(bad).unwrap_err();
+            assert!(
+                !problem.contains("[::1]") && !problem.contains("or localhost"),
+                "{bad}: {problem}"
+            );
+        }
+        // The default is an address that passes its own check.
+        assert_eq!(
+            check_staff_api_url(DEFAULT_STAFF_API_URL).as_deref(),
+            Ok(DEFAULT_STAFF_API_URL)
+        );
     }
 
     #[test]
@@ -586,24 +710,45 @@ mod tests {
     }
 
     #[test]
-    fn calls_per_minute_has_sane_bounds() {
+    fn the_two_limits_are_set_apart_and_have_sane_bounds() {
+        let config = from(&[(REQUESTS_PER_MINUTE, "1200"), (CALLS_PER_MINUTE, "120")]).unwrap();
+        assert_eq!(config.requests_per_minute, 1200);
+        assert_eq!(config.calls_per_minute, 120);
+
+        // Setting one leaves the other at its default.
+        let config = from(&[(CALLS_PER_MINUTE, "5")]).unwrap();
         assert_eq!(
-            from(&[(CALLS_PER_MINUTE, "120")]).unwrap().calls_per_minute,
-            120
+            (config.requests_per_minute, config.calls_per_minute),
+            (600, 5)
+        );
+        let config = from(&[(REQUESTS_PER_MINUTE, "6000")]).unwrap();
+        assert_eq!(
+            (config.requests_per_minute, config.calls_per_minute),
+            (6000, 60)
         );
         assert_eq!(
-            from(&[(CALLS_PER_MINUTE, "6000")])
-                .unwrap()
-                .calls_per_minute,
-            6000
+            from(&[(CALLS_PER_MINUTE, "600")]).unwrap().calls_per_minute,
+            600
         );
+
         for bad in ["0", "6001", "-5", "many", "1.5"] {
+            assert_eq!(
+                from(&[(REQUESTS_PER_MINUTE, bad)]).unwrap_err().variable,
+                REQUESTS_PER_MINUTE,
+                "{bad}"
+            );
+        }
+        for bad in ["0", "601", "6000", "-5", "many", "1.5"] {
             assert_eq!(
                 from(&[(CALLS_PER_MINUTE, bad)]).unwrap_err().variable,
                 CALLS_PER_MINUTE,
                 "{bad}"
             );
         }
+        assert_eq!(
+            from(&[(CALLS_PER_MINUTE, "601")]).unwrap_err().to_string(),
+            "ADMIN_MCP_CALLS_PER_MINUTE must be a whole number from 1 to 600"
+        );
     }
 
     #[test]

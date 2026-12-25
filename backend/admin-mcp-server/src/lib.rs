@@ -7,6 +7,16 @@
 //!
 //! The binary (`src/main.rs`) only reads the environment. Everything else is here so that the
 //! integration tests can start the real router with a [`Config`] built in code.
+//!
+//! Where things are:
+//!
+//! - [`auth`]: the staff key and the gate in front of the endpoint.
+//! - [`server`]: the MCP handler and the guard around every tool call.
+//! - [`staff_api`]: the one client for the staff API.
+//! - [`ctx`]: what a tool works with (`ctx: Ctx`) and the per-call meter.
+//! - [`shape`], [`scrub`], [`cache`]: keep-lists and text cutting; link and phone removal and
+//!   the tripwire; the small cache.
+//! - [`tools`]: one file per tool group, and `tools::common` with what they share.
 
 use std::sync::Arc;
 
@@ -27,8 +37,13 @@ use rmcp::transport::streamable_http_server::{
 use tokio::net::TcpListener;
 
 pub mod auth;
+pub mod cache;
 pub mod config;
+pub mod ctx;
+pub mod scrub;
 pub mod server;
+pub mod shape;
+pub mod staff_api;
 pub mod tools;
 
 pub use config::Config;
@@ -53,9 +68,12 @@ pub type McpService = StreamableHttpService<Arc<AdminMcp>, NeverSessionManager>;
 /// - `GET /healthz`: `200 {"ok":true}` without a key.
 /// - Anything else: 404 without a key. This matters for clients that look for OAuth discovery
 ///   documents after a 401: they must find nothing, not another 401.
-pub fn build_app(config: Config) -> Router {
+///
+/// Nothing is sent to the staff API here. `Err` carries one plain sentence and only happens when
+/// the HTTP client for the staff API cannot be set up.
+pub fn build_app(config: Config) -> Result<Router, String> {
     let auth = AuthState::new(&config);
-    let handler = Arc::new(AdminMcp::new());
+    let handler = Arc::new(AdminMcp::new(&config)?);
 
     let transport = StreamableHttpServerConfig::default()
         // No sessions for clients on the older protocol versions either: every POST stands alone.
@@ -75,7 +93,7 @@ pub fn build_app(config: Config) -> Router {
         transport,
     );
 
-    Router::new()
+    Ok(Router::new()
         .route_service(MCP_PATH, mcp)
         // `route_layer`, not `layer`: the gate must not wrap the fallback.
         .route_layer(middleware::from_fn_with_state(
@@ -84,7 +102,7 @@ pub fn build_app(config: Config) -> Router {
         ))
         .route(HEALTH_PATH, get(healthz))
         .fallback(not_found)
-        .layer(middleware::map_response(never_cache))
+        .layer(middleware::map_response(never_cache)))
 }
 
 /// Serves `app` until `shutdown` completes, then lets requests that are in flight finish.

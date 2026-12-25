@@ -6,6 +6,12 @@
 //! - `protocol`: rmcp's own client in its three lifecycles (needs `--features spike`).
 //! - `http_edges`: plain HTTP requests written from the protocol description, not through the SDK.
 //!   rmcp talking to rmcp shares one model of the protocol and would hide a wrong field or header.
+//! - `staff_api`: the client for the staff API, against the stand-in in `harness`.
+//! - `shaping`: lenient reading, text cutting, the byte budget, the scrub and the tripwire, as
+//!   they show in what a tool answers.
+//! - `limits`: the two budgets per key, and the rule about cached answers.
+//! - `whoami`, `applications`, `applicants`, `interns`: one module per tool.
+//! - `bench`: the cost of this server's own hop. Ignored unless asked for.
 
 #![allow(
     clippy::unwrap_used,
@@ -14,7 +20,15 @@
     clippy::indexing_slicing
 )]
 
+mod applicants;
+mod applications;
+mod bench;
 mod harness;
 mod http_edges;
+mod interns;
+mod limits;
 #[cfg(feature = "spike")]
 mod protocol;
+mod shaping;
+mod staff_api;
+mod whoami;

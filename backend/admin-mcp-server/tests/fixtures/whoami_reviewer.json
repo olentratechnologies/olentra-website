@@ -1,0 +1,34 @@
+{
+  "key": {
+    "id": "STK-8e2d0b81-4c2f-4d67-8e30-8b2c3d4e5f60",
+    "label": "Review desk",
+    "scope": "real",
+    "readOnly": true,
+    "expiresAt": null
+  },
+  "staff": {
+    "name": "Kabir Sethi",
+    "role": "ROLE-0c9b8a7d-6e5f-4a3b-9c2d-1e0f9a8b7c6d",
+    "roleName": "Application reviewer",
+    "admin": false,
+    "mentoring": false,
+    "permissions": ["applications.read", "applications.review", "overview.read"]
+  },
+  "methods": [
+    "program.batches", "insights.staff", "intern.public", "application.list", "application.get",
+    "application.emails", "application.workflow", "application.aiReview", "review.list",
+    "email.progress", "publicAssignment.submissions", "publicAssignment.forApplication",
+    "publicAssignment.aiReview", "resource.list", "certificate.verify"
+  ],
+  "today": "2026-12-25",
+  "now": "2026-12-25T06:30:00.000Z",
+  "limits": {
+    "maxBatch": 16,
+    "maxBodyBytes": 65536,
+    "maxResponseBytes": 2097152,
+    "readsPerMinute": 300,
+    "maxInFlight": 6,
+    "includePerTenMinutes": 20,
+    "maxSlice": 100
+  }
+}

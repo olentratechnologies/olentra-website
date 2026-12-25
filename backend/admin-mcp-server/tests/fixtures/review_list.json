@@ -1,0 +1,35 @@
+{
+  "rubric": [
+    { "id": "video", "label": "Intro video", "weight": 1 },
+    { "id": "skills", "label": "Skills & experience", "weight": 2 },
+    { "id": "communication", "label": "Communication, also on https://zoom.us/j/98765432101?pwd=HIDDENzoompwd", "weight": 1 }
+  ],
+  "reviews": [
+    {
+      "reviewerId": "ACC-CANARY-reviewerId-1",
+      "reviewerAccountId": "ACC-CANARY-reviewerAccountId",
+      "reviewerName": "Kabir Sethi",
+      "scores": { "video": 4, "skills": 5, "communication": 4, "CANARY-criterion": 1 },
+      "comment": "Clear communicator, solid projects. Call her on 98765 43210 (staff-only comment)",
+      "total": 4.5,
+      "updatedOn": "2026-12-03T11:20:00.000Z"
+    },
+    {
+      "reviewerId": "ACC-CANARY-reviewerId-2",
+      "reviewerName": "Meera Nair",
+      "scores": { "video": 3, "skills": 4, "communication": 3 },
+      "comment": "",
+      "total": 3.5,
+      "updatedOn": "2026-12-02T16:05:00.000Z"
+    }
+  ],
+  "average": 4,
+  "mine": {
+    "reviewerId": "ACC-CANARY-reviewerId-2",
+    "reviewerName": "Meera Nair",
+    "scores": { "video": 3, "skills": 4, "communication": 3 },
+    "comment": "CANARY-mine-comment",
+    "total": 3.5,
+    "updatedOn": "2026-12-02T16:05:00.000Z"
+  }
+}

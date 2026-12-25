@@ -1,0 +1,109 @@
+{
+  "items": [
+    {
+      "id": "OL-a0000000-0000-4000-8000-000000000001",
+      "name": "Ravi Kumar",
+      "email": "9876543210@example.com",
+      "programId": "software-engineer",
+      "program": "Software Engineer Intern",
+      "schedule": "full_time",
+      "appliedOn": "2026-12-18",
+      "status": "Applied",
+      "batch": "Batch 2",
+      "college": "Example Engineering College, WhatsApp 91234 56781",
+      "phone": "+91 91234 56780",
+      "location": "CANARY-location",
+      "skills": ["Python"],
+      "bio": "CANARY-bio https://join.slack.com/t/example/shared_invite/zt-CANARYslackinvite",
+      "notes": [{ "id": "NOTE-CANARY-01", "text": "CANARY-note-text", "author": "CANARY-note-author", "date": "2026-12-19T10:00:00.000Z" }],
+      "resumeAttachmentId": "CANARY-resumeAttachmentId",
+      "accountId": "ACC-CANARY-accountId",
+      "ip": "203.0.113.77",
+      "userAgent": "CANARY-userAgent",
+      "hasVideo": false,
+      "hasResume": true
+    },
+    {
+      "id": "OL-a0000000-0000-4000-8000-000000000002",
+      "name": "Ravi Nair",
+      "email": "ravi.9876543210@example.com",
+      "programId": "software-engineer",
+      "program": "Software Engineer Intern",
+      "status": "Applied",
+      "batch": "Batch 2",
+      "college": "Example Engineering College",
+      "phone": "9123456782",
+      "location": "CANARY-location"
+    },
+    {
+      "id": "OL-a0000000-0000-4000-8000-000000000003",
+      "name": "Sana Iyer",
+      "email": "9234567890@mail.example.org",
+      "programId": "data-analyst",
+      "program": "Data Analyst Intern",
+      "status": "Under Review",
+      "batch": "Batch 2",
+      "college": "Example Engineering College",
+      "phone": "9123456783",
+      "location": "CANARY-location"
+    },
+    {
+      "id": "OL-a0000000-0000-4000-8000-000000000004",
+      "name": "Ravi Menon",
+      "email": "ravi_9876543210@example.com",
+      "programId": "software-engineer",
+      "program": "Software Engineer Intern",
+      "status": "Applied",
+      "batch": "Batch 2",
+      "phone": "9123456784",
+      "location": "CANARY-location"
+    },
+    {
+      "id": "OL-a0000000-0000-4000-8000-000000000005",
+      "name": "Ravi Shah",
+      "email": "ravi+919876543210@example.com",
+      "programId": "software-engineer",
+      "program": "Software Engineer Intern",
+      "status": "Applied",
+      "batch": "Batch 2",
+      "phone": "9123456785",
+      "location": "CANARY-location"
+    },
+    {
+      "id": "OL-a0000000-0000-4000-8000-000000000006",
+      "name": "Asha Rao",
+      "email": "not-a-real-mailbox@zoom.us",
+      "programId": "product-design",
+      "program": "Product Design Intern",
+      "status": "Shortlisted",
+      "batch": "Batch 2",
+      "phone": "9123456786",
+      "location": "CANARY-location"
+    },
+    {
+      "id": "OL-a0000000-0000-4000-8000-000000000007",
+      "name": "Not An Address",
+      "email": "ring 9876543210 or write to asha@example.com",
+      "programId": "product-design",
+      "program": "Product Design Intern",
+      "status": "Applied",
+      "batch": "Batch 2",
+      "phone": "9123456787",
+      "location": "CANARY-location"
+    },
+    {
+      "id": "OL-a0000000-0000-4000-8000-000000000008",
+      "name": "Address And Link",
+      "email": "asha@example.com https://zoom.us/j/98765432101?pwd=HIDDENzoompwd",
+      "programId": "product-design",
+      "program": "Product Design Intern",
+      "status": "Applied",
+      "batch": "Batch 2",
+      "phone": "9123456788",
+      "location": "CANARY-location"
+    }
+  ],
+  "total": 8,
+  "page": 1,
+  "pageSize": 20
+}

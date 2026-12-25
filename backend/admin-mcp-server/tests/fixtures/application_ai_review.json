@@ -1,0 +1,53 @@
+{
+  "status": "done",
+  "attempts": 1,
+  "queuedAt": "2026-12-01T05:10:05.000Z",
+  "completedAt": "2026-12-01T05:12:30.000Z",
+  "outcome": {
+    "status": "done",
+    "recommendation": "Strongly recommended",
+    "score": 8.4,
+    "reason": "",
+    "extraction": {
+      "method": "text",
+      "pages": 2,
+      "characters": 5210,
+      "warnings": ["Page 2 had a scanned table that was read with OCR."]
+    },
+    "result": {
+      "candidate": {
+        "name": "CANARY-candidate-name",
+        "email": "canary-candidate@example.com",
+        "phone": "+91 91234 00000",
+        "location": "CANARY-candidate-location"
+      },
+      "education": [
+        { "institution": "CANARY-education-institution", "degree": "CANARY-degree", "field": "CANARY-field", "years": "2023-2027" }
+      ],
+      "experience": [
+        { "role": "CANARY-experience-role", "organization": "CANARY-organization", "duration": "3 months", "highlights": ["CANARY-highlight"] }
+      ],
+      "projects": [
+        { "name": "CANARY-project-name", "description": "CANARY-project-description", "technologies": ["CANARY-technology"] }
+      ],
+      "skills": ["CANARY-resume-skill"],
+      "links": ["https://github.com/CANARY-resume-link", "tel:+919123400000"],
+      "language": "English",
+      "scores": { "skillsFit": 9, "projects": 8.5, "experience": 7, "education": 9, "presentation": 8 },
+      "score": 8.4,
+      "summary": "Strong full-stack student with two deployed projects and one internship. Good fit for the role.",
+      "strengths": [
+        "Two deployed React and Node.js projects with real users",
+        "Clear, quantified resume points",
+        "Lists a WhatsApp group https://chat.whatsapp.com/HIDDENwhatsappinvite for her study circle"
+      ],
+      "concerns": [
+        "No tests mentioned in any project",
+        "The resume phone 98765 43210 differs from the form"
+      ],
+      "confidence": 0.92
+    },
+    "model": "CANARY-model",
+    "promptVersion": "CANARY-promptVersion"
+  }
+}

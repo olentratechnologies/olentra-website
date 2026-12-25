@@ -1,0 +1,43 @@
+{
+  "key": {
+    "id": "STK-5d1c9a70-3b1e-4c56-9d2f-7a1b2c3d4e5f",
+    "label": "Admin laptop",
+    "scope": "real",
+    "readOnly": true,
+    "expiresAt": "2027-01-24T06:30:00.000Z"
+  },
+  "staff": {
+    "name": "Meera Nair",
+    "role": "admin",
+    "roleName": "Admin",
+    "admin": true,
+    "mentoring": false,
+    "permissions": []
+  },
+  "methods": [
+    "program.batches", "program.list", "program.get", "insights.staff", "intern.public",
+    "application.list", "application.get", "application.emails", "application.workflow",
+    "application.resume", "application.aiReview", "application.unprocessed", "review.list",
+    "email.log", "email.progress", "offer.list", "offer.versions", "offer.extendable",
+    "offer.expiredNotices", "onboarding.pending", "onboarding.reviewQueue", "handbook.list",
+    "handbook.get", "handbook.tracking", "publicAssignment.submissions",
+    "publicAssignment.forApplication", "publicAssignment.aiReview", "publicAssignment.list",
+    "resource.list", "template.list", "certificate.list", "certificate.verify", "intern.list",
+    "task.list", "submission.list", "worklog.list", "checkin.list", "warnings.overview",
+    "warnings.history", "project.list", "project.plan.get", "assignment.suggest", "team.list",
+    "team.get", "team.tasks", "team.unassigned", "team.batches", "attendance.setup",
+    "attendance.report", "attendance.session", "attendance.sessions", "attendance.standup.get",
+    "attendance.standup.session"
+  ],
+  "today": "2026-12-25",
+  "now": "2026-12-25T06:30:00.000Z",
+  "limits": {
+    "maxBatch": 16,
+    "maxBodyBytes": 65536,
+    "maxResponseBytes": 2097152,
+    "readsPerMinute": 300,
+    "maxInFlight": 6,
+    "includePerTenMinutes": 20,
+    "maxSlice": 100
+  }
+}

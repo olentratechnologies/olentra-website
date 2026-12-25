@@ -1,0 +1,9 @@
+{
+  "current": "Batch 2",
+  "joining": null,
+  "batches": [
+    { "name": "Batch 1", "current": false, "joining": false, "applicants": 240, "interns": 12 },
+    { "name": "Batch 2", "current": true, "joining": false, "applicants": 31, "interns": 0 },
+    { "name": "Winter cohort", "current": false, "joining": false, "applicants": 0, "interns": 4 }
+  ]
+}

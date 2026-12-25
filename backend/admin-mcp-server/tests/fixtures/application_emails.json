@@ -1,0 +1,29 @@
+{
+  "items": [
+    { "id": "MAIL-CANARY-25", "label": "Onboarding reminder", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-22T04:30:00.000Z" },
+    { "id": "MAIL-CANARY-24", "label": "Onboarding received", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-20T08:00:05.000Z" },
+    { "id": "MAIL-CANARY-23", "label": "Offer terms confirmed", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-18T10:05:05.000Z" },
+    { "id": "MAIL-CANARY-22", "label": "Offer accepted", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-18T10:00:05.000Z" },
+    { "id": "MAIL-CANARY-21", "label": "Offer deadline extended", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-16T06:00:05.000Z" },
+    { "id": "MAIL-CANARY-20", "label": "Schedule revision withdrawn", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-15T09:00:05.000Z" },
+    { "id": "MAIL-CANARY-19", "label": "Schedule revision awaiting your decision", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-15T06:00:05.000Z" },
+    { "id": "MAIL-CANARY-18", "label": "Offer deadline extended", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-14T06:00:05.000Z" },
+    { "id": "MAIL-CANARY-17", "label": "Offer reminder", "to": "asha.verma@example.com", "status": "failed", "error": "550 mailbox full, retry via https://mail.example.com/retry?token=HIDDENtoken or call 98765 43210", "at": "2026-12-13T06:00:05.000Z" },
+    { "id": "MAIL-CANARY-16", "label": "Your internship offer is ready", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-12T06:00:05.000Z" },
+    { "id": "MAIL-CANARY-15", "label": "You have been selected", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-10T09:15:05.000Z" },
+    { "id": "MAIL-CANARY-14", "label": "Interview rescheduled", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-06T12:45:05.000Z" },
+    { "id": "MAIL-CANARY-13", "label": "Interview rescheduled", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-06T05:00:05.000Z" },
+    { "id": "MAIL-CANARY-12", "label": "Interview cancelled", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-05T11:00:05.000Z" },
+    { "id": "MAIL-CANARY-11", "label": "Interview scheduled", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-05T07:00:05.000Z" },
+    { "id": "MAIL-CANARY-10", "label": "You have been shortlisted", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-04T07:30:05.000Z" },
+    { "id": "MAIL-CANARY-09", "label": "Assignment reviewed", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-03T12:00:05.000Z" },
+    { "id": "MAIL-CANARY-08", "label": "Assignment received", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-02T15:40:05.000Z" },
+    { "id": "MAIL-CANARY-07", "label": "Application under review", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-02T04:00:05.000Z" },
+    { "id": "MAIL-CANARY-06", "label": "Assignment reminder", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-02T01:15:00.000Z" },
+    { "id": "MAIL-CANARY-05", "label": "Your assignment", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-01T06:00:10.000Z" },
+    { "id": "MAIL-CANARY-04", "label": "Email address corrected", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-01T06:00:05.000Z" },
+    { "id": "MAIL-CANARY-03", "label": "Email address corrected", "to": "asha.v@example.com", "status": "sent", "at": "2026-12-01T06:00:04.000Z" },
+    { "id": "MAIL-CANARY-02", "label": "Your assignment", "to": "asha.v@example.com", "status": "failed", "error": "550 no such user", "at": "2026-12-01T05:10:20.000Z" },
+    { "id": "MAIL-CANARY-01", "label": "Application received", "to": "asha.v@example.com", "status": "sent", "at": "2026-12-01T05:10:10.000Z" }
+  ]
+}

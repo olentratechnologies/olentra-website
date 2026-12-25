@@ -31,16 +31,27 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let give_up_after = config.request_timeout.saturating_add(SHUTDOWN_GRACE);
+    let (staff_api, requests_per_minute, calls_per_minute) = (
+        config.staff_api_url.clone(),
+        config.requests_per_minute,
+        config.calls_per_minute,
+    );
+    let app = match build_app(config) {
+        Ok(app) => app,
+        Err(problem) => {
+            tracing::error!(problem, "cannot start");
+            return ExitCode::FAILURE;
+        }
+    };
     tracing::info!(
         %address,
-        staff_api = %config.staff_api_url,
-        calls_per_minute = config.calls_per_minute,
+        %staff_api,
+        requests_per_minute,
+        calls_per_minute,
         version = env!("CARGO_PKG_VERSION"),
         "olentra-admin-mcp is listening"
     );
-
-    let give_up_after = config.request_timeout.saturating_add(SHUTDOWN_GRACE);
-    let app = build_app(config);
     let (stopping, stopped) = tokio::sync::oneshot::channel::<()>();
     let serving = serve(listener, app, async move {
         stop_signal().await;

@@ -1,0 +1,47 @@
+{
+  "status": "done",
+  "step": "",
+  "attempts": 1,
+  "error": "CANARY-error",
+  "queuedAt": "2026-12-02T15:40:05.000Z",
+  "completedAt": "2026-12-02T15:44:10.000Z",
+  "outcome": {
+    "status": "done",
+    "readiness": "Ready with mentoring",
+    "score": 7.2,
+    "reason": "",
+    "result": {
+      "dimensions": {
+        "requirements": { "score": 8, "reason": "CANARY-dimension-reason" },
+        "codeQuality": { "score": 7, "reason": "CANARY-dimension-reason" },
+        "engineering": { "score": 6.5, "reason": "CANARY-dimension-reason" },
+        "deployment": { "score": 8, "reason": "CANARY-dimension-reason" },
+        "communication": { "score": 6, "reason": "CANARY-dimension-reason" }
+      },
+      "criteria": { "frontend": { "score": 8, "reason": "CANARY-criterion-reason" } },
+      "score": 7.2,
+      "summary": "A working 3D landing page with a real contact form. The author offers a demo call at https://meet.google.com/hid-denm-eet.",
+      "strengths": [
+        "Clean component structure",
+        "Deployed and reachable over https",
+        "README covers setup; questions to 98765 43210",
+        "Fourth strength, beyond the three that are shown"
+      ],
+      "concerns": [
+        "84% of the source files are identical to CANARY-other-applicant's hand-in. Check for copied work.",
+        "CANARY-concern"
+      ],
+      "confidence": 0.81
+    },
+    "suggestions": { "frontend": 4, "CANARY-suggestion": 1 },
+    "facts": {
+      "repo": { "ok": true, "url": "https://github.com/CANARY-facts-repo", "files": 42, "sourceFiles": 30, "readme": true, "envCommitted": false, "tests": false, "languages": ["CANARY-language"], "filesRead": 12 },
+      "site": { "ok": true, "url": "https://CANARY-facts-site.example.com", "status": 200, "ms": 640, "title": "CANARY-site-title" },
+      "video": true,
+      "notChecked": ["CANARY-notChecked"]
+    },
+    "copyOf": { "applicationId": "OL-cccccccc-9999-4999-8999-999999999999", "name": "CANARY-other-applicant", "percent": 84 },
+    "model": "CANARY-model",
+    "promptVersion": "CANARY-promptVersion"
+  }
+}

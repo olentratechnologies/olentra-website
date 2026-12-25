@@ -1,8 +1,9 @@
 //! Probe tools for the phase 0 spike and for the integration tests.
 //!
 //! Compiled only with the `spike` feature and never part of a build that serves real data. They
-//! exist to prove three things: the caller's key reaches a tool, the argument-schema rules give
-//! schemas every client accepts, and a panicking tool is answered instead of hanging.
+//! exist to prove four things: the caller's key reaches a tool, the argument-schema rules give
+//! schemas every client accepts, a panicking tool is answered instead of hanging, and a tool
+//! that answers from the cache without one request of its own still has its key checked.
 
 use rmcp::{
     handler::server::wrapper::Parameters,
@@ -12,7 +13,8 @@ use rmcp::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{auth::StaffKey, server::AdminMcp};
+use super::common::{self, Answer, Scope, ToolResult};
+use crate::{auth::StaffKey, ctx::Ctx, server::AdminMcp};
 
 /// A closed list of values. `inline` keeps the enum inside the property; without it the schema
 /// would point at `$defs` through a `$ref`, which several clients do not follow.
@@ -118,6 +120,21 @@ impl AdminMcp {
     }
 
     #[tool(
+        name = "spike_empty_batch",
+        title = "Spike: empty batch",
+        description = "Spike probe. Asks who the key is (from the cache when it is there), sends a batch with no reads in it, and returns the staff member's name.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    async fn spike_empty_batch(&self, ctx: Ctx) -> CallToolResult {
+        common::finished(empty_batch(&ctx).await)
+    }
+
+    #[tool(
         name = "spike_panic",
         title = "Spike: panic",
         description = "Spike probe. Always panics, to prove the server answers with a tool error instead of leaving the request hanging.",
@@ -135,4 +152,15 @@ impl AdminMcp {
         tokio::task::yield_now().await;
         panic!("spike_panic was called");
     }
+}
+
+/// What a tool does that builds its batch from the sections a role may read, when the role may
+/// read none of them: who the key is comes from the cache, and the batch has nothing in it.
+async fn empty_batch(ctx: &Ctx) -> ToolResult {
+    let who = ctx.who().await?;
+    let replies = ctx.batch(Vec::new()).await?;
+    Ok(Answer::new(Scope::without_batch(&who))
+        .section("staff", who.name.clone())
+        .section("replies", replies.remaining())
+        .finish(ctx))
 }

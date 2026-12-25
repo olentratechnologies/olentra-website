@@ -39,7 +39,12 @@ fn text_of(result: &CallToolResult) -> &str {
 async fn list_and_call(server: &TestServer, client: &Client) {
     let tools = client.list_tools(None).await.unwrap().tools;
     let names: Vec<&str> = tools.iter().map(|tool| tool.name.as_ref()).collect();
-    assert_eq!(names, ["spike_key_tag", "spike_panic", "spike_schema"]);
+    // The probes this test calls, and the real tools beside them (not pinned here, so that a
+    // new tool needs no change to this file).
+    for probe in ["spike_key_tag", "spike_panic", "spike_schema"] {
+        assert!(names.contains(&probe), "{probe} is missing: {names:?}");
+    }
+    assert!(names.contains(&"whoami"), "{names:?}");
     for tool in &tools {
         assert!(tool.title.is_some(), "{}", tool.name);
         let hints = tool.annotations.as_ref().expect("annotations");

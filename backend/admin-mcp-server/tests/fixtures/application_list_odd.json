@@ -1,0 +1,49 @@
+{
+  "items": [
+    {
+      "id": "OL-4f506172-8901-4345-a789-012345678901",
+      "name": "नेहा शर्मा",
+      "email": 42,
+      "programId": ["software-engineer"],
+      "program": { "name": "Software Engineer Intern" },
+      "schedule": true,
+      "appliedOn": 20261220,
+      "status": "Applied",
+      "statusChangedOn": null,
+      "batch": "Batch 2",
+      "college": ["Example", "College"],
+      "skills": "React, Node.js",
+      "hasVideo": "yes",
+      "hasResume": 1,
+      "aiScore": "8.4",
+      "aiRecommendation": 5,
+      "aiReviewStatus": { "state": "done" },
+      "score": "high",
+      "scoreCount": 2.5,
+      "assignedToName": false,
+      "bookmarked": "true",
+      "possibleDuplicates": "OL-dddddddd-3333-4333-8333-333333333333",
+      "offerReminder": "2026-12-28"
+    },
+    "not an application at all",
+    null,
+    17,
+    ["a", "list"],
+    {
+      "id": "OL-50617283-9012-4456-b890-123456789012",
+      "name": "Farhan Ali",
+      "email": "farhan.ali@example.com",
+      "program": "Data Analyst Intern",
+      "programId": "data-analyst",
+      "status": "Under Review",
+      "skills": ["SQL", 7, null, { "name": "Excel" }, ["nested"], "Power BI"],
+      "aiScore": 6,
+      "scoreCount": 3,
+      "possibleDuplicates": ["OL-dddddddd-4444-4444-8444-444444444444", 9],
+      "offerReminder": { "expiresOn": 20261228, "covered": "no", "lastQueuedAt": "2026-12-24T04:00:00.000Z" }
+    }
+  ],
+  "total": 2,
+  "page": "1",
+  "pageSize": null
+}

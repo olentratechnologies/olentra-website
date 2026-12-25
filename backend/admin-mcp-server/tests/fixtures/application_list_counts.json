@@ -1,0 +1,60 @@
+{
+  "items": [
+    {
+      "id": "OL-3e4f5061-7890-4234-9678-901234567890",
+      "name": "Dev Malhotra",
+      "email": "dev.malhotra@example.com",
+      "programId": "software-engineer",
+      "program": "Software Engineer Intern",
+      "schedule": "full_time",
+      "appliedOn": "2026-12-18",
+      "status": "Shortlisted",
+      "statusChangedOn": "2026-12-21T06:00:00.000Z",
+      "batch": "Batch 2",
+      "college": "Example University",
+      "phone": "9123456782",
+      "location": "CANARY-location, Kochi",
+      "skills": ["Rust", "PostgreSQL"],
+      "hasVideo": true,
+      "hasResume": true,
+      "history": [],
+      "notes": [],
+      "version": 3,
+      "aiReviewStatus": "done",
+      "aiScore": 7,
+      "aiRecommendation": "Recommended"
+    }
+  ],
+  "total": 31,
+  "page": 1,
+  "pageSize": 1,
+  "counts": {
+    "statuses": { "Applied": 12, "Under Review": 6, "Shortlisted": 5, "Selected": 4, "Rejected": 3, "Withdrawn": 1 },
+    "schedules": { "full_time": 22, "part_time": 9 },
+    "programs": { "software-engineer": 19, "product-design": 8, "data-analyst": 4 },
+    "withVideo": 14,
+    "bookmarked": 3,
+    "aiRecommendations": { "Strongly recommended": 4, "Recommended": 11, "Maybe": 9, "Not recommended": 5, "Needs manual review": 1 },
+    "aiPending": 1,
+    "skills": [
+      { "name": "React", "count": 18 },
+      { "name": "Python", "count": 16 },
+      { "name": "JavaScript", "count": 15 },
+      { "name": "Node.js", "count": 12 },
+      { "name": "SQL", "count": 11 },
+      { "name": "Figma", "count": 8 },
+      { "name": "TypeScript", "count": 8 },
+      { "name": "MongoDB", "count": 7 },
+      { "name": "Java", "count": 6 },
+      { "name": "Docker", "count": 5 },
+      { "name": "Git", "count": 5 },
+      { "name": "call 9123456783", "count": 4 },
+      { "name": "AWS", "count": 4 },
+      { "name": "Rust", "count": 3 },
+      { "name": "Go", "count": 3 },
+      { "name": "CANARY-sixteenth-skill", "count": 2 },
+      { "name": "CANARY-seventeenth-skill", "count": 1 }
+    ]
+  },
+  "batches": ["Batch 1", "Batch 2", "CANARY-batches-list"]
+}

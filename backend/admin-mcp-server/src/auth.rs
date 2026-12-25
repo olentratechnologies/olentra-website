@@ -4,9 +4,15 @@
 //! decided by the staff API on every tool call. What the gate adds is: no request without a
 //! well-formed key reaches the MCP code, each key has a request budget, and no request can hang.
 //!
-//! The budget counts every POST that carries a well-formed key, not only tool calls: telling
-//! them apart would mean reading the body here. A client spends about three of them to connect
-//! (handshake or discovery, then the tool list) and one for each tool call after that.
+//! There are two budgets per key, and this file holds the first:
+//!
+//! - **Requests** (`ADMIN_MCP_REQUESTS_PER_MINUTE`, 600 by default): every POST that carries a
+//!   well-formed key, whatever it is. The gate cannot tell a tool call from a handshake without
+//!   reading the body, and a client sends several POSTs around each tool call (the MCP Inspector
+//!   sends four). This budget only stops a client that has run away; it answers 429.
+//! - **Tool calls** (`ADMIN_MCP_CALLS_PER_MINUTE`, 60 by default): counted in
+//!   `server.rs`, where the request has been read, and answered as a tool error an AI model can
+//!   read. Both use the [`RateLimiter`] below.
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -37,8 +43,8 @@ const CHALLENGE: &str = r#"Bearer realm="olentra-admin-mcp""#;
 /// `WWW-Authenticate` value when credentials were sent but are not a well-formed staff key.
 const CHALLENGE_INVALID: &str = r#"Bearer realm="olentra-admin-mcp", error="invalid_token""#;
 
-/// The rate limit window. The setting is "requests per minute".
-const WINDOW: Duration = Duration::from_secs(60);
+/// The rate limit window. Both settings are "per minute".
+pub(crate) const WINDOW: Duration = Duration::from_secs(60);
 /// How many different keys the limiter tracks at once. A handful of staff use this server, so
 /// reaching this means something is cycling through made-up keys.
 const MAX_TRACKED_KEYS: usize = 1024;
@@ -122,7 +128,7 @@ struct AuthInner {
 impl AuthState {
     pub fn new(config: &Config) -> Self {
         Self(Arc::new(AuthInner {
-            limiter: RateLimiter::new(config.calls_per_minute, WINDOW),
+            limiter: RateLimiter::new(config.requests_per_minute, WINDOW),
             request_timeout: config.request_timeout,
         }))
     }
@@ -131,7 +137,7 @@ impl AuthState {
 /// Runs in front of the MCP endpoint.
 ///
 /// - No key, or something that is not a well-formed key: 401 with `WWW-Authenticate`.
-/// - More POSTs than the key's budget for this minute: 429 with `Retry-After`.
+/// - More POSTs than the key's request budget for this minute: 429 with `Retry-After`.
 /// - A request that does not finish in time: 504. Dropping the inner future also cancels the
 ///   tool call that was still running.
 ///
@@ -163,7 +169,8 @@ pub async fn require_staff_key(
     }
     let tag = key.tag();
 
-    // Only a POST can reach a tool; anything else is answered 405 further in and costs nothing.
+    // Only a POST can reach the MCP code; anything else is answered 405 further in and costs
+    // nothing.
     if request.method() == Method::POST
         && let Err(wait) = auth.0.limiter.check(key.digest(), Instant::now())
     {
@@ -242,7 +249,8 @@ fn rate_limited(limit: usize, wait: Duration) -> Response {
 /// At most `limit` requests per key in any `window`, kept in memory.
 ///
 /// It remembers the time of each request inside the window, so the limit is exact (no burst at a
-/// window edge) and `Retry-After` is the real wait. Restarting the server forgets everything.
+/// window edge) and the wait it reports is the real wait. Restarting the server forgets
+/// everything. The gate uses one for POSTs and the MCP handler another for tool calls.
 pub(crate) struct RateLimiter {
     limit: usize,
     window: Duration,
@@ -642,7 +650,9 @@ mod tests {
     #[tokio::test]
     async fn the_gate_counts_posts_and_nothing_else() {
         let mut config = Config::local(0);
-        config.calls_per_minute = 2;
+        config.requests_per_minute = 2;
+        // The tool-call budget is not the gate's business.
+        config.calls_per_minute = 1;
         let url = behind_the_gate(&config, any(|| async { "reached" })).await;
         let client = client();
         let bearer = format!("Bearer {}", key_text('p'));

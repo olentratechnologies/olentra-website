@@ -1,0 +1,14 @@
+{
+  "resume": {
+    "id": "FILE-CANARY-resume-id",
+    "name": "Asha_Verma_Resume.pdf",
+    "type": "application/pdf",
+    "size": 183422,
+    "status": "ready",
+    "uploadedAt": "2026-12-01T05:09:40.000Z",
+    "previewable": true,
+    "fileId": "FILE-CANARY-fileId",
+    "text": "CANARY-resume-text",
+    "url": "https://files.example.com/CANARY-resume-url?sig=HIDDENsignature"
+  }
+}

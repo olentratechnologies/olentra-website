@@ -30,7 +30,9 @@ tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "net", "t
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }   # the set rmcp's own tests use
 reqwest = { version = "0.13.5", default-features = false, features = ["json"] }        # no TLS, no HTTP/2, no system proxy
 serde = { version = "1.0.230", features = ["derive"] }
-serde_json = "1.0.157"
+# raw_value (a feature, no extra crate): a staff API reply is split into its envelope and its data
+# without building a tree, and the data is then read straight into a keep-list struct.
+serde_json = { version = "1.0.157", features = ["raw_value"] }
 schemars = "1.2.3"                                   # rmcp needs ^1.0; one shared copy
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }   # catch_unwind, join_all
 jiff = { version = "1.1.1", default-features = false, features = ["std"] }            # +05:30 dates; rmcp already builds exactly this
@@ -55,7 +57,10 @@ string_slice = "deny"
 # #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 [profile.dev]
-debug = "line-tables-only"   # file:line in backtraces; far smaller target folder than full debug info
+# No debug info at all. On macOS any debug info, even line tables, makes rustc keep every object
+# file beside the test binaries: 60,000 files and 5 GiB after a few days of work on this crate.
+# A failing test still names its file and line; only backtraces lose their line numbers.
+debug = false
 
 [profile.dev.package."*"]
 debug = false                # no debug info for the dependencies
