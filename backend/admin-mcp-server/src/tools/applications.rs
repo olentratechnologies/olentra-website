@@ -582,16 +582,16 @@ pub enum SortDirection {
 }
 
 /// The arguments of `search_applications`. Every one is optional; the comments are what an AI
-/// model reads. It has no `Debug`: a query can be a person's name.
+/// model reads. It has no `Debug`: a search can be a person's name.
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SearchApplicationsArgs {
     /// Text to look for in the name, email, college, role name, status, application id and
-    /// skills (any part of them, upper or lower case). At most 60 characters. With a query and
+    /// skills (any part of them, upper or lower case). At most 60 characters. With search and
     /// no batch, every batch is searched.
     #[serde(default)]
     #[schemars(with = "String")]
-    pub query: Option<String>,
+    pub search: Option<String>,
     /// Only applications in this status. Leave out for every status.
     #[serde(default)]
     #[schemars(with = "ApplicationStatus")]
@@ -607,7 +607,7 @@ pub struct SearchApplicationsArgs {
     pub schedule: Option<Schedule>,
     /// The batch the applications are in now, by its name (for example "Batch 2"), or "all" for
     /// every batch. Left out: the current batch (the one new applications go to) when browsing,
-    /// every batch when a query is given. An application is in the batch it was received in
+    /// every batch when search is given. An application is in the batch it was received in
     /// until the person joins or an admin moves them: people who joined are counted in the
     /// batch they joined, so this is not "everyone who applied in that batch".
     #[serde(default)]
@@ -701,7 +701,7 @@ pub struct SearchApplicationsArgs {
 // The tool
 // ---------------------------------------------------------------------------------------------
 
-const NARROW_BY: &str = "Narrow the search with status, role_id, schedule, batch or query.";
+const NARROW_BY: &str = "Narrow the search with status, role_id, schedule, batch or search.";
 
 #[tool_router(router = tool_router_applications, vis = "pub(crate)")]
 impl AdminMcp {
@@ -717,7 +717,7 @@ impl AdminMcp {
             reviewer_score, the reviewers' average, is 0 to 5. Use it to find a person by name \
             or email, and for who is waiting for review (status Applied or Under Review), who is \
             selected without an offer (status Selected with without_offer), or what is assigned \
-            to me. Without batch it lists the current batch, or every batch with a query. \
+            to me. Without batch it lists the current batch, or every batch with search. \
             People who joined are counted in the batch they joined. It never returns phone \
             numbers, locations, notes, bios or profile links: use get_applicant for one person. \
             Needs the applications.read permission.",
@@ -770,7 +770,7 @@ impl AdminMcp {
 
 async fn search(ctx: &Ctx, args: SearchApplicationsArgs) -> ToolResult {
     // Every argument is checked before anything is sent.
-    let query = common::text_arg("query", args.query, QUERY_MAX_CHARS)?;
+    let search = common::text_arg("search", args.search, QUERY_MAX_CHARS)?;
     let batch = common::text_arg("batch", args.batch, common::BATCH_NAME_MAX_CHARS)?;
     let role_id = common::plain_id_arg("role_id", args.role_id)?;
     let skill = common::text_arg("skill", args.skill, SKILL_MAX_CHARS)?;
@@ -819,14 +819,14 @@ async fn search(ctx: &Ctx, args: SearchApplicationsArgs) -> ToolResult {
     }
 
     let schedule = args.schedule.map(Schedule::as_stored);
-    let mut scope = Scope::for_batch(ctx, &who, batch, query.is_some(), BatchBasis::Application)
+    let mut scope = Scope::for_batch(ctx, &who, batch, search.is_some(), BatchBasis::Application)
         .await?
         .with_schedule(schedule);
 
     let call = Call::new("application.list")
         .param("page", page)
         .param("pageSize", page_size)
-        .param_if("query", query)
+        .param_if("query", search)
         .param_if("status", args.status.map(ApplicationStatus::as_stored))
         .param_if("programId", role_id)
         .param_if("schedule", schedule)
@@ -1793,7 +1793,8 @@ shown! {
         stipend_period: String,
         pay_type: String,
         sent_on: String,
-        expires_on: String,
+        /// The deadline this version was sent with. An extension is not on it.
+        original_expires_on: String,
         decided_on: String,
     }
 }
@@ -2857,7 +2858,7 @@ fn shown_offer_version(version: &OfferVersion, scrub: Scrub) -> OfferVersionShow
         stipend_period: text(&version.stipend_period, 20),
         pay_type: text(&version.pay_type, 20),
         sent_on: text(&version.sent_on, 40),
-        expires_on: text(&version.expires_on, 40),
+        original_expires_on: text(&version.expires_on, 40),
         decided_on: text(&version.decided_on, 40),
     }
 }

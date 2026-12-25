@@ -202,6 +202,7 @@ fn meetings() -> Value {
             "active": true,
             "batches": ["Batch 1"],
             "schedules": ["full_time"],
+            "leaves_out_teams_with_own_standup": true,
             "policy": {
                 "required": true,
                 "late_after_minutes": 5,
@@ -1442,6 +1443,32 @@ async fn a_report_that_cannot_be_relied_on_is_an_error_or_says_what_is_missing()
     // what it is out of.
     assert_eq!(answer["percent_rule"], OWN_PERCENT_RULE);
     assert_eq!(answer["summary"], interns());
+
+    // With a batch the total says nothing about that, so a long period says that it is not
+    // known. A short one, and every batch at once, say nothing.
+    server.staff.answer(
+        "attendance.report",
+        Answer::fixture("attendance__attendance_report"),
+    );
+    for (batch, from, noted) in [
+        ("Batch 1", "2026-09-01", true),
+        ("Batch 1", "2026-12-01", false),
+        ("all", "2026-09-01", false),
+    ] {
+        let answer = server
+            .call(
+                TOOL,
+                json!({ "mode": "summary", "batch": batch, "from": from }),
+            )
+            .await
+            .json();
+        let note = answer["period"]["note"].as_str().unwrap_or_default();
+        assert_eq!(
+            note.contains("before it looks at batch and schedule"),
+            noted,
+            "{batch} from {from}: {answer}"
+        );
+    }
 
     // A field of the wrong type is left out, and the rest is still answered.
     let mut odd = fixture("attendance__attendance_report");

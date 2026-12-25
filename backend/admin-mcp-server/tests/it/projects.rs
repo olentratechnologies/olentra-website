@@ -421,7 +421,7 @@ async fn browsing_lists_the_projects_of_the_current_batch_and_says_so() {
             "scope": {
                 "batch": "Batch 2",
                 "batch_was_default": true,
-                "batch_basis": "intern's batch",
+                "batch_basis": "project's own batch, or its interns' batch when it has none",
                 "test_mode": false
             },
             "truncated": false
@@ -514,7 +514,7 @@ async fn every_argument_becomes_the_param_the_staff_api_reads() {
         json!({
             "batch": "Batch 1",
             "batch_was_default": false,
-            "batch_basis": "intern's batch",
+            "batch_basis": "project's own batch, or its interns' batch when it has none",
             "test_mode": false
         })
     );
@@ -753,7 +753,7 @@ async fn a_search_or_an_intern_without_a_batch_looks_in_every_batch() {
         json!({
             "batch": "all",
             "batch_was_default": false,
-            "batch_basis": "intern's batch",
+            "batch_basis": "project's own batch, or its interns' batch when it has none",
             "test_mode": false
         })
     );
@@ -820,7 +820,7 @@ async fn nothing_in_the_default_batch_lists_the_other_batches() {
         json!({
             "batch": "Batch 2",
             "batch_was_default": true,
-            "batch_basis": "intern's batch",
+            "batch_basis": "project's own batch, or its interns' batch when it has none",
             "test_mode": false,
             "other_batches": [
                 { "name": "Batch 1", "applicants": 240, "interns": 12 },
@@ -1009,7 +1009,7 @@ async fn a_role_with_the_summary_alone_gets_the_short_rows_and_is_told_what_is_m
             "scope": {
                 "batch": "all",
                 "batch_was_default": false,
-                "batch_basis": "intern's batch",
+                "batch_basis": "project's own batch, or its interns' batch when it has none",
                 "test_mode": false
             },
             "truncated": false
@@ -2180,4 +2180,28 @@ fn the_fixtures_hide_what_the_tests_look_for() {
     assert!(plan.contains("zoom.us/j/") && plan.contains("join.slack.com/t/"));
     // A link for staff only whose address is in the fixture all the same, and a signed link.
     assert!(list.contains("canary-staff-only.example.com") && list.contains("?sig="));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_mentor_is_told_that_a_project_is_shown_in_part() {
+    let server = server().await;
+    let admin = server.call(TOOL, json!({})).await.json();
+    assert!(admin.get("note").is_none(), "{admin}");
+    let mentored = self::server().await;
+    let mut who = fixture("whoami_admin");
+    who["staff"]["mentoring"] = json!(true);
+    mentored.staff.answer(WHOAMI, Answer::data(who));
+    let listed = mentored.call(TOOL, json!({})).await.json();
+    mentored.staff.answer("project.list", only(0));
+    let one = mentored
+        .call(TOOL, json!({ "project_id": PORTAL }))
+        .await
+        .json();
+    for answer in [listed, one] {
+        assert_eq!(
+            answer["note"],
+            "This key is a mentor's: only your own interns are named and counted on a project, \
+             and task counts are of their tasks alone. Others may be on it too."
+        );
+    }
 }

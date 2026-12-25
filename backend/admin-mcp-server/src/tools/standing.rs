@@ -524,6 +524,8 @@ shown! {
         paused_reason: String,
         leave_reason: String,
         entries: Vec<EntryNotesShown>,
+        /// Entries older than the ones looked at here that have notes too.
+        earlier_entries_with_notes: usize,
         nothing_on_record: bool,
     }
 }
@@ -552,6 +554,10 @@ pub enum StandingList {
     WithWarnings,
     Paused,
 }
+
+/// Said in every answer to a Test-mode key.
+const TEST_ACCOUNTS_ARE_SKIPPED: &str = "The daily check skips test accounts: what it would do \
+    is worked out here, and never happens to them.";
 
 impl StandingList {
     const fn spec(self) -> &'static Section {
@@ -618,7 +624,7 @@ pub struct StandingArgs {
     /// Only with application_id: the parts to return. Left out or empty: standing and history.
     /// standing: status, standing_level (active warnings, 0 to 3), when they were last warned,
     /// paused or resumed, leave, and next_check: what the next daily check would do (state due
-    /// = lapsed now, clear, cooldown = recovering after a warning, excused = on leave,
+    /// = lapsed now, clear, cooldown = in a recovery period, excused = on leave,
     /// not-started, or not checked for an intern who is not Active) with the rules that lapsed
     /// and the portal's sentence for each. history: the 20 newest warnings, pauses, resumes and
     /// leave entries, with who issued each, the rules behind it, whether it was withdrawn or
@@ -870,6 +876,9 @@ async fn lists(ctx: &Ctx, asked: Asked) -> ToolResult {
         )
         .section("standing_level_out_of", MOST_WARNINGS)
         .narrow_by(NARROW_LIST);
+    if who.test_mode {
+        answer = answer.section("note", TEST_ACCOUNTS_ARE_SKIPPED);
+    }
     // The list stands without its counts or its policy, but neither is passed off as nothing.
     answer = match (&overview, overview_refused) {
         (Some(Ok(overview)), _) => {
@@ -1274,6 +1283,9 @@ async fn one_intern(ctx: &Ctx, id: &str, named: &[StandingSection]) -> ToolResul
             },
         };
     }
+    if who.test_mode {
+        answer = answer.section("note", TEST_ACCOUNTS_ARE_SKIPPED);
+    }
     Ok(answer.finish(ctx))
 }
 
@@ -1348,12 +1360,12 @@ fn shown_next_check(
         Some("due") => {
             let issue = step.as_deref().unwrap_or("a warning");
             Some(if warnings_on {
-                format!("Lapsed now. The next check will issue: {issue}.")
+                format!("Lapsed now. The next check would issue: {issue}.")
             } else {
                 format!("Lapsed now. If warnings were on, the next check would issue: {issue}.")
             })
         }
-        Some("cooldown") => Some(from("Recovering from their last warning.")),
+        Some("cooldown") => Some(from("In a recovery period.")),
         Some("excused") => Some(from("On leave.")),
         Some("not-started") => Some("Their internship hasn't started yet.".to_owned()),
         Some("clear") => Some("Nothing to warn about right now.".to_owned()),
@@ -1482,11 +1494,30 @@ fn shown_notes(private: &HistoryReply, scrub: Scrub) -> Option<NotesShown> {
             })
         })
         .collect();
-    let nothing = paused_reason.is_none() && leave_reason.is_none() && entries.is_empty();
+    // Notes only on entries older than the ones shown are still on record.
+    let older_notes = rows
+        .iter()
+        .skip(ENTRIES_SHOWN)
+        .filter(|row| {
+            let said = |value: &Option<String>| {
+                value.as_deref().is_some_and(|text| !text.trim().is_empty())
+            };
+            said(&row.note)
+                || said(&row.withdraw_reason)
+                || row
+                    .reasons
+                    .iter()
+                    .flatten()
+                    .any(|reason| said(&reason.detail))
+        })
+        .count();
+    let nothing =
+        paused_reason.is_none() && leave_reason.is_none() && entries.is_empty() && older_notes == 0;
     Some(NotesShown {
         paused_reason,
         leave_reason,
         entries: Some(entries),
+        earlier_entries_with_notes: Some(older_notes).filter(|older| *older > 0),
         nothing_on_record: nothing.then_some(true),
     })
 }
@@ -1680,7 +1711,7 @@ mod tests {
             next_check(due.clone(), false, true),
             json!({
                 "state": "due",
-                "summary": "Lapsed now. The next check will issue: Second warning.",
+                "summary": "Lapsed now. The next check would issue: Second warning.",
                 "next_step": "Second warning",
                 "reasons": [
                     { "rule": "overdue", "label": "Task overdue", "detail": "One is late." }
@@ -1708,7 +1739,7 @@ mod tests {
             ),
             json!({
                 "state": "cooldown",
-                "summary": "Recovering from their last warning. Lapses count again from \
+                "summary": "In a recovery period. Lapses count again from \
                             2026-12-29.",
                 "lapses_count_again_on": "2026-12-29",
                 "open_tasks": 0
@@ -1767,6 +1798,18 @@ mod tests {
         assert_eq!(
             serde_json::to_value(shown_notes(&nothing, scrub).unwrap()).unwrap(),
             json!({ "entries": [], "nothing_on_record": true })
+        );
+        // Notes only on entries older than the 20 newest are on record all the same.
+        let mut rows = vec![json!({ "kind": "warning", "label": "First warning" }); ENTRIES_SHOWN];
+        rows.push(json!({ "kind": "pause", "label": "Paused", "note": "Asked for a break." }));
+        let older: HistoryReply = serde_json::from_value(json!({
+            "standing": { "pausedReason": "", "excusedReason": "" },
+            "rows": rows
+        }))
+        .unwrap();
+        assert_eq!(
+            serde_json::to_value(shown_notes(&older, scrub).unwrap()).unwrap(),
+            json!({ "entries": [], "earlier_entries_with_notes": 1 })
         );
         // A note that is also the detail of its entry's reason is shown once.
         let by_hand: HistoryReply = serde_json::from_value(json!({

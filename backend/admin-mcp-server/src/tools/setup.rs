@@ -452,6 +452,7 @@ shown! {
         joining: String,
         batches: Vec<BatchShown>,
         more_batches: usize,
+        note: &'static str,
     }
 }
 
@@ -1047,7 +1048,9 @@ async fn setup(ctx: &Ctx, args: SetupArgs) -> ToolResult {
         }
         let shown: Result<serde_json::Value, ToolError> = match section {
             Roles => made(role_list.as_ref(), |list| shown_roles(list, scrub)),
-            BatchesPart => made(batch_list.as_ref(), |known| shown_batches(known, scrub)),
+            BatchesPart => made(batch_list.as_ref(), |known| {
+                shown_batches(known, who.mentoring, scrub)
+            }),
             Settings => made(public.as_ref(), |public| shown_settings(public, scrub)),
             RoleContent => made(role.as_ref(), |shape::Both(row, detail)| {
                 shown_role_content(row, detail, scrub)
@@ -1172,7 +1175,11 @@ fn shown_roles(list: &Arc<RoleList>, scrub: Scrub) -> Result<RolesShown, ToolErr
     })
 }
 
-fn shown_batches(known: &Arc<Batches>, scrub: Scrub) -> Result<BatchesShown, ToolError> {
+fn shown_batches(
+    known: &Arc<Batches>,
+    mentoring: bool,
+    scrub: Scrub,
+) -> Result<BatchesShown, ToolError> {
     let rows = common::required(known.batches.as_ref())?;
     let text = |value: &Option<String>| {
         common::text_field(value.clone(), common::BATCH_NAME_MAX_CHARS, scrub)
@@ -1193,6 +1200,7 @@ fn shown_batches(known: &Arc<Batches>, scrub: Scrub) -> Result<BatchesShown, Too
                 .collect(),
         ),
         more_batches: more_than(rows.len(), BATCHES_SHOWN),
+        note: mentoring.then_some(common::MENTOR_BATCH_COUNTS),
     })
 }
 

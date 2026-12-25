@@ -118,8 +118,7 @@ fn suggested() -> Value {
                 "title": "Inventory dashboard with React and Node.js",
                 "match_score": 86,
                 "why": [
-                    "Matches React, Node.js, PostgreSQL (3 of 3 required)",
-                    "Also TypeScript",
+                    "Matches 3 of 3 required skills",
                     "0 open tasks",
                     "Fits 18 days left",
                     "Used 1 of 3 this batch"
@@ -200,7 +199,7 @@ fn without_open_tasks() -> Value {
                 "title": "Landing page rebuild (brief on [link removed])",
                 "match_score": 58,
                 "why": [
-                    "Matches JavaScript, HTML & CSS (2 of 3 required)",
+                    "Matches 2 of 3 required skills",
                     "Missing React",
                     "2 open tasks",
                     "Fits 18 days left",

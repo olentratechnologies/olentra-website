@@ -110,6 +110,8 @@ const COUNTS_COVER: &str = "Every hand-in in the batch, schedule and assignment 
     whatever status, decision, search or min_ai_score was asked for.";
 /// A review that broke says what the AI service answered, which can name an account.
 const AI_FAILURE: (&str, &str) = ("The AI review failed: ", "The AI review failed.");
+/// The other sentence of a review that broke. The portal stores both as "a person has to look".
+const AI_NOT_COMPLETED: &str = "The AI review could not be completed.";
 
 // ---------------------------------------------------------------------------------------------
 // What is read
@@ -388,8 +390,11 @@ shown! {
         started_at: String,
         extended_at: String,
         last_reminder_at: String,
-        /// How the email with the assignment went (a list says only this).
-        email_status: String,
+        /// How the newest assignment email to this person went, whichever assignment it was for
+        /// (a list says only this).
+        latest_assignment_email: String,
+        /// The same in full, left out when the person has several assignments: it would not be
+        /// known which one it was for.
         email_delivery: EmailShown,
         handed_in: HandedInShown,
         review: ReviewShown,
@@ -632,7 +637,7 @@ fn shown_hand_in(row: HandInRow, how: Shaping) -> HandInShown {
         started_at: text(row.started_at, 40).filter(|_| how.one_person),
         extended_at: text(row.extended_at, 40).filter(|_| how.one_person),
         last_reminder_at: text(row.last_reminder_at, 40).filter(|_| how.one_person),
-        email_status: delivery
+        latest_assignment_email: delivery
             .as_ref()
             .and_then(|delivery| delivery.status.clone())
             .filter(|_| person),
@@ -1547,6 +1552,11 @@ async fn one_person(
         .take(take)
         .map(|row| shown_hand_in(row, how))
         .collect();
+    if total > 1 {
+        for hand_in in &mut hand_ins {
+            hand_in.email_delivery = None;
+        }
+    }
     read_ai_reviews(ctx, &who, &mut hand_ins).await;
 
     Ok(Answer::new(Scope::without_batch(&who))
@@ -1620,6 +1630,17 @@ fn add_ai_outcome(review: &mut AiShown, read: AiReview, scrub: Scrub) {
     let Some(outcome) = read.outcome else {
         return;
     };
+    let broke = outcome
+        .reason
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|reason| {
+            reason.starts_with(AI_FAILURE.0) || reason == AI_FAILURE.1 || reason == AI_NOT_COMPLETED
+        });
+    // A finished review keeps its status, whatever an older record beside it says.
+    if broke && review.status.as_deref() != Some("done") {
+        review.status = Some("failed".to_owned());
+    }
     review.reason = outcome
         .reason
         .as_deref()
@@ -1725,8 +1746,8 @@ mod tests {
                 "batch",
                 "due_at",
                 "email",
-                "email_status",
                 "handed_in",
+                "latest_assignment_email",
                 "name",
                 "review",
                 "role",
@@ -2299,8 +2320,25 @@ mod tests {
         );
         assert_eq!(
             serde_json::to_value(&broken).unwrap(),
-            json!({ "reason": "The AI review failed." })
+            json!({ "status": "failed", "reason": "The AI review failed." })
         );
+        // The portal's other sentence for the same thing. Any other reason leaves the status.
+        for (reason, status) in [
+            ("The AI review could not be completed.", "failed"),
+            ("The hand-in is a private repository.", "manual"),
+        ] {
+            let mut review = AiShown {
+                status: Some("manual".to_owned()),
+                ..AiShown::default()
+            };
+            add_ai_outcome(
+                &mut review,
+                serde_json::from_value(json!({ "outcome": { "reason": reason } })).unwrap(),
+                scrub,
+            );
+            assert_eq!(review.status.as_deref(), Some(status), "{reason}");
+            assert_eq!(review.reason.as_deref(), Some(reason));
+        }
         // No record yet: nothing is added.
         let mut none = AiShown::default();
         add_ai_outcome(

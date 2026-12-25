@@ -347,8 +347,9 @@ const AI_REVIEWS_COUNTS: &str = "Applications whose AI resume review is still ru
 const INTERVIEWS_COUNTS: &str = "Interviews today (India time) that did not start more than an \
     hour ago, read off the timeline of applications with status Shortlisted. The earliest comes \
     first.";
-const SELECTED_COUNTS: &str = "Applications with status Selected that have no open and no \
-    accepted offer: the rule of the Applications page. The dashboard subtracts sent offers from \
+const SELECTED_COUNTS: &str = "Applications with status Selected that have no accepted offer and \
+    no unanswered one, not even one past its deadline (list_followups has those): the rule of the \
+    Applications page. The dashboard subtracts sent offers from \
     Selected instead, which also counts people who have already accepted.";
 const OFFERS_COUNTS: &str = "Unanswered offers whose deadline is within 72 hours, of people who \
     can still answer. Critical when the first is within 24 hours.";
@@ -389,6 +390,9 @@ const LIST_ROLES: &str = "get_roles_and_setup";
 
 const MENTOR_INTERVIEWS: &str = "The dashboard shows a mentor only interviews of their own \
     interns; this covers every shortlisted application.";
+const MENTOR_OWN_INTERNS: &str = "This key is a mentor's: only their own interns are counted.";
+const MENTOR_EVERYONE: &str = "This key is a mentor's, and this covers every applicant, not only \
+    their own interns.";
 const MENTOR_CERTIFICATES: &str = "The dashboard shows a mentor only the certificates of their \
     own interns; this covers everyone.";
 
@@ -708,6 +712,7 @@ shown! {
         selected: u64,
         joined: u64,
         selection_rate_percent: i64,
+        note: String,
     }
 }
 
@@ -754,6 +759,7 @@ shown! {
         by_role: Vec<RoleCount>,
         months: Vec<MonthShown>,
         top_skills: Vec<common::NamedCount>,
+        note: String,
     }
 }
 
@@ -1127,7 +1133,14 @@ async fn overview(ctx: &Ctx, args: GetDashboardOverviewArgs) -> ToolResult {
     answer = match batches {
         None => answer,
         Some(Ok(known)) => match known.batches.as_deref() {
-            Some(rows) => answer.section("batches", shown_batches(rows, scrub)),
+            Some(rows) => {
+                let answer = answer.section("batches", shown_batches(rows, scrub));
+                if who.mentoring {
+                    answer.section("batches_note", common::MENTOR_BATCH_COUNTS)
+                } else {
+                    answer
+                }
+            }
             None => answer.failed("batches", &UNREADABLE),
         },
         Some(Err(failure)) => answer.unavailable("batches", failure.text()),
@@ -2302,6 +2315,7 @@ fn applications_card(insights: &Insights, view: &View<'_>) -> Option<Application
         shortlisted: Some(of("Shortlisted")),
         selected: Some(selected),
         joined: Some(joined),
+        note: mentor_note(view),
         selection_rate_percent: percent(selected.saturating_add(joined), total),
     })
 }
@@ -2390,6 +2404,7 @@ fn pipeline_shown(insights: &Insights, view: &View<'_>) -> Option<PipelineShown>
         by_role,
         months,
         top_skills,
+        note: mentor_note(view),
     })
 }
 
@@ -2470,9 +2485,12 @@ fn interns_card(
         ),
         finishing_in_7_days: whole.then(|| count(facts.finishing.len())),
         complete: (!whole).then_some(false),
-        note: facts.not_whole.map(|why| {
-            format!("{why} So finishing_in_7_days is left out; count and in_total are whole.")
-        }),
+        note: sentences([
+            facts.not_whole.map(|why| {
+                format!("{why} So finishing_in_7_days is left out; count and in_total are whole.")
+            }),
+            mentor_note(view),
+        ]),
     })
 }
 
@@ -2509,6 +2527,22 @@ fn certificates_card(
         complete: cut.is_some().then_some(false),
         note: sentences([cut, mentor]),
     })
+}
+
+/// What a mentor's key covers, said on every part whose reads the portal narrows to them.
+fn mentor_note(view: &View<'_>) -> Option<String> {
+    view.mentoring.then(|| MENTOR_OWN_INTERNS.to_owned())
+}
+
+/// The same for a part the portal does not narrow.
+fn everyone_note(view: &View<'_>) -> Option<String> {
+    view.mentoring.then(|| MENTOR_EVERYONE.to_owned())
+}
+
+/// Adds what the key covers to what a part says already.
+fn covering(mut item: ItemShown, covers: Option<String>) -> ItemShown {
+    item.note = sentences([item.note.take(), covers]);
+    item
 }
 
 /// Several notes as one text; nothing when there is none.
@@ -3033,7 +3067,10 @@ fn to_review(
         received_at: Some(view.scrub.text_cut(received, INSTANT_CHARS)),
         ..view.person(row.id.as_ref(), row.name.as_ref(), row.email.as_ref())
     }));
-    Part::Told(numbered(item, total, None, severity))
+    Part::Told(covering(
+        numbered(item, total, None, severity),
+        everyone_note(view),
+    ))
 }
 
 fn selected(list: &WaitingList, view: &View<'_>) -> Option<ItemShown> {
@@ -3161,7 +3198,7 @@ fn hand_ins(walk: &Walk<HandInRow>, whose: &Whose<'_>, view: &View<'_>) -> ItemS
         ),
         ..view.joined(row.application_id.as_ref(), row.application.as_ref())
     }));
-    numbered(item, number, not_whole, INFO)
+    covering(numbered(item, number, not_whole, INFO), mentor_note(view))
 }
 
 fn overdue_work(found: &WorkFacts<'_>, view: &View<'_>) -> ItemShown {
@@ -3194,7 +3231,10 @@ fn overdue_work(found: &WorkFacts<'_>, view: &View<'_>) -> ItemShown {
     } else {
         WARNING
     };
-    numbered(item, all, found.overdue_not_whole(view.today), severity)
+    covering(
+        numbered(item, all, found.overdue_not_whole(view.today), severity),
+        mentor_note(view),
+    )
 }
 
 fn interns_finishing(found: &InternFacts<'_>, view: &View<'_>) -> ItemShown {
@@ -3203,12 +3243,13 @@ fn interns_finishing(found: &InternFacts<'_>, view: &View<'_>) -> ItemShown {
         end_on: Some(day.to_string()),
         ..view.joined(row.application_id.as_ref(), row.application.as_ref())
     }));
-    numbered(
+    let item = numbered(
         item,
         count(found.finishing.len()),
         found.not_whole.clone(),
         INFO,
-    )
+    );
+    covering(item, mentor_note(view))
 }
 
 fn roles_closing(found: &[Closing<'_>], view: &View<'_>) -> ItemShown {
@@ -3359,6 +3400,10 @@ fn coming_up_shown(
         counts: Some(counts),
         source: None,
     };
+    let theirs = |mut shown: KindShown| {
+        shown.note = sentences([shown.note.take(), mentor_note(view)]);
+        shown
+    };
     let kinds = KindsShown {
         interviews: seen(interviews, |found| KindShown {
             source: Some(INTERVIEW_SOURCE),
@@ -3368,10 +3413,10 @@ fn coming_up_shown(
             kind(deadlines.len(), COMING_OFFERS, found.not_whole.clone())
         }),
         internships_starting: seen(interns, |found| {
-            kind(starts.len(), COMING_STARTS, found.not_whole.clone())
+            theirs(kind(starts.len(), COMING_STARTS, found.not_whole.clone()))
         }),
         internships_ending: seen(interns, |found| {
-            kind(ends.len(), COMING_ENDS, found.not_whole.clone())
+            theirs(kind(ends.len(), COMING_ENDS, found.not_whole.clone()))
         }),
         work_due: seen(work, |found| {
             // The days that could not be read whole are not in `days` at all, so what is
@@ -3379,10 +3424,11 @@ fn coming_up_shown(
             let events = found.due.values().fold(0_u64, |sum, (tasks, projects)| {
                 sum.saturating_add(*tasks).saturating_add(*projects)
             });
-            KindShown {
-                events: Some(events),
+            theirs(KindShown {
+                // Whose the work is was not known for all of it: then the number is no number.
+                events: found.whose_not_whole.is_none().then_some(events),
                 ..kind(0, COMING_WORK, found.due_not_whole())
-            }
+            })
         }),
         applications_closing: seen(roles, |_| kind(windows.len(), COMING_WINDOWS, None)),
     };

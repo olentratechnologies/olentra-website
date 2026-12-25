@@ -202,7 +202,7 @@ async fn every_argument_becomes_the_param_the_staff_api_reads() {
         .call(
             TOOL,
             json!({
-                "query": "  asha ",
+                "search": "  asha ",
                 "status": "Under Review",
                 "role_id": " software-engineer ",
                 "schedule": "part_time",
@@ -476,12 +476,12 @@ async fn a_bad_argument_is_refused_before_anything_is_sent() {
     let long_batch = "b".repeat(121);
     let cases: Vec<(Value, &str)> = vec![
         (
-            json!({ "query": "q".repeat(61) }),
-            "query can be at most 60 characters long; this one has 61.",
+            json!({ "search": "q".repeat(61) }),
+            "search can be at most 60 characters long; this one has 61.",
         ),
         (
-            json!({ "query": "asha\nverma" }),
-            "query must be plain text on one line",
+            json!({ "search": "asha\nverma" }),
+            "search must be plain text on one line",
         ),
         (
             json!({ "skill": "s".repeat(81) }),
@@ -564,7 +564,7 @@ async fn a_bad_argument_is_refused_before_anything_is_sent() {
         (json!({ "test_mode": true }), "unknown field `test_mode`"),
         (json!({ "limit": 5 }), "unknown field `limit`"),
         (
-            json!({ "query": 5 }),
+            json!({ "search": 5 }),
             "invalid type: integer `5`, expected a string",
         ),
         (
@@ -604,7 +604,7 @@ async fn a_bad_argument_is_refused_before_anything_is_sent() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_query_without_a_batch_searches_every_batch() {
     let server = server().await;
-    let reply = server.call(TOOL, json!({ "query": "asha" })).await;
+    let reply = server.call(TOOL, json!({ "search": "asha" })).await;
 
     assert_eq!(
         server.staff.reads(),
@@ -644,7 +644,10 @@ async fn all_is_every_batch_and_a_name_is_that_batch() {
 
     server.staff.forget();
     let reply = server
-        .call(TOOL, json!({ "batch": " Winter cohort ", "query": "zoya" }))
+        .call(
+            TOOL,
+            json!({ "batch": " Winter cohort ", "search": "zoya" }),
+        )
         .await;
     assert_eq!(
         server.staff.params_of("application.list"),
@@ -956,21 +959,21 @@ async fn a_text_argument_is_measured_the_way_the_staff_api_measures_it() {
     // Thirty of them are 60 units and pass; thirty-one are refused here, in this tool's words,
     // and not by the staff API in words about a param the caller never named.
     let fits = "𝒜".repeat(30);
-    let reply = server.call(TOOL, json!({ "query": fits })).await;
+    let reply = server.call(TOOL, json!({ "search": fits })).await;
     assert!(!reply.is_error, "{}", reply.text);
     assert_eq!(server.staff.params_of("application.list")["query"], fits);
 
     server.staff.forget();
-    let reply = server.call(TOOL, json!({ "query": "𝒜".repeat(31) })).await;
+    let reply = server.call(TOOL, json!({ "search": "𝒜".repeat(31) })).await;
     assert_eq!(
         reply.error(),
-        "INVALID_REQUEST: query can be at most 60 characters long; this one has 62 (an emoji or \
+        "INVALID_REQUEST: search can be at most 60 characters long; this one has 62 (an emoji or \
          a rare character counts as two). Use a shorter text, for example one name or one word."
     );
     assert!(server.staff.seen().is_empty());
     // Sixty characters of any ordinary script are sixty.
     for query in ["न".repeat(60), "q".repeat(60), "語".repeat(60)] {
-        assert!(!server.call(TOOL, json!({ "query": query })).await.is_error);
+        assert!(!server.call(TOOL, json!({ "search": query })).await.is_error);
     }
 }
 
@@ -986,7 +989,7 @@ async fn a_role_without_the_permission_is_told_so_and_nothing_is_read() {
         .answer(WHOAMI, Answer::fixture("whoami_mentor"));
 
     let reply = server
-        .call(TOOL, json!({ "query": "asha", "include_counts": true }))
+        .call(TOOL, json!({ "search": "asha", "include_counts": true }))
         .await;
     assert_eq!(
         reply.json(),
@@ -1065,7 +1068,7 @@ async fn a_refusal_of_the_list_is_passed_on_in_the_staff_apis_words() {
                 "RESPONSE_TOO_LARGE",
                 "The result is too large. Narrow by batch or schedule, or ask for a smaller page.",
             ),
-            "RESPONSE_TOO_LARGE: The result is too large. Narrow by batch or schedule, or ask for a smaller page. Ask for a smaller page_size. Narrow the search with status, role_id, schedule, batch or query.",
+            "RESPONSE_TOO_LARGE: The result is too large. Narrow by batch or schedule, or ask for a smaller page. Ask for a smaller page_size. Narrow the search with status, role_id, schedule, batch or search.",
         ),
         (
             Answer::refusal(
@@ -1162,9 +1165,9 @@ async fn the_tool_describes_itself_for_a_model() {
             "include_counts",
             "page",
             "page_size",
-            "query",
             "role_id",
             "schedule",
+            "search",
             "skill",
             "sort_by",
             "sort_dir",
@@ -1288,7 +1291,7 @@ async fn each_call_logs_one_line_of_numbers_and_never_a_piece_of_data() {
 
     // First call: who the key is, the batches, the list. Nothing was cached.
     let first = server
-        .call(TOOL, json!({ "query": "", "status": "Selected" }))
+        .call(TOOL, json!({ "search": "", "status": "Selected" }))
         .await;
     assert!(!first.is_error);
     // Second call: only the list.

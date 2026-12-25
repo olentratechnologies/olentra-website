@@ -445,8 +445,7 @@ async fn onboarding_to_approve_says_who_is_ready_and_nothing_of_the_form_itself(
                 "already_joined": true,
                 "ready": false,
                 "not_ready_because": "Missing: ID proof, Bank details (send to [phone removed]).",
-                "missing_documents": ["ID proof", "Bank details (send to [phone removed])"],
-                "documents_to_review": 0
+                "missing_documents": ["ID proof", "Bank details (send to [phone removed])"]
             },
             {
                 // Submitted at 01:30 on the 20th in India, which is still the 19th in UTC.
@@ -464,8 +463,7 @@ async fn onboarding_to_approve_says_who_is_ready_and_nothing_of_the_form_itself(
                 "ready": false,
                 "not_ready_because": "Waiting for a new upload: ID proof. Standup on [link \
                                       removed] chat [link removed]",
-                "missing_documents": [],
-                "documents_to_review": 0
+                "missing_documents": []
             }
         ])
     );
@@ -839,8 +837,8 @@ async fn selected_without_offer_is_the_applications_pages_own_filter() {
             "page": { "page": 1, "page_size": 25, "total": 3, "has_more": false },
             "queue": {
                 "name": "selected_without_offer",
-                "waiting_for": "An offer: the application is at Selected and has no open and \
-                                no accepted offer.",
+                "waiting_for": "An offer: the application is at Selected, with no accepted offer and no \
+                                unanswered one, not even one past its deadline (that is in offer_unanswered).",
                 "waiting": 3,
                 "since": "waiting_since_on is the day in India on which the application \
                           became Selected.",
@@ -1631,7 +1629,8 @@ async fn a_list_of_more_than_500_is_checked_in_part_and_the_answer_says_so() {
         .json();
     assert_eq!(server.staff.reads().len(), 5);
     assert_eq!(answer["page"]["total"], 125);
-    assert_eq!(answer["queue"]["waiting"], 125);
+    assert_eq!(answer["queue"]["waiting_at_least"], 125);
+    assert!(answer["queue"].get("waiting").is_none());
     assert_eq!(answer["queue"]["people_checked"], 500);
     assert_eq!(answer["queue"]["complete"], false);
     assert_eq!(

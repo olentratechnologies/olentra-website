@@ -745,7 +745,8 @@ pub struct ListTeamsArgs {
     pub batch: Option<String>,
     /// For view teams: text to look for in the team's name and in its members' names. For view
     /// interns_without_team: in the intern's name. Any part of the name, upper or lower case,
-    /// at most 60 characters. With search and no batch, every batch is searched.
+    /// at most 60 characters. The portal looks at 500 matching people at most, so a very
+    /// common name can miss teams. With search and no batch, every batch is searched.
     #[serde(default)]
     #[schemars(with = "String")]
     pub search: Option<String>,
@@ -823,8 +824,8 @@ const MENTOR_SEES_TEAMS: &str = "This key is a mentor's: only teams that hold on
     interns are shown, and of each team only those members; member_count and interns_by_batch \
     count them alone. tasks_approved and tasks_total are the whole team's.";
 const MENTOR_SEES_ONE_TEAM: &str = "This key is a mentor's: of this team's members only your own \
-    interns are shown, and member_count counts them alone. tasks_approved and tasks_total are the \
-    whole team's.";
+    interns are shown, and member_count, the numbers of the projects and those of the tasks count them \
+    alone. tasks_approved and tasks_total are the whole team's.";
 const MENTOR_SEES_INTERNS: &str = "This key is a mentor's: only your own interns are listed and \
     counted.";
 
@@ -879,7 +880,9 @@ async fn teams(ctx: &Ctx, args: ListTeamsArgs) -> ToolResult {
     let sections = args.sections.unwrap_or_default();
     let batch = common::text_arg("batch", args.batch, common::BATCH_NAME_MAX_CHARS)?;
     let search = common::text_arg("search", args.search, SEARCH_MAX_CHARS)?;
-    let role = common::text_arg("role", args.role, ROLE_MAX_CHARS)?;
+    // The portal takes "all" for no filter. It is not said back as a filter that was applied.
+    let role = common::text_arg("role", args.role, ROLE_MAX_CHARS)?
+        .filter(|role| !role.eq_ignore_ascii_case("all"));
     let without_project = common::only_true(
         "without_project",
         args.without_project,

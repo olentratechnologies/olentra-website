@@ -307,7 +307,7 @@ fn standing() -> Value {
         "resumed_at": "2026-11-24T10:02:11.000Z",
         "next_check": {
             "state": "due",
-            "summary": "Lapsed now. The next check will issue: Final warning.",
+            "summary": "Lapsed now. The next check would issue: Final warning.",
             "next_step": "Final warning",
             "reasons": [
                 {
@@ -1375,6 +1375,7 @@ async fn a_test_mode_key_gets_answers_marked_as_test_data() {
             }),
             "{list}"
         );
+        assert_eq!(answer["note"], SKIPS_TEST_ACCOUNTS, "{list}");
         // The key decides: no argument and no param says "test mode".
         for read in server.staff.reads() {
             assert!(read.to_string().find("testMode").is_none(), "{read}");
@@ -1407,7 +1408,11 @@ async fn a_test_mode_key_gets_answers_marked_as_test_data() {
         .json();
     assert_eq!(answer["scope"], json!({ "test_mode": true }));
     assert_eq!(answer["standing"], standing());
+    assert_eq!(answer["note"], SKIPS_TEST_ACCOUNTS);
 }
+
+const SKIPS_TEST_ACCOUNTS: &str = "The daily check skips test accounts: what it would do is \
+    worked out here, and never happens to them.";
 
 // ---------------------------------------------------------------------------------------------
 // When the staff API refuses or answers something else
@@ -2037,7 +2042,7 @@ async fn what_the_next_check_would_do_follows_the_policy_and_the_state() {
         answer["standing"]["next_check"],
         json!({
             "state": "cooldown",
-            "summary": "Recovering from their last warning. Lapses count again from 2026-12-29.",
+            "summary": "In a recovery period. Lapses count again from 2026-12-29.",
             "lapses_count_again_on": "2026-12-29",
             "open_tasks": 3
         })

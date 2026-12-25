@@ -427,7 +427,7 @@ async fn a_tool_keeps_its_own_words_for_a_failed_read_once_the_key_is_known_good
         reply.error(),
         "RESPONSE_TOO_LARGE: The result is too large. Narrow by batch or schedule, or ask for a \
          smaller page. Ask for a smaller page_size. Narrow the search with status, role_id, \
-         schedule, batch or query."
+         schedule, batch or search."
     );
     assert_eq!(
         routes(&server),

@@ -785,6 +785,10 @@ impl AdminMcp {
     }
 }
 
+/// The portal takes everybody else's interns, and their work, off what a mentor is sent.
+const MENTOR_SEES: &str = "This key is a mentor's: only your own interns are named and counted \
+    on a project, and task counts are of their tasks alone. Others may be on it too.";
+
 /// The staff API's "too large" with what to do about it in this tool's own arguments.
 fn too_large(failure: StaffApiError) -> ToolError {
     let too_large = failure.code() == "RESPONSE_TOO_LARGE";
@@ -876,7 +880,7 @@ async fn list(ctx: &Ctx, args: ListInternProjectsArgs) -> ToolResult {
         batch
     };
     let mut scope =
-        Scope::for_batch(ctx, &who, asked_batch, looking_up, BatchBasis::Intern).await?;
+        Scope::for_batch(ctx, &who, asked_batch, looking_up, BatchBasis::Project).await?;
 
     // Never `taskId`: it filters nothing and switches the real/test filter off.
     let call = Call::new("project.list")
@@ -986,6 +990,9 @@ async fn list(ctx: &Ctx, args: ListInternProjectsArgs) -> ToolResult {
     }
     if let Some(intern) = intern {
         answer = answer.section("intern", intern);
+    }
+    if who.mentoring {
+        answer = answer.section("note", MENTOR_SEES);
     }
     Ok(answer.finish(ctx))
 }
@@ -1170,6 +1177,9 @@ async fn one(ctx: &Ctx, project_id: String, args: ListInternProjectsArgs) -> Too
                 None => answer.failed(name, &UNREADABLE),
             },
         };
+    }
+    if who.mentoring {
+        answer = answer.section("note", MENTOR_SEES);
     }
     Ok(answer.finish(ctx))
 }

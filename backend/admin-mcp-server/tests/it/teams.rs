@@ -1503,7 +1503,8 @@ async fn a_mentor_is_told_that_only_their_own_interns_are_shown() {
     assert_eq!(
         one["note"],
         "This key is a mentor's: of this team's members only your own interns are shown, and \
-         member_count counts them alone. tasks_approved and tasks_total are the whole team's."
+         member_count, the numbers of the projects and those of the tasks count them alone. \
+         tasks_approved and tasks_total are the whole team's."
     );
     let interns = server
         .call(
@@ -2222,5 +2223,26 @@ fn the_fixtures_hide_what_the_tests_look_for() {
             "{name}"
         );
         assert!(text.contains("CANARY"), "{name}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_role_of_all_is_no_filter_and_is_not_said_back_as_one() {
+    let server = server().await;
+    for view in ["teams", "interns_without_team"] {
+        server.staff.forget();
+        let answer = server
+            .call(TOOL, json!({ "view": view, "role": "All", "batch": "all" }))
+            .await
+            .json();
+        assert!(answer["filters"].get("role").is_none(), "{answer}");
+        assert!(
+            !server
+                .staff
+                .reads()
+                .iter()
+                .any(|read| read.to_string().contains("program\"")),
+            "{view}"
+        );
     }
 }

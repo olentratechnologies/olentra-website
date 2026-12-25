@@ -126,7 +126,7 @@ fn rows() -> Value {
                 "start_on": "2027-01-12",
                 "end_on": "2027-04-11",
                 "sent_at": "2026-12-23T06:00:00.000Z",
-                "expires_at": "2026-12-30T18:29:59.999Z"
+                "original_expires_at": "2026-12-30T18:29:59.999Z"
             })
         ),
         row(
@@ -142,7 +142,7 @@ fn rows() -> Value {
                 "end_on": "2027-03-21",
                 "stipend": 12000,
                 "sent_at": "2026-12-20T05:00:00.000Z",
-                "expires_at": "2026-12-22T18:29:59.999Z",
+                "original_expires_at": "2026-12-22T18:29:59.999Z",
                 "decided_at": "2026-12-21T09:30:00.000Z",
                 "policies_accepted_at": "2026-12-21T09:30:00.000Z"
             })
@@ -160,7 +160,7 @@ fn rows() -> Value {
                 "start_on": "2027-01-05",
                 "end_on": "2027-04-04",
                 "sent_at": "2026-12-12T06:00:00.000Z",
-                "expires_at": "2026-12-19T18:29:59.999Z",
+                "original_expires_at": "2026-12-19T18:29:59.999Z",
                 "decided_at": "2026-12-18T10:00:00.000Z",
                 "agreement": "confirmation-due"
             })
@@ -208,7 +208,7 @@ fn rows() -> Value {
                 "end_on": "2027-04-04",
                 "stipend": 10000,
                 "sent_at": "2026-12-08T06:00:00.000Z",
-                "expires_at": "2026-12-15T18:29:59.999Z",
+                "original_expires_at": "2026-12-15T18:29:59.999Z",
                 "decided_at": "2026-12-11T12:00:00.000Z"
             })
         ),
@@ -224,7 +224,7 @@ fn rows() -> Value {
                 "duration": "3 calendar months (kickoff [link removed])",
                 "stipend": 12000,
                 "sent_at": "2026-12-05T06:00:00.000Z",
-                "expires_at": "2026-12-12T18:29:59.999Z"
+                "original_expires_at": "2026-12-12T18:29:59.999Z"
             })
         ),
         row(
@@ -238,7 +238,7 @@ fn rows() -> Value {
                 "start_on": "2027-02-02",
                 "end_on": "2027-05-01",
                 "sent_at": "2026-12-24T06:00:00.000Z",
-                "expires_at": "2026-12-31T18:29:59.999Z",
+                "original_expires_at": "2026-12-31T18:29:59.999Z",
                 "agreement": "revision-pending"
             })
         )
@@ -295,7 +295,7 @@ fn versions() -> Value {
             "stipend_period": "month",
             "pay_type": "stipend",
             "sent_at": "2026-12-23T06:00:00.000Z",
-            "expires_at": "2026-12-30T18:29:59.999Z",
+            "original_expires_at": "2026-12-30T18:29:59.999Z",
             "policy_version": "2026-11"
         },
         {
@@ -309,7 +309,7 @@ fn versions() -> Value {
             "stipend_period": "month",
             "pay_type": "stipend",
             "sent_at": "2026-12-12T06:00:00.000Z",
-            "expires_at": "2026-12-19T18:29:59.999Z",
+            "original_expires_at": "2026-12-19T18:29:59.999Z",
             "decided_at": "2026-12-18T10:00:00.000Z",
             "decision_reason": "Happy to join. My new number is [phone removed].",
             "policy_version": "2026-11",
@@ -326,7 +326,7 @@ fn versions() -> Value {
             "stipend_period": "month",
             "pay_type": "stipend",
             "sent_at": "2026-12-10T10:00:00.000Z",
-            "expires_at": "2026-12-17T18:29:59.999Z",
+            "original_expires_at": "2026-12-17T18:29:59.999Z",
             "policy_version": "2026-11"
         }
     ])
@@ -415,7 +415,7 @@ async fn browsing_lists_the_current_offers_of_the_current_batch_and_says_so() {
             "scope": {
                 "batch": "Batch 2",
                 "batch_was_default": true,
-                "batch_basis": "application batch",
+                "batch_basis": "intern's batch, or the application's before they joined",
                 "schedule": "all",
                 "test_mode": false
             },
@@ -510,7 +510,7 @@ async fn every_argument_becomes_the_param_the_staff_api_reads() {
         json!({
             "batch": "Batch 1",
             "batch_was_default": false,
-            "batch_basis": "application batch",
+            "batch_basis": "intern's batch, or the application's before they joined",
             "schedule": "part_time",
             "test_mode": false
         })
@@ -890,7 +890,7 @@ async fn a_search_without_a_batch_looks_in_every_batch() {
         json!({
             "batch": "all",
             "batch_was_default": false,
-            "batch_basis": "application batch",
+            "batch_basis": "intern's batch, or the application's before they joined",
             "schedule": "all",
             "test_mode": false
         })
@@ -949,7 +949,7 @@ async fn nothing_in_the_default_batch_lists_the_other_batches() {
         json!({
             "batch": "Batch 2",
             "batch_was_default": true,
-            "batch_basis": "application batch",
+            "batch_basis": "intern's batch, or the application's before they joined",
             "schedule": "all",
             "test_mode": false,
             "other_batches": [
@@ -1205,7 +1205,12 @@ async fn a_field_of_the_wrong_type_is_left_out_and_the_rest_is_still_answered() 
     let answer = reply.json();
     let listed = answer["offers"].as_array().unwrap();
     assert_eq!(listed.len(), 7, "what is not a row is not a row");
-    for missing in ["stipend", "current", "policy_version", "expires_at"] {
+    for missing in [
+        "stipend",
+        "current",
+        "policy_version",
+        "original_expires_at",
+    ] {
         assert!(listed[0].get(missing).is_none(), "{missing}: {}", listed[0]);
     }
     assert_eq!(listed[0]["status"], "Open");
@@ -1640,7 +1645,8 @@ async fn the_tool_describes_itself_for_a_model() {
         "Returns one row per offer version",
         "application_id",
         "duration, stipend,",
-        "whether the internship policies were confirmed",
+        "original_expires_at (extensions: see list_followups)",
+        "whether the policies were confirmed",
         "who has an open offer",
         "agreement confirmation-due",
         "Without status it lists every status",

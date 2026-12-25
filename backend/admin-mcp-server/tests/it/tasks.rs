@@ -2316,3 +2316,33 @@ fn the_fixtures_hide_what_the_tests_look_for() {
     // A hand-in link with a login in front of its host, and a signed one.
     assert!(hand_ins.contains("x-access-token:") && hand_ins.contains("?sig="));
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn nothing_found_for_a_project_or_a_role_may_be_a_wrong_id_and_the_answer_says_so() {
+    let server = server().await;
+    let nothing = Answer::data(json!({ "items": [], "total": 0, "counts": { "statuses": {} } }));
+    server.staff.answer("task.list", nothing.clone());
+    server.staff.answer("submission.list", nothing);
+    for view in ["overdue", "tasks", "hand_ins", "awaiting_review"] {
+        for (arguments, noted) in [
+            (json!({ "view": view, "project_id": "PRJ-1" }), true),
+            (json!({ "view": view, "role_id": "no-such-role" }), true),
+            // "all" is no role, and nothing is said of a list that was not narrowed.
+            (json!({ "view": view, "role_id": "All" }), false),
+            (json!({ "view": view }), false),
+        ] {
+            server.staff.forget();
+            let answer = server.call(TOOL, arguments.clone()).await.json();
+            assert_eq!(answer.get("note").is_some(), noted, "{arguments}: {answer}");
+            let sent = server
+                .staff
+                .reads()
+                .iter()
+                .any(|read| read.to_string().contains("All"));
+            assert!(
+                !sent && !answer["filters"].to_string().contains("All"),
+                "{arguments}"
+            );
+        }
+    }
+}

@@ -239,7 +239,8 @@ shown! {
         stipend_period: String,
         pay_type: String,
         sent_at: String,
-        expires_at: String,
+        /// The deadline this version was sent with. An extension is not on it.
+        original_expires_at: String,
         /// `true` on an open offer whose deadline was moved: the new one is not in this list.
         deadline_extended: bool,
         decided_at: String,
@@ -282,7 +283,7 @@ impl OfferShown {
             stipend_period: text(row.stipend_period, 20),
             pay_type: text(row.pay_type, 20),
             sent_at: text(row.sent_on, 40),
-            expires_at: text(row.expires_on, 40).filter(|_| !deadline_extended),
+            original_expires_at: text(row.expires_on, 40).filter(|_| !deadline_extended),
             deadline_extended: deadline_extended.then_some(true),
             decided_at: text(row.decided_on, 40),
             agreement: text(row.agreement, 40),
@@ -377,7 +378,8 @@ shown! {
         stipend_period: String,
         pay_type: String,
         sent_at: String,
-        expires_at: String,
+        /// The deadline this version was sent with. An extension is not on it.
+        original_expires_at: String,
         decided_at: String,
         /// What the person wrote when they decided.
         decision_reason: String,
@@ -410,7 +412,7 @@ impl VersionShown {
             pay_type: text(doc.pay_type, 20),
             // An offer from before sending was recorded has only its day of issue.
             sent_at: text(doc.sent_on, 40).or_else(|| text(doc.issue_date, 40)),
-            expires_at: text(doc.expires_on, 40),
+            original_expires_at: text(doc.expires_on, 40),
             decided_at: text(doc.decided_on, 40),
             decision_reason: text(doc.decision_reason, REASON_CHARS),
             policy_version: doc.policy.and_then(|policy| text(policy.version, 40)),
@@ -656,8 +658,8 @@ impl AdminMcp {
         description = "Offers page: internship offers and where each stands. Returns one row \
             per offer version (application_id, name, email, role, batch, schedule, version, \
             whether it is the current one, type, status, start and end days, duration, stipend, \
-            when it was sent, its deadline and decision, and whether the internship policies \
-            were confirmed), a page block with the total, counts per status, type, schedule \
+            when it was sent, original_expires_at (extensions: see \
+            list_followups), its decision, and whether the policies were confirmed), a page block with the total, counts per status, type, schedule \
             and agreement, and the filters applied. Use it for who has an open offer, which \
             offers were declined or expired, and who accepted but has not confirmed the \
             policies (agreement confirmation-due). Without status it lists every status; by \
@@ -756,9 +758,15 @@ async fn offers(ctx: &Ctx, args: ListOffersArgs) -> ToolResult {
     }
 
     let schedule = args.schedule.map(Schedule::as_stored);
-    let mut scope = Scope::for_batch(ctx, &who, batch, search.is_some(), BatchBasis::Application)
-        .await?
-        .with_schedule(schedule);
+    let mut scope = Scope::for_batch(
+        ctx,
+        &who,
+        batch,
+        search.is_some(),
+        BatchBasis::InternOrApplication,
+    )
+    .await?
+    .with_schedule(schedule);
 
     let status_names: Vec<&'static str> =
         statuses.iter().map(|status| status.as_stored()).collect();
@@ -1044,8 +1052,8 @@ mod tests {
                 "duration",
                 "email",
                 "end_on",
-                "expires_at",
                 "name",
+                "original_expires_at",
                 "pay_type",
                 "policy_version",
                 "role",
@@ -1123,17 +1131,17 @@ mod tests {
     fn an_open_offer_whose_deadline_has_passed_was_extended_and_its_old_date_is_not_shown() {
         let rows = rows();
         // Open, deadline ahead: the deadline is shown.
-        assert_eq!(rows[0]["expires_at"], "2026-12-30T18:29:59.999Z");
+        assert_eq!(rows[0]["original_expires_at"], "2026-12-30T18:29:59.999Z");
         assert!(rows[0].get("deadline_extended").is_none());
         // Open, but the deadline of the version passed four days ago.
         assert_eq!(rows[4]["status"], "Open");
         assert_eq!(rows[4]["deadline_extended"], true);
-        assert!(rows[4].get("expires_at").is_none(), "{}", rows[4]);
+        assert!(rows[4].get("original_expires_at").is_none(), "{}", rows[4]);
         // Expired and declined offers keep the deadline they had.
         assert_eq!(rows[5]["status"], "Declined");
-        assert_eq!(rows[5]["expires_at"], "2026-12-15T18:29:59.999Z");
+        assert_eq!(rows[5]["original_expires_at"], "2026-12-15T18:29:59.999Z");
         assert_eq!(rows[6]["status"], "Expired");
-        assert_eq!(rows[6]["expires_at"], "2026-12-12T18:29:59.999Z");
+        assert_eq!(rows[6]["original_expires_at"], "2026-12-12T18:29:59.999Z");
         assert!(rows[6].get("deadline_extended").is_none());
 
         // A deadline that cannot be read as a moment is passed on as it is.
@@ -1146,7 +1154,7 @@ mod tests {
                 Scrub::masking_phones()
             ))
             .unwrap(),
-            json!({ "status": "Open", "expires_at": "2026-12-01" })
+            json!({ "status": "Open", "original_expires_at": "2026-12-01" })
         );
     }
 
@@ -1201,7 +1209,7 @@ mod tests {
                 "stipend_period": "month",
                 "pay_type": "stipend",
                 "sent_at": "2026-12-23T06:00:00.000Z",
-                "expires_at": "2026-12-30T18:29:59.999Z",
+                "original_expires_at": "2026-12-30T18:29:59.999Z",
                 "policy_version": "2026-11"
             })
         );

@@ -557,7 +557,8 @@ fn check_ins() -> Value {
                 "submitted_at": "2026-11-28T11:00:00.000Z"
             }
         ],
-        "more_check_ins": 1
+        "more_check_ins": 1,
+        "complete": true
     })
 }
 

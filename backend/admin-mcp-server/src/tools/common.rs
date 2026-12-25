@@ -423,7 +423,8 @@ pub fn plain_id_arg(name: &str, value: Option<String>) -> Result<Option<String>,
         return Ok(None);
     };
     let id = value.trim();
-    if id.is_empty() {
+    // The portal takes "all" for no filter. It is not said back as a filter that was applied.
+    if id.is_empty() || (name == "role_id" && id.eq_ignore_ascii_case("all")) {
         return Ok(None);
     }
     if scrub::looks_like_an_id(id) {
@@ -639,6 +640,13 @@ pub enum BatchBasis {
     /// The batch on the intern's own record (`intern.list`).
     #[serde(rename = "intern's batch")]
     Intern,
+    /// The batch on the intern's record once the person joined, and before that the batch of
+    /// their application (`offer.list`).
+    #[serde(rename = "intern's batch, or the application's before they joined")]
+    InternOrApplication,
+    /// A project's own batch, and for one without a batch that of its interns (`project.list`).
+    #[serde(rename = "project's own batch, or its interns' batch when it has none")]
+    Project,
 }
 
 /// The `scope` block of an answer: which batch and schedule it covers, and whether the key is a
@@ -665,7 +673,14 @@ pub struct Scope {
     /// What to send to the staff API: `None` is every batch.
     #[serde(skip)]
     filter: Option<String>,
+    /// A mentor's key: the intern counts of the batches are of their own interns only.
+    #[serde(skip)]
+    mentoring: bool,
 }
+
+/// Said beside the counts of `program.batches` when the key is a mentor's.
+pub const MENTOR_BATCH_COUNTS: &str = "This key is a mentor's: the applicant and intern counts \
+    of the batches cover only their own interns.";
 
 #[derive(Debug, Clone, Serialize)]
 struct OtherBatch {
@@ -691,6 +706,7 @@ impl Scope {
             other_batches: Vec::new(),
             batch_hint: None,
             filter: None,
+            mentoring: who.mentoring,
         }
     }
 
@@ -787,6 +803,12 @@ impl Scope {
         } else {
             format!("Nothing matched in {used}. {how}")
         });
+        if self.mentoring
+            && let Some(hint) = self.batch_hint.as_mut()
+        {
+            hint.push(' ');
+            hint.push_str(MENTOR_BATCH_COUNTS);
+        }
         Ok(())
     }
 }

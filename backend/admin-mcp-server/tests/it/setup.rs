@@ -1352,7 +1352,12 @@ async fn a_role_gets_the_sections_it_may_see_and_is_told_why_not_the_others() {
     other.staff.answer(WHOAMI, Answer::fixture("whoami_mentor"));
     let answer = other.call(TOOL, json!({})).await.json();
     assert_eq!(answer["roles"], refused(view));
-    assert_eq!(answer["batches"], batches());
+    let mut own = batches();
+    own["note"] = json!(
+        "This key is a mentor's: the applicant and intern counts of the batches cover only their \
+         own interns."
+    );
+    assert_eq!(answer["batches"], own);
     assert_eq!(answer["settings"], settings());
 
     // A role that may see roles and message interns, and is no admin.

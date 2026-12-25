@@ -86,6 +86,14 @@ const PERSON_EMAILS_READ: usize = 200;
 const KINDS_SHOWN: usize = 100;
 /// How many kinds the progress of a run is broken down by.
 const PROGRESS_KINDS_SHOWN: usize = 20;
+/// The portal counts at most this many emails of a run, without saying so.
+const PROGRESS_READ: u64 = 5_000;
+const PROGRESS_CUT: &str = "The portal counts 5,000 emails of a run at most, and this one has at \
+    least that many: every number here is a least number.";
+/// What the emails of one person are.
+const ONE_APPLICATION: &str = "These are the emails about this one application whose sending has \
+    ended, sent or failed. One still queued or being retried is not here (see sections progress), \
+    and neither are emails about another application of the same person.";
 
 // ---------------------------------------------------------------------------------------------
 // What is read
@@ -277,8 +285,7 @@ struct CoverageShown {
     emails_read: usize,
     /// `false` when the portal may hold older emails than it sent.
     complete: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    note: Option<String>,
+    note: String,
 }
 
 shown! {
@@ -295,6 +302,9 @@ shown! {
         next_retry_at: String,
         by_kind: Vec<ProgressKindShown>,
         more_kinds: usize,
+        /// `false` when the portal stopped counting at its limit.
+        complete: bool,
+        note: &'static str,
     }
 }
 
@@ -314,7 +324,10 @@ fn shown_progress(progress: Progress, scrub: Scrub) -> ProgressShown {
         .groups
         .as_ref()
         .and_then(|groups| more_than(groups.len(), PROGRESS_KINDS_SHOWN));
+    let cut = progress.total.is_some_and(|total| total >= PROGRESS_READ);
     ProgressShown {
+        complete: cut.then_some(false),
+        note: cut.then_some(PROGRESS_CUT),
         active: progress.active,
         run_started_at: text(progress.since, 40),
         total: progress.total,
@@ -475,7 +488,7 @@ impl AdminMcp {
         description = "Email log page: what the system emailed and whether it went out. Returns \
             one row per email (time, label, the address it went to, status sent or failed, the \
             error of a failed one), a page block with the total, counts per status and the \
-            filters applied. With application_id it lists what that one person was sent (key \
+            filters applied. With application_id it lists what was sent about that application (key \
             emails; needs the applications.read permission); find the id with \
             search_applications or list_interns. Without it, it reads the log of every email \
             the system sent, staff invites and sign-in links included (key email_log, with each \
@@ -914,13 +927,15 @@ fn listed_for_person(
             CoverageShown {
                 emails_read,
                 complete,
-                note: (!complete).then(|| {
+                note: if complete {
+                    ONE_APPLICATION.to_owned()
+                } else {
                     format!(
                         "The portal returns a person's {PERSON_EMAILS_READ} newest emails, and \
                          this person has at least that many. Older ones are not in this list \
-                         or in its counts."
+                         or in its counts. {ONE_APPLICATION}"
                     )
-                }),
+                },
             },
         )
 }

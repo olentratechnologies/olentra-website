@@ -170,7 +170,7 @@ fn rows() -> Value {
             "status": "Not opened",
             "sent_at": "2026-12-24T05:00:00.000Z",
             "due_at": "2026-12-25T05:00:00.000Z",
-            "email_status": "failed"
+            "latest_assignment_email": "failed"
         },
         {
             // An assignment whose clock the applicant starts.
@@ -189,7 +189,7 @@ fn rows() -> Value {
             "sent_at": "2026-12-23T06:00:00.000Z",
             "due_at": "2026-12-25T16:00:00.000Z",
             "start_by_at": "2026-12-26T06:00:00.000Z",
-            "email_status": "sent"
+            "latest_assignment_email": "sent"
         },
         {
             // Handed in late and not reviewed yet. A link is shown by its site: the signed
@@ -208,7 +208,7 @@ fn rows() -> Value {
             "status": "Submitted late",
             "sent_at": "2026-12-22T05:00:00.000Z",
             "due_at": "2026-12-23T05:00:00.000Z",
-            "email_status": "sent",
+            "latest_assignment_email": "sent",
             "handed_in": {
                 "submitted_at": "2026-12-23T07:30:00.000Z",
                 "late": true,
@@ -242,7 +242,7 @@ fn rows() -> Value {
             "sent_at": "2026-12-21T05:30:00.000Z",
             "due_at": "2026-12-21T18:05:00.000Z",
             "start_by_at": "2026-12-24T05:30:00.000Z",
-            "email_status": "sent",
+            "latest_assignment_email": "sent",
             "handed_in": {
                 "submitted_at": "2026-12-21T10:00:00.000Z",
                 "late": false,
@@ -267,7 +267,7 @@ fn rows() -> Value {
             "status": "Reviewed",
             "sent_at": "2026-12-20T05:00:00.000Z",
             "due_at": "2026-12-21T05:00:00.000Z",
-            "email_status": "sent",
+            "latest_assignment_email": "sent",
             "handed_in": {
                 "submitted_at": "2026-12-20T22:15:00.000Z",
                 "late": false,
@@ -306,7 +306,7 @@ fn rows() -> Value {
             "status": "Reviewed",
             "sent_at": "2026-12-19T05:00:00.000Z",
             "due_at": "2026-12-20T05:00:00.000Z",
-            "email_status": "sent",
+            "latest_assignment_email": "sent",
             "review": {
                 "decision": "Not qualified",
                 "score": 6,
@@ -331,7 +331,7 @@ fn rows() -> Value {
             "status": "Reviewed",
             "sent_at": "2026-12-18T05:00:00.000Z",
             "due_at": "2026-12-19T05:00:00.000Z",
-            "email_status": "sent",
+            "latest_assignment_email": "sent",
             "handed_in": {
                 "submitted_at": "2026-12-18T20:00:00.000Z",
                 "late": false,
@@ -363,7 +363,7 @@ fn rows() -> Value {
             "status": "Missed",
             "sent_at": "2026-12-10T05:00:00.000Z",
             "due_at": "2026-12-12T05:00:00.000Z",
-            "email_status": "sent"
+            "latest_assignment_email": "sent"
         }
     ])
 }
@@ -1373,8 +1373,7 @@ fn asha() -> Value {
                 "title": "Second-chance task",
                 "status": "Not opened",
                 "sent_at": "2026-12-03T13:00:00.000Z",
-                "start_by_at": "2026-12-06T13:00:00.000Z",
-                "email_delivery": { "status": "failed", "at": "2026-12-03T13:00:04.000Z" }
+                "start_by_at": "2026-12-06T13:00:00.000Z"
             },
             {
                 "assignment_copy_id": "PAS-aaaaaaaa-0003-4003-8003-000000000003",
@@ -1386,7 +1385,6 @@ fn asha() -> Value {
                 "opened_at": "2026-12-01T07:12:00.000Z",
                 "extended_at": "2026-12-02T05:00:00.000Z",
                 "last_reminder_at": "2026-12-02T01:15:00.000Z",
-                "email_delivery": { "status": "sent", "at": "2026-12-01T06:00:10.000Z" },
                 "handed_in": {
                     "submitted_at": "2026-12-02T15:40:00.000Z",
                     "first_submitted_at": "2026-12-02T12:05:00.000Z",
@@ -1443,7 +1441,6 @@ fn asha() -> Value {
                 "due_at": "2026-12-01T17:30:00.000Z",
                 "opened_at": "2026-12-01T05:45:00.000Z",
                 "started_at": "2026-12-01T05:46:00.000Z",
-                "email_delivery": { "status": "sent", "at": "2026-12-01T05:30:08.000Z" },
                 "handed_in": {
                     "submitted_at": "2026-12-01T19:02:00.000Z",
                     "first_submitted_at": "2026-12-01T19:02:00.000Z",
@@ -1582,7 +1579,7 @@ async fn the_ais_view_of_a_hand_in_is_an_extra_that_can_fail_on_its_own() {
     assert_eq!(
         answer["hand_ins"][1]["ai_review"],
         json!({
-            "status": "manual",
+            "status": "failed",
             "readiness": "Needs manual review",
             "reviewed_at": "2026-12-02T15:44:10.000Z",
             "reason": "The AI review failed."

@@ -453,6 +453,10 @@ struct OverdueShown {
     note: Option<String>,
 }
 
+const MAY_BE_A_WRONG_ID: &str = "Nothing was found, and the portal does not say whether the \
+    project_id or role_id exists or is visible to this key. Check a project with \
+    list_intern_projects and a role with get_roles_and_setup.";
+
 /// What the staff API filters by itself, in every view.
 struct Filters {
     application_id: Option<String>,
@@ -669,6 +673,8 @@ async fn list(ctx: &Ctx, args: ListTasksAndHandinsArgs) -> ToolResult {
         None => None,
     };
 
+    let unsure =
+        listed.found_nothing && (filters.project_id.is_some() || filters.role_id.is_some());
     let mut answer = Answer::new(scope)
         .rows(
             section.name,
@@ -704,6 +710,9 @@ async fn list(ctx: &Ctx, args: ListTasksAndHandinsArgs) -> ToolResult {
         // The list stands without its counts, but they are not passed off as zero.
         None => answer.failed("counts", &UNREADABLE),
     };
+    if unsure {
+        answer = answer.section("note", MAY_BE_A_WRONG_ID);
+    }
     if let Some(intern) = intern {
         answer = answer.section("intern", intern);
     }

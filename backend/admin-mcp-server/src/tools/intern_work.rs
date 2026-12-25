@@ -114,6 +114,8 @@ const APPROVED_TASKS_SHOWN: usize = 5;
 const HAND_INS_SHOWN: usize = 10;
 const DAILY_UPDATES_SHOWN: usize = 10;
 const CHECK_INS_SHOWN: usize = 4;
+/// `checkin.list` sends the newest 12 and no more, and counts the streak in those.
+const CHECK_INS_READ: usize = 12;
 const WARNINGS_SHOWN: usize = 5;
 const REASONS_SHOWN: usize = 6;
 const WARNING_NOTES_SHOWN: usize = 8;
@@ -639,6 +641,9 @@ shown! {
         /// The newest first.
         check_ins: Vec<CheckInShown>,
         more_check_ins: usize,
+        /// `false` when the intern can have older check-ins, and a longer streak, than the
+        /// portal sends.
+        complete: bool,
         mood_out_of: u64,
     }
 }
@@ -646,8 +651,14 @@ shown! {
 #[derive(Serialize)]
 struct NotesShown {
     standing: Part<StandingNotesShown>,
+    /// The 8 last reviewed that have feedback, at most.
     hand_in_feedback: Part<Vec<FeedbackShown>>,
+    /// The 6 newest, at most.
     check_in_replies: Part<Vec<ReplyShown>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    more_hand_in_feedback: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    more_check_in_replies: Option<usize>,
 }
 
 shown! {
@@ -1021,6 +1032,7 @@ fn shown_check_ins(check_ins: &CheckIns, scrub: Scrub) -> Option<CheckInsShown> 
             .any(|check_in| check_in.mood.is_some())
             .then_some(MOOD_OUT_OF),
         more_check_ins: more_than(recent.len(), CHECK_INS_SHOWN),
+        complete: Some(recent.len() < CHECK_INS_READ),
         check_ins: Some(shown),
     })
 }
@@ -1112,6 +1124,23 @@ fn shown_feedback(
                 .collect()
         })),
     }
+}
+
+/// How many more of the rows read have something written on them than are shown.
+fn more_said<T>(
+    rows: Option<&[T]>,
+    shown: usize,
+    text: impl Fn(&T) -> &Option<String>,
+) -> Option<usize> {
+    let said = rows?
+        .iter()
+        .filter(|row| {
+            text(row)
+                .as_deref()
+                .is_some_and(|text| !text.trim().is_empty())
+        })
+        .count();
+    more_than(said, shown)
 }
 
 /// What staff wrote back to the intern's check-ins, the newest first.
@@ -1374,6 +1403,18 @@ async fn intern_work(ctx: &Ctx, args: GetInternWorkArgs) -> ToolResult {
             InternWorkSection::Notes => answer.section(
                 name,
                 NotesShown {
+                    more_hand_in_feedback: match (&feedback, &feedback_refused) {
+                        (Some(Ok(list)), None) => {
+                            more_said(list.items.as_deref(), FEEDBACK_SHOWN, |row| &row.feedback)
+                        }
+                        _ => None,
+                    },
+                    more_check_in_replies: match (&check_in_replies, &replies_refused) {
+                        (Some(Ok(list)), None) => {
+                            more_said(list.recent.as_deref(), REPLIES_SHOWN, |row| &row.reply)
+                        }
+                        _ => None,
+                    },
                     standing: match &history_notes {
                         Some(read) => shown_standing_notes(read, scrub),
                         None => Part::failed(&UNREADABLE),

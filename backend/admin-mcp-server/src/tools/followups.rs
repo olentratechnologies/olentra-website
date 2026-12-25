@@ -488,6 +488,8 @@ shown! {
         waiting_for: &'static str,
         /// How many people are waiting in all, in the batch and schedule of the answer.
         waiting: u64,
+        /// In place of `waiting` when only part of the list was looked at.
+        waiting_at_least: u64,
         /// What `waiting_since_on` counts from, or what a row gives instead.
         since: &'static str,
         /// The order of the rows, which is the staff API's.
@@ -676,7 +678,12 @@ impl Waiting {
                     .map(|label| scrub.text_cut(label.trim(), 80))
                     .collect()
             }),
-            documents_to_review: row.pending_docs.map(|documents| documents.len()),
+            // For someone who is not ready the portal can leave the list empty without having
+            // looked, so an empty one only says "none" beside ready.
+            documents_to_review: row
+                .pending_docs
+                .map(|documents| documents.len())
+                .filter(|waiting| *waiting > 0 || row.ready == Some(true)),
             ..person(
                 row.application_id,
                 row.name,
@@ -894,7 +901,8 @@ impl Queue {
                  email they never got. Each row says which."
             }
             Self::SelectedWithoutOffer => {
-                "An offer: the application is at Selected and has no open and no accepted offer."
+                "An offer: the application is at Selected, with no accepted offer and no \
+                 unanswered one, not even one past its deadline (that is in offer_unanswered)."
             }
         }
     }
@@ -980,7 +988,7 @@ pub struct ListFollowupsArgs {
     /// handbook_id, or leave it out to get the handbooks with how many people each still waits
     /// for. applications_not_processed: applications still at Applied or Under Review, and
     /// people who were rejected but never got the rejection email. selected_without_offer:
-    /// people at Selected who have no open and no accepted offer.
+    /// people at Selected with no accepted offer and no unanswered one, even past its deadline.
     pub queue: Queue,
     /// Only people in this batch, by its name (for example "Batch 2"), or "all" for every
     /// batch. Left out: the current batch, the one new applications go to (it may hold no
@@ -1374,7 +1382,9 @@ impl Asked<'_> {
             None
         };
         let queue = QueueShown {
-            waiting: Some(found),
+            // Of a list that was read in part, note says how many were looked at.
+            waiting: Some(found).filter(|_| list.complete),
+            waiting_at_least: Some(found).filter(|_| !list.complete),
             handbook: Some(HandbookShown::from_row(handbook, false, scrub)),
             statuses: list
                 .reply

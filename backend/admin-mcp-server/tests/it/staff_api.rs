@@ -951,7 +951,7 @@ async fn a_reply_larger_than_the_staff_api_ever_sends_is_refused() {
         reply.error(),
         "RESPONSE_TOO_LARGE: The internship backend's answer is too large to read. Ask for less \
          at once: a smaller page, one batch or one schedule. Ask for a smaller page_size. Narrow \
-         the search with status, role_id, schedule, batch or query."
+         the search with status, role_id, schedule, batch or search."
     );
 
     // The client alone says the same, and the next request still works.

@@ -441,8 +441,8 @@ async fn every_number_says_what_it_counts_and_where_its_whole_list_is() {
     let attention = &answer["needs_attention"];
     assert_eq!(
         attention["selected_without_offer"]["counts"],
-        "Applications with status Selected that have no open and no accepted offer: the rule of \
-         the Applications page. The dashboard subtracts sent offers from Selected instead, which \
+        "Applications with status Selected that have no accepted offer and no unanswered one, not \
+         even one past its deadline (list_followups has those): the rule of the Applications page. The dashboard subtracts sent offers from Selected instead, which \
          also counts people who have already accepted."
     );
     assert_eq!(
@@ -1305,7 +1305,24 @@ async fn a_mentor_is_told_where_this_differs_from_their_own_dashboard() {
         "The dashboard shows a mentor only interviews of their own interns; this covers every \
          shortlisted application."
     );
-    assert!(answer["cards"]["active_interns"].get("note").is_none());
+    let own = "This key is a mentor's: only their own interns are counted.";
+    for part in [
+        &answer["cards"]["active_interns"],
+        &answer["cards"]["applications"],
+        &answer["pipeline"],
+        &answer["needs_attention"]["hand_ins_to_review"],
+        &answer["needs_attention"]["overdue_work"],
+        &answer["needs_attention"]["interns_finishing"],
+        &answer["coming_up"]["kinds"]["work_due"],
+        &answer["coming_up"]["kinds"]["internships_starting"],
+    ] {
+        assert!(part["note"].as_str().unwrap().ends_with(own), "{part}");
+    }
+    // The list of applications is not narrowed by the staff API.
+    assert_eq!(
+        answer["needs_attention"]["applications_to_review"]["note"],
+        "This key is a mentor's, and this covers every applicant, not only their own interns."
+    );
     assert_eq!(
         answer["needs_attention"]["offers_expiring"],
         unavailable(NEEDS_ADMIN)

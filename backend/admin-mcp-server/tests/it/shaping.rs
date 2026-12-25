@@ -235,7 +235,7 @@ async fn fifty_rows_of_long_text_stay_under_the_cap_and_say_what_was_left_out() 
         format!(
             "Only the first {kept} of the 50 rows on this page fit in one answer. Ask again with \
              page_size {kept} or less to page through all of them. Narrow the search with \
-             status, role_id, schedule, batch or query."
+             status, role_id, schedule, batch or search."
         )
     );
     // The rows that are there are the first ones, whole and in order.

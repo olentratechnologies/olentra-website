@@ -4,6 +4,9 @@ use serde_json::{Value, json};
 
 use crate::harness::{Answer, TestServer, ToolReply, WHOAMI, fixture, http_client, json_reply};
 
+const ONE_APPLICATION: &str = "These are the emails about this one application whose sending has ended, sent or \
+    failed. One still queued or being retried is not here (see sections progress), and neither are \
+    emails about another application of the same person.";
 const TOOL: &str = "search_emails";
 const ID: &str = "OL-0b1e2f3a-4567-4901-a345-678901234567";
 
@@ -309,7 +312,7 @@ async fn with_an_application_id_it_lists_what_that_person_was_sent() {
             "page": { "page": 1, "page_size": 25, "total": 12, "has_more": false },
             "counts": statuses(10, 2),
             "filters": { "application_id": ID },
-            "coverage": { "emails_read": 12, "complete": true },
+            "coverage": { "emails_read": 12, "complete": true, "note": ONE_APPLICATION },
             "scope": { "test_mode": false },
             "truncated": false
         })
@@ -1129,7 +1132,7 @@ async fn an_application_nobody_has_is_not_found_and_never_someone_who_was_sent_n
             "page": { "page": 1, "page_size": 25, "total": 0, "has_more": false },
             "counts": statuses(0, 0),
             "filters": { "application_id": ID },
-            "coverage": { "emails_read": 0, "complete": true },
+            "coverage": { "emails_read": 0, "complete": true, "note": ONE_APPLICATION },
             "scope": { "test_mode": false },
             "truncated": false
         })
@@ -1439,7 +1442,7 @@ async fn a_field_of_the_wrong_type_is_left_out_and_the_rest_is_still_answered() 
     assert_eq!(answer["counts"], statuses(8, 2));
     assert_eq!(
         answer["coverage"],
-        json!({ "emails_read": 11, "complete": true })
+        json!({ "emails_read": 11, "complete": true, "note": ONE_APPLICATION })
     );
 }
 
@@ -1560,8 +1563,10 @@ async fn two_hundred_emails_are_all_the_portal_sends_and_the_answer_says_so() {
         json!({
             "emails_read": 200,
             "complete": false,
-            "note": "The portal returns a person's 200 newest emails, and this person has at \
-                     least that many. Older ones are not in this list or in its counts."
+            "note": format!(
+                "The portal returns a person's 200 newest emails, and this person has at least \
+                 that many. Older ones are not in this list or in its counts. {ONE_APPLICATION}"
+            )
         })
     );
     assert_nothing_leaked(&reply);
@@ -1578,7 +1583,7 @@ async fn two_hundred_emails_are_all_the_portal_sends_and_the_answer_says_so() {
     assert_eq!(answer["page"]["total"], 20);
     assert_eq!(
         answer["coverage"],
-        json!({ "emails_read": 199, "complete": true })
+        json!({ "emails_read": 199, "complete": true, "note": ONE_APPLICATION })
     );
 }
 
@@ -1811,7 +1816,7 @@ async fn the_tool_describes_itself_for_a_model() {
     assert!(description.starts_with("Email log page: "));
     for said in [
         "Returns one row per email",
-        "With application_id it lists what that one person was sent",
+        "With application_id it lists what was sent about that application",
         "applications.read",
         "search_applications or list_interns",
         "the log of every email the system sent, staff invites and sign-in links included",

@@ -96,8 +96,11 @@ const MATCH_PAGE_SIZE: u64 = 100;
 /// and at most this many of them. Beyond that the answer says that it is not complete.
 const MATCH_PAGES: u64 = 5;
 /// How a reason ends that names skills the portal took from the person's resume. Resume
-/// content is not passed on, so such a reason is left out.
+/// content is not passed on, so such a reason is left out, and the two that name the same
+/// skills among others are left without names: see [`without_resume_skills`].
 const FROM_RESUME: &str = " from resume";
+const MATCHES: &str = "Matches ";
+const ALSO: &str = "Also ";
 
 const NARROW_BY: &str = "Narrow the list with batch or role_id, or ask for a smaller page_size.";
 
@@ -799,6 +802,30 @@ impl InternShown {
     }
 }
 
+/// The portal's own sentences, without any skill that is only known from the resume. When one
+/// was counted, "Matches React, Node.js (2 of 3 required)" names it too, so only the count is
+/// kept, and "Also Figma" is left out.
+fn without_resume_skills(reasons: Vec<String>) -> Vec<String> {
+    let from_resume = |reason: &str| reason.trim_end().ends_with(FROM_RESUME);
+    if !reasons.iter().any(|reason| from_resume(reason)) {
+        return reasons;
+    }
+    reasons
+        .into_iter()
+        .filter(|reason| !from_resume(reason) && !reason.trim_start().starts_with(ALSO))
+        .filter_map(|reason| {
+            if !reason.trim_start().starts_with(MATCHES) {
+                return Some(reason);
+            }
+            let (_, count) = reason
+                .trim_end()
+                .strip_suffix(" required)")?
+                .rsplit_once('(')?;
+            Some(format!("Matches {count} required skills"))
+        })
+        .collect()
+}
+
 impl MatchShown {
     fn of(found: Match, scrub: Scrub) -> Self {
         let text =
@@ -808,11 +835,9 @@ impl MatchShown {
             library_project_id: common::id_field(found.library_id, scrub),
             title: text(found.title, 200),
             match_score: found.score,
-            // The portal's own sentences, but for the one that names skills from the resume.
             why: found.reasons.map(|reasons| {
-                reasons
+                without_resume_skills(reasons)
                     .into_iter()
-                    .filter(|reason| !reason.trim_end().ends_with(FROM_RESUME))
                     .take(REASONS_SHOWN)
                     .filter_map(|reason| text(Some(reason), REASON_CHARS))
                     .collect()
@@ -1003,8 +1028,7 @@ mod tests {
                 "title": "Inventory dashboard",
                 "match_score": 71,
                 "why": [
-                    "Matches React, Node.js (2 of 3 required)",
-                    "Also Figma",
+                    "Matches 2 of 3 required skills",
                     "Missing PostgreSQL",
                     "1 open task",
                     "Shortened to fit 19 days left",
@@ -1015,6 +1039,31 @@ mod tests {
                 "shortened": true
             })
         );
+    }
+
+    #[test]
+    fn skills_the_person_named_themselves_stay_named() {
+        let said = |reasons: &[&str]| {
+            without_resume_skills(reasons.iter().map(|reason| (*reason).to_owned()).collect())
+        };
+        // Nothing is from the resume: the sentences stay as they are.
+        let own = ["Matches React (1 of 2 required)", "Also Figma"];
+        assert_eq!(said(&own), own);
+        // Something is. A skill can have brackets of its own; the count is the last pair.
+        assert_eq!(
+            said(&[
+                "Matches Go (Golang), C (2 of 3 required)",
+                "C from resume",
+                "Also Figma",
+                "None of the required skills (Rust)",
+            ]),
+            [
+                "Matches 2 of 3 required skills",
+                "None of the required skills (Rust)"
+            ]
+        );
+        // A wording this server does not know could name them: it is left out.
+        assert!(said(&["Matches C and more", "C from resume"]).is_empty());
     }
 
     #[test]

@@ -95,6 +95,9 @@ const LONGEST_PERIOD_DAYS: i64 = 400;
 /// `attendance.report` reads the newest 50,000 records of a period and no more, without saying
 /// so. A report this close to that is said to be possibly cut.
 const RECORDS_NEARLY_ALL: u64 = 40_000;
+/// With a batch or a schedule the report's own total says nothing about that limit. From a
+/// period of this many days on, the answer says so.
+const LONG_PERIOD_DAYS: i64 = 90;
 /// The most days `attendance.sessions` lists.
 const SESSIONS_READ: u64 = 120;
 /// How many teams without a standup, and how many failed registrations, are named.
@@ -201,6 +204,8 @@ keep! {
     struct Eligibility {
         batches: Vec<String>,
         schedules: Vec<String>,
+        /// Interns whose team has a standup of its own are not expected at this meeting.
+        skip_team_standups: bool,
     }
 }
 
@@ -585,6 +590,8 @@ shown! {
         /// Who it is for. Left out when it is for every batch, or for both schedules.
         batches: Vec<String>,
         schedules: Vec<String>,
+        /// `true`: interns whose team has a standup of its own are not expected here.
+        leaves_out_teams_with_own_standup: bool,
         policy: PolicyShown,
         /// Whether results count by themselves once a day is final.
         automatic_results: bool,
@@ -982,6 +989,7 @@ fn shown_meeting(row: SeriesRow, scrub: Scrub) -> MeetingShown {
         // An empty list means "every batch" or "both schedules": said by leaving it out.
         batches: shown_names(eligibility.batches, 20, scrub).filter(|list| !list.is_empty()),
         schedules: shown_names(eligibility.schedules, 2, scrub).filter(|list| !list.is_empty()),
+        leaves_out_teams_with_own_standup: eligibility.skip_team_standups.filter(|skips| *skips),
         policy: shown_policy(row.policy),
         automatic_results: row.auto_decisions,
         expected_count: row.eligible_count,
@@ -1569,6 +1577,9 @@ const STANDUP_IS_FOR: &str = "A team's standup is for an admin and for that team
 const REPORT_MAY_BE_CUT: &str = "The portal reads at most the newest 50,000 attendance records \
     of a period, and this report is close to that: its earliest days may be missing. Ask for a \
     shorter period.";
+const FILTERED_REPORT_MAY_BE_CUT: &str = "The portal reads the newest 50,000 attendance records \
+    of a period before it looks at batch and schedule, and does not say when there were more. \
+    For a period this long the earliest days may be missing: ask for a shorter one to be sure.";
 const NOT_EVERY_DAY: &str = "Only the newest 120 days of this meeting can be listed at once, \
     and there may be earlier ones. Give from and to for an earlier period.";
 const STATUS_MATCHES: &str = "status or calculated_status";
@@ -1905,15 +1916,18 @@ fn shown_period(
     from: Option<String>,
     to: Option<String>,
     total: &TallyShown,
+    filtered_days: Option<i64>,
     scrub: Scrub,
 ) -> PeriodShown {
+    let nearly_all = total
+        .required
+        .is_some_and(|required| required >= RECORDS_NEARLY_ALL);
     PeriodShown {
         from_on: common::text_field(from, 30, scrub),
         to_on: common::text_field(to, 30, scrub),
-        note: total
-            .required
-            .is_some_and(|required| required >= RECORDS_NEARLY_ALL)
-            .then_some(REPORT_MAY_BE_CUT),
+        note: nearly_all.then_some(REPORT_MAY_BE_CUT).or(filtered_days
+            .is_some_and(|days| days >= LONG_PERIOD_DAYS)
+            .then_some(FILTERED_REPORT_MAY_BE_CUT)),
     }
 }
 
@@ -1965,7 +1979,9 @@ async fn summary(ctx: &Ctx, who: &WhoAmI, asked: ReportAsked) -> ToolResult {
     let report = read_report(ctx, &asked, days, asked.group_by, &scope).await?;
     let scrub = Scrub::masking_phones();
     let total = TallyShown::from_tally(Some(common::required(report.total)?));
-    let period = shown_period(report.from, report.to, &total, scrub);
+    let filtered = scope.batch().is_some() || asked.schedule.is_some();
+    let filtered_days = filtered.then(|| days.0.days_until(days.1));
+    let period = shown_period(report.from, report.to, &total, filtered_days, scrub);
     let percent_rule = common::text_field(report.percent_rule, 400, scrub);
     let mut groups = common::required(report.groups)?;
     if groups.is_empty() {
@@ -2032,7 +2048,9 @@ async fn one_intern(
     let scrub = Scrub::masking_phones();
     // The totals are not shown, but a report without them is one this server cannot read.
     let total = TallyShown::from_tally(Some(common::required(report.total)?));
-    let period = shown_period(report.from, report.to, &total, scrub);
+    let filtered = scope.batch().is_some() || asked.schedule.is_some();
+    let filtered_days = filtered.then(|| days.0.days_until(days.1));
+    let period = shown_period(report.from, report.to, &total, filtered_days, scrub);
     let percent_rule = common::text_field(report.percent_rule, 400, scrub);
     let groups = common::required(report.groups)?;
 
@@ -2583,6 +2601,7 @@ mod tests {
                 "duration_minutes",
                 "expected_count",
                 "kind",
+                "leaves_out_teams_with_own_standup",
                 "policy",
                 "registered_count",
                 "registration_failed_count",
