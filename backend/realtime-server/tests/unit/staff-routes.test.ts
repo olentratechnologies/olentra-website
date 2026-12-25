@@ -197,6 +197,33 @@ test("a key that is revoked or runs out while its request is answered gets nothi
   expect(seen).toEqual([["whoami", key.id], ["whoami", key.id]]);
 });
 
+test("access that changed while a request ran is answered 409 with no sign-in challenge, and never counts as a failed sign-in", async () => {
+  // What the staff API says when the staff member's role or sessionVersion changed between its two reads of the account.
+  const changed = new DomainError("CONFLICT", "This staff account's access changed while the request ran, so nothing was returned. Ask again.");
+  let conflicts = 2;
+  const { post, lookups, logs } = setup({ call: async () => { if (conflicts-- > 0) throw changed; return { data: { note: "CANARY-ANSWER" } }; }, batch: async () => { throw changed; } });
+  for (const send of [() => post("/staff/v1/call", list), () => post("/staff/v1/batch", { calls: [list, list] })]) {
+    const response = await send();
+    expect(response.status).toBe(409);
+    // The key is as good as before. A 401 with its challenge would tell the caller to get another key; this tells it to ask again.
+    expect(response.headers.get("www-authenticate")).toBeNull();
+    expect(await response.json()).toEqual({ ok: false, error: { code: "CONFLICT", message: changed.message } });
+  }
+  expect(logs.map(entry => [entry.level, entry.message, entry.fields.keyId, entry.fields.route, entry.fields.status, entry.fields.code])).toEqual([
+    ["info", "Staff API request rejected", key.id, "call", 409, "CONFLICT"], ["info", "Staff API request rejected", key.id, "batch", 409, "CONFLICT"],
+  ]);
+  // There was no answer to hold back, so the key was looked up once for each request.
+  expect(lookups).toEqual([secret, secret]);
+  // Asked again, the same key is answered. However often this happens, it never counts as a failed sign-in.
+  expect((await post("/staff/v1/call", list)).status).toBe(409);
+  const again = await post("/staff/v1/call", list);
+  expect(again.status).toBe(200);
+  expect(await again.json()).toEqual({ ok: true, data: { note: "CANARY-ANSWER" } });
+  conflicts = 40;
+  for (let attempt = 0; attempt < 40; attempt++) expect((await post("/staff/v1/call", list)).status).toBe(409);
+  expect((await post("/staff/v1/call", list)).status).toBe(200);
+});
+
 test("when the key store says too many unknown keys were tried, the answer is 429 and nothing else is counted", async () => {
   const paused = new DomainError("RATE_LIMITED", "Too many unknown staff keys were tried in the last minute, so new sign-ins are paused. Wait a minute, then send your key again.");
   let pausedNow = true;
@@ -365,7 +392,7 @@ test("an answer over 2 MB is refused, and the staff API's own errors keep their 
   expect(body.error.message).toContain("larger than 2 MB");
   expect(body.error.message).toContain("batch or schedule");
 
-  for (const [code, status] of [["RESPONSE_TOO_LARGE", 413], ["TEST_SCOPE", 403], ["FORBIDDEN", 403], ["NOT_FOUND", 404], ["INVALID_REQUEST", 400], ["RATE_LIMITED", 429], ["SERVICE_UNAVAILABLE", 503]] as const) {
+  for (const [code, status] of [["RESPONSE_TOO_LARGE", 413], ["TEST_SCOPE", 403], ["FORBIDDEN", 403], ["NOT_FOUND", 404], ["CONFLICT", 409], ["INVALID_REQUEST", 400], ["RATE_LIMITED", 429], ["SERVICE_UNAVAILABLE", 503]] as const) {
     const { post } = setup({ call: async () => { throw new DomainError(code, "Said by the staff API."); } });
     const response = await post("/staff/v1/call", list);
     expect(response.status).toBe(status);

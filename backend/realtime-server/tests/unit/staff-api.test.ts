@@ -5,7 +5,7 @@ import { DomainError } from "../../src/shared/errors";
 import type { Principal } from "../../src/shared/principal";
 import { authorizeStaff } from "../../src/modules/access/policy";
 import { STAFF_API_READS, type ParamSpec, type ReadRule, type ValueRule } from "../../src/modules/staff-access/read-table";
-import { NEVER_KEYS, applicationIdsIn, applyValueRules, removeNeverFields, removePaths, sliceRows } from "../../src/modules/staff-access/redact";
+import { NEVER_KEYS, applicationIdsIn, applicationIdsNamedIn, applyValueRules, removeNeverFields, removePaths, sliceRows } from "../../src/modules/staff-access/redact";
 import { STAFF_API_LIMITS, createStaffApi, staffApiStatus } from "../../src/modules/staff-access/staff-api";
 import type { StaffKey } from "../../src/modules/staff-access/staff-keys";
 
@@ -15,6 +15,8 @@ import type { StaffKey } from "../../src/modules/staff-access/staff-keys";
 // Application ids as the portal makes them: "OL-" and a random UUID. All invented.
 const TEST_APP = "OL-11111111-aaaa-4111-8111-1111111111aa", TEST_APP_2 = "OL-22222222-bbbb-4222-8222-2222222222bb";
 const REAL_APP = "OL-99999999-cccc-4999-8999-9999999999cc", NO_SUCH_APP = "OL-00000000-dddd-4000-8000-0000000000dd";
+// Ids of another shape, as rows brought in from an older system might carry. Today's code makes only the shape above.
+const OLD_TEST_APP = "APP-2019-0007", OLD_REAL_APP = "APP-2019-0042";
 
 const admin: Principal = { id: "ACC-admin", role: "company", name: "Asha Admin", email: "asha@example.com", applicationId: null, sessionVersion: 3, staffRole: "admin", staffRoleName: "Admin", permissions: [] };
 const reviewer: Principal = { ...admin, id: "ACC-reviewer", name: "Ravi Reviewer", email: "ravi@example.com", staffRole: "reviewer", staffRoleName: "Reviewer", permissions: ["applications.read"] };
@@ -63,7 +65,7 @@ type Result = unknown | ((params: Record<string, any>, actor: Principal | null) 
 function setup(options: { reads?: Record<string, ReadRule>; results?: Record<string, Result>; now?: () => Date } = {}) {
   const db = memoryDb();
   const seed = (name: string, rows: Record<string, unknown>[]) => { for (const row of rows) void db.collection(name).insertOne(row); };
-  seed("applications", [{ _id: TEST_APP, name: "Tara Test", test: true }, { _id: TEST_APP_2, name: "Tejas Test", test: true }, { _id: REAL_APP, name: "Rhea Real" }]);
+  seed("applications", [{ _id: TEST_APP, name: "Tara Test", test: true }, { _id: TEST_APP_2, name: "Tejas Test", test: true }, { _id: REAL_APP, name: "Rhea Real" }, { _id: OLD_TEST_APP, name: "Tanvi Test", test: true }, { _id: OLD_REAL_APP, name: "Rohan Real" }]);
   seed("projects", [
     { _id: "PRJ-flag", test: true, team: [] }, { _id: "PRJ-team", team: [TEST_APP, TEST_APP_2] }, { _id: "PRJ-mixed", team: [TEST_APP, REAL_APP] },
     { _id: "PRJ-real", team: [REAL_APP] }, { _id: "PRJ-empty", team: [] }, { _id: "PRJ-gone", team: [TEST_APP, NO_SUCH_APP] },
@@ -495,6 +497,53 @@ test("after the read, a Test-mode result that holds one real application id is d
   expect(executed.at(-1)!.params).toEqual({});
 });
 
+test("after the read, a person named by an id of another shape is checked as well, in the same one query", async () => {
+  const { api, results, lookups, logs } = setup();
+  // Test accounts only, named under applicationId and in a list under applicationIds, with ids of both shapes: returned.
+  const testOnly = { items: [{ id: "TASK-1", applicationId: OLD_TEST_APP }, { id: "TASK-2", applicationId: TEST_APP }], groups: [{ name: "Team Kite", applicationIds: [TEST_APP_2, OLD_TEST_APP] }] };
+  results["task.list"] = testOnly;
+  expect(await api.call(testKey, { method: "task.list" })).toEqual({ data: testOnly });
+  // Still one query: the ids found by their shape, then the ones found only under the two keys, each asked about once.
+  expect(lookups).toEqual([{ collection: "applications", filter: { _id: { $in: [TEST_APP, TEST_APP_2, OLD_TEST_APP] }, test: { $ne: true } } }]);
+  expect(logs).toEqual([]);
+
+  // A real person named only by an id the pattern does not know is found by the key the id stands under.
+  const named: unknown[] = [
+    { items: [{ id: "TASK-1", applicationId: OLD_REAL_APP, title: "Build the page" }], total: 1 },
+    { items: [{ applicationId: TEST_APP }, { applicationId: OLD_TEST_APP }, { applicationId: OLD_REAL_APP }] },
+    { groups: [{ name: "Team Kite", applicationIds: [OLD_TEST_APP, OLD_REAL_APP] }] },
+    { a: [{ b: { c: [[{ applicationId: OLD_REAL_APP }]] } }] },
+    [{ applicationIds: [[OLD_REAL_APP]] }],
+    // A result shaped differently from what was expected is still checked: a list under the one key, one id under the other.
+    { applicationId: [OLD_TEST_APP, OLD_REAL_APP] }, { applicationIds: OLD_REAL_APP },
+  ];
+  for (const result of named) {
+    lookups.length = 0;
+    results["task.list"] = result;
+    await refused(api.call(testKey, { method: "task.list" }), "TEST_SCOPE", /holds data from outside Test mode/);
+    expect(lookups.length).toBe(1);
+  }
+  expect(logs).toEqual(named.map(() => ({ level: "warn", message: "Staff API Test-mode wall stopped a result", fields: { keyId: testKey.id, method: "task.list" } })));
+  // In a batch only that read is refused, and on a sliced list the rows outside the page count too.
+  results["task.list"] = named[0];
+  results["onboarding.pending"] = { items: [...Array.from({ length: 30 }, () => ({ applicationId: OLD_TEST_APP })), { applicationId: OLD_REAL_APP }] };
+  expect((await api.batch(testKey, [{ method: "task.list" }, { method: "program.list" }, { method: "onboarding.pending", slice: { offset: 0, limit: 5 } }])).map(item => item.ok ? "ok" : `${item.status} ${item.error.code}`)).toEqual(["403 TEST_SCOPE", "ok", "403 TEST_SCOPE"]);
+
+  // As before, only an id that belongs to a real application stops a result: one with no application behind it names nobody.
+  const nobody = { items: [{ applicationId: "APP-2019-9999" }, { applicationId: OLD_TEST_APP }, { applicationId: "" }, { applicationId: null }] };
+  results["task.list"] = nobody;
+  expect(await api.call(testKey, { method: "task.list" })).toEqual({ data: nobody });
+  // What was taken out of a result is not about to leave, so it is not asked about.
+  lookups.length = 0;
+  results["offer.list"] = { items: [{ id: "OFF-1", receipt: { signature: { applicationId: OLD_REAL_APP }, signedOn: "2026-12-01" } }] };
+  expect(await api.call(testKey, { method: "offer.list" })).toEqual({ data: { items: [{ id: "OFF-1", receipt: { signedOn: "2026-12-01" } }] } });
+  expect(lookups).toEqual([]);
+  // A regular key is never checked.
+  results["task.list"] = named[0];
+  expect(await api.call(realKey, { method: "task.list" })).toEqual({ data: named[0] });
+  expect(lookups).toEqual([]);
+});
+
 test("certificate.verify answers a Test-mode key only with a test certificate or \"not valid\"", async () => {
   const { api, results, executed } = setup();
   const request = { method: "certificate.verify", params: { number: "OLENTRA-0000" } };
@@ -521,6 +570,8 @@ test("never-fields are removed at any depth for every key, and names that only c
   const never = Object.fromEntries(NEVER_KEYS.map(name => [name, canary(name)]));
   const kept = { tip: "Keep going", description: "A shipping zip", zip: "500001", membership: "Gold", ipCount: 2, userAgentFamily: "kept", sessionVersions: [1], accountIdentity: "kept" };
   const result = { ...never, ...kept, offer: { ...never, policyAcceptance: { ...never, acceptedOn: "2026-12-01" } }, items: [{ ...never, name: "Tara Test", documents: [{ ...never, label: "ID proof" }, [{ ...never, deep: true }]] }] };
+  // Of a resume id and an attachment id, the one thing left is that there was one, in each object that held them.
+  const had = { hasResume: true, hasAttachment: true };
   for (const key of [realKey, testKey]) {
     for (const include of [undefined, ["contact", "notes"]]) {
       const { api, results } = setup();
@@ -529,10 +580,52 @@ test("never-fields are removed at any depth for every key, and names that only c
       const text = JSON.stringify(data);
       expect(text).not.toContain("CANARY-");
       for (const name of NEVER_KEYS) expect(text).not.toContain(`"${name}":`);
-      expect(data).toEqual({ ...kept, offer: { policyAcceptance: { acceptedOn: "2026-12-01" } }, items: [{ name: "Tara Test", documents: [{ label: "ID proof" }, [{ deep: true }]] }] });
+      expect(data).toEqual({ ...kept, ...had, offer: { ...had, policyAcceptance: { ...had, acceptedOn: "2026-12-01" } }, items: [{ ...had, name: "Tara Test", documents: [{ ...had, label: "ID proof" }, [{ ...had, deep: true }]] }] });
     }
   }
   expect(NEVER_KEYS).toEqual(["ip", "ipAddress", "userAgent", "typedName", "resumeAttachmentId", "attachmentId", "fileId", "coverImageId", "zoomMeetingId", "joinUrl", "startUrl", "hostEmail", "meetingUrl", "inviteLink", "tokenHash", "claimHash", "passwordHash", "sessionVersion", "signedFrom", "accountId", "reviewerAccountId", "actorId"]);
+});
+
+test("where a resume or attachment id is taken out, the result says whether there was one, and never which", async () => {
+  const { api, results } = setup();
+  // Rows as the portal stores them: an id where there is a file, empty text on an application without a resume, null on a hand-in without a file.
+  results["application.list"] = { items: [
+    { id: TEST_APP, name: "Tara Test", resumeAttachmentId: "FILE-CANARY-1" },
+    { id: TEST_APP_2, name: "Tejas Test", resumeAttachmentId: "" },
+    // A row that never carried the id says nothing either way.
+    { id: TEST_APP, name: "Tara Test" },
+    // A handler that answers the question itself is not overruled.
+    { id: TEST_APP_2, name: "Tejas Test", hasResume: false, resumeAttachmentId: "FILE-CANARY-2" },
+  ], total: 4 };
+  results["task.list"] = { items: [
+    { id: "TASK-1", applicationId: TEST_APP, submission: { url: "https://example.com/work", links: [], attachmentId: "FILE-CANARY-3" } },
+    { id: "TASK-2", applicationId: TEST_APP, submission: { url: "", links: [], attachmentId: null } },
+    { id: "TASK-3", applicationId: TEST_APP },
+  ], total: 3 };
+  const person = { id: TEST_APP, phone: "+91 90000 00000", notes: ["Strong portfolio."], resumeAttachmentId: "FILE-CANARY-4", onboarding: { resumeAttachmentId: "", documents: { "id-proof": { attachmentId: "FILE-CANARY-5", name: "id-proof.pdf" } } } };
+  results["application.get"] = person;
+
+  const listed = { items: [{ id: TEST_APP, name: "Tara Test", hasResume: true }, { id: TEST_APP_2, name: "Tejas Test", hasResume: false }, { id: TEST_APP, name: "Tara Test" }, { id: TEST_APP_2, name: "Tejas Test", hasResume: false }], total: 4 };
+  const tasks = { items: [{ id: "TASK-1", applicationId: TEST_APP, submission: { url: "https://example.com/work", links: [], hasAttachment: true } }, { id: "TASK-2", applicationId: TEST_APP, submission: { url: "", links: [], hasAttachment: false } }, { id: "TASK-3", applicationId: TEST_APP }], total: 3 };
+  const opened = { id: TEST_APP, hasResume: true, onboarding: { hasResume: false, documents: { "id-proof": { name: "id-proof.pdf", hasAttachment: true } } } };
+  for (const key of [realKey, testKey]) {
+    const answers = [
+      (await api.call(key, { method: "application.list" })).data,
+      (await api.call(key, { method: "task.list" })).data,
+      // The flags are neither contact details nor notes: they come with and without include.
+      (await api.call(key, { method: "application.get", params: { id: TEST_APP } })).data,
+      (await api.call(key, { method: "application.get", params: { id: TEST_APP }, include: ["contact", "notes"] })).data,
+      await api.batch(key, [{ method: "application.list" }, { method: "task.list" }]),
+    ];
+    expect(answers).toEqual([listed, tasks, opened, { ...opened, phone: person.phone, notes: person.notes }, [{ ok: true, data: listed }, { ok: true, data: tasks }]]);
+    expect(JSON.stringify(answers)).not.toContain("FILE-CANARY");
+    expect(JSON.stringify(answers)).not.toMatch(/attachmentId/i);
+  }
+  // One page of a list carries them like the whole list.
+  results["onboarding.pending"] = { items: [{ applicationId: TEST_APP, resumeAttachmentId: "FILE-CANARY-6" }, { applicationId: TEST_APP_2, resumeAttachmentId: null }] };
+  expect(await api.call(realKey, { method: "onboarding.pending", slice: { offset: 1, limit: 1 } })).toEqual({ data: { items: [{ applicationId: TEST_APP_2, hasResume: false }] }, slice: { offset: 1, limit: 1, total: 2 } });
+  // What the domain handed over still holds its ids: only the copy that leaves was changed.
+  expect(person.onboarding.documents["id-proof"]).toEqual({ attachmentId: "FILE-CANARY-5", name: "id-proof.pdf" });
 });
 
 test("drop paths go for every key, dropForTest paths only for a Test-mode key", async () => {
@@ -804,28 +897,48 @@ test("a key whose account is gone, disabled, not staff or without a role is refu
   expect(executed.at(-1)!.actor!.staffRole).toBe("reviewer");
 });
 
+const ACCOUNT_GONE = "This key's staff account was disabled or lost its role while the request ran, so nothing was returned. Ask an internship admin to restore the account.";
+const ACCESS_CHANGED = "This staff account's access changed while the request ran, so nothing was returned. Ask again.";
+
 test("a result is dropped when the account disappears or its access changes while the read runs", async () => {
-  const changes: [string, Principal | null, string][] = [
-    ["the account disappears", null, "UNAUTHENTICATED"],
-    ["the account stops being staff", { ...admin, role: "intern", staffRole: undefined } as Principal, "UNAUTHENTICATED"],
-    ["the account stops being staff but keeps a role", { ...admin, role: "intern" } as Principal, "UNAUTHENTICATED"],
-    ["the role is taken away", { ...admin, staffRole: null }, "UNAUTHENTICATED"],
-    ["the role changes", { ...admin, staffRole: "reviewer", permissions: ["applications.read"] }, "UNAUTHENTICATED"],
-    ["sessionVersion changes", { ...admin, sessionVersion: admin.sessionVersion + 1 }, "UNAUTHENTICATED"],
+  const changes: [string, Principal | null, string, number, string][] = [
+    // Gone, disabled or no longer staff: the key signs nobody in any more.
+    ["the account disappears", null, "UNAUTHENTICATED", 401, ACCOUNT_GONE],
+    ["the account stops being staff", { ...admin, role: "intern", staffRole: undefined } as Principal, "UNAUTHENTICATED", 401, ACCOUNT_GONE],
+    ["the account stops being staff but keeps a role", { ...admin, role: "intern" } as Principal, "UNAUTHENTICATED", 401, ACCOUNT_GONE],
+    ["the role is taken away", { ...admin, staffRole: null }, "UNAUTHENTICATED", 401, ACCOUNT_GONE],
+    // Still staff, with other access than when the read began: the key is as good as before, so the caller is told to ask again.
+    ["the role changes", { ...admin, staffRole: "reviewer", permissions: ["applications.read"] }, "CONFLICT", 409, ACCESS_CHANGED],
+    ["sessionVersion changes", { ...admin, sessionVersion: admin.sessionVersion + 1 }, "CONFLICT", 409, ACCESS_CHANGED],
+    ["both change, as when an admin gives the person another role", { ...reviewer, id: admin.id, sessionVersion: admin.sessionVersion + 1 }, "CONFLICT", 409, ACCESS_CHANGED],
   ];
-  for (const [, after, code] of changes) {
+  for (const [, after, code, status, message] of changes) {
     const { api, accounts, results, executed, accountReads } = setup();
     results["application.list"] = () => { accounts.set(admin.id, after); return { items: [{ name: "Rhea Real" }] }; };
-    await refused(api.call(realKey, { method: "application.list" }), code, /while the request ran, so nothing was returned/);
+    const error = await refused(api.call(realKey, { method: "application.list" }), code, message);
+    expect(staffApiStatus(error)).toBe(status);
     expect(executed.length).toBe(1);
     expect(accountReads()).toBe(2);
   }
-  // A Test-mode key that is no longer an admin gets the same answer during a read as on the next one.
+  // Asked again after a conflict, the same key answers, and the read runs as the person is now.
+  const again = setup();
+  let edits = 0;
+  again.results["application.list"] = (_params: Record<string, any>, actor: Principal | null) => { if (!edits++) again.accounts.set(admin.id, { ...reviewer, id: admin.id, sessionVersion: 4 }); return { readAs: actor!.staffRole }; };
+  await refused(again.api.call(realKey, { method: "application.list" }), "CONFLICT", ACCESS_CHANGED);
+  expect(await again.api.call(realKey, { method: "application.list" })).toEqual({ data: { readAs: "reviewer" } });
+  expect(again.executed.map(call => call.actor!.staffRole)).toEqual(["admin", "reviewer"]);
+
+  // A Test-mode key that is no longer an admin gets the same answer during a read as on the next one,
+  // although its role and sessionVersion changed as well: asking again would not help.
   const lost = setup();
   lost.results["application.list"] = () => { lost.accounts.set(admin.id, { ...admin, staffRole: "reviewer", permissions: ["applications.read"], sessionVersion: 4 }); return { items: [] }; };
   await refused(lost.api.call(testKey, { method: "application.list" }), "FORBIDDEN", /internship admin/);
   await refused(lost.api.call(testKey, { method: "application.list" }), "FORBIDDEN");
   expect(lost.executed.length).toBe(1);
+  // While its account is still an admin, a Test-mode key is told to ask again like any other.
+  const bumped = setup();
+  bumped.results["application.list"] = () => { bumped.accounts.set(admin.id, { ...admin, sessionVersion: 4 }); return { items: [] }; };
+  await refused(bumped.api.call(testKey, { method: "application.list" }), "CONFLICT", ACCESS_CHANGED);
 
   // Nothing changed: the result is returned, after exactly one read of the account before and one after.
   const steady = setup();
@@ -899,14 +1012,24 @@ test("a batch does one sign-in check before and one after, and returns nothing w
   expect(accountReads()).toBe(2);
   expect(executed.length).toBe(16);
 
+  // Access changes during the last read: none of the sixteen results is returned, and the caller is told to ask again.
   results["application.list"] = (params: Record<string, any>) => { if (params.page === 16) accounts.set(admin.id, { ...admin, sessionVersion: 9 }); return { items: [{ name: "Rhea Real" }] }; };
-  await refused(api.batch(realKey, sixteen), "UNAUTHENTICATED", /while the request ran, so nothing was returned/);
+  const changed = await refused(api.batch(realKey, sixteen), "CONFLICT", ACCESS_CHANGED);
+  expect(staffApiStatus(changed)).toBe(409);
   expect(executed.length).toBe(32);
   expect(accountReads()).toBe(4);
+  // Sent again, the same batch is answered in full: nothing changes under it this time.
+  expect((await api.batch(realKey, sixteen)).map(item => item.ok)).toEqual(Array.from({ length: 16 }, () => true));
+  expect(executed.length).toBe(48);
+  expect(accountReads()).toBe(6);
+  // The account is disabled during the last read: that is a failed sign-in, not something to ask again about.
+  results["application.list"] = (params: Record<string, any>) => { if (params.page === 16) accounts.set(admin.id, null); return { items: [{ name: "Rhea Real" }] }; };
+  const gone = await refused(api.batch(realKey, sixteen), "UNAUTHENTICATED", ACCOUNT_GONE);
+  expect(staffApiStatus(gone)).toBe(401);
+  expect(executed.length).toBe(64);
   // Signed out before the batch starts: nothing runs.
-  accounts.set(admin.id, null);
-  await refused(api.batch(realKey, sixteen), "UNAUTHENTICATED");
-  expect(executed.length).toBe(32);
+  await refused(api.batch(realKey, sixteen), "UNAUTHENTICATED", /disabled or has no role/);
+  expect(executed.length).toBe(64);
 });
 
 test("a batch never runs more than 6 reads at once and keeps the order of its items", async () => {
@@ -1218,6 +1341,56 @@ test("removeNeverFields removes whole key names at any depth and leaves its inpu
   expect(JSON.stringify(parsed)).toBe(`{"__proto__":{"kept":1}}`);
 });
 
+test("removeNeverFields leaves a flag where it takes a resume or attachment id out: true for an id, false for none", () => {
+  const input = {
+    name: "kept", resumeAttachmentId: "FILE-1",
+    // Documents are a map keyed by checklist id; rows are lists, and lists inside lists.
+    onboarding: { resumeAttachmentId: "", documents: { "id-proof": { attachmentId: "FILE-2", name: "id-proof.pdf" }, "address-proof": { attachmentId: null, name: "" } } },
+    items: [{ id: 1, attachmentId: "FILE-3" }, { id: 2, attachmentId: null }, { id: 3 }, [{ id: 4, resumeAttachmentId: "FILE-4", attachmentId: "" }], "attachmentId", null],
+    untouched: { hasResume: "nothing was taken out here, so this stays as it is", list: [1, 2] },
+  };
+  const before = structuredClone(input);
+  const output = removeNeverFields(input);
+  expect(output).toEqual({
+    name: "kept", hasResume: true,
+    onboarding: { hasResume: false, documents: { "id-proof": { name: "id-proof.pdf", hasAttachment: true }, "address-proof": { name: "", hasAttachment: false } } },
+    items: [{ id: 1, hasAttachment: true }, { id: 2, hasAttachment: false }, { id: 3 }, [{ id: 4, hasResume: true, hasAttachment: false }], "attachmentId", null],
+    untouched: { hasResume: "nothing was taken out here, so this stays as it is", list: [1, 2] },
+  } as any);
+  // The id itself is in nothing that comes out, and nothing that went in was changed.
+  expect(JSON.stringify(output)).not.toContain("FILE-");
+  expect(JSON.stringify(output)).not.toMatch(/attachmentId":/i);
+  expect(input).toEqual(before);
+  expect(output.untouched).toBe(input.untouched);
+  expect(output.items[2]).toBe(input.items[2]);
+
+  // An id is text that is not empty, and where there is no file the portal writes empty text or null.
+  for (const id of ["FILE-1", "7", "00000000-0000-4000-8000-000000000001"]) expect(removeNeverFields<unknown>({ resumeAttachmentId: id, attachmentId: id })).toEqual({ hasResume: true, hasAttachment: true });
+  for (const none of ["", null]) expect(removeNeverFields<unknown>({ resumeAttachmentId: none, attachmentId: none })).toEqual({ hasResume: false, hasAttachment: false });
+  // A value of any other kind was never a file's id: the key only shares the name. It goes like any never-key and leaves no flag.
+  for (const other of [0, 7, true, false, [], ["FILE-1"], {}, { id: "FILE-1" }]) expect(removeNeverFields<unknown>({ resumeAttachmentId: other, attachmentId: other, kept: 1 })).toEqual({ kept: 1 });
+  // As with a review's scores, keyed by criterion: one labelled "Attachment id" gets the id "attachmentId" (modules/public-assignments/assignment-config.mjs).
+  expect(removeNeverFields<unknown>({ review: { scores: { quality: 4, attachmentId: 3 }, total: 7 } })).toEqual({ review: { scores: { quality: 4 }, total: 7 } });
+  // Each id has its own flag, and no other never-key leaves one.
+  expect(removeNeverFields<unknown>({ resumeAttachmentId: "FILE-1" })).toEqual({ hasResume: true });
+  expect(removeNeverFields<unknown>({ attachmentId: "FILE-1" })).toEqual({ hasAttachment: true });
+  expect(removeNeverFields<unknown>({ fileId: "FILE-1", coverImageId: "MED-1", accountId: "ACC-1", tokenHash: "hash" })).toEqual({});
+
+  // A field of that name the result already has is the handler's own answer. It is never overwritten,
+  // whichever of the two comes first and whatever it holds, and it is cleaned like any other field.
+  expect(removeNeverFields<unknown>({ hasResume: false, resumeAttachmentId: "FILE-1" })).toEqual({ hasResume: false });
+  expect(removeNeverFields<unknown>({ resumeAttachmentId: "", hasResume: true })).toEqual({ hasResume: true });
+  expect(removeNeverFields<unknown>({ attachmentId: "FILE-1", hasAttachment: null })).toEqual({ hasAttachment: null });
+  expect(removeNeverFields<unknown>({ hasAttachment: { count: 2, fileId: "FILE-2" }, attachmentId: "FILE-1", hasResume: "yes" })).toEqual({ hasAttachment: { count: 2 }, hasResume: "yes" });
+  // A name an object only inherits is not a field of it.
+  expect(removeNeverFields<unknown>(Object.assign(Object.create({ hasResume: "inherited" }), { resumeAttachmentId: "FILE-1" }))).toEqual({ hasResume: true });
+
+  // A "__proto__" key from JSON stays an ordinary key here too, with its own flag inside.
+  const parsed = removeNeverFields(JSON.parse(`{ "__proto__": { "attachmentId": "FILE-1" }, "resumeAttachmentId": "FILE-2" }`));
+  expect(Object.getPrototypeOf(parsed)).toBe(Object.prototype);
+  expect(JSON.stringify(parsed)).toBe(`{"__proto__":{"hasAttachment":true},"hasResume":true}`);
+});
+
 test("removePaths follows dotted paths with \"*\" for every item, skips paths that lead nowhere and leaves its input alone", () => {
   const input = {
     phone: "1", offer: { policyAcceptance: { ip: "203.0.113.7", acceptedOn: "2026-12-01" }, status: "Accepted" },
@@ -1304,6 +1477,29 @@ test("applicationIdsIn finds every application id in a text once, wherever it si
   expect(applicationIdsIn(JSON.stringify({ id: "OL-SAMPLE-123", other: "OL-1111", upper: TEST_APP.toUpperCase(), team: `TEAM-${TEST_APP.slice(3)}`, number: `OLENTRA-${TEST_APP.slice(3)}`, short: TEST_APP.slice(0, -1) }))).toEqual([]);
   // A longer id that ends in an application id is still caught.
   expect(applicationIdsIn(`POOL-${TEST_APP.slice(3)}`)).toEqual([TEST_APP]);
+});
+
+test("applicationIdsNamedIn finds every id under applicationId and applicationIds once, whatever the id looks like", () => {
+  const input = {
+    applicationId: "APP-2019-0001", again: { applicationId: "APP-2019-0001" },
+    items: [{ id: "TASK-1", applicationId: TEST_APP, task: { applicationId: "legacy 7/A" } }, [{ applicationId: REAL_APP }], { applicationIds: ["APP-2019-0002", TEST_APP, ["APP-2019-0003"]] }],
+    byTeam: { "TEAM-1": { applicationIds: [], lead: { applicationId: "" } } },
+  };
+  const before = structuredClone(input);
+  // In the order they are met. Empty text is taken like any other: asked about, it is nobody's.
+  expect(applicationIdsNamedIn(input)).toEqual(["APP-2019-0001", TEST_APP, "legacy 7/A", REAL_APP, "APP-2019-0002", "APP-2019-0003", ""]);
+  expect(input).toEqual(before);
+  // Only text is an id. Either key may hold one id or a list, and what lies under a key is looked through like the rest.
+  expect(applicationIdsNamedIn({
+    a: { applicationId: 7 }, b: { applicationId: null }, c: { applicationId: true }, d: { applicationIds: [5, null, { name: "not an id" }] },
+    e: { applicationIds: "APP-one" }, f: { applicationId: ["APP-list-1", 5, null, "APP-list-2"] }, g: { applicationIds: { applicationId: "APP-inside" } }, h: { applicationId: { applicationIds: ["APP-deeper"] } },
+  })).toEqual(["APP-one", "APP-list-1", "APP-list-2", "APP-inside", "APP-deeper"]);
+  // Only these two names, written exactly so. An id under any other name is found by its shape alone (applicationIdsIn).
+  expect(applicationIdsNamedIn({ id: "APP-2019-0001", ApplicationId: "APP-1", applicationID: "APP-2", application_id: "APP-3", applicationIdList: ["APP-4"], members: ["APP-5"], note: "applicationId: APP-6", "APP-7": { name: "keyed by id" } })).toEqual([]);
+  for (const value of [null, undefined, "applicationId", 3, true, [], {}, ["applicationId", "APP-1"]]) expect(applicationIdsNamedIn(value)).toEqual([]);
+  // A "__proto__" key from JSON is an ordinary key, and a name an object only inherits is not a key of it.
+  expect(applicationIdsNamedIn(JSON.parse(`{ "__proto__": { "applicationId": "APP-proto" } }`))).toEqual(["APP-proto"]);
+  expect(applicationIdsNamedIn(Object.create({ applicationId: "APP-inherited" }))).toEqual([]);
 });
 
 test("sliceRows pages the list at a path, reports the total and leaves its input alone", () => {

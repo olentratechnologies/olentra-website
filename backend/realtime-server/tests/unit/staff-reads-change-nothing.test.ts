@@ -35,6 +35,8 @@ const side = (tag: string, n: number, name: string, phone: string, city: string)
 });
 /** A real intern, and a test account with exactly the same kinds of records. */
 const REAL = side("real", 1, "Riya Kapoor", "+91 00000 11111", "Jaipur"), TEST = side("test", 2, "Tessa Trial", "+91 00000 22222", "Mysuru");
+/** A real person brought in from an older system: their id does not look like the ids the portal makes. Invented. */
+const OLDER = { application: "APP-2019-0042", name: "Omkar Older", email: "omkar.older@example.com", task: "TASK-older" };
 /** What only the real person's records hold. None of it may reach a Test-mode key. */
 const REAL_PERSON = [REAL.application, REAL.name, REAL.email, REAL.phone, REAL.city, "real-only"];
 const REAL_RECORDS = [REAL.project, REAL.team, REAL.task, REAL.handIn, REAL.certificate, REAL.series, REAL.session, REAL.standupSession];
@@ -47,10 +49,11 @@ const READS = new Set(["find", "findOne", "countDocuments", "distinct", "aggrega
  * Test-mode key issued for the admin. Every collection anything opens is seen here, and every call
  * that is not a plain read is written down.
  */
-async function world(options: { mixedTeam?: boolean; nothingSetUp?: boolean } = {}) {
+async function world(options: { mixedTeam?: boolean; nothingSetUp?: boolean; olderPerson?: boolean } = {}) {
   const store = createMemoryDb({ test_staff_keys: ["tokenHash"], test_accounts: ["email"] });
   const opened = new Set<string>(), writes: string[] = [], wrapped = new Map<string, unknown>();
   let sessions = 0, domainCalls = 0, running = 0, most = 0, readTakes = 0;
+  let meanwhile: (() => Promise<unknown>) | null = null;
   const db = {
     collection(name: string) {
       opened.add(name);
@@ -153,6 +156,11 @@ async function world(options: { mixedTeam?: boolean; nothingSetUp?: boolean } = 
     }
     // The portal keeps test accounts and real interns in separate teams. This one mixes them, as a row edited by hand could.
     if (options.mixedTeam) seed("teams", [{ _id: MIXED_TEAM, name: "Team mixed", nameKey: "team mixed", batch: "Batch 1", program: "Software Engineer Intern", members: [REAL.application, TEST.application], projectIds: [], leadId: TEST.application, status: "Active", createdOn: at(-1), createdBy: ADMIN.id, revision: 1 }]);
+    // A real person under an id of another shape, and one task of theirs filed under the test account's team, as a row edited by hand could be.
+    if (options.olderPerson) {
+      seed("applications", [{ _id: OLDER.application, name: OLDER.name, email: OLDER.email, programId: PROGRAM, program: "Software Engineer Intern", schedule: "full_time", batch: "Batch 1", status: "Joined", appliedOn: "2019-06-01", version: 1 }]);
+      seed("tasks", [{ _id: OLDER.task, projectId: TEST.project, applicationId: OLDER.application, title: "An older task", dueOn: "2099-01-01", required: true, links: [], status: "Todo", createdOn: at(-9), submissionVersion: 0, teamId: TEST.team, teamTaskId: "TEAMTASK-older" }]);
+    }
   };
   if (!options.nothingSetUp) seedRecords();
 
@@ -165,7 +173,12 @@ async function world(options: { mixedTeam?: boolean; nothingSetUp?: boolean } = 
     domainCalls++;
     most = Math.max(most, ++running);
     // The stand-in database answers at once. A real one takes time, and only then do requests overlap.
-    try { if (readTakes) await Bun.sleep(readTakes); return await domain.execute(method, params, actor, key); } finally { running--; }
+    try {
+      if (readTakes) await Bun.sleep(readTakes);
+      // What somebody else does while this read is under way: it happens once, before the read's own answer.
+      if (meanwhile) { const happens = meanwhile; meanwhile = null; await happens(); }
+      return await domain.execute(method, params, actor, key);
+    } finally { running--; }
   };
   const api = createStaffApi({ account: domain.account, execute, collection: domain.collection });
   return {
@@ -178,6 +191,8 @@ async function world(options: { mixedTeam?: boolean; nothingSetUp?: boolean } = 
     mostAtOnce: () => { const seen = most; most = 0; return seen; },
     /** Makes every read take this long from now on, as a read from a real database would. */
     slowReads: (ms: number) => { readTakes = ms; },
+    /** Has this happen once, while the next read is under way: an edit made by somebody else during a request. */
+    duringNextRead: (happens: () => Promise<unknown>) => { meanwhile = happens; },
     /** Lets the key store's "last used" stamp land: it is written without being waited for. */
     settle: () => Bun.sleep(0),
   };
@@ -342,6 +357,26 @@ test("without include, phone, location and staff notes stay behind even for a re
   expect(asked).not.toContain("U0SLACK");
 });
 
+test("a key is told whether a resume and an uploaded document are on record, and never the id of the file", async () => {
+  const w = await world();
+  const real = (await w.keys.resolve(w.issued.real.secret))!, test = (await w.keys.resolve(w.issued.test.secret))!;
+  const about = async (key: StaffKey, person: Side) => {
+    const opened = (await w.api.call(key, { method: "application.get", params: { id: person.application } })).data as any;
+    const listed = ((await w.api.call(key, { method: "application.list" })).data as any).items.map((row: any) => [row.id, row.hasResume]);
+    const workflow = (await w.api.call(key, { method: "application.workflow", params: { applicationId: person.application } })).data as any;
+    // The file ids are in the stored rows (FILE-… for the resume, DOC-… for the document), and in nothing that is sent.
+    const text = JSON.stringify([opened, listed, workflow]);
+    for (const never of ["FILE-", "DOC-", "resumeAttachmentId", "attachmentId"]) expect(text).not.toContain(never);
+    return { opened: opened.hasResume, listed, form: workflow.onboarding.hasResume, document: workflow.onboarding.documents["id-proof"] };
+  };
+  const onRecord = (person: Side) => ({ opened: true, listed: [[person.application, true]], form: true, document: { name: `${person.tag}-only-id.pdf`, status: "Approved", uploadedOn: expect.any(String), hasAttachment: true } });
+  expect(await about(real, REAL)).toEqual(onRecord(REAL));
+  expect(await about(test, TEST)).toEqual(onRecord(TEST));
+  // A test applicant as the seed script makes one has no resume, stored as null: the flag says so. The onboarding form keeps its own.
+  await w.domain.collection("applications").updateOne({ _id: TEST.application }, { $set: { resumeAttachmentId: null } });
+  expect(await about(test, TEST)).toEqual({ ...onRecord(TEST), opened: false, listed: [[TEST.application, false]] });
+});
+
 test("on a database where nothing has been set up yet, no read creates a default or a missing row", async () => {
   // No settings, no internship roles, no people: only the staff accounts and their keys.
   const w = await world({ nothingSetUp: true });
@@ -382,6 +417,34 @@ test("a team that mixes a test account with a real person never reaches a Test-m
   const opened = JSON.stringify(await w.api.call(real, { method: "team.get", params: { id: MIXED_TEAM } }));
   expect(opened).toContain(REAL.name);
   expect(opened).toContain(TEST.name);
+});
+
+test("a real person stored under an id of another shape does not reach a Test-mode key through a test team's tasks", async () => {
+  const w = await world({ olderPerson: true });
+  const real = (await w.keys.resolve(w.issued.real.secret))!, test = (await w.keys.resolve(w.issued.test.secret))!;
+  const tasks = { method: "team.tasks", params: { id: TEST.team } };
+  // The handler lists every task filed under the team, each with the name of the person it belongs to.
+  const forReal = JSON.stringify(await w.api.call(real, tasks));
+  expect(forReal).toContain(OLDER.application);
+  expect(forReal).toContain(OLDER.name);
+  // For a Test-mode key the team passes the check before the read: every member is a test account. The
+  // person's id does not look like an application id, so only the key it stands under gives it away
+  // in the proof after the read. The read runs, and its whole result is dropped.
+  const asked = w.domainCalls();
+  const refused = await w.api.call(test, tasks).then(() => null, caught => caught);
+  expect(refused).toBeInstanceOf(DomainError);
+  expect(`${refused.code}: ${refused.message}`).toMatch(/^TEST_SCOPE: This result holds data from outside Test mode/);
+  expect(refused.message).not.toContain(OLDER.name);
+  expect(w.domainCalls()).toBe(asked + 1);
+  // In a batch only that read is lost, and nothing of the person is in the answer.
+  const batch = await w.api.batch(test, [tasks, { method: "team.get", params: { id: TEST.team } }]);
+  expect(batch.map(item => item.ok ? "ok" : `${item.status} ${item.error.code}`)).toEqual(["403 TEST_SCOPE", "ok"]);
+  for (const marker of [OLDER.application, OLDER.name, OLDER.email]) expect(JSON.stringify(batch)).not.toContain(marker);
+  // It was that one task: once it is gone, the same read answers the key with the test account's own tasks.
+  await w.domain.collection("tasks").deleteOne({ _id: OLDER.task });
+  const answered = JSON.stringify(await w.api.call(test, tasks));
+  expect(answered).toContain(TEST.task);
+  expect(answered).toContain(TEST.name);
 });
 
 test("a key carries its staff member's own role, and a change to the account applies on the next request", async () => {
@@ -610,6 +673,55 @@ test("a key revoked while its request runs gets nothing of what was read", async
   // And it stays refused, while the person's other key works on.
   expect((await send(real, "/whoami")).status).toBe(401);
   expect((await send(w.issued.test.secret, "/whoami")).status).toBe(200);
+});
+
+/**
+ * The same routes with no listener at all: each request is handed to them directly. The port is
+ * only the name the routes expect in a request's address, and nothing is opened on it.
+ */
+function handOver(w: Awaited<ReturnType<typeof world>>) {
+  const port = 43210, routes = createStaffRoutes({ resolveKey: w.keys.resolve, api: w.api, port });
+  return async (secret: string, path: string, body?: unknown) => {
+    const response = await routes.handle(new Request(`http://127.0.0.1:${port}/staff/v1${path}`, { method: body === undefined ? "GET" : "POST", headers: { authorization: `Bearer ${secret}`, ...(body === undefined ? {} : { "content-type": "application/json" }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }));
+    return { status: response.status, challenge: response.headers.get("www-authenticate"), body: await response.json() as any };
+  };
+}
+
+test("a staff member whose access changes while their request runs is told to ask again, and the same key answers when asked again", async () => {
+  const w = await world();
+  const send = handOver(w), real = w.issued.real.secret, test = w.issued.test.secret;
+  const accounts = w.domain.collection("accounts");
+  const list = { method: "application.list", params: { pageSize: 50 } }, projects = { method: "project.list" };
+  const askAgain = { status: 409, challenge: null, body: { ok: false, error: { code: "CONFLICT", message: "This staff account's access changed while the request ran, so nothing was returned. Ask again." } } };
+  // What Staff & Roles does to every account of a role when the role's permissions are edited.
+  const roleEdited = () => accounts.updateOne({ _id: ADMIN.id }, { $inc: { sessionVersion: 1 } });
+
+  // The edit lands while the read is under way: nothing of the read is returned. It is not a failed sign-in,
+  // so there is no challenge, and the same request sent again is answered.
+  w.duringNextRead(roleEdited);
+  expect(await send(real, "/call", list)).toEqual(askAgain);
+  const again = await send(real, "/call", list);
+  expect(again.status).toBe(200);
+  expect(JSON.stringify(again.body)).toContain(REAL.application);
+  // A batch is dropped whole, and answered whole when it is sent again.
+  w.duringNextRead(roleEdited);
+  expect(await send(real, "/batch", { calls: [list, { method: "program.batches" }] })).toEqual(askAgain);
+  expect(((await send(real, "/batch", { calls: [list, { method: "program.batches" }] })).body.data.results as StaffApiItem[]).map(item => item.ok)).toEqual([true, true]);
+  // The same for a Test-mode key, as long as its account is still an admin.
+  w.duringNextRead(roleEdited);
+  expect(await send(test, "/call", list)).toEqual(askAgain);
+  expect(JSON.stringify((await send(test, "/call", list)).body)).toContain(TEST.application);
+
+  // The admin is given the Viewer role meanwhile. For the Test-mode key asking again would not help, and it is told why.
+  w.duringNextRead(() => accounts.updateOne({ _id: ADMIN.id }, { $set: { staffRole: "viewer" }, $inc: { sessionVersion: 1 } }));
+  expect(await send(test, "/call", list)).toEqual({ status: 403, challenge: null, body: { ok: false, error: { code: "FORBIDDEN", message: "A Test-mode key works only while its account is an internship admin. Use a regular key, or ask an admin to restore the role." } } });
+  // The regular key now reads as a viewer.
+  expect(await send(real, "/call", list)).toMatchObject({ status: 403, body: { ok: false, error: { code: "FORBIDDEN" } } });
+  expect((await send(real, "/call", projects)).status).toBe(200);
+  // The account is disabled meanwhile: that is a failed sign-in, with its challenge, and it stays one.
+  w.duringNextRead(() => accounts.updateOne({ _id: ADMIN.id }, { $set: { disabled: true } }));
+  expect(await send(real, "/call", projects)).toEqual({ status: 401, challenge: "Bearer realm=\"olentra-staff\"", body: { ok: false, error: { code: "UNAUTHENTICATED", message: "This key's staff account was disabled or lost its role while the request ran, so nothing was returned. Ask an internship admin to restore the account." } } });
+  expect(await send(real, "/call", projects)).toMatchObject({ status: 401, challenge: "Bearer realm=\"olentra-staff\"", body: { ok: false, error: { code: "UNAUTHENTICATED" } } });
 });
 
 test("made-up keys cannot send the database a read each: after 120 in a minute new values wait, and a key in use never does", async () => {

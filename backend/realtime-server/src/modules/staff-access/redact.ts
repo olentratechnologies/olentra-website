@@ -21,6 +21,18 @@ export const NEVER_KEYS: readonly string[] = [
 ];
 const NEVER = new Set(NEVER_KEYS);
 
+/**
+ * A file's id never leaves, and without it a caller could not tell whether there is a file at
+ * all. So where one of these two keys is taken out, a flag in the same object says it instead:
+ * true when the key held an id, false when it held none. An id is text that is not empty, which
+ * is how the applications list itself tells who has a resume (app/command-dispatcher.ts:684), and
+ * "none" is stored as empty text or null. A value of any other kind was never a file's id: a
+ * score, say, under a criterion that happens to carry the name, since ids are made from labels
+ * (modules/public-assignments/assignment-config.mjs:45). It goes without leaving a flag. An
+ * object that never had the key gets no flag either.
+ */
+const FILE_FLAGS = new Map([["resumeAttachmentId", "hasResume"], ["attachmentId", "hasAttachment"]]);
+
 type Bag = Record<string, unknown>;
 const isObject = (value: unknown): value is Bag => typeof value === "object" && value !== null;
 
@@ -34,9 +46,9 @@ function mapShared(list: unknown[], change: (item: unknown) => unknown): unknown
   return copy ?? list;
 }
 
-// Only keys the source object already has are ever set or deleted on a copy. Spreading keeps
-// even a key named "__proto__" (JSON.parse can produce one) as an ordinary own key, so writing
-// to it changes that key and never the copy's prototype.
+// Apart from the two file flags, only keys the source object already has are ever set or deleted
+// on a copy. Spreading keeps even a key named "__proto__" (JSON.parse can produce one) as an
+// ordinary own key, so writing to it changes that key and never the copy's prototype.
 function withKey(bag: Bag, key: string, value: unknown): Bag {
   const copy = { ...bag };
   copy[key] = value;
@@ -48,7 +60,10 @@ function withoutKey(bag: Bag, key: string): Bag {
   return copy;
 }
 
-/** A copy of `value` without any of the never-keys, at any depth and inside lists. */
+/**
+ * A copy of `value` without any of the never-keys, at any depth and inside lists. Where a resume
+ * or attachment id is taken out, `hasResume` or `hasAttachment` says whether there was one.
+ */
 export function removeNeverFields<T>(value: T): T {
   return strip(value) as T;
 }
@@ -57,7 +72,13 @@ function strip(value: unknown): unknown {
   if (!isObject(value)) return value;
   let copy: Bag | null = null;
   for (const key of Object.keys(value)) {
-    if (NEVER.has(key)) { delete (copy ??= { ...value })[key]; continue; }
+    if (NEVER.has(key)) {
+      delete (copy ??= { ...value })[key];
+      const flag = FILE_FLAGS.get(key), id = value[key];
+      // A field of that name the result already has is the handler's own answer, so it is kept as it is.
+      if (flag && !Object.hasOwn(value, flag) && (typeof id === "string" || id === null)) copy[flag] = id !== null && id !== "";
+      continue;
+    }
     const item = value[key], next = strip(item);
     if (next !== item) (copy ??= { ...value })[key] = next;
   }
@@ -150,6 +171,30 @@ const APPLICATION_ID = /OL-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 /** Every application id that appears anywhere in a serialised result, each listed once. */
 export function applicationIdsIn(text: string): string[] {
   return [...new Set(text.match(APPLICATION_ID) || [])];
+}
+
+/**
+ * Every id a result names a person by, each listed once: the text under a key named
+ * "applicationId" and each text in a list under a key named "applicationIds", at any depth.
+ * These are taken by the key, not by what the id looks like, so a person stored under an id of
+ * another shape is found as well. Either key may hold one id or a list of them.
+ */
+export function applicationIdsNamedIn(value: unknown): string[] {
+  const found = new Set<string>();
+  const take = (held: unknown) => {
+    if (typeof held === "string") found.add(held);
+    else if (Array.isArray(held)) held.forEach(take);
+  };
+  const walk = (part: unknown) => {
+    if (Array.isArray(part)) { part.forEach(walk); return; }
+    if (!isObject(part)) return;
+    for (const key of Object.keys(part)) {
+      if (key === "applicationId" || key === "applicationIds") take(part[key]);
+      walk(part[key]);
+    }
+  };
+  walk(value);
+  return [...found];
 }
 
 export type RowSlice = { offset: number; limit: number; total: number };

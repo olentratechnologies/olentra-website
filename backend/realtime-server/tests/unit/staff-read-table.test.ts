@@ -580,7 +580,8 @@ function world() {
     ) }),
     person(HARI, "Hari Menon", "Joined"),
     person(WREN, "Wren Dsouza", "Withdrawn", { withdrawnOn: at(-10), withdrawalReason: "Took another offer." }),
-    person(TESTER, "Test Person", "Applied", { test: true, testSubmittedBy: "ACC-admin" }),
+    // A test applicant has no resume, stored as null (scripts/seed-test-accounts.ts:116).
+    person(TESTER, "Test Person", "Applied", { test: true, testSubmittedBy: "ACC-admin", resumeAttachmentId: null }),
   ]);
   seed("files", [{ _id: "FILE-1", kind: "resume", status: "ready", applicationId: MEERA, name: "meera-resume.pdf", type: "application/pdf", size: 12345, createdAt: new Date(now - 60 * 86_400_000) }]);
   seed("ai_reviews", [{ _id: MEERA, fileId: "FILE-1", status: "done", attempts: 1, queuedAt: new Date(now), completedAt: new Date(now), outcome: { status: "done", recommendation: "Strongly recommended", score: 8.2, reason: "",
@@ -992,6 +993,77 @@ test("no never-field leaves through any method, even when contact and notes are 
   expect(has(raw("attendance.standup.get"), "User does not exist: host@example.com") && has(raw("attendance.setup"), "User does not exist: host@example.com")).toBe(true);
 });
 
+/** The flag left behind when one of the two file ids is taken out (redact.ts). */
+const FILE_FLAGS = { resumeAttachmentId: "hasResume", attachmentId: "hasAttachment" } as const;
+
+/**
+ * Goes through an answer and what is sent of it side by side, and shows `visit` each object of the
+ * answer with what is left of it. A list is sent with the same items in the same order, so they
+ * are matched by place.
+ */
+function alongside(answer: unknown, left: unknown, path: string, visit: (was: Record<string, unknown>, is: Record<string, unknown>, path: string) => void) {
+  if (Array.isArray(answer)) { if (Array.isArray(left)) answer.forEach((item, index) => alongside(item, left[index], path ? `${path}.*` : "*", visit)); return; }
+  if (!isObject(answer) || !isObject(left) || Array.isArray(left)) return;
+  visit(answer, left, path);
+  for (const [key, item] of Object.entries(answer)) if (Object.hasOwn(left, key)) alongside(item, left[key], path ? `${path}.${key}` : key, visit);
+}
+
+test("where an answer holds a resume or attachment id, what is sent says whether there is one, and a handler's own flag stays", async () => {
+  const { ran } = await ranAll();
+  const places: Record<string, string[]> = {};
+  for (const method of methods) {
+    const seen = new Set<string>();
+    for (const answer of ran.get(method)!.answers) {
+      for (const include of [[], ["contact", "notes"]]) {
+        alongside(answer, sent(method, answer, { include }), "", (was, is, path) => {
+          for (const [id, flag] of Object.entries(FILE_FLAGS)) {
+            const own = Object.hasOwn(was, flag);
+            // An object that held neither is given no flag.
+            if (!own && !Object.hasOwn(was, id)) { expect(`${method} ${path}: ${Object.hasOwn(is, flag)}`).toBe(`${method} ${path}: false`); continue; }
+            expect(Object.hasOwn(is, id)).toBe(false);
+            // Every id the handlers return is text or null: nothing here merely shares the name.
+            const held = was[id];
+            if (Object.hasOwn(was, id)) expect(`${method} ${path}: ${held === null || typeof held === "string"}`).toBe(`${method} ${path}: true`);
+            // A handler's own answer is passed on as it is. Otherwise the flag is true where the id was text that is not empty, and false where there was none.
+            expect(`${method} ${path}: ${is[flag]}`).toBe(`${method} ${path}: ${own ? was[flag] : held !== null && held !== ""}`);
+            seen.add(`${path ? `${path}.` : ""}${flag}${own ? " (the handler's own)" : ""}`);
+          }
+        });
+      }
+    }
+    if (seen.size) places[method] = [...seen].sort();
+  }
+  // Every place a flag stands in what the stand-in can answer. A new one means a handler started returning an id or a flag.
+  expect(places).toEqual({
+    "application.list": ["items.*.hasResume"],
+    "application.get": ["hasResume"],
+    // The resume on the onboarding form, and each uploaded document (a map keyed by checklist id).
+    "application.workflow": ["onboarding.documents.id-proof.hasAttachment", "onboarding.hasResume"],
+    "onboarding.reviewQueue": ["items.*.details.hasResume", "items.*.documents.id-proof.hasAttachment"],
+    // These rows hold no id: the handler works the flag out itself (modules/public-assignments/public-assignments.ts:205).
+    "publicAssignment.submissions": ["items.*.hasResume (the handler's own)"],
+    "publicAssignment.forApplication": ["items.*.hasResume (the handler's own)"],
+  });
+
+  // Everyone with a resume on file says so, and the test applicant, who has none, says that.
+  const listed = (answer: unknown) => Object.fromEntries((sent("application.list", answer) as any).items.map((row: any) => [row.id, row.hasResume]));
+  expect(listed(ran.get("application.list")!.plain)).toEqual(Object.fromEntries(REAL_PEOPLE.map(id => [id, true])));
+  expect(listed(ran.get("application.list")!.inTestMode)).toEqual({ [TESTER]: false });
+  const opened = (id: string) => sent("application.get", ran.get("application.get")!.answers.find((answer: any) => answer.id === id)) as any;
+  expect([opened(MEERA).hasResume, opened(TESTER).hasResume]).toEqual([true, false]);
+  expect((sent("application.workflow", ran.get("application.workflow")!.plain) as any).onboarding).toMatchObject({ hasResume: true, documents: { "id-proof": { name: "id-proof.pdf", status: "Changes requested", hasAttachment: true } } });
+  const queued = (sent("onboarding.reviewQueue", ran.get("onboarding.reviewQueue")!.plain) as any).items[0];
+  expect([queued.details.hasResume, queued.documents["id-proof"].hasAttachment]).toEqual([true, true]);
+  expect((sent("publicAssignment.submissions", ran.get("publicAssignment.submissions")!.plain) as any).items[0].hasResume).toBe(true);
+
+  // The lists built on aggregations cannot be seen here, so these are rows shaped as stored: a hand-in with and without a
+  // file (modules/lifecycle/lifecycle.service.ts:1142), the latest hand-in beside a task (modules/queries/query.service.ts:210),
+  // and an intern row, where the query works the flag out itself and never reads the id out (query.service.ts:17).
+  expect((sent("submission.list", { items: [{ id: "SUB-1", attachmentId: "FILE-9" }, { id: "SUB-2", attachmentId: null }] }) as any).items).toEqual([{ id: "SUB-1", hasAttachment: true }, { id: "SUB-2", hasAttachment: false }]);
+  expect((sent("task.list", { items: [{ id: "TASK-1", submission: { url: "", links: [], attachmentId: null } }, { id: "TASK-2" }] }) as any).items).toEqual([{ id: "TASK-1", submission: { url: "", links: [], hasAttachment: false } }, { id: "TASK-2" }]);
+  expect((sent("intern.list", { items: [{ id: "INT-1", applicationId: MEERA, application: { id: MEERA, name: "Meera Nair", hasResume: false, accountId: "ACC-intern" } }] }) as any).items[0].application).toEqual({ id: MEERA, name: "Meera Nair", hasResume: false });
+});
+
 test("an application leaves with the fields named here, and no others", async () => {
   // Staff get an application as the stored document, so a field a module starts storing leaves with it
   // unless the read table says otherwise. The fixture holds every field today's code stores; when a
@@ -1000,7 +1072,7 @@ test("an application leaves with the fields named here, and no others", async ()
   const fieldsOf = (answers: unknown[], rows: (answer: any) => any[]) => [...new Set(answers.flatMap(rows).flatMap(row => Object.keys(row)))].sort();
   const always = [
     "id", "name", "email", "programId", "program", "schedule", "batch", "status", "statusChangedOn", "appliedOn", "version", "source", "test", "inviteId", "possibleDuplicates", "projectIds",
-    "college", "skills", "bio", "hasVideo", "workMode", "duration", "initials", "avatarColor", "history",
+    "college", "skills", "bio", "hasVideo", "hasResume", "workMode", "duration", "initials", "avatarColor", "history",
     "assignedToName", "assignedOn", "bookmarked", "bookmarkedByName", "bookmarkedOn", "score", "scoreCount", "reviewReminderSentOn", "aiScore", "aiRecommendation", "aiReviewStatus", "aiReviewedOn", "withdrawnOn",
   ];
   const onePerson = ["linkedin", "linkedinKey", "github", "githubAccount", "videoUrl", "withdrawalReason", "otherApplications"];
@@ -1014,6 +1086,8 @@ test("an application leaves with the fields named here, and no others", async ()
   // What the handlers hand over before anything is taken out: the difference is what the read table and the never-keys remove.
   const stored = fieldsOf(ran.get("application.get")!.answers, answer => [answer]);
   expect(stored.filter(name => !one(["contact", "notes"]).includes(name))).toEqual(["accountId", "assignedTo", "bookmarkedBy", "resumeAttachmentId", "slackAccount", "slackAccountPrevious", "slackUnlinked", "testSubmittedBy"]);
+  // And the one name the staff API adds itself: whether there is a resume, in place of the resume's id.
+  expect(one(["contact", "notes"]).filter(name => !stored.includes(name))).toEqual(["hasResume"]);
   expect((sent("application.get", ran.get("application.get")!.plain) as any).githubAccount).toEqual({ login: "profile-link", connectedOn: expect.any(String) });
 });
 
@@ -1195,7 +1269,8 @@ test("a reviewer's words about a hand-in leave only when one person's hand-ins a
   const row = { id: "SUB-1", taskId: "TASK-1", applicationId: MEERA, version: 1, notes: "The header is sticky now.", url: "https://github.com/example/portal/pull/1", attachmentId: "FILE-9", submittedOn: "2026-12-01T10:00:00.000Z", status: "Changes requested",
     feedback: "Tighten the tests before I look again.", reviewedOn: "2026-12-02T10:00:00.000Z", reviewerAccountId: "ACC-admin", application: { id: MEERA, name: "Meera Nair", email: "meera@example.com", accountId: "ACC-intern" }, task: { id: "TASK-1", title: "Fix the header" } };
   const answer = { items: [row, { ...row, id: "SUB-2", applicationId: KABIR }], total: 2, page: 1, pageSize: 20 };
-  const kept = { id: "SUB-1", taskId: "TASK-1", applicationId: MEERA, version: 1, notes: row.notes, url: row.url, submittedOn: row.submittedOn, status: row.status, reviewedOn: row.reviewedOn, application: { id: MEERA, name: "Meera Nair", email: "meera@example.com" }, task: row.task };
+  // The file's id goes, and what is left of it is that there is a file.
+  const kept = { id: "SUB-1", taskId: "TASK-1", applicationId: MEERA, version: 1, notes: row.notes, url: row.url, hasAttachment: true, submittedOn: row.submittedOn, status: row.status, reviewedOn: row.reviewedOn, application: { id: MEERA, name: "Meera Nair", email: "meera@example.com" }, task: row.task };
   expect((sent("submission.list", answer) as any).items[0]).toEqual(kept);
   expect((sent("submission.list", answer, { include: ["contact"] }) as any).items[0]).toEqual(kept);
   expect((sent("submission.list", answer, { include: ["notes"] }) as any).items[0]).toEqual({ ...kept, feedback: row.feedback });
@@ -1212,9 +1287,9 @@ test("a link for staff only leaves without its address and note, on projects and
     expect(answer.items.map((row: any) => row.links)).toEqual(method === "project.list" ? [shown, [], undefined] : [[links[0], shown[1], links[2]], [], undefined]);
     expect(has(answer, "STAFF-ONLY-CANARY")).toBe(false);
   }
-  // What a person handed in is their work, not a staff link: it stays whole.
+  // What a person handed in is their work, not a staff link: it stays whole. Of a file handed in with it, only that there is one.
   const handedIn = { url: "https://github.com/example/portal/pull/1", links: [{ label: "Preview", url: "https://preview.example.com/1" }], attachmentId: "FILE-9" };
-  expect((sent("task.list", { items: [{ id: "TASK-1", links: [], submission: handedIn }] }) as any).items[0].submission).toEqual({ url: handedIn.url, links: handedIn.links });
+  expect((sent("task.list", { items: [{ id: "TASK-1", links: [], submission: handedIn }] }) as any).items[0].submission).toEqual({ url: handedIn.url, links: handedIn.links, hasAttachment: true });
 });
 
 test("phone, location and staff notes leave only on a one-person read that asks for them", async () => {

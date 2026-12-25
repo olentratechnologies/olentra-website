@@ -6,7 +6,7 @@ import { isMentoring } from "../access/mentor-scope";
 import { authorizeStaff, can, isAdmin } from "../access/policy";
 import { STAFF_API_READS } from "./read-table";
 import type { ParamSpec, ReadRule, RecordKind } from "./read-table";
-import { applicationIdsIn, applyValueRules, removeNeverFields, removePaths, sliceRows } from "./redact";
+import { applicationIdsIn, applicationIdsNamedIn, applyValueRules, removeNeverFields, removePaths, sliceRows } from "./redact";
 import type { StaffKey, StaffKeyScope } from "./staff-keys";
 
 /**
@@ -57,7 +57,8 @@ export type StaffApi = {
    * `requests` is the parsed `calls` array. One sign-in check before and one after for the whole
    * batch; each item goes through steps 0 and 3 to 6 on its own, and a failed item does not fail the
    * others. The results together stay within the size of one answer: a read that no longer fits
-   * comes back as a failed item (413). Throws only for a bad batch shape or a failed sign-in check.
+   * comes back as a failed item (413). Throws only for a bad batch shape, a failed sign-in check, or
+   * access that changed while the batch ran (CONFLICT: send the batch again).
    */
   batch(key: StaffKey, requests: unknown): Promise<StaffApiItem[]>;
 };
@@ -296,13 +297,17 @@ export function createStaffApi({ account, execute, collection, now = () => new D
     return { principal, staffRole: principal.staffRole, sessionVersion: principal.sessionVersion };
   }
 
-  /** The read took time. If the person was disabled or their access changed meanwhile, what was read is not handed out. */
+  /**
+   * The read took time. If the person was disabled or their access changed meanwhile, what was
+   * read is not handed out. Changed access is answered CONFLICT (409) and not as a failed sign-in
+   * (401): the key still works, and the same request sent again runs with the access the person has now.
+   */
   async function recheck(key: StaffKey, before: SignedIn) {
     const principal = await account(key.accountId);
     if (!isStaff(principal)) throw noStaff("This key's staff account was disabled or lost its role while the request ran, so nothing was returned. Ask an internship admin to restore the account.");
     if (isTestKey(key) && !isAdmin(principal)) throw notAdmin();
     // An edit to the role's permissions raises sessionVersion as well, so these two cover every change of access.
-    if (principal.staffRole !== before.staffRole || principal.sessionVersion !== before.sessionVersion) throw noStaff("This staff account's access changed while the request ran, so nothing was returned. Send the request again.");
+    if (principal.staffRole !== before.staffRole || principal.sessionVersion !== before.sessionVersion) throw new DomainError("CONFLICT", "This staff account's access changed while the request ran, so nothing was returned. Ask again.");
   }
 
   // ---- Step 4: the Test-mode wall ----
@@ -375,10 +380,12 @@ export function createStaffApi({ account, execute, collection, now = () => new D
 
   /**
    * The proof after the read, whatever the handler did: no application id anywhere in what a
-   * Test-mode key is about to get may belong to a real application. One query covers them all.
+   * Test-mode key is about to get may belong to a real application. Ids are found in two ways:
+   * by their shape anywhere in the text (also inside a link, or as the key of a map), and under
+   * the keys applicationId and applicationIds, whatever they look like. One query covers them all.
    */
-  async function proveTestOnly(key: StaffKey, method: string, text: string) {
-    const ids = applicationIdsIn(text);
+  async function proveTestOnly(key: StaffKey, method: string, data: unknown, text: string) {
+    const ids = [...new Set([...applicationIdsIn(text), ...applicationIdsNamedIn(data)])];
     if (!ids.length) return;
     const real = await applications.findOne({ _id: { $in: ids }, test: { $ne: true } }, { projection: { _id: 1 } });
     if (!real) return;
@@ -423,7 +430,7 @@ export function createStaffApi({ account, execute, collection, now = () => new D
     if (!include.has("contact")) data = removePaths(data, rule.contact);
     if (!include.has("notes")) data = applyValueRules(removePaths(data, rule.notes), rule.notesByValue);
     let text = JSON.stringify(data);
-    if (testKey) await proveTestOnly(key, listed.name, text);
+    if (testKey) await proveTestOnly(key, listed.name, data, text);
     const page = slice && rule.rows !== undefined ? sliceRows(data, rule.rows, slice) : null;
     if (page) { data = page.value; text = JSON.stringify(data); }
     const bytes = Buffer.byteLength(text, "utf8");
