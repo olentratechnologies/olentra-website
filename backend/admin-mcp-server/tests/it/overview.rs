@@ -1694,6 +1694,8 @@ async fn a_field_of_the_wrong_type_is_left_out_and_the_rest_is_still_answered() 
         let mut insights = fixture("overview__insights_staff");
         insights["months"] = json!("twelve");
         insights["skills"][0] = json!("React");
+        // One skill fewer, so the ninth moves up into the eight that are shown.
+        insights["skills"][8]["name"] = json!("Figma");
         insights["statusCounts"]["Applied"] = json!("three");
         server
             .staff
@@ -2504,7 +2506,7 @@ fn a_very_busy_week(server: &TestServer, name: &str, title: &str) {
                 );
                 row["title"] = json!(title);
                 row["application"] = person(number);
-                row["kind"] = json!(if (number + status_number) % 2 == 0 {
+                row["kind"] = json!(if (number + status_number).is_multiple_of(2) {
                     "project"
                 } else {
                     "task"
