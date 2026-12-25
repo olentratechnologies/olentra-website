@@ -263,6 +263,9 @@ export function InternshipProvider({ children }) {
     remove:conversationId=>call("staffAssistant.delete",{conversationId},false),
     send:(conversationId,text)=>call("staffAssistant.send",{conversationId,text},false),
     cancel:turnId=>call("staffAssistant.cancel",{turnId},false),
+    // Approving a card makes the change under the person's own name, so the workspace reloads afterwards.
+    approve:(actionId,{typedText}={})=>call("staffAssistant.approve",{actionId,...(typedText?{typedText}:{})},true),
+    reject:actionId=>call("staffAssistant.reject",{actionId},false),
     forget:()=>call("staffAssistant.forget",{},false),
     feedback:(turnId,{rating,reason,comment}={})=>call("staffAssistant.feedback",{turnId,rating:rating??null,...(reason?{reason}:{}),...(comment?{comment}:{})},false),
     listen:listener=>client.current ? client.current.addAssistantListener(listener) : ()=>{},

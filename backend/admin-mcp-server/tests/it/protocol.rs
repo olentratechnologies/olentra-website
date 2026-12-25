@@ -48,6 +48,12 @@ async fn list_and_call(server: &TestServer, client: &Client) {
     for tool in &tools {
         assert!(tool.title.is_some(), "{}", tool.name);
         let hints = tool.annotations.as_ref().expect("annotations");
+        // The one tool that is not a lookup says so.
+        if tool.name == "prepare_change" {
+            assert_eq!(hints.read_only_hint, Some(false));
+            assert_eq!(hints.destructive_hint, Some(true));
+            continue;
+        }
         assert_eq!(hints.read_only_hint, Some(true), "{}", tool.name);
         assert_eq!(hints.destructive_hint, Some(false), "{}", tool.name);
         assert_eq!(hints.idempotent_hint, Some(true), "{}", tool.name);
@@ -98,12 +104,12 @@ async fn a_client_using_the_older_handshake_can_list_and_call() {
     let info = client.peer_info().expect("the handshake result");
     let identity = info.server_info.as_ref().expect("the server names itself");
     assert_eq!(identity.name, "olentra-admin-mcp");
-    assert_eq!(identity.title.as_deref(), Some("Olentra Admin (read-only)"));
+    assert_eq!(identity.title.as_deref(), Some("Olentra Admin"));
     assert_eq!(identity.version, env!("CARGO_PKG_VERSION"));
     assert!(
         info.instructions
             .as_deref()
-            .is_some_and(|text| text.contains("Read-only"))
+            .is_some_and(|text| text.contains("except prepare_change"))
     );
     assert!(info.capabilities.tools.is_some());
     // The newest version that still has a handshake.
@@ -128,13 +134,13 @@ async fn a_client_starting_with_discover_can_list_and_call() {
     // A 2026-07-28 client finds the server's identity in the result's `_meta`.
     let identity = info.server_info.as_ref().expect("the server names itself");
     assert_eq!(identity.name, "olentra-admin-mcp");
-    assert_eq!(identity.title.as_deref(), Some("Olentra Admin (read-only)"));
+    assert_eq!(identity.title.as_deref(), Some("Olentra Admin"));
     assert_eq!(identity.version, env!("CARGO_PKG_VERSION"));
     assert_eq!(info.protocol_version, ProtocolVersion::V_2026_07_28);
     assert!(
         info.instructions
             .as_deref()
-            .is_some_and(|text| text.contains("Read-only"))
+            .is_some_and(|text| text.contains("except prepare_change"))
     );
 
     list_and_call(&server, &client).await;

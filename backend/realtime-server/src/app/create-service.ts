@@ -474,7 +474,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
     const staffKeys = createStaffKeys(domain);
     // A key the staff assistant made for one answer, else a key an operator made.
     const resolveKey = async (bearer: string) => domain.staffSessionKeys.resolve(bearer) ?? staffKeys.resolve(bearer);
-    const staffRoutes = options.staffApiPort ? createStaffRoutes({ resolveKey, api: createStaffApi({ account: domain.account, execute: domain.execute, collection: domain.collection, logger }), port: options.staffApiPort, logger }) : null;
+    const staffRoutes = options.staffApiPort ? createStaffRoutes({ resolveKey, api: createStaffApi({ account: domain.account, execute: domain.execute, collection: domain.collection, logger }), changes: { find: domain.staffChanges.find, prepare: domain.staffChanges.prepare }, port: options.staffApiPort, logger }) : null;
     // Project library: expire unreviewed projects and resume assignments a restart interrupted.
     const stopProjectLibrary = runLeasedJob(jobLeases, "project-library", 15_000, () => domain.runProjectLibrary(), error => logger.error("Project library upkeep failed", { error }));
     // Project automation: assign strong library matches to interns who need work (when an admin has

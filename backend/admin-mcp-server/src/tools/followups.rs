@@ -101,6 +101,8 @@ const AUDIENCE_SHOWN: usize = 5;
 const AUDIENCE_NAME_CHARS: usize = 60;
 /// An onboarding checklist has up to 10 documents.
 const DOCUMENTS_SHOWN: usize = 10;
+const FORM_STILL_A_DRAFT: &str = "They joined directly and have not submitted the onboarding form \
+    yet. The portal still lets an admin approve them.";
 /// Why an onboarding cannot be approved yet: one sentence that can list every document.
 const REASON_CHARS: usize = 300;
 
@@ -447,6 +449,8 @@ shown! {
         /// True for someone who joined directly and whose documents are still to be signed off.
         already_joined: bool,
         submitted_at: String,
+        /// Said when the form is still a draft although an admin could approve it.
+        form_not_submitted: &'static str,
         /// Whether an admin can approve it now.
         ready: bool,
         not_ready_because: String,
@@ -660,7 +664,13 @@ impl Waiting {
         let text =
             |value: Option<String>, max_chars: usize| common::text_field(value, max_chars, scrub);
         let submitted_on = row.submitted_on.as_deref().and_then(Day::of_instant);
+        // The portal lets an admin sign off someone who joined directly before they send the form,
+        // so "ready" beside a missing form is right and needs saying.
+        let form_not_submitted =
+            (row.joined == Some(true) && row.ready == Some(true) && submitted_on.is_none())
+                .then_some(FORM_STILL_A_DRAFT);
         Self {
+            form_not_submitted,
             role: text(row.program, 120),
             start_on: text(row.start_on, 30),
             offer_route: text(row.route, 20),

@@ -40,7 +40,7 @@ use crate::{
     auth::StaffKey,
     cache::{Cache, Slot},
     server::{AdminMcp, staff_key},
-    staff_api::{BatchReplies, Call, Reply, StaffApi, StaffApiError, WhoAmI},
+    staff_api::{BatchReplies, Call, ChangeRoute, Reply, StaffApi, StaffApiError, WhoAmI},
 };
 
 /// What one tool call did: the numbers for its log line, and the facts the guard checks before
@@ -319,6 +319,15 @@ impl Ctx {
     /// others; `Err` here means the request as a whole failed.
     pub async fn batch(&self, calls: Vec<Call>) -> Result<BatchReplies, StaffApiError> {
         self.settle(self.api.batch(&self.key, calls, &self.meter).await)
+    }
+
+    /// One request to `/changes`: see [`StaffApi::change`].
+    pub async fn change<T: DeserializeOwned>(
+        &self,
+        route: ChangeRoute,
+        body: &serde_json::Value,
+    ) -> Result<T, StaffApiError> {
+        self.settle(self.api.change(&self.key, route, body, &self.meter).await)
     }
 
     /// The value in `slot` for this key: from the cache when it is there, otherwise from `fetch`,

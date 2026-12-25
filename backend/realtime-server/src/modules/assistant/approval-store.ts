@@ -13,10 +13,11 @@
  * later, without changes to the assistant.
  */
 export type ActionStatus = "proposed" | "approved" | "executed" | "failed" | "rejected" | "expired";
-export type Owner = { accountId: string; applicationId: string };
+/** Whose card it is: a portal user on one application, or a staff member. */
+export type Owner = { accountId: string; applicationId: string } | { accountId: string; staff: true };
 export type ActionRecord = {
   _id: string;
-  conversationId: string; turnId: string; accountId: string; applicationId: string; sessionVersion: number; test: boolean; stage: string;
+  conversationId: string; turnId: string; accountId: string; applicationId: string | null; sessionVersion: number; test: boolean; stage: string;
   agent: { id: string; version: string }; model: string | null; promptHash: string | null; policyVersion: string; ruleId: string; effect: "approve" | "confirm";
   tool: string; toolVersion: string; method: string; title: string;
   params: Record<string, unknown>; context: Record<string, unknown>; preview: unknown;
@@ -53,7 +54,7 @@ export interface ApprovalStore {
 }
 
 export function createApprovalStore(actions: any): ApprovalStore {
-  const mine = (id: string, owner: Owner) => ({ _id: id, accountId: owner.accountId, applicationId: owner.applicationId });
+  const mine = (id: string, owner: Owner) => ({ _id: id, accountId: owner.accountId, ...("staff" in owner ? {} : { applicationId: owner.applicationId }) });
   return {
     async initialize() {
       await Promise.all([

@@ -33,7 +33,8 @@
   font-size: var(--ws-text-sm, 13px);
 }
 .fields dt { color: var(--as-muted); }
-.fields dd { white-space: pre-wrap; }
+/* A whole message or a long list of people scrolls inside the card, so the buttons stay in reach. */
+.fields dd { white-space: pre-wrap; max-block-size: 16em; overflow-y: auto; }
 .edit {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -66,7 +67,7 @@
   background: color-mix(in srgb, var(--as-error) 9%, transparent);
   font-family: var(--ws-font-mono, monospace);
 }
-.note, .error, .result, .expiry {
+.note, .notice, .error, .result, .expiry {
   color: var(--as-muted);
   font-size: var(--ws-text-sm, 13px);
   line-height: 1.5;
@@ -75,6 +76,12 @@
   padding: 10px 12px;
   background: var(--as-hover);
   border-radius: var(--ws-radius-sm, 10px);
+}
+.notice {
+  padding: 10px 12px;
+  border-inline-start: 3px solid var(--card-color);
+  background: color-mix(in srgb, var(--card-color) 8%, transparent);
+  color: var(--as-text);
 }
 .card[data-serious] .note {
   border-inline-start: 3px solid var(--as-error);

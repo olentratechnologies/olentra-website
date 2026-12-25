@@ -31,6 +31,7 @@ function setup(overrides: Partial<StaffApi> = {}, port = PORT, resolve?: (bearer
   const api: StaffApi = {
     whoami: async caller => { seen.push(["whoami", caller.id]); return who; },
     call: async (caller, request) => { seen.push(["call", caller.id, request]); return { data: { items: [{ id: "OL-1", name: "Meera Example" }] } }; },
+    lookup: async (caller, request) => { seen.push(["lookup", caller.id, request]); return { data: [{ name: "Batch 1" }] }; },
     batch: async (caller, requests) => { seen.push(["batch", caller.id, requests]); return (requests as unknown[]).map(() => ({ ok: true as const, data: { items: [] } })); },
     ...overrides,
   };
@@ -250,6 +251,7 @@ test("whoami, call and batch answer in the contract's envelopes", async () => {
   const { call, post } = setup({
     whoami: async caller => { seen.push(["whoami", caller.id]); return who; },
     call: async (caller, request) => { seen.push(["call", caller.id, request]); return (request as { slice?: unknown }).slice ? sliced : { data: { items: [{ id: "OL-1", name: "Meera Example" }] } }; },
+    lookup: async (caller, request) => { seen.push(["lookup", caller.id, request]); return { data: [{ name: "Batch 1" }] }; },
     batch: async (caller, requests) => { seen.push(["batch", caller.id, requests]); return [{ ok: true, data: { items: [] } }, { ok: false, status: 403, error: { code: "FORBIDDEN", message: "Your role cannot read this." } }, { ok: true, ...sliced }]; },
   });
 
@@ -440,7 +442,7 @@ test("the realtime logger keeps every field of a staff API line (none is hidden 
   console.info = (line: unknown) => { lines.push(String(line)); };
   console.error = (line: unknown) => { lines.push(String(line)); };
   try {
-    const handler = createStaffRoutes({ resolveKey: async bearer => bearer === secret ? key : null, api: { whoami: async () => who, call: async () => { throw new Error("The connection was lost."); }, batch: async () => [] }, port: PORT, logger: realLogger });
+    const handler = createStaffRoutes({ resolveKey: async bearer => bearer === secret ? key : null, api: { whoami: async () => who, call: async () => { throw new Error("The connection was lost."); }, batch: async () => [], lookup: async () => { throw new Error("not used"); } }, port: PORT, logger: realLogger });
     const headers = { authorization: `Bearer ${secret}`, "content-type": "application/json" };
     await handler.handle(new Request(`http://127.0.0.1:${PORT}/staff/v1/whoami`, { headers }));
     await handler.handle(new Request(`http://127.0.0.1:${PORT}/staff/v1/whoami`));
@@ -565,4 +567,23 @@ test("the agent API's routes never answer for the staff API", async () => {
   const agent = createAgentRoutes({ resolveKey: async () => null, api: {} as never });
   const response = await agent.handle(new Request(`http://127.0.0.1:${PORT}/staff/v1/whoami`, { headers: { authorization: `Bearer ${secret}` } }));
   expect(response.status).toBe(404);
+});
+
+// ---- Preparing changes ----
+
+test("changes have three routes: find, look up and prepare. None approves, and preparing counts as five reads", async () => {
+  const seen: unknown[][] = [], changes = { find: async (caller: StaffKey, body: unknown) => { seen.push(["find", caller.id, body]); return { lookups: [], actions: [], only_in_dashboard: [] }; }, prepare: async (caller: StaffKey, body: unknown) => { seen.push(["prepare", caller.id, body]); return { status: "waiting_for_approval" as const, title: "T", summary: "S" }; } };
+  const api = { whoami: async () => who, call: async () => ({ data: null }), batch: async () => [], lookup: async (caller: StaffKey, body: unknown) => { seen.push(["lookup", caller.id, body]); return { data: ["x"] }; } } as StaffApi;
+  const handler = createStaffRoutes({ resolveKey: async bearer => bearer === secret ? key : null, api, changes, port: PORT, now: () => 0 });
+  const post = async (path: string, body: unknown, bearer = secret) => { const response = await handler.handle(new Request(`http://127.0.0.1:${PORT}${STAFF_API_PREFIX}${path}`, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", authorization: `Bearer ${bearer}` } })); return { status: response.status, body: await response.json() as any }; };
+  expect((await post("/changes/find", { query: "x" })).body.data).toEqual({ lookups: [], actions: [], only_in_dashboard: [] });
+  expect((await post("/changes/lookup", { lookup: "x" })).body.data).toEqual(["x"]);
+  expect((await post("/changes/prepare", { action: "x" })).body.data.status).toBe("waiting_for_approval");
+  expect(seen.map(row => row[0])).toEqual(["find", "lookup", "prepare"]);
+  for (const path of ["/changes/approve", "/changes/reject", "/changes", "/changes/prepare/approve", "/approve", "/staffAssistant.approve"]) expect((await post(path, { actionId: "SCHG-1" })).status).toBe(404);
+  expect((await post("/changes/prepare", { action: "x" }, wrongSecret)).status).toBe(401);
+  let prepared = 1; while ((await post("/changes/prepare", { action: "x" })).status === 200) prepared++;
+  expect(prepared).toBeLessThanOrEqual(STAFF_API_LIMITS.readsPerMinute / 5);
+  // The routes are handed nothing that could approve.
+  expect(Object.keys(changes)).toEqual(["find", "prepare"]);
 });

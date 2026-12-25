@@ -5,17 +5,22 @@ import { can, isAdmin } from "../access/policy";
 import { auditEvent } from "../audit/decision-audit";
 import { costMicros, dayKey, dollars, istDayStart, monthKey, PRICES } from "../assistant/budget";
 import { addUsage, emptyUsage, ModelError, type ModelAdapter, type NeutralMessage, type ToolCall, type ToolResult, type ToolSpec } from "../assistant/model-adapter";
+import type { ChangeGrant, PublicAction, StaffChanges } from "../staff-access/changes";
 import { applicationIdsIn } from "../staff-access/redact";
 import type { StaffKeyScope } from "../staff-access/staff-keys";
 import { McpError, type AdminMcp, type McpTool } from "./mcp-client";
-import { followUpsFor, INSTRUCTIONS, INSTRUCTIONS_HASH, POLICY_VERSION, STAFF_AGENT, suggestionsFor, TOOLS } from "./prompt";
+import { CHANGE_INSTRUCTIONS, CHANGE_INSTRUCTIONS_HASH, CHANGE_TOOLS, followUpsFor, INSTRUCTIONS, INSTRUCTIONS_HASH, POLICY_VERSION, STAFF_AGENT, suggestionsFor, TOOLS } from "./prompt";
 import type { SessionKeys } from "./session-keys";
 
 /**
  * The Olentra Assistant for staff, in the internship dashboard (docs/staff-assistant.md).
  *
- * - It reaches the portal only through the admin MCP server's read-only tools. It has no other way
- *   to read anything and no way to change anything.
+ * - It reaches the portal only through the admin MCP server's tools. It has no other way to read
+ *   anything.
+ * - It can prepare a change when an admin has switched changes on (their own setting, Off at first).
+ *   All but small staff-only edits wait on a card until the person presses Approve, which goes over
+ *   their own signed-in connection (`staffAssistant.approve`) and never through the MCP server
+ *   (modules/staff-access/changes.ts).
  * - Every lookup runs as the signed-in staff member, with a key made for that one answer.
  * - In the dashboard's Test mode, and while the setting is "Test mode only", it sees test accounts only.
  * - Its chats, limits, budget and switch are apart from the candidate and intern assistant's. It is
@@ -31,19 +36,25 @@ export type StaffAssistantSettings = {
   personMonthlyUsd: number;
   dailyLimit: number;
   retentionDays: number;
+  /** Apart from `mode`: whether it may prepare changes, and on whom. */
+  changes: "off" | "test" | "on";
+  /** Changes one person may make through it in a day. */
+  dailyChanges: number;
   revision: number;
 };
-export const DEFAULT_STAFF_SETTINGS: StaffAssistantSettings = { mode: "off", who: "admins", model: "claude-haiku-5-5", effort: "low", monthlyBudgetUsd: 20, personMonthlyUsd: 5, dailyLimit: 60, retentionDays: 30, revision: 0 };
+export const DEFAULT_STAFF_SETTINGS: StaffAssistantSettings = { mode: "off", who: "admins", model: "claude-haiku-5-5", effort: "low", monthlyBudgetUsd: 20, personMonthlyUsd: 5, dailyLimit: 60, retentionDays: 30, changes: "off", dailyChanges: 100, revision: 0 };
 type PushEvent = (event: string, data: Record<string, unknown>) => void;
 type Call = { tool: string; ok: boolean; ms: number; error?: string };
 type Base = { conversationId: string; accountId: string; turnId: string; expiresAt: Date };
 
-const METHODS = new Set(["status", "open", "send", "cancel", "history", "forget", "feedback", "list", "delete"].map(name => `staffAssistant.${name}`));
+const METHODS = new Set(["status", "open", "send", "cancel", "history", "forget", "feedback", "list", "delete", "approve", "reject"].map(name => `staffAssistant.${name}`));
 const ADMIN_METHODS = new Set(["staffAssistantSettings.save", "staffAssistant.stats"]);
 const REASONS = ["wrong", "not_mine", "not_done", "too_long", "other"];
 const MAX_TEXT = 2000, MAX_OUTPUT_TOKENS = 2000, TITLE_CHARS = 60;
 /** Model calls and lookups for one question. */
 const MAX_STEPS = 6, MAX_LOOKUPS = 12;
+/** A change takes finding the person, finding the action and preparing it, on top of an answer. */
+const CHANGE_STEPS = 9, CHANGE_LOOKUPS = 20;
 /** Earlier questions sent along, and how much of each earlier lookup. */
 const HISTORY_TURNS = 6, REPLAY_CHARS = 6_000;
 /** The MCP server stops at 48 KB; this only guards against something else answering. */
@@ -81,17 +92,21 @@ export function normalizeStaffSettings(row: any): StaffAssistantSettings {
     personMonthlyUsd: n(row?.personMonthlyUsd, 0.1, 100, base.personMonthlyUsd),
     dailyLimit: Math.round(n(row?.dailyLimit, 1, 500, base.dailyLimit)),
     retentionDays: Math.round(n(row?.retentionDays, 1, 365, base.retentionDays)),
+    changes: ["off", "test", "on"].includes(row?.changes) ? row.changes : base.changes,
+    dailyChanges: Math.round(n(row?.dailyChanges, 1, 1000, base.dailyChanges)),
     revision: Math.max(0, Math.floor(Number(row?.revision) || 0)),
   };
 }
 
-export function createStaffAssistant({ collection, model, mcp, keys, now = () => new Date(), logError = () => {} }: {
+export function createStaffAssistant({ collection, model, mcp, keys, changes = null, now = () => new Date(), logError = () => {} }: {
   collection: (name: string) => any;
   /** Null when no API key is set. */
   model: ModelAdapter | null;
   /** Null when this server has no staff API, which the MCP server reads from. */
   mcp: AdminMcp | null;
   keys: SessionKeys;
+  /** Preparing and approving changes. Null leaves the assistant read-only. */
+  changes?: StaffChanges | null;
   now?: () => Date;
   logError?: (error: unknown, detail: Record<string, unknown>) => void;
 }) {
@@ -99,7 +114,7 @@ export function createStaffAssistant({ collection, model, mcp, keys, now = () =>
   const usage = collection("staff_assistant_usage"), locks = collection("staff_assistant_locks"), feedbackRows = collection("staff_assistant_feedback");
   const settingsRows = collection("settings"), audit = collection("staff_audit");
   const running = new Map<string, { controller: AbortController; accountId: string; conversationId: string }>();
-  let toolList: { at: number; tools: ToolSpec[] } | null = null;
+  let toolList: { at: number; tools: ToolSpec[]; changeTools: ToolSpec[] } | null = null;
 
   async function initialize() {
     const expiring = [conversations, messages, turns, usage, feedbackRows].map(rows => rows.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }));
@@ -140,25 +155,29 @@ export function createStaffAssistant({ collection, model, mcp, keys, now = () =>
     return null;
   }
 
-  /** The MCP server's tools that are both on our list and marked read-only by the server. */
-  async function toolSpecs(key: string, signal?: AbortSignal): Promise<ToolSpec[]> {
+  /** Whether this person's questions on this side (real or Test mode) may prepare changes. */
+  const mayChange = (settings: StaffAssistantSettings, scope: StaffKeyScope) => Boolean(changes) && (settings.changes === "on" || (settings.changes === "test" && scope === "test"));
+
+  /** The MCP server's tools that are both on our lists and marked by the server the way we expect. */
+  async function toolSpecs(key: string, withChanges: boolean, signal?: AbortSignal): Promise<ToolSpec[]> {
     const at = now().getTime();
-    if (toolList && at - toolList.at < TOOLS_FRESH_MS) return toolList.tools;
-    const tools = (await mcp!.listTools(key, signal))
-      .filter((tool: McpTool) => Object.hasOwn(TOOLS, tool.name) && tool.readOnly)
-      .sort((a, b) => a.name < b.name ? -1 : 1)
-      .map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
-    if (!tools.length) throw new McpError("The admin MCP server offers none of the tools the assistant may use.");
-    toolList = { at, tools };
-    return tools;
+    if (!toolList || at - toolList.at >= TOOLS_FRESH_MS) {
+      const all = (await mcp!.listTools(key, signal)).sort((a, b) => a.name < b.name ? -1 : 1);
+      const pick = (wanted: (tool: McpTool) => boolean) => all.filter(wanted).map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+      const tools = pick(tool => Object.hasOwn(TOOLS, tool.name) && tool.readOnly);
+      if (!tools.length) throw new McpError("The admin MCP server offers none of the tools the assistant may use.");
+      toolList = { at, tools, changeTools: pick(tool => Object.hasOwn(CHANGE_TOOLS, tool.name)) };
+    }
+    return withChanges ? [...toolList.tools, ...toolList.changeTools] : toolList.tools;
   }
 
-  function contextFor(actor: Principal, scope: StaffKeyScope, at: Date) {
+  function contextFor(actor: Principal, scope: StaffKeyScope, at: Date, settings: StaffAssistantSettings) {
     const today = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long", year: "numeric" }).format(at);
     return `Context for this conversation: ${escapeTags(JSON.stringify({
       today: `${today} (${dayKey(at)}), India time`,
       staff_member: { name: actor.name, role: actor.staffRoleName || actor.staffRole, admin: isAdmin(actor), mentor: actor.mentoring === true },
       data: scope === "test" ? "Test mode: test accounts only" : "real records",
+      ...(settings.changes !== "off" && !mayChange(settings, scope) ? { changes: "switched on for test accounts only; in Test mode you can make them, here you can't" } : {}),
     }))}`;
   }
 
@@ -196,14 +215,20 @@ export function createStaffAssistant({ collection, model, mcp, keys, now = () =>
     const given = new Map<string, string>(ratings.map((row: any) => [String(row._id), String(row.rating)]));
     for (const row of out) if (row.role === "assistant" && given.has(row.turnId)) row.rating = given.get(row.turnId);
     if (latest && turn?.followUps?.length) latest.followUps = turn.followUps;
-    return { messages: out.slice(-60), actions: [] };
+    return { messages: out.slice(-60), actions: changes ? (await changes.cards({ conversationId })).slice(-60) : [] };
   }
 
   /** Earlier finished questions of this chat, with long lookups shortened. */
   async function modelHistory(conversationId: string, before: number): Promise<NeutralMessage[]> {
     const finished = await turns.find({ conversationId, status: "done" }).sort({ createdAt: -1 }).limit(HISTORY_TURNS).toArray();
-    const rows = (await messages.find({ conversationId, seq: { $lt: before }, turnId: { $in: finished.map((row: any) => row._id) } }).toArray()).sort((a: any, b: any) => a.seq - b.seq);
+    const rows: any[] = await messages.find({ conversationId, seq: { $lt: before }, turnId: { $in: finished.map((row: any) => row._id) } }).toArray();
+    // A question's rows stay together: a note about its card can be written while a later question is being
+    // answered, and a note between a tool call and its result would make the saved chat unusable.
+    const first = new Map<string, number>();
+    for (const row of rows) first.set(row.turnId, Math.min(first.get(row.turnId) ?? Infinity, row.seq));
+    rows.sort((a, b) => first.get(a.turnId)! - first.get(b.turnId)! || a.seq - b.seq);
     return rows.map((row: any): NeutralMessage => row.role === "user" ? { role: "user", text: row.text }
+      : row.role === "note" ? { role: "note", text: row.text }
       : row.role === "assistant" ? { role: "assistant", text: row.text || "", toolCalls: row.toolCalls || [], provider: row.provider, raw: row.raw }
       : { role: "tool", results: (row.results || []).map((result: ToolResult) => ({ ...result, content: result.content.length > REPLAY_CHARS ? `${result.content.slice(0, REPLAY_CHARS)}… [cut: look it up again for the rest]</tool_data>` : result.content })) });
   }
@@ -213,14 +238,14 @@ export function createStaffAssistant({ collection, model, mcp, keys, now = () =>
     let reason = await availability(actor, settings);
     if (!reason) {
       const key = keys.issue(actor.id, scope);
-      try { await toolSpecs(key.secret); }
+      try { await toolSpecs(key.secret, false); }
       catch (error) { logError(error, { stage: "open" }); reason = "The assistant can't reach the portal's lookup service right now. Try again in a minute."; }
       finally { key.revoke(); }
     }
     const base = {
       available: !reason, reason, stage: "staff", suggestionStage: "staff", firstName: str(actor.name).split(/\s+/)[0] || "", scope,
       suggestions: suggestionsFor({ admin: isAdmin(actor), can: permission => can(actor, permission) }),
-      retentionDays: settings.retentionDays, voiceInput: false, feedback: true, speech: "browser", speechAutoPlay: false,
+      retentionDays: settings.retentionDays, voiceInput: false, feedback: true, speech: "browser", speechAutoPlay: false, changes: mayChange(settings, scope),
     };
     if (reason) return { ...base, conversationId: null, messages: [], actions: [], remainingToday: 0 };
     let row = params.conversationId ? await ownConversation(actor, params.conversationId, scope)
@@ -259,7 +284,7 @@ export function createStaffAssistant({ collection, model, mcp, keys, now = () =>
     try {
       const base: Base = { conversationId: conversation._id, accountId: actor.id, turnId, expiresAt };
       await turns.insertOne({
-        _id: turnId, conversationId: conversation._id, accountId: actor.id, scope, agent: { ...STAFF_AGENT }, model: settings.model, promptHash: INSTRUCTIONS_HASH, policyVersion: POLICY_VERSION,
+        _id: turnId, conversationId: conversation._id, accountId: actor.id, scope, agent: { ...STAFF_AGENT }, model: settings.model, promptHash: mayChange(settings, scope) ? CHANGE_INSTRUCTIONS_HASH : INSTRUCTIONS_HASH, policyVersion: POLICY_VERSION,
         status: "running", toolCalls: [], usage: emptyUsage(), costMicros: 0, month: monthKey(at), createdAt: at, expiresAt,
       });
       const seq = await saveMessage(base, { role: "user", text });
@@ -291,16 +316,25 @@ export function createStaffAssistant({ collection, model, mcp, keys, now = () =>
     let total = emptyUsage(), cost = 0, firstTextMs: number | null = null, answer = "", region: string | null = null, modelName = settings.model, lookups = 0, answered = false;
     let status: "done" | "failed" | "cancelled" = "done", failure: string | null = null, timedOut = false;
     const timer = setTimeout(() => { timedOut = true; controller.abort(); }, TURN_MS);
-    const key = keys.issue(actor.id, scope);
+    const changing = mayChange(settings, scope);
+    const grant: ChangeGrant | undefined = changing ? { conversationId: base.conversationId, turnId, model: settings.model, promptHash: CHANGE_INSTRUCTIONS_HASH, keepUntil: base.expiresAt } : undefined;
+    const maxSteps = changing ? CHANGE_STEPS : MAX_STEPS, maxLookups = changing ? CHANGE_LOOKUPS : MAX_LOOKUPS;
+    const key = keys.issue(actor.id, scope, grant);
+    /** Cards already shown in the chat. They are read from the saved proposals, never from what the model or the MCP server says. */
+    const shown = new Map<string, string>();
+    async function showCards() {
+      if (!changing) return;
+      for (const action of await changes!.cards({ turnId })) if (shown.get(action.id) !== action.status) { shown.set(action.id, action.status); safePush("assistant.approval", { action }); }
+    }
     const say = async (note: string) => { const delta = answer ? `\n\n${note}` : note; answer += delta; safePush("assistant.text", { delta }); await saveMessage(base, { role: "assistant", text: note, toolCalls: [] }); };
 
     async function lookUp(call: ToolCall, offered: Set<string>): Promise<ToolResult> {
       const started = now().getTime();
       const done = (ok: boolean, content: string, error?: string): ToolResult => { calls.push({ tool: call.name.slice(0, 80), ok, ms: now().getTime() - started, ...(error ? { error } : {}) }); return { id: call.id, content, ...(ok ? {} : { isError: true }) }; };
       if (!offered.has(call.name)) return done(false, "The assistant can't do that.", "denied");
-      if (lookups >= MAX_LOOKUPS) return done(false, "Too many lookups for one question. Answer with what you have, and say what is missing.", "limit");
+      if (lookups >= maxLookups) return done(false, "Too many lookups for one question. Answer with what you have, and say what is missing.", "limit");
       lookups++;
-      safePush("assistant.tool_start", { callId: call.id, title: TOOLS[call.name] });
+      safePush("assistant.tool_start", { callId: call.id, title: TOOLS[call.name] ?? CHANGE_TOOLS[call.name] });
       let ok = false;
       try {
         const result = await mcp!.callTool(key.secret, call.name, call.input, controller.signal);
@@ -310,15 +344,18 @@ export function createStaffAssistant({ collection, model, mcp, keys, now = () =>
         if (controller.signal.aborted) throw error;
         logError(error, { turnId, tool: call.name });
         return done(false, "That lookup is unavailable right now.", "failed");
-      } finally { safePush("assistant.tool_end", { callId: call.id, ok }); }
+      } finally {
+        if (Object.hasOwn(CHANGE_TOOLS, call.name)) await showCards().catch(error => logError(error, { turnId }));
+        safePush("assistant.tool_end", { callId: call.id, ok });
+      }
     }
 
     try {
-      const tools = await toolSpecs(key.secret, controller.signal), offered = new Set(tools.map(tool => tool.name));
-      for (let step = 0; step < MAX_STEPS; step++) {
+      const tools = await toolSpecs(key.secret, changing, controller.signal), offered = new Set(tools.map(tool => tool.name));
+      for (let step = 0; step < maxSteps; step++) {
         let stepText = false;
         const result = await model!.respond({
-          model: settings.model, instructions: INSTRUCTIONS, context: contextFor(actor, scope, startedAt), messages: conversation, tools,
+          model: settings.model, instructions: changing ? CHANGE_INSTRUCTIONS : INSTRUCTIONS, context: contextFor(actor, scope, startedAt, settings), messages: conversation, tools,
           maxTokens: MAX_OUTPUT_TOKENS, effort: settings.effort, signal: controller.signal,
           onText: delta => {
             firstTextMs ??= now().getTime() - startedAt.getTime();
@@ -339,13 +376,13 @@ export function createStaffAssistant({ collection, model, mcp, keys, now = () =>
           break;
         }
         const turn: NeutralMessage = { role: "assistant", text: result.text, toolCalls: result.toolCalls, provider: result.provider, raw: result.raw };
-        const results = step === MAX_STEPS - 1
+        const results = step === maxSteps - 1
           ? result.toolCalls.map(call => ({ id: call.id, content: "Too many lookups for one question.", isError: true }))
           : await pooled(result.toolCalls, PARALLEL, call => lookUp(call, offered));
         conversation.push(turn, { role: "tool", results });
         await saveMessage(base, turn);
         await saveMessage(base, { role: "tool", results });
-        if (step === MAX_STEPS - 1) await say("I couldn't finish looking that up. Try asking a narrower question.");
+        if (step === maxSteps - 1) await say("I couldn't finish looking that up. Try asking a narrower question.");
       }
       if (!answer.trim()) await say("I couldn't put an answer together. Please ask again in other words.");
     } catch (error) {
@@ -379,7 +416,7 @@ export function createStaffAssistant({ collection, model, mcp, keys, now = () =>
     // The chat goes first, so an answer still being written finds it gone and saves nothing.
     const chats = await conversations.deleteMany({ accountId: actor.id, ...(conversationId ? { _id: conversationId } : {}) });
     const filter = { accountId: actor.id, ...(conversationId ? { conversationId } : {}) };
-    const [removed] = await Promise.all([messages.deleteMany(filter), feedbackRows.deleteMany(filter)]);
+    const [removed] = await Promise.all([messages.deleteMany(filter), feedbackRows.deleteMany(filter), changes?.forget(actor.id, conversationId)]);
     return { removed: { conversations: chats.deletedCount, messages: removed.deletedCount } };
   }
 
@@ -397,6 +434,20 @@ export function createStaffAssistant({ collection, model, mcp, keys, now = () =>
     return { rating: params.rating, reason, comment };
   }
 
+  /** The person's decision on a card. The next question then tells the model what happened: portal facts, not instructions. */
+  async function decide(actor: Principal, params: Record<string, any>, approved: boolean): Promise<{ action: PublicAction }> {
+    if (!changes) throw new DomainError("NOT_FOUND", "That change isn't available any more.");
+    const { action, record, finished } = approved ? await changes.approve(actor, params) : await changes.reject(actor, params);
+    if (finished) {
+      const chat = await conversations.findOne({ _id: record.conversationId, accountId: actor.id }, { projection: { expiresAt: 1 } });
+      const text = !approved ? `The person declined "${action.title}". It was not done.`
+        : action.status === "executed" ? `The person approved "${action.title}". The portal did it: ${action.outcome}`
+        : `The person approved "${action.title}", but it was not done: ${action.error}`;
+      if (chat) await saveMessage({ conversationId: record.conversationId, accountId: actor.id, turnId: record.turnId, expiresAt: chat.expiresAt }, { role: "note", text: text.replace(/[<>]/g, "") }).catch(error => logError(error, { actionId: action.id }));
+    }
+    return { action };
+  }
+
   /** Figures for Settings → Assistant. No chat text, except a comment (with its question) someone chose to send. */
   async function stats() {
     const month = monthKey(now()), settings = await readSettings();
@@ -411,7 +462,7 @@ export function createStaffAssistant({ collection, model, mcp, keys, now = () =>
         up: ratings.filter((row: any) => row.rating === "up").length, down: ratings.filter((row: any) => row.rating === "down").length,
         recent: ratings.filter((row: any) => row.comment).slice(0, 10).map((row: any) => ({ at: new Date(row.updatedAt).toISOString(), reason: row.reason, comment: row.comment, question: row.question })),
       },
-      tools: Object.values(TOOLS), agent: STAFF_AGENT, promptHash: INSTRUCTIONS_HASH,
+      changes: changes ? await changes.stats() : null, tools: Object.values(TOOLS), agent: STAFF_AGENT, promptHash: INSTRUCTIONS_HASH,
     };
   }
 
@@ -447,6 +498,8 @@ export function createStaffAssistant({ collection, model, mcp, keys, now = () =>
         if (mine) turn!.controller.abort();
         return { stopping: mine };
       }
+      case "staffAssistant.approve": return decide(me, params, true);
+      case "staffAssistant.reject": return decide(me, params, false);
       case "staffAssistant.history": return history((await ownConversation(me, params.conversationId))._id);
       case "staffAssistant.feedback": return feedback(me, params);
       case "staffAssistant.list": {

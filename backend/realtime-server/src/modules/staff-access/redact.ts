@@ -85,6 +85,33 @@ function strip(value: unknown): unknown {
   return copy ?? value;
 }
 
+type Kept = { leaf: boolean; next: Map<string, Kept> };
+/**
+ * A copy of `value` with nothing but the fields the dotted paths name. "*" stands for every item of a
+ * list or every value of a map. A path must end at a text, a number, a switch, or a list of those: an
+ * object standing where the path's author expected a value is left out, and so is an empty shell.
+ */
+export function keepPaths(value: unknown, paths: readonly string[]): unknown {
+  const root: Kept = { leaf: false, next: new Map() };
+  for (const path of paths) {
+    let at = root;
+    for (const segment of path.split(".")) { let next = at.next.get(segment); if (!next) at.next.set(segment, next = { leaf: false, next: new Map() }); at = next; }
+    at.leaf = true;
+  }
+  const plain = (item: unknown) => item === null || ["string", "number", "boolean"].includes(typeof item);
+  const keep = (item: unknown, rules: Kept[]): unknown => {
+    if (rules.some(rule => rule.leaf) && (plain(item) || (Array.isArray(item) && item.every(plain)))) return item;
+    const deeper = (name: string) => rules.flatMap(rule => [rule.next.get(name), rule.next.get("*")].filter(found => found !== undefined));
+    if (Array.isArray(item)) { const every = rules.flatMap(rule => rule.next.get("*") ?? []); return every.length ? item.map(row => keep(row, every)).filter(row => row !== undefined) : undefined; }
+    if (!isObject(item)) return undefined;
+    const out: Bag = Object.create(null);
+    let some = false;
+    for (const name of Object.keys(item)) { const found = deeper(name); if (!found.length) continue; const kept = keep(item[name], found); if (kept !== undefined) { out[name] = kept; some = true; } }
+    return some || !Object.keys(item).length ? { ...out } : undefined;
+  };
+  return keep(value, [root]) ?? null;
+}
+
 /**
  * A copy of `value` without the fields the dotted paths name ("items.*.phone",
  * "offer.policyAcceptance.ip"). "*" stands for every item of a list. A path that leads nowhere

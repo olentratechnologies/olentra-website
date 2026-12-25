@@ -89,6 +89,8 @@ export async function eraseApplicant({ db, client, prefix, applicationId, before
         await wipe("staff_assistant_conversations", { _id: { $in: staffChats } });
         for (const name of ["staff_assistant_messages", "staff_assistant_feedback"]) await wipe(name, { conversationId: { $in: staffChats } });
       }
+      // Changes prepared or made through it that name this person, in any chat.
+      await wipe("staff_assistant_actions", { $or: [{ conversationId: { $in: staffChats } }, { people: { $in: [applicationId, ...(email ? [email] : [])] } }] });
       await wipe("certificates", { $or: [{ applicationId }, { internId: { $in: internIds } }] });
       // OCI bytes are deleted by the durable cleanup worker after commit.
       await c("files").updateMany({ _id: { $in: uploads.filter(row => row.storage === "oci").map(row => row._id) } }, { $set: { status: "deleting" }, $unset: { applicationId: "", ownerApplicationId: "", accessTokenHash: "", name: "", type: "", size: "" } }, opts);

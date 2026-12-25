@@ -103,10 +103,7 @@ async fn the_older_handshake_is_answered_without_a_session() {
 
     assert_eq!(result["protocolVersion"], "2025-06-18", "{body}");
     assert_eq!(result["serverInfo"]["name"], "olentra-admin-mcp", "{body}");
-    assert_eq!(
-        result["serverInfo"]["title"], "Olentra Admin (read-only)",
-        "{body}"
-    );
+    assert_eq!(result["serverInfo"]["title"], "Olentra Admin", "{body}");
     assert_eq!(
         result["serverInfo"]["version"],
         env!("CARGO_PKG_VERSION"),
@@ -116,7 +113,7 @@ async fn the_older_handshake_is_answered_without_a_session() {
     assert!(
         result["instructions"]
             .as_str()
-            .is_some_and(|text| text.contains("Read-only")),
+            .is_some_and(|text| text.contains("except prepare_change")),
         "{body}"
     );
 
@@ -1091,13 +1088,14 @@ async fn every_tool_has_a_schema_every_client_can_use() {
             !tool.to_string().contains("\\n"),
             "{name}: a description has a line break in it"
         );
+        let looks_up = name != "prepare_change";
         assert_eq!(
             tool["annotations"],
             json!({
-                "readOnlyHint": true,
-                "destructiveHint": false,
-                "idempotentHint": true,
-                "openWorldHint": false
+                "readOnlyHint": looks_up,
+                "destructiveHint": !looks_up,
+                "idempotentHint": looks_up,
+                "openWorldHint": !looks_up
             }),
             "{name}"
         );

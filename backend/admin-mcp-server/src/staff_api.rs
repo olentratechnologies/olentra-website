@@ -46,6 +46,9 @@ use crate::{
 const WHOAMI_PATH: &str = "/staff/v1/whoami";
 const CALL_PATH: &str = "/staff/v1/call";
 const BATCH_PATH: &str = "/staff/v1/batch";
+const FIND_PATH: &str = "/staff/v1/changes/find";
+const LOOK_UP_PATH: &str = "/staff/v1/changes/lookup";
+const PREPARE_PATH: &str = "/staff/v1/changes/prepare";
 
 const USER_AGENT: &str = concat!("olentra-admin-mcp/", env!("CARGO_PKG_VERSION"));
 
@@ -266,6 +269,7 @@ keep! {
     struct KeyPart {
         label: String,
         scope: String,
+        read_only: bool,
         expires_at: String,
     }
 }
@@ -306,6 +310,8 @@ pub struct WhoAmI {
     pub key_scope: String,
     /// True for anything but a plainly real key: every reply then holds test accounts only.
     pub test_mode: bool,
+    /// False only for the dashboard assistant's own keys, which may prepare a change.
+    pub read_only: bool,
     /// When the key stops working, as an ISO timestamp. `None`: no expiry was told.
     pub key_expires_at: Option<String>,
     /// Today in India.
@@ -340,6 +346,7 @@ impl WhoAmI {
             key_label: key.label,
             test_mode: key_scope != "real",
             key_scope,
+            read_only: key.read_only.unwrap_or(true),
             key_expires_at: key.expires_at,
             today: shape::today(reply.today.as_deref()),
             now: reply.now,
@@ -478,6 +485,9 @@ pub struct StaffApi {
     whoami_url: String,
     call_url: String,
     batch_url: String,
+    find_url: String,
+    look_up_url: String,
+    prepare_url: String,
     in_flight: InFlight,
 }
 
@@ -508,6 +518,9 @@ impl StaffApi {
             whoami_url: format!("{base}{WHOAMI_PATH}"),
             call_url: format!("{base}{CALL_PATH}"),
             batch_url: format!("{base}{BATCH_PATH}"),
+            find_url: format!("{base}{FIND_PATH}"),
+            look_up_url: format!("{base}{LOOK_UP_PATH}"),
+            prepare_url: format!("{base}{PREPARE_PATH}"),
             in_flight: InFlight::new(MAX_IN_FLIGHT_PER_KEY),
         })
     }
@@ -587,13 +600,34 @@ impl StaffApi {
         noted(meter, answer)
     }
 
+    /// `POST /changes/...`: the catalogue of actions and further lookups, one such lookup, or
+    /// preparing one change.
+    pub async fn change<T: DeserializeOwned>(
+        &self,
+        key: &StaffKey,
+        route: ChangeRoute,
+        body: &Value,
+        meter: &Meter,
+    ) -> Result<T, StaffApiError> {
+        let answer = async {
+            let request = serde_json::to_vec(body).map_err(|_| unreadable_request())?;
+            let (status, body) = self
+                .exchange(key, meter, Route::Change(route, &request))
+                .await?;
+            read_data(open::<&RawValue>(status, &body)?.data, meter)
+        }
+        .await;
+        noted(meter, answer)
+    }
+
     /// Sends one request and reads the whole reply: its status and its body.
     ///
     /// A reply is never asked for twice, with one exception: 409 `CONFLICT`. The staff API
     /// answers that when the staff member's access changed while the request ran (another role,
     /// edited permissions, a reset sign-in), and it then returns nothing. The key is still good,
-    /// and every call here is a read, so the same request is sent once more and runs with the
-    /// access the person has now. A second conflict is passed on in the staff API's own words.
+    /// and the call was a read, so the same request is sent once more and runs with the access
+    /// the person has now. A second conflict is passed on in the staff API's own words. Preparing
+    /// a change is never sent twice: see [`Route::may_repeat`].
     async fn exchange(
         &self,
         key: &StaffKey,
@@ -601,7 +635,7 @@ impl StaffApi {
         route: Route<'_>,
     ) -> Result<(u16, Vec<u8>), StaffApiError> {
         let (status, body) = self.send_once(key, meter, route).await?;
-        if !is_conflict(status, &body) {
+        if !route.may_repeat() || !is_conflict(status, &body) {
             return Ok((status, body));
         }
         // Whatever is remembered about this key rests on the access the person had before.
@@ -613,8 +647,8 @@ impl StaffApi {
     /// One request and its whole reply.
     ///
     /// One second try is made, and only when the first failed before any reply arrived: the
-    /// connection could not be opened, or it was closed under the request. Every call here is a
-    /// read, so asking twice changes nothing.
+    /// connection could not be opened, or it was closed under the request. That is safe for a
+    /// read; preparing a change gets no second try.
     ///
     /// The request gets the client's own time limit, or what is left of the tool call when that
     /// is less. When too little is left to start a request at all, none is sent and the answer
@@ -648,6 +682,9 @@ impl StaffApi {
                 Route::WhoAmI => self.http.get(&self.whoami_url),
                 Route::Call(body) => self.post(&self.call_url, body),
                 Route::Batch(body) => self.post(&self.batch_url, body),
+                Route::Change(ChangeRoute::Find, body) => self.post(&self.find_url, body),
+                Route::Change(ChangeRoute::LookUp, body) => self.post(&self.look_up_url, body),
+                Route::Change(ChangeRoute::Prepare, body) => self.post(&self.prepare_url, body),
             };
             meter.count_upstream_call();
             // No Origin header is ever set: the staff API refuses anything that has one.
@@ -657,7 +694,7 @@ impl StaffApi {
                 Err(error) => {
                     let failure = sort_out(&error);
                     let no_reply_yet = failure == StaffApiError::Unavailable;
-                    if no_reply_yet && !second_try {
+                    if no_reply_yet && !second_try && route.may_repeat() {
                         tracing::debug!(key = %key.tag(), "no reply from the staff API: trying once more");
                         second_try = true;
                         continue;
@@ -698,6 +735,23 @@ enum Route<'a> {
     WhoAmI,
     Call(&'a [u8]),
     Batch(&'a [u8]),
+    Change(ChangeRoute, &'a [u8]),
+}
+
+/// The addresses under `/staff/v1/changes`. There is none for approving a change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChangeRoute {
+    Find,
+    LookUp,
+    Prepare,
+}
+
+impl Route<'_> {
+    /// Whether the same request may be sent again when it is not known what became of the first
+    /// one. A small change runs as soon as it is prepared, so preparing is sent exactly once.
+    fn may_repeat(self) -> bool {
+        !matches!(self, Self::Change(ChangeRoute::Prepare, _))
+    }
 }
 
 /// Records on the meter how a request ended: the key was accepted, or the first failure.

@@ -72,7 +72,7 @@ export default function ActionCard({ action, link, onApprove, onReject, disabled
   const inFlight = useRef(false);
   const proposed = action.status === "proposed";
   const serious = proposed && Boolean(action.confirmPhrase);
-  const ready = !serious || typed.trim().toUpperCase() === action.confirmPhrase;
+  const ready = !serious || typed.trim().toLowerCase() === action.confirmPhrase.toLowerCase();
   const blocked = disabled || Boolean(working);
   const title = action.preview?.title || action.title;
   const expiry = proposed && action.decideBy ? messageTime(action.decideBy) : null;
@@ -113,6 +113,7 @@ export default function ActionCard({ action, link, onApprove, onReject, disabled
       {proposed && action.tool === "update_my_profile" && editable.length > 0 && (
         <p className={styles.note}>This comparison shows the original proposal. Your edits below will be used when you approve.</p>
       )}
+      {proposed && action.notice && <p className={styles.notice} role="status">{action.notice}</p>}
       {fields.length > 0 && (
         <dl className={styles.fields}>
           {fields.map(field => (

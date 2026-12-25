@@ -3507,6 +3507,7 @@ mod tests {
             "onboarding.reviewQueue",
         ];
         WhoAmI {
+            read_only: true,
             name: "Meera Nair".to_owned(),
             role: "role".to_owned(),
             role_name: None,

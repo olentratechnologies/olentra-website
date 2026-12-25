@@ -214,7 +214,10 @@ async fn a_role_is_told_which_tools_it_cannot_use_and_why() {
             "list_tasks_and_handins",
             "list_teams",
             "get_attendance",
-            "get_warnings_and_standing"
+            "get_warnings_and_standing",
+            "find_portal_actions",
+            "prepare_change",
+            "look_up_more"
         ]
     );
 

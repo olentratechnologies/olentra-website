@@ -18,7 +18,8 @@
 //! # Rules for a tool
 //!
 //! - A snake_case name, a `title`, and all four annotations: `read_only_hint = true`,
-//!   `destructive_hint = false`, `idempotent_hint = true`, `open_world_hint = false`.
+//!   `destructive_hint = false`, `idempotent_hint = true`, `open_world_hint = false`. Only
+//!   `portal.rs` has a tool that is not a lookup.
 //! - A description that starts with the dashboard page staff know ("Applications page: ..."),
 //!   then says exactly what the tool returns and when to use it. An AI model picks the tool by
 //!   this text alone. At most 1,024 characters: some clients refuse a longer one. What each
@@ -35,7 +36,8 @@
 //!   its schema has one type and the field is simply not required.
 //! - Enums are closed, `#[schemars(inline)]`, and their variants carry no doc comments (a
 //!   documented variant turns the plain `enum` list into a `oneOf`).
-//! - No `serde_json::Value`, maps or untagged enums.
+//! - No `serde_json::Value`, maps or untagged enums. (`portal.rs` takes an object of params that
+//!   the staff API describes and checks.)
 //! - rmcp only deserialises arguments. Ranges and lengths written in the schema are advice to
 //!   the client; the tool has to check them itself, before its first staff API call.
 //! - Ids are named `application_id`, `project_id`, `team_id`, `series_id`, `session_id` and
@@ -91,6 +93,7 @@ pub mod interns;
 pub mod needing_work;
 pub mod offers;
 pub mod overview;
+pub mod portal;
 pub mod projects;
 pub mod setup;
 #[cfg(feature = "spike")]
@@ -147,6 +150,7 @@ pub(crate) fn registry() -> Vec<&'static common::ToolSpec> {
         teams::TOOLS,
         attendance::TOOLS,
         standing::TOOLS,
+        portal::TOOLS,
     ]
     .concat()
 }
@@ -171,6 +175,7 @@ pub(crate) fn router() -> ToolRouter<AdminMcp> {
     joined.merge(AdminMcp::tool_router_teams());
     joined.merge(AdminMcp::tool_router_attendance());
     joined.merge(AdminMcp::tool_router_standing());
+    joined.merge(AdminMcp::tool_router_portal());
     #[cfg(feature = "spike")]
     joined.merge(AdminMcp::tool_router_spike());
 
@@ -188,6 +193,8 @@ pub(crate) fn router() -> ToolRouter<AdminMcp> {
 ///   contradicts the single type the field declares.
 /// - `"format"` on numbers (`uint32`, `int64`, `double`, ...) is removed. Those are Rust type
 ///   widths, not formats a client knows; `minimum` and `maximum` already state the range.
+/// - `"additionalProperties": true` is removed: it is what an object allows anyway, and some
+///   clients take only a schema there.
 /// - A `"description"` is put on one line. The generator takes it from the field's comment and
 ///   keeps the line breaks of the source file, in the middle of sentences.
 ///
@@ -202,6 +209,9 @@ fn make_portable(schema: &mut JsonObject) {
         Some("integer" | "number")
     ) {
         schema.remove("format");
+    }
+    if schema.get("additionalProperties") == Some(&Value::Bool(true)) {
+        schema.remove("additionalProperties");
     }
     // Only a description that is text: an argument may itself be called "description", and
     // then the value here is its schema.
@@ -471,17 +481,22 @@ mod tests {
                 "{name}"
             );
 
+            // One tool is not a lookup, and its marks have to say so: clients and the dashboard's
+            // assistant decide by them what may run without asking.
+            let looks_up = name != "prepare_change";
             let hints = tool.annotations.as_ref().expect("annotations");
-            assert_eq!(hints.read_only_hint, Some(true), "{name}");
-            assert_eq!(hints.destructive_hint, Some(false), "{name}");
-            assert_eq!(hints.idempotent_hint, Some(true), "{name}");
-            assert_eq!(hints.open_world_hint, Some(false), "{name}");
+            assert_eq!(hints.read_only_hint, Some(looks_up), "{name}");
+            assert_eq!(hints.destructive_hint, Some(!looks_up), "{name}");
+            assert_eq!(hints.idempotent_hint, Some(looks_up), "{name}");
+            assert_eq!(hints.open_world_hint, Some(!looks_up), "{name}");
 
             let description = tool.description.as_deref().unwrap_or_default();
             assert!(
                 DASHBOARD_PAGES
                     .iter()
-                    .any(|page| description.starts_with(&format!("{page} page"))),
+                    .any(|page| description.starts_with(&format!("{page} page")))
+                    // The catalogue tools belong to no single page.
+                    || description.starts_with("Any dashboard page: "),
                 "{name}: the description must start with a dashboard page, as in \
                  \"Applications page: ...\"; it starts {:?}",
                 description.chars().take(40).collect::<String>()

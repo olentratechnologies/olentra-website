@@ -108,3 +108,11 @@ test("project library automation reads as sentences", () => {
   assert.equal(describeAudit({ action: "automation.saved", detail: {} }), "Changed the project automation rules");
   assert.equal(describeAudit({ action: "automation.ranNow", detail: { status: "done", assigned: 2 } }), "Ran the project automation sweep (2 assigned)");
 });
+
+test("changes made through the dashboard assistant read as sentences", () => {
+  const change = detail => describeAudit({ action: "staffAssistant.change", detail });
+  assert.equal(change({ change: "Reject applications", result: "done", asked: "approve", people: 12 }), "Made a change through the assistant: Reject applications (12 people), approved on a card");
+  assert.equal(change({ change: "Bookmark applications", result: "done", asked: "now", people: 1, test: true }), "Made a change through the assistant: Bookmark applications (Test mode)");
+  assert.equal(change({ change: "Erase an applicant", result: "declined", asked: "typed", people: 1 }), "Declined a change the assistant prepared: Erase an applicant");
+  assert.equal(describeAudit({ action: "staffAssistant.settings.saved", detail: { mode: "on", who: "admins", monthlyBudgetUsd: 20, dailyLimit: 60, changes: "test" } }), "Set the dashboard assistant to on for admins (budget US$20 a month, 60 questions a day), changes for test accounts only");
+});

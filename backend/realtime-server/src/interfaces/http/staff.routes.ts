@@ -1,12 +1,13 @@
-import type { StaffKey } from "../../modules/staff-access/staff-keys";
+import type { ChangePreparer, SessionKey } from "../../modules/staff-access/changes";
 import { STAFF_API_LIMITS, staffApiStatus, type StaffApi } from "../../modules/staff-access/staff-api";
 import { DomainError } from "../../shared/errors";
 import { digest } from "../../shared/ids";
 import { errorResult } from "./router";
 
 /**
- * The staff API (docs/admin-mcp-server.md): read-only lookups on behalf of one staff member, used
- * by the admin MCP server on the same machine. It is served only on its own loopback port
+ * The staff API (docs/admin-mcp-server.md): lookups on behalf of one staff member, and preparing a
+ * change that the same person then approves in the dashboard. There is no route that approves one.
+ * It is used by the admin MCP server on the same machine. It is served only on its own loopback port
  * (STAFF_API_PORT), never on the public one. Every request carries that person's staff key:
  * `Authorization: Bearer osk_…`.
  */
@@ -19,7 +20,10 @@ const FAILED_SIGN_INS_PER_MINUTE = 30;
 const MAX_LIMITER_NAMES = 10_000;
 
 type Logger = { info: (message: string, fields?: Record<string, unknown>) => void; warn: (message: string, fields?: Record<string, unknown>) => void; error: (message: string, fields?: Record<string, unknown>) => void };
-type Route = "whoami" | "call" | "batch" | "other";
+type Route = "whoami" | "call" | "batch" | "find" | "lookup" | "prepare" | "other";
+const POSTS: Readonly<Record<string, Route>> = { "/call": "call", "/batch": "batch", "/changes/find": "find", "/changes/lookup": "lookup", "/changes/prepare": "prepare" };
+/** A change reads the records it touches several times over, so it counts as several reads. */
+const PREPARE_READS = 5;
 
 /**
  * Fixed one-minute windows per name, in memory: every server instance guards itself and the
@@ -51,7 +55,10 @@ function requestUrl(request: Request): URL | null {
 }
 
 const routeOf = (method: string, path: string): Route =>
-  method === "GET" && path === "/whoami" ? "whoami" : method === "POST" && path === "/call" ? "call" : method === "POST" && path === "/batch" ? "batch" : "other";
+  method === "GET" && path === "/whoami" ? "whoami" : method === "POST" && Object.hasOwn(POSTS, path) ? POSTS[path]! : "other";
+
+/** For the log: an action or lookup name, only when it is shaped like one. */
+const catalogName = (body: unknown, field: "action" | "lookup") => { const name = body && typeof body === "object" ? (body as Record<string, unknown>)[field] : null; return typeof name === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(name) ? name : "?"; };
 
 /** For the log. The name arrives before any check, so only text shaped like a method name is kept. */
 function methodName(call: unknown): string {
@@ -62,9 +69,11 @@ function methodName(call: unknown): string {
 /** REQUEST_TOO_LARGE is this file's own code; every other code is mapped by the staff API and the shared table behind it. */
 const statusOf = (error: unknown) => error instanceof DomainError && error.code === "REQUEST_TOO_LARGE" ? 413 : staffApiStatus(error);
 
-export function createStaffRoutes({ resolveKey, api, port, logger, now = Date.now }: {
-  resolveKey: (bearer: string) => Promise<StaffKey | null>;
+export function createStaffRoutes({ resolveKey, api, changes = null, port, logger, now = Date.now }: {
+  resolveKey: (bearer: string) => Promise<SessionKey | null>;
   api: StaffApi;
+  /** Finding and preparing changes. Approving is not among them. */
+  changes?: ChangePreparer | null;
   /** The listener's own port, for the Host check. */
   port: number;
   logger?: Logger;
@@ -100,7 +109,7 @@ export function createStaffRoutes({ resolveKey, api, port, logger, now = Date.no
 
   async function handle(request: Request): Promise<Response> {
     const started = now();
-    let key: StaffKey | null = null, route: Route = "other", methods: string[] = [];
+    let key: SessionKey | null = null, route: Route = "other", methods: string[] = [];
     let status = 200, text = "", failure: unknown = null;
     try {
       const url = requestUrl(request);
@@ -125,15 +134,17 @@ export function createStaffRoutes({ resolveKey, api, port, logger, now = Date.no
       if (active >= STAFF_API_LIMITS.maxInFlight) throw new DomainError("RATE_LIMITED", `This key already has ${STAFF_API_LIMITS.maxInFlight} requests running. Wait for one to finish, then retry.`);
       running.set(keyId, active + 1);
       try {
-        const body = route === "call" || route === "batch" ? await readJson(request) : undefined;
+        const body = route !== "whoami" && route !== "other" ? await readJson(request) : undefined;
         const calls = route === "batch" ? batchCalls(body) : null;
-        methods = calls ? calls.map(methodName) : route === "call" ? [methodName(body)] : [];
+        methods = calls ? calls.map(methodName) : route === "call" ? [methodName(body)] : route === "prepare" ? [catalogName(body, "action")] : route === "lookup" ? [catalogName(body, "lookup")] : [];
         // A batch of N counts as N reads, which is why the body is read before the limit is checked.
-        if (!reads(keyId, calls ? calls.length : 1)) throw new DomainError("RATE_LIMITED", `This key has used its ${STAFF_API_LIMITS.readsPerMinute} reads for this minute. Wait a minute, then retry.`);
+        if (!reads(keyId, calls ? calls.length : route === "prepare" ? PREPARE_READS : 1)) throw new DomainError("RATE_LIMITED", `This key has used its ${STAFF_API_LIMITS.readsPerMinute} reads for this minute. Wait a minute, then retry.`);
         let payload: Record<string, unknown>;
         if (route === "whoami") payload = { ok: true, data: await api.whoami(key) };
-        else if (route === "call") {
-          const result = await api.call(key, body);
+        else if (route === "find" && changes) payload = { ok: true, data: await changes.find(key, body) };
+        else if (route === "prepare" && changes) payload = { ok: true, data: await changes.prepare(key, body) };
+        else if (route === "call" || route === "lookup") {
+          const result = await (route === "lookup" ? api.lookup(key, body) : api.call(key, body));
           payload = result.slice ? { ok: true, data: result.data ?? null, slice: result.slice } : { ok: true, data: result.data ?? null };
         } else if (calls) payload = { ok: true, data: { results: await api.batch(key, calls) } };
         else throw new DomainError("NOT_FOUND", "Endpoint not found.");

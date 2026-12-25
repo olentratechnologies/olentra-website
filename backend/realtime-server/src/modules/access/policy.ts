@@ -34,8 +34,8 @@ export function authorizeStaff(method: string, params: Record<string, any>, acto
     "attendance.standup.get": [], "attendance.standup.preview": [], "attendance.standup.save": [], "attendance.standup.switch": [], "attendance.standup.session": [],
     "attendance.standup.schedule": [], "attendance.standup.free": [], "attendance.standup.join": [], "attendance.standup.cancelPlan": [],
     "message.list": [], "message.send": [], "email.progress": [],
-    // The staff assistant decides who may use it, and its lookups run with this role. Its settings stay admin-only (not listed).
-    ...Object.fromEntries(["status", "open", "send", "cancel", "history", "forget", "feedback", "list", "delete"].map(name => [`staffAssistant.${name}`, []])),
+    // The staff assistant decides who may use it, its lookups run with this role, and so does each change it prepares. Its settings stay admin-only (not listed).
+    ...Object.fromEntries(["status", "open", "send", "cancel", "history", "forget", "feedback", "list", "delete", "approve", "reject"].map(name => [`staffAssistant.${name}`, []])),
     // Internship roles. Deleting a never-published role stays admin-only (not listed).
     "program.list": ["programs.view"], "program.get": ["programs.view"], "program.revisions": ["programs.view"], "program.previewToken": ["programs.view"],
     "program.create": ["programs.view", "programs.edit"], "program.saveDraft": ["programs.view", "programs.edit"], "program.discardDraft": ["programs.view", "programs.edit"], "program.restore": ["programs.view", "programs.edit"], "program.reorder": ["programs.view", "programs.edit"],

@@ -24,7 +24,8 @@ import styles from "./assistant.module.css";
  * own server side and wording, in the staff dashboard (docs/staff-assistant.md).
  * Answers stream in over the portal's socket as assistant.* events. In the portal it reads the
  * person's own data, and changes something only when they approve the card it shows. In the
- * dashboard it only looks things up: no cards, no messages to staff.
+ * dashboard it looks things up and, when an admin has switched changes on, prepares cards the same
+ * way; there are no messages to staff.
  */
 const NOTICE_KEYS = { portal: "olentra.assistant.notice.v1", staff: "olentra.staffAssistant.notice.v1" };
 const AUTO_SPEAK_KEY = "olentra.assistant.autoSpeak.v1";
@@ -472,7 +473,7 @@ function ScopedAssistantPanel({ staff, assistantChannel, draft, consumeDraft, co
     else if (!mobile && !panel?.contains(document.activeElement)) event.preventDefault();
   };
   const renderCard = action => (
-    <ActionCard key={action.id + action.status} action={action} link={links[action.id]} disabled={!connected}
+    <ActionCard key={action.id + action.status + (action.notice ? action.decideBy : "")} action={action} link={links[action.id]} disabled={!connected}
       onApprove={approveAction} onReject={rejectAction} />
   );
   const cardsByTurn = new Map();
@@ -486,7 +487,7 @@ function ScopedAssistantPanel({ staff, assistantChannel, draft, consumeDraft, co
     <aside className={styles.notice}>
       <ShieldCheck size={17} aria-hidden="true" />
       <p>{staff
-        ? <>This AI looks up what your role can see, and can’t change anything. What it reads, including applicants’ details, is processed by the AI provider. Chats are kept for {info.retentionDays ?? 30} days.</>
+        ? <>This AI looks up what your role can see. {info.changes ? "Emails, decisions and other risky changes wait for your approval." : "It can’t change anything."} What it reads, including applicants’ details, is processed by the AI provider. Chats are kept for {info.retentionDays ?? 30} days.</>
         : <>This AI uses your portal data. Changes need your approval. Chats are kept for {info.retentionDays ?? 30} days.</>}</p>
       <button type="button" onClick={dismissNotice} aria-label="Dismiss AI notice"><X size={16} /></button>
     </aside>
@@ -595,11 +596,11 @@ function ScopedAssistantPanel({ staff, assistantChannel, draft, consumeDraft, co
         </Dialog.Portal>
       </Dialog.Root>
       <Modal open={about} onOpenChange={setAbout} title="About Olentra Assistant"
-        description={staff ? "Olentra Assistant uses AI to answer questions about the internship dashboard." : "Olentra Assistant uses AI to answer questions about your application and internship."}>
+        description={staff ? "Olentra Assistant uses AI to answer questions about the internship dashboard, and to prepare changes for you when they are switched on." : "Olentra Assistant uses AI to answer questions about your application and internship."}>
         <div className={styles.about}>
           {staff ? <>
             <p>It looks things up with your own role, so it sees only what you can see. In Test mode it sees test accounts only. AI can make mistakes: check important details on the page itself before you act on them.</p>
-            <p>It can’t change anything, send emails or make decisions. What it reads to answer you, including applicants’ names and emails, is processed by the AI provider.</p>
+            <p>{info?.changes ? "A small change that only staff see is made right away. Everything else, such as an email or a decision, waits on a card until you approve it. It never handles passwords or secret keys. Changes are recorded under your name in Staff & Roles → Activity." : "It can’t change anything, send emails or make decisions."} What it reads to answer you, including applicants’ names and emails, is processed by the AI provider.</p>
           </> : <>
             <p>It reads your own portal information. Review important details in the portal, especially deadlines and offer terms. AI can make mistakes.</p>
             <p>Only you can approve a proposed change. Review each card before you approve it. To contact staff, choose “Talk to a person” in More options.</p>

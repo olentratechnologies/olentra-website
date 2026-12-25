@@ -4,10 +4,13 @@ import { DomainError } from "../../shared/errors";
 import type { Principal } from "../../shared/principal";
 import { isMentoring } from "../access/mentor-scope";
 import { authorizeStaff, can, isAdmin } from "../access/policy";
+import { MORE_LOOKUPS, type MoreLookup } from "./more-lookups";
+import { checked, invalid, isPlainObject, own, put, quoted } from "./param-check";
 import { STAFF_API_READS } from "./read-table";
 import type { ParamSpec, ReadRule, RecordKind } from "./read-table";
-import { applicationIdsIn, applicationIdsNamedIn, applyValueRules, removeNeverFields, removePaths, sliceRows } from "./redact";
+import { applicationIdsIn, applicationIdsNamedIn, applyValueRules, keepPaths, removeNeverFields, removePaths, sliceRows } from "./redact";
 import type { StaffKey, StaffKeyScope } from "./staff-keys";
+import { createTestWall } from "./test-wall";
 
 /**
  * The read-only staff API behind `/staff/v1`: what an AI tool may read as one staff member.
@@ -38,7 +41,7 @@ export type StaffApiResult = { data: unknown; slice?: { offset: number; limit: n
 export type StaffApiItem = ({ ok: true } & StaffApiResult) | { ok: false; status: number; error: { code: string; message: string } };
 
 export type WhoAmI = {
-  key: { id: string; label: string; scope: StaffKeyScope; readOnly: true; expiresAt: string | null };
+  key: { id: string; label: string; scope: StaffKeyScope; readOnly: boolean; expiresAt: string | null };
   staff: { name: string; role: string; roleName: string | null; admin: boolean; mentoring: boolean; permissions: string[] };
   /** Read methods this role passes the policy for. A few are also checked per record inside their service. */
   methods: string[];
@@ -61,6 +64,8 @@ export type StaffApi = {
    * access that changed while the batch ran (CONFLICT: send the batch again).
    */
   batch(key: StaffKey, requests: unknown): Promise<StaffApiItem[]>;
+  /** One of the further lookups (more-lookups.ts) by its name: the same steps, and only the fields its entry names. */
+  lookup(key: StaffKey, request: unknown): Promise<StaffApiResult>;
 };
 
 type Logger = { info: (message: string, fields?: Record<string, unknown>) => void; warn: (message: string, fields?: Record<string, unknown>) => void };
@@ -68,15 +73,11 @@ type Bag = Record<string, unknown>;
 type Include = "contact" | "notes";
 type Slice = { offset: number; limit: number };
 /** One method of the read table, with its params ready to look up by name. */
-type Listed = { name: string; rule: ReadRule; specs: Map<string, ParamSpec> };
+type Listed = { name: string; rule: ReadRule; specs: Map<string, ParamSpec>; keep?: readonly string[] };
 /** A request after step 0. `listed` is null for a method outside the table: that is answered only after the sign-in check. */
 type Parsed = { listed: Listed | null; params: Record<string, any>; include: Set<Include>; slice: Slice | null };
 type SignedIn = { principal: Principal; staffRole: string; sessionVersion: number };
 
-const ID = /^[A-Za-z0-9_-]{1,120}$/;
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
-// The zone is required: without one the same text means a different moment on a server in another time zone.
-const INSTANT = /^(\d{4}-\d{2}-\d{2})T(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,9})?)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
 const REQUEST_FIELDS = new Set(["method", "params", "include", "slice"]);
 /**
  * Never taken from a caller, whatever a read table lists. The API sets testMode itself from the
@@ -87,75 +88,10 @@ const NEVER_PARAMS = new Set(["testMode", "signedFrom", "apply", "refresh", "ope
 /** The Test-mode rules that let a read through. "refuse", and any kind this version does not know, do not. */
 const TEST_VIEWS = new Set(["force", "content", "person", "record", "verify"]);
 const INCLUDE_WINDOW_MS = 10 * 60_000;
-// A search or a name holds no tab, line break or other control character, and the database refuses a pattern that holds a NUL.
-const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;
 /** Room kept for what the routes put around a batch's results: { "ok": true, "data": { "results": [ ] } }. */
 const BATCH_ENVELOPE_BYTES = 64;
 
-const invalid = (message: string) => new DomainError("INVALID_REQUEST", message);
 const bytesOf = (value: unknown) => Buffer.byteLength(JSON.stringify(value), "utf8");
-/** A caller's own text inside an error message: quoted and cut short, so an odd or huge name can't flood a reply. */
-const quoted = (name: string | symbol) => JSON.stringify(String(name).slice(0, 60));
-const isPlainObject = (value: unknown): value is Bag => {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-  const prototype = Object.getPrototypeOf(value);
-  return prototype === Object.prototype || prototype === null;
-};
-/** A caller's field, only when it is the object's own: nothing is ever read through a prototype. */
-const own = (bag: Bag, name: string): unknown => Object.hasOwn(bag, name) ? bag[name] : undefined;
-/** Sets an own field even for a name like "__proto__", which a plain assignment would turn into the prototype. */
-const put = (bag: Bag, name: string, value: unknown) => { Object.defineProperty(bag, name, { value, writable: true, enumerable: true, configurable: true }); };
-
-// Checked by hand because Date accepts "2026-02-30" and quietly moves it into March.
-function isDay(value: string) {
-  if (!DAY.test(value)) return false;
-  const date = new Date(`${value}T00:00:00Z`);
-  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
-}
-function isInstant(value: string) {
-  const match = INSTANT.exec(value);
-  return !!match && isDay(match[1]!) && Number.isFinite(Date.parse(value));
-}
-
-/** One param value, checked against the read table. Returns what the domain gets: text trimmed, lists copied. */
-function checked(name: string, spec: ParamSpec, value: unknown): unknown {
-  const label = `"${name}"`;
-  switch (spec.type) {
-    case "id":
-      if (typeof value === "string" && ID.test(value)) return value;
-      throw invalid(`${label} must be an id: 1 to 120 letters, digits, "-" or "_".`);
-    case "text": {
-      const text = typeof value === "string" ? value.trim() : null;
-      if (text !== null && text.length <= spec.max && !CONTROL_CHARACTER.test(text)) return text;
-      throw invalid(`${label} must be text of at most ${spec.max} characters, on one line and without control characters.`);
-    }
-    case "enum":
-      if (typeof value === "string" && spec.values.includes(value)) return value;
-      throw invalid(`${label} must be one of: ${spec.values.join(", ")}.`);
-    case "int":
-      if (typeof value === "number" && Number.isInteger(value) && value >= spec.min && value <= spec.max) return value;
-      throw invalid(`${label} must be a whole number from ${spec.min} to ${spec.max}.`);
-    case "bool":
-      if (typeof value === "boolean") return value;
-      throw invalid(`${label} must be true or false.`);
-    case "day":
-      if (typeof value === "string" && isDay(value)) return value;
-      throw invalid(`${label} must be a date written as YYYY-MM-DD.`);
-    case "instant":
-      if (typeof value === "string" && isInstant(value)) return value;
-      throw invalid(`${label} must be a date and time with its zone, such as 2026-01-31T09:30:00Z.`);
-    case "enumList": {
-      // Array.from, so a hole in the list becomes a value that fails the check instead of being skipped.
-      const list = Array.isArray(value) ? Array.from(value) : null;
-      if (list && list.length <= spec.max && list.every(item => typeof item === "string" && spec.values.includes(item))) return list;
-      throw invalid(`${label} must be a list of at most ${spec.max} of: ${spec.values.join(", ")}.`);
-    }
-    default:
-      // A kind of param this version does not know is refused, never passed through unchecked.
-      throw invalid(`${label} cannot be checked by this version of the staff API, so it was refused.`);
-  }
-}
-
 /** Null when `include` was not sent at all, which is the only form a read about no one person accepts. */
 function includeOf(value: unknown): Set<Include> | null {
   if (value === undefined) return null;
@@ -210,7 +146,7 @@ export function staffApiStatus(error: unknown): number {
   return statusFor(error);
 }
 
-export function createStaffApi({ account, execute, collection, now = () => new Date(), logger, reads = STAFF_API_READS }: {
+export function createStaffApi({ account, execute, collection, now = () => new Date(), logger, reads = STAFF_API_READS, lookups = MORE_LOOKUPS }: {
   /** `domain.account`: the person as they are right now, or null. */
   account: (userId: string) => Promise<Principal | null>;
   /** `domain.execute`. */
@@ -221,11 +157,11 @@ export function createStaffApi({ account, execute, collection, now = () => new D
   logger?: Logger;
   /** Defaults to STAFF_API_READS; tests may pass a small table. */
   reads?: Readonly<Record<string, ReadRule>>;
+  lookups?: Readonly<Record<string, MoreLookup>>;
 }): StaffApi {
   // A Map of the table's own entries, so "constructor" or "__proto__" is just a method that isn't listed.
   const table = new Map<string, Listed>(Object.entries(reads).map(([name, rule]) => [name, { name, rule, specs: new Map(Object.entries(rule.params)) }]));
-  const applications = collection("applications"), projects = collection("projects"), teams = collection("teams"), tasks = collection("tasks");
-  const series = collection("attendance_series"), sessions = collection("attendance_sessions"), handIns = collection("applicant_assignments");
+  const applications = collection("applications"), { isTestPerson, isTestRecord } = createTestWall(collection);
   /** When each key last asked for contact details or notes. Kept in memory: a restart only resets the count. */
   const includeReads = new Map<string, number[]>();
   /** Per key: how many of its reads run right now, and the ones waiting for a place, first come first. */
@@ -315,53 +251,6 @@ export function createStaffApi({ account, execute, collection, now = () => new D
   const noTestView = (method: string) => new DomainError("TEST_SCOPE", `A Test-mode key cannot use ${method}: it has no view limited to test accounts. Use a regular key for it.`);
   const notTestData = () => new DomainError("TEST_SCOPE", "A Test-mode key opens test accounts and their records only. Check the id, or use a regular key for real records.");
 
-  const isTestPerson = async (id: unknown) => typeof id === "string" && ID.test(id) && Boolean(await applications.findOne({ _id: id, test: true }, { projection: { _id: 1 } }));
-
-  /**
-   * True only for a list that is not empty and holds nothing but test accounts. The portal calls
-   * a project or team "test" when any member is one; here every member must be, and an id with no
-   * application behind it counts as not proven.
-   */
-  async function allTestPeople(ids: unknown) {
-    if (!Array.isArray(ids) || !ids.length || !ids.every(id => typeof id === "string" && ID.test(id))) return false;
-    const unique = [...new Set(ids as string[])];
-    const found = await applications.find({ _id: { $in: unique }, test: true }, { projection: { _id: 1 } }).toArray();
-    return found.length === unique.length;
-  }
-
-  const isTestSeries = async (id: unknown) => typeof id === "string" && ID.test(id) && Boolean(await series.findOne({ _id: id, audience: "test" }, { projection: { _id: 1 } }));
-
-  /** Looks the record up and decides from its own stored marker, never from anything the caller says about it. */
-  async function isTestRecord(kind: RecordKind, id: unknown): Promise<boolean> {
-    if (typeof id !== "string" || !ID.test(id)) return false;
-    switch (kind) {
-      case "project": {
-        const row = await projects.findOne({ _id: id }, { projection: { test: 1, team: 1 } });
-        return !!row && (row.test === true || await allTestPeople(row.team));
-      }
-      case "team": {
-        const row = await teams.findOne({ _id: id }, { projection: { test: 1, members: 1 } });
-        return !!row && (row.test === true || await allTestPeople(row.members));
-      }
-      case "series":
-        return isTestSeries(id);
-      case "session": {
-        const row = await sessions.findOne({ _id: id }, { projection: { seriesId: 1 } });
-        return !!row && await isTestSeries(row.seriesId);
-      }
-      case "task": {
-        const row = await tasks.findOne({ _id: id }, { projection: { applicationId: 1 } });
-        return !!row && await isTestPerson(row.applicationId);
-      }
-      case "handIn": {
-        const row = await handIns.findOne({ _id: id }, { projection: { applicationId: 1 } });
-        return !!row && await isTestPerson(row.applicationId);
-      }
-      default:
-        return false;
-    }
-  }
-
   /** Every check here runs before the read, so a refusal never reaches the domain. */
   async function keepInTestMode(listed: Listed, params: Record<string, any>) {
     const rule = listed.rule.test;
@@ -429,6 +318,7 @@ export function createStaffApi({ account, execute, collection, now = () => new D
     if (testKey) data = removePaths(data, rule.dropForTest);
     if (!include.has("contact")) data = removePaths(data, rule.contact);
     if (!include.has("notes")) data = applyValueRules(removePaths(data, rule.notes), rule.notesByValue);
+    if (listed.keep) data = keepPaths(data, listed.keep);
     let text = JSON.stringify(data);
     if (testKey) await proveTestOnly(key, listed.name, data, text);
     const page = slice && rule.rows !== undefined ? sliceRows(data, rule.rows, slice) : null;
@@ -473,7 +363,7 @@ export function createStaffApi({ account, execute, collection, now = () => new D
     const { principal, staffRole } = await signIn(key);
     const at = now(), testKey = isTestKey(key);
     return {
-      key: { id: key.id, label: key.label, scope: key.scope, readOnly: true, expiresAt: key.expiresAt ? key.expiresAt.toISOString() : null },
+      key: { id: key.id, label: key.label, scope: key.scope, readOnly: !("change" in key && key.change), expiresAt: key.expiresAt ? key.expiresAt.toISOString() : null },
       staff: { name: principal.name, role: staffRole, roleName: principal.staffRoleName ?? null, admin: isAdmin(principal), mentoring: isMentoring(principal), permissions: [...(principal.permissions || [])] },
       methods: [...table.values()].filter(listed => (!testKey || TEST_VIEWS.has(listed.rule.test?.kind)) && mayUse(listed.name, principal)).map(listed => listed.name),
       today: indiaDay(at), now: at.toISOString(), limits: STAFF_API_LIMITS,
@@ -513,5 +403,19 @@ export function createStaffApi({ account, execute, collection, now = () => new D
     return fitOneAnswer(reads);
   }
 
-  return { whoami, call, batch };
+  async function lookup(key: StaffKey, request: unknown): Promise<StaffApiResult> {
+    if (!isPlainObject(request) || Reflect.ownKeys(request).some(name => name !== "lookup" && name !== "params")) throw invalid("Send { \"lookup\": \"…\", \"params\": { … } }.");
+    const name = own(request, "lookup"), sent = own(request, "params");
+    if (typeof name !== "string" || !Object.hasOwn(lookups, name)) throw invalid(`There is no lookup ${quoted(String(name))}. Search for one with find_portal_actions.`);
+    if (sent !== undefined && !isPlainObject(sent)) throw invalid("\"params\" must be a JSON object of named values. Leave it out when the lookup takes none.");
+    const { method, params: specs = {}, required, test, testParams, keep, dropByValue, fixed = {} } = lookups[name]!;
+    const listed: Listed = { name: method, specs: new Map(Object.entries(specs)), keep, rule: { params: specs, required, test, testParams, dropByValue } };
+    const params = { ...paramsFor(listed, sent), ...fixed }, who = await signIn(key);
+    if (!mayUse(method, who.principal)) throw new DomainError("FORBIDDEN", "Your internship staff role does not allow this lookup.");
+    const { result } = await inTurn(key, () => readOne(key, who, { listed, params, include: new Set(), slice: null }));
+    await recheck(key, who);
+    return result;
+  }
+
+  return { whoami, call, batch, lookup };
 }

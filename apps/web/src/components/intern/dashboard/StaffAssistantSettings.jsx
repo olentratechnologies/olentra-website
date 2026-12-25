@@ -10,6 +10,7 @@ import ui from "./pages.module.css";
 import styles from "./settings.module.css";
 
 const MODES = [["off", "Off"], ["test", "Test accounts only (admins)"], ["on", "On"]];
+const CHANGES = [["off", "Off (it only looks things up)"], ["test", "Test accounts only"], ["on", "On"]];
 const WHO = [["admins", "Admins"], ["staff", "All staff (each sees what their role allows)"]];
 const MODELS = [["claude-haiku-5-5", "Claude Haiku 5.5 (fast, low cost)"], ["claude-opus-5-5", "Claude Opus 5.5 (strongest, about 40× the cost)"]];
 const EFFORTS = [["low", "Low (fastest)"], ["medium", "Medium"], ["high", "High (slowest)"]];
@@ -58,7 +59,7 @@ export default function StaffAssistantSettings({ commands, notify }) {
           <span><Sparkles size={19} /></span>
           <div>
             <h2>Dashboard assistant (staff)</h2>
-            <p>An AI assistant in this dashboard. It answers questions about applications, offers, interns, projects, tasks, attendance, warnings and emails, through the read-only admin MCP server. It sees only what the person&apos;s own role can see, and it can&apos;t change anything.</p>
+            <p>An AI assistant in this dashboard. It answers questions about applications, offers, interns, projects, tasks, attendance, warnings and emails, through the admin MCP server. It sees only what the person&apos;s own role can see. It can also prepare changes when you switch them on below.</p>
           </div>
         </div>
         <QueryStatus query={query} label="dashboard assistant settings" compact />
@@ -68,6 +69,8 @@ export default function StaffAssistantSettings({ commands, notify }) {
           <div className={ui.formGrid}>
             <Choice label="Assistant" value={form.mode} options={MODES} onChange={set("mode")} />
             <Choice label="Who can use it" value={form.who} options={WHO} onChange={set("who")} />
+            <Choice label="Changes" value={form.changes} options={CHANGES} onChange={set("changes")} />
+            <Amount label="Changes per person per day" value={form.dailyChanges} min={1} max={1000} step={1} onChange={set("dailyChanges")} />
             <Choice label="Model" value={form.model} options={MODELS} onChange={set("model")} />
             <Choice label="Effort" value={form.effort} options={EFFORTS} onChange={set("effort")} />
             <Amount label="Monthly budget (US$)" value={form.monthlyBudgetUsd} min={1} max={1000} step={1} onChange={set("monthlyBudgetUsd")} />
@@ -76,6 +79,7 @@ export default function StaffAssistantSettings({ commands, notify }) {
             <Amount label="Keep chats for (days)" value={form.retentionDays} min={1} max={365} step={1} onChange={set("retentionDays")} />
           </div>
           <p className={styles.helper}><ShieldCheck size={15} /> When it is on, the records it looks up to answer a question, including applicants&apos; names and emails, are sent to the AI provider (Anthropic). &ldquo;Test accounts only&rdquo; sends no real person&apos;s records. Erasing an applicant also deletes the staff chats that looked them up.</p>
+          <p className={styles.helper}><ShieldCheck size={15} /> With changes on, the assistant can do what the person&apos;s own role allows. Small changes only staff see, such as a bookmark, are made right away. Emails, decisions, deletions and settings wait on a card until the person approves it, and the most serious ones also need a typed confirmation. Passwords, secret keys and this page stay in the dashboard. Every change is listed in Staff &amp; Roles → Activity.</p>
           {error && <p className={styles.error} role="alert">{error}</p>}
           <div className={styles.saveRow}>
             <span>{changed ? "Changes apply after saving." : <><Check size={15} /> Saved</>}</span>
@@ -87,6 +91,7 @@ export default function StaffAssistantSettings({ commands, notify }) {
           <div className={ui.field}>Questions<strong>{stats.questions} ({stats.testQuestions} in Test mode) from {stats.people} {stats.people === 1 ? "person" : "people"}</strong></div>
           <div className={ui.field}>Time to first word<strong>{stats.firstWordMedianMs === null ? "—" : `median ${(stats.firstWordMedianMs / 1000).toFixed(1)} s`}</strong></div>
           <div className={ui.field}>Problems<strong>{stats.failed} failed · {stats.cancelled} stopped · {stats.failedLookups} of {stats.lookups} lookups refused or failed</strong></div>
+          {stats.changes && <div className={ui.field}>Changes<strong>{stats.changes.done} done · {stats.changes.declined} declined · {stats.changes.refused} refused · {stats.changes.waiting} waiting</strong></div>}
           <div className={ui.field}>Answer feedback<strong>{stats.feedback.up} 👍 · {stats.feedback.down} 👎</strong></div>
         </div>}
         {stats?.feedback.recent.length > 0 && (

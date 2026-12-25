@@ -77,6 +77,11 @@ impl ToolError {
         Self(format!("NOT_FOUND: {message}"))
     }
 
+    /// Nobody can say whether a change was prepared. `message` brings its own code.
+    pub fn unconfirmed(message: &str) -> Self {
+        Self(message.to_owned())
+    }
+
     /// This server's own failure: `INTERNAL: <message>`. Never put data in the message.
     pub fn internal(message: impl fmt::Display) -> Self {
         Self(format!("INTERNAL: {message}"))
@@ -1361,6 +1366,7 @@ mod tests {
 
     fn who(admin: bool, permissions: &[&str], methods: &[&str], test_mode: bool) -> WhoAmI {
         WhoAmI {
+            read_only: true,
             name: "Meera Nair".to_owned(),
             role: "reviewer".to_owned(),
             role_name: None,

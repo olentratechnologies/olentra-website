@@ -126,8 +126,8 @@ fn key(who: &WhoAmI, scrub: Scrub) -> Key<'_> {
             .as_deref()
             .map(|label| scrub.text_cut(label, NAME_CHARS)),
         scope: &who.key_scope,
-        // Every staff key is read-only, and this server has no tool that changes anything.
-        read_only: true,
+        // Every key an operator makes is read-only.
+        read_only: who.read_only,
         expires_at: who.key_expires_at.as_deref(),
         expires_in_days: who
             .key_expires_at

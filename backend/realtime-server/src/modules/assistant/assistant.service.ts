@@ -626,7 +626,7 @@ export function createAssistant({ collection, execute, model, speech = null, now
   async function note(action: ActionRecord, text: string) {
     const conversation = await conversations.findOne({ _id: action.conversationId }, { projection: { expiresAt: 1 } });
     if (!conversation) return;
-    await saveMessage({ conversationId: action.conversationId, accountId: action.accountId, applicationId: action.applicationId, turnId: action.turnId, expiresAt: conversation.expiresAt ?? action.keepUntil }, { role: "note", text: plain(text), actionId: action._id });
+    await saveMessage({ conversationId: action.conversationId, accountId: action.accountId, applicationId: action.applicationId!, turnId: action.turnId, expiresAt: conversation.expiresAt ?? action.keepUntil }, { role: "note", text: plain(text), actionId: action._id });
   }
 
   const owner = (actor: Principal & { applicationId: string }) => ({ accountId: actor.id, applicationId: actor.applicationId });

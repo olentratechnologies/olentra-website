@@ -45,11 +45,12 @@ use crate::{
 /// Name clients see for this server.
 pub const SERVER_NAME: &str = "olentra-admin-mcp";
 /// Human-readable name clients show next to [`SERVER_NAME`].
-pub const SERVER_TITLE: &str = "Olentra Admin (read-only)";
+pub const SERVER_TITLE: &str = "Olentra Admin";
 
-const INSTRUCTIONS: &str = "Read-only lookups for Olentra internship staff. Every call runs with \
+const INSTRUCTIONS: &str = "Lookups for Olentra internship staff. Every call runs with \
     the staff member's own role and permissions, taken from the staff key that the client sends. \
-    Nothing here changes data. Results are JSON text; a failed call is a tool error that starts \
+    Every tool only reads, except prepare_change, which prepares a change for the person to \
+    approve in the dashboard and works only in the dashboard's own assistant. Results are JSON text; a failed call is a tool error that starts \
     with a code, for example 'FORBIDDEN: ...'. This server withholds some things from every text \
     it returns and writes a mark where they stood: '[link removed]' for a meeting, invite or \
     signed link (with the site's name when it was a link to a file or video), '[access detail \
@@ -553,7 +554,7 @@ mod tests {
         }
         // And how to get the one thing that is only withheld by default.
         assert!(INSTRUCTIONS.contains(r#"get_applicant with sections ["contact"]"#));
-        assert!(INSTRUCTIONS.starts_with("Read-only"));
+        assert!(INSTRUCTIONS.contains("Every tool only reads, except prepare_change"));
         assert!(!INSTRUCTIONS.contains('\n'));
     }
 
@@ -609,10 +610,7 @@ mod tests {
     fn the_server_names_itself_and_not_the_sdk() {
         let info = AdminMcp::new(&Config::local(0)).unwrap().get_info();
         assert_eq!(info.server_info.name, "olentra-admin-mcp");
-        assert_eq!(
-            info.server_info.title.as_deref(),
-            Some("Olentra Admin (read-only)")
-        );
+        assert_eq!(info.server_info.title.as_deref(), Some("Olentra Admin"));
         assert_eq!(info.server_info.version, env!("CARGO_PKG_VERSION"));
         assert!(info.capabilities.tools.is_some());
         // No promise to announce list changes: that needs a stream, and replies here are plain JSON.
