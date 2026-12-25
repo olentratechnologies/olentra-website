@@ -42,6 +42,10 @@ test("nothing that notifies, decides or deletes for others runs at once", () => 
   expect(table.filter(([, rule]) => rule.level === "now").map(([name]) => name)).toEqual(PINS.flatMap(area => area.atOnce.map(([name]) => name)));
 });
 
+test("a command that picks its people itself never reaches others on a second try", () => {
+  expect(table.filter(([, rule]) => rule.group).map(([name]) => name).sort()).toEqual(["move_people_to_batch", "remind_everyone_about_assignment", "remind_everyone_about_handbook", "remind_everyone_about_onboarding", "send_assignment_to_group", "send_batch_welcome", "send_batch_welcome_to_new_people"].sort());
+});
+
 test("a value is checked, copied and never passed on as it came", () => {
   const fields: Record<string, FieldSpec> = {
     note: { type: "prose", max: 20 }, email: { type: "email" }, url: { type: "url" }, rate: { type: "number", min: 0, max: 5 },
@@ -66,30 +70,21 @@ const CANDIDATE_ONLY = `application.submit application.withdraw offer.accept off
   submission.create task.start resource.complete checkin.submit feedback.submit feedback.mine story.submit story.withdraw story.mine handbook.acknowledge handbook.mine handbook.read warnings.acknowledge warnings.mine worklog.submit worklog.mine
   activity.notice.acknowledge activity.notice.get attendance.mine attendance.registration.setEmail github.resendMine projectRequest.ask projectRequest.mine publicAssignment.start publicAssignment.submit publicAssignment.view invite.check preview.read
   assistant.approve assistant.cancel assistant.delete assistant.feedback assistant.forget assistant.help assistant.history assistant.list assistant.open assistant.reject assistant.send assistant.speak assistant.status assistant.voicePreview`.split(/\s+/);
-/** The assistant itself, the plumbing of open dashboard pages, Zoom's callbacks, two reads another lookup already answers (insights.staff, assistant.stats), and activity.add, the line the dashboard writes after a reviewer's note. */
+/** The assistant itself, the plumbing of open dashboard pages, Zoom's callbacks, two reads another lookup already answers (insights.staff, assistant.stats), one email's sample page (its text is in the automated_emails lookup), and activity.add, the line the dashboard writes after a reviewer's note. */
 const PLUMBING = `staffAssistant.approve staffAssistant.cancel staffAssistant.delete staffAssistant.feedback staffAssistant.forget staffAssistant.history staffAssistant.list staffAssistant.open staffAssistant.reject staffAssistant.send staffAssistant.stats staffAssistant.status
   activity.subscribe activity.unsubscribe insights.subscribe insights.unsubscribe files.subscribe auth.authenticate story.public meeting.started meeting.ended analytics.get assistantSettings.get
-  activity.add intern.insights`.split(/\s+/);
+  activity.add intern.insights automatedEmail.view`.split(/\s+/);
 /** Built in a later stage of the plan. This list only ever gets shorter, and is empty when the plan is done. */
-const LATER = `announcement.send assignment.approve assignment.cancel assignment.dismiss assignment.finishWithout assignment.list assignment.retry assignment.takeOver attendance.identity
-  attendance.record.correct attendance.registrations attendance.registrations.sync attendance.resolve attendance.series.autoDecisions attendance.series.check
-  attendance.series.enableRegistration attendance.series.save attendance.series.switch attendance.session.cancel attendance.session.finalize attendance.session.sync
-  attendance.standup.cancelPlan attendance.standup.free attendance.standup.preview attendance.standup.save attendance.standup.schedule attendance.standup.switch
-  attendance.standups.save attendance.standups.times automatedEmail.list automatedEmail.preview automatedEmail.reset automatedEmail.save automatedEmail.view automation.get
-  automation.runNow automation.save automation.staffOptions batchWelcome.move batchWelcome.preview batchWelcome.retry batchWelcome.send batchWelcome.sendNewcomers batchWelcome.status
-  batchWelcome.test customEmail.latest customEmail.send customEmail.status email.retry github.accounts github.adopt github.checkLink github.disconnect github.linkAccount
-  github.repositories github.resend github.setAccount github.unlinkAccount handbook.archive handbook.delete handbook.duplicate handbook.publish handbook.remind handbook.restore
-  handbook.save invite.create invite.list invite.reissue invite.revoke library.approve library.get library.list library.reject library.restore library.retire library.save
-  media.delete media.list media.update message.list message.send notification.list notification.markRead program.archive program.careers.discardDraft program.careers.get
-  program.careers.publish program.careers.restore program.careers.saveDraft program.configure program.create program.createBatch program.delete program.discardDraft
-  program.extendDeadline program.extendWindow program.launch program.publish program.reorder program.restore program.revisions program.saveDraft program.setBatchRouting
-  program.setResultsShared program.setTerms program.setWindow program.unarchive projectRequest.approveAndAssign projectRequest.cancel projectRequest.create projectRequest.get
-  projectRequest.list projectRequest.options projectRequest.retry publicAssignment.aiBackfill publicAssignment.aiQueue publicAssignment.aiRerun publicAssignment.archive
-  publicAssignment.eligible publicAssignment.extend publicAssignment.get publicAssignment.qualifyMany publicAssignment.remind publicAssignment.reopen publicAssignment.resend
-  publicAssignment.review publicAssignment.save publicAssignment.send requestSetup.get requestSetup.saveCategory requestSetup.saveSettings resource.delete resource.save skill.archive
-  skill.list skill.save slack.access slack.access.set slack.batches slack.batches.create slack.batches.settings slack.channel.create slack.ignore slack.invite.send slack.keep
-  slack.link slack.list slack.message.send slack.message.status slack.messages slack.messages.saveSettings slack.overview slack.rules.delete slack.rules.list slack.rules.save
-  slack.settings.save slack.sync slack.targets slack.unlink slack.unmatched slack.usergroup.create slack.workspace.switch template.delete template.save`.split(/\s+/);
+const LATER = `assignment.approve assignment.cancel assignment.dismiss assignment.finishWithout assignment.list assignment.retry assignment.takeOver attendance.identity attendance.record.correct
+  attendance.registrations attendance.registrations.sync attendance.resolve attendance.series.autoDecisions attendance.series.check attendance.series.enableRegistration
+  attendance.series.save attendance.series.switch attendance.session.cancel attendance.session.finalize attendance.session.sync attendance.standup.cancelPlan attendance.standup.free
+  attendance.standup.preview attendance.standup.save attendance.standup.schedule attendance.standup.switch attendance.standups.save attendance.standups.times automation.get
+  automation.runNow automation.save automation.staffOptions github.accounts github.adopt github.checkLink github.disconnect github.linkAccount github.repositories github.resend
+  github.setAccount github.unlinkAccount library.approve library.get library.list library.reject library.restore library.retire library.save projectRequest.approveAndAssign
+  projectRequest.cancel projectRequest.create projectRequest.get projectRequest.list projectRequest.options projectRequest.retry requestSetup.get requestSetup.saveCategory
+  requestSetup.saveSettings skill.archive skill.list skill.save slack.access slack.access.set slack.batches slack.batches.create slack.batches.settings slack.channel.create
+  slack.ignore slack.invite.send slack.keep slack.link slack.list slack.message.send slack.message.status slack.messages slack.messages.saveSettings slack.overview slack.rules.delete
+  slack.rules.list slack.rules.save slack.settings.save slack.sync slack.targets slack.unlink slack.unmatched slack.usergroup.create slack.workspace.switch`.split(/\s+/);
 
 /** Every command the portal knows: what the backend compares `method` with, and what the staff policy lists. */
 function commands() {
