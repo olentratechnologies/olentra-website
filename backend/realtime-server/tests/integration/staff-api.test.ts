@@ -60,7 +60,7 @@ beforeAll(async () => {
       _id: who.application, name: who.name, email: who.email, programId: "software-engineer", program: "Software Engineer Intern", status: "Joined", batch: "Batch 1", schedule: "full_time", skills: ["React"], phone: "+91 00000 00000", notes: [{ text: `A ${who.tag}-only staff note.` }], appliedOn: "2026-10-01", version: 1,
       // As the portal stores them: a timeline with one entry a staff member typed into, and the person's place in Slack.
       history: [{ id: "HST-1", title: "Interview scheduled", detail: "Interview scheduled for 2026-11-20T04:30:00.000Z.", date: "2026-10-05T00:00:00.000Z" }, { id: "HST-2", title: "Internship offer accepted in person", detail: `A ${who.tag}-only agreement.`, date: "2026-10-20T00:00:00.000Z" }],
-      slackAccount: { id: `U0SLACK${who.tag}`, email: `slack.${who.tag}@example.com`, name: `Slack ${who.tag}`, linkedOn: "2026-11-01T00:00:00.000Z", linkedBy: "email" }, githubAccount: { id: 987650001, login: `${who.tag}-only-login`, connectedOn: "2026-11-01T00:00:00.000Z" }, ...test,
+      slackAccount: { id: `U0SLACK${who.tag}`, email: `slack.${who.tag}@example.com`, name: `Slack ${who.tag}`, linkedOn: "2026-11-01T00:00:00.000Z", linkedBy: "email" }, githubAccount: { id: who === TEST ? 987650002 : 987650001, login: `${who.tag}-only-login`, connectedOn: "2026-11-01T00:00:00.000Z" }, ...test,
     });
     await domain.collection("interns").insertOne({ _id: `INT-${who.tag}`, applicationId: who.application, batch: "Batch 1", status: "Active", startOn: "2026-11-01", endOn: "2099-12-31", projectIds: [`PRJ-${who.tag}`], revision: 1 });
     // A link the interns can see and one for staff only, on the project and on the task.
