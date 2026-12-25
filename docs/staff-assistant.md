@@ -53,7 +53,7 @@ It needs three things, and says in Settings which one is missing:
 
 1. `ANTHROPIC_API_KEY` for the realtime server (the portal assistant uses the same one).
 2. `STAFF_API_PORT=3014` for the realtime server.
-3. The admin MCP server running on the same machine. `ADMIN_MCP_URL` is needed only when it isn't at `http://127.0.0.1:3005/mcp`; an address on another machine is refused, because the key travels in the request.
+3. The admin MCP server running on the same machine (`scripts/deploy/admin-mcp.sh`). `ADMIN_MCP_URL` is needed only when it isn't at `http://127.0.0.1:3005/mcp`; an address on another machine is refused, because the key travels in the request.
 
 Then Settings → Assistant → "Test accounts only", try it, and only then "On".
 

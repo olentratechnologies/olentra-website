@@ -68,3 +68,22 @@ rule in `/etc/cloudflared/config.yml`, then:
 sudo cloudflared tunnel route dns olentra-intelligence mcp.olentratechnologies.com
 sudo systemctl restart cloudflared
 ```
+
+### Admin MCP server (docs/admin-mcp-server.md, docs/staff-assistant.md)
+
+The read-only server behind the assistant in the internship dashboard. It listens on 127.0.0.1:3005 only and has
+no public name. Auto-deploy doesn't build it (the server has no Rust): after a change to
+`backend/admin-mcp-server/` has reached `main`, build it on your computer and send it over:
+
+```bash
+rustup target add aarch64-unknown-linux-musl   # once
+SSH_KEY=~/path/to/key scripts/deploy/admin-mcp.sh
+```
+
+It reads from the realtime server's staff API, which a drop-in switches on (once):
+
+```bash
+printf '[Service]\n# Staff API (docs/admin-mcp-server.md): loopback-only listener for the admin MCP server.\nEnvironment=STAFF_API_PORT=3014\n' \
+  | sudo tee /etc/systemd/system/olentra-realtime.service.d/staff-api.conf
+sudo systemctl daemon-reload && sudo systemctl restart olentra-realtime
+```

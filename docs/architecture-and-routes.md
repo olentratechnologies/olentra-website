@@ -85,7 +85,7 @@ backend/
   `list_interns`, `get_intern_work`, `get_warnings_and_standing`,
   `find_interns_needing_work`, `list_intern_projects`, `list_tasks_and_handins`,
   `list_teams`, `get_attendance`.
-- **Exposure**: `127.0.0.1` only; not deployed. `GET /healthz`. See
+- **Exposure**: `127.0.0.1` only, also in production (`olentra-admin-mcp.service`). `GET /healthz`. See
   [admin-mcp-server.md](admin-mcp-server.md).
 - **Used by**: AI tools on this machine, and the staff assistant in the internship dashboard
   (`staffAssistant.*` on the realtime server, `ADMIN_MCP_URL`; off by default). See

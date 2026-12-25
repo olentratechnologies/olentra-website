@@ -1,0 +1,30 @@
+# The admin MCP server (docs/admin-mcp-server.md): read-only lookups for staff, used by the assistant in
+# the internship dashboard (docs/staff-assistant.md). It holds no secrets and has no database access;
+# each request brings a staff key. Installed and updated by scripts/deploy/admin-mcp.sh.
+[Unit]
+Description=Olentra admin MCP server (Rust, this machine only)
+After=network.target olentra-realtime.service
+
+[Service]
+Type=simple
+DynamicUser=yes
+Environment=ADMIN_MCP_HOST=127.0.0.1
+Environment=ADMIN_MCP_PORT=3005
+Environment=ADMIN_MCP_STAFF_API_URL=http://127.0.0.1:3014
+ExecStart=/usr/local/bin/olentra-admin-mcp
+Restart=always
+RestartSec=5
+TimeoutStopSec=15
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+CapabilityBoundingSet=
+# It only ever talks to this machine.
+IPAddressDeny=any
+IPAddressAllow=localhost
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

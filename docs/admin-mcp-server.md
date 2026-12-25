@@ -6,7 +6,9 @@ on a staff member's behalf: who is waiting for a review, what one applicant was 
 interns have no project, what is overdue.
 
 Version 1 is **read-only**. It cannot change anything in the portal. It runs on the same machine
-as the realtime backend and is **not deployed**: only AI tools on that machine can reach it.
+as the realtime backend and only programs on that machine can reach it. In production that is the
+assistant in the internship dashboard ([staff-assistant.md](staff-assistant.md)); how it gets there is in
+[scripts/deploy/README.md](../scripts/deploy/README.md).
 
 ```
 AI tool (Claude Code, Cursor, MCP Inspector, …)
@@ -236,7 +238,7 @@ A failed call is an answer that starts with a code, in the portal's own words: `
 
 ## Not in version 1
 
-- Any tool that changes data, a dashboard page for keys, and deployment to the server.
+- Any tool that changes data, and a dashboard page for keys.
 - OAuth sign-in, and a public HTTPS address (so: no claude.ai, Claude desktop chat or ChatGPT).
 - The project library's review queue and project requests; Slack, Quidlo and GitHub status;
   portal activity; messages; staff, roles and the activity log; settings; feedback; custom email
