@@ -28,7 +28,7 @@ use axum::{
     response::Response,
 };
 use olentra_admin_mcp::{Config, build_app, serve};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 #[cfg(feature = "spike")]
 use sha2::{Digest, Sha256};
 use tokio::{net::TcpListener, sync::oneshot};
@@ -401,12 +401,21 @@ impl Answer {
     }
 }
 
+/// An answer for the reads of one method that carry certain params.
+struct Matched {
+    method: String,
+    params: Map<String, Value>,
+    answer: Answer,
+}
+
 struct StandInState {
     key: String,
     port: u16,
     seen: Mutex<Vec<Seen>>,
     /// Per method: what to answer, in order. The last answer stays for every later request.
     answers: Mutex<HashMap<String, VecDeque<Answer>>>,
+    /// Answers for the reads of a method that carry certain params. They come before `answers`.
+    matched: Mutex<Vec<Matched>>,
     running: AtomicUsize,
     most_running: AtomicUsize,
 }
@@ -430,6 +439,7 @@ impl StandIn {
             port,
             seen: Mutex::default(),
             answers: Mutex::default(),
+            matched: Mutex::default(),
             running: AtomicUsize::new(0),
             most_running: AtomicUsize::new(0),
         });
@@ -466,6 +476,22 @@ impl StandIn {
             .lock()
             .unwrap()
             .insert(method.to_owned(), answers.into_iter().collect());
+    }
+
+    /// From now on a read of `method` whose params hold every value of `params` (a JSON object;
+    /// the read may carry more) is answered with `answer`, whatever [`StandIn::answer`] says for
+    /// the method. Of several rules that fit one read, the one that names the most params wins,
+    /// and of equals the one given last. For a tool that sends one method several times with
+    /// different filters, where the order of the reads should not matter to the test.
+    pub fn answer_when(&self, method: &str, params: Value, answer: Answer) {
+        let Value::Object(params) = params else {
+            panic!("answer_when takes the params as a JSON object");
+        };
+        self.state.matched.lock().unwrap().push(Matched {
+            method: method.to_owned(),
+            params,
+            answer,
+        });
     }
 
     /// Every request received so far, oldest first.
@@ -719,6 +745,10 @@ fn one_read(state: &StandInState, call: &Value) -> Result<Answer, String> {
                     .is_some_and(|limit| (1..=100).contains(&limit)) => {}
         Some(_) => return Err("\"slice\" must be { \"offset\", \"limit\" }.".to_owned()),
     }
+    let sent = fields.get("params").and_then(Value::as_object);
+    if let Some(answer) = matched_answer(state, method, sent) {
+        return Ok(answer);
+    }
     Ok(next_answer(state, method).unwrap_or_else(|| {
         Answer::refusal(
             403,
@@ -726,6 +756,26 @@ fn one_read(state: &StandInState, call: &Value) -> Result<Answer, String> {
             "This is not available through the read-only staff API.",
         )
     }))
+}
+
+/// The answer of the rule that fits this read best, if one does. See [`StandIn::answer_when`].
+fn matched_answer(
+    state: &StandInState,
+    method: &str,
+    sent: Option<&Map<String, Value>>,
+) -> Option<Answer> {
+    let rules = state.matched.lock().unwrap();
+    rules
+        .iter()
+        .filter(|rule| rule.method == method)
+        .filter(|rule| {
+            rule.params
+                .iter()
+                .all(|(name, value)| sent.and_then(|sent| sent.get(name)) == Some(value))
+        })
+        // Of equally long rules `max_by_key` keeps the last one.
+        .max_by_key(|rule| rule.params.len())
+        .map(|rule| rule.answer.clone())
 }
 
 fn next_answer(state: &StandInState, method: &str) -> Option<Answer> {

@@ -1109,3 +1109,42 @@ async fn the_meter_records_requests_bytes_and_time() {
     assert_eq!(meter.upstream_calls(), 2);
     assert!(meter.bytes_in() > envelope.len() as u64);
 }
+
+#[tokio::test]
+async fn the_stand_in_can_answer_one_method_by_the_params_of_the_read() {
+    let rig = rig().await;
+    rig.staff
+        .answer("task.list", Answer::data(json!({ "which": "any" })));
+    rig.staff.answer_when(
+        "task.list",
+        json!({ "kind": "project" }),
+        Answer::data(json!({ "which": "project" })),
+    );
+    rig.staff.answer_when(
+        "task.list",
+        json!({ "kind": "project", "status": "Open" }),
+        Answer::data(json!({ "which": "open project" })),
+    );
+    rig.staff.answer_when(
+        "task.list",
+        json!({ "kind": "project", "status": "Open" }),
+        Answer::data(json!({ "which": "open project, said last" })),
+    );
+
+    let meter = Meter::default();
+    let mut found = Vec::new();
+    for call in [
+        Call::new("task.list"),
+        Call::new("task.list").param("kind", "daily"),
+        Call::new("task.list")
+            .param("kind", "project")
+            .param("page", 2),
+        Call::new("task.list")
+            .param("status", "Open")
+            .param("kind", "project"),
+    ] {
+        let reply = rig.api.call::<Value>(&rig.key, call, &meter).await.unwrap();
+        found.push(reply.data["which"].clone());
+    }
+    assert_eq!(found, ["any", "any", "project", "open project, said last"]);
+}
