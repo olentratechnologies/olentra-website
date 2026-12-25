@@ -17,15 +17,15 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::common::{
-    self, Answer, BatchBasis, IdKind, NamedCount, Needs, Scope, Section, ToolError, ToolResult,
-    ToolSpec,
+    self, Answer, BatchBasis, IdKind, NamedCount, Needs, Part, Read, Scope, Section, ToolError,
+    ToolResult, ToolSpec, UNREADABLE, taken, unreadable,
 };
 use crate::{
     ctx::Ctx,
     scrub::{self, Scrub},
     server::AdminMcp,
     shape::{self, Both, Lenient, Nullable, Page, Tolerant, keep, shown},
-    staff_api::{BatchReplies, Call, Include, StaffApiError, WhoAmI},
+    staff_api::{Call, Include, StaffApiError, WhoAmI},
 };
 
 /// The list of applications. `application.list` needs `applications.read`.
@@ -1521,37 +1521,6 @@ const NARROW_SECTIONS: &str = "Ask for fewer sections at a time: list only the o
 const SEVERAL_MATCHES: &str = "Several applications have this email address, so none was \
     opened. Call get_applicant again with the application_id of the one you want.";
 
-/// One piece of a section that comes from a read of its own: what was read, or why it could not
-/// be. A failed piece is never left out, and never written as empty.
-#[derive(Serialize)]
-#[serde(untagged)]
-enum Part<T> {
-    Told(T),
-    Missing { available: bool, reason: String },
-}
-
-impl<T> Part<T> {
-    fn failed(failure: &StaffApiError) -> Self {
-        Self::Missing {
-            available: false,
-            reason: failure.tool_text(),
-        }
-    }
-
-    /// What was read, or "the reply could not be read" when the field is not in it.
-    fn told(part: Option<T>) -> Self {
-        part.map_or_else(|| Self::failed(&UNREADABLE), Self::Told)
-    }
-}
-
-/// A reply that lacks the part a section is made of.
-static UNREADABLE: StaffApiError = StaffApiError::Unreadable { status: 200 };
-
-/// The same as a failed tool call, for a reply the whole answer rests on.
-fn unreadable() -> ToolError {
-    StaffApiError::Unreadable { status: 200 }.into()
-}
-
 shown! {
     /// Who the answer is about. Always there.
     struct ApplicantShown {
@@ -1945,9 +1914,6 @@ struct MatchesShown {
 // One applicant: the tool
 // ---------------------------------------------------------------------------------------------
 
-/// What one read of a batch gave: `None` when it was not asked for.
-type Read<T> = Option<Result<T, StaffApiError>>;
-
 /// How the caller named the person.
 enum Lookup {
     Id(String),
@@ -2298,25 +2264,6 @@ async fn applicant(ctx: &Ctx, args: GetApplicantArgs) -> ToolResult {
         };
     }
     Ok(answer.finish(ctx))
-}
-
-/// The next reply of a batch, as its data. `sent` holds the calls of the batch in their order.
-///
-/// The results of one batch have to fit one answer of the staff API together (2 MB). A read
-/// that no longer did is refused in its place, and the staff API says to ask for it again on
-/// its own: that is done here, once.
-async fn taken<T: serde::de::DeserializeOwned>(
-    ctx: &Ctx,
-    replies: &mut BatchReplies,
-    sent: &mut impl Iterator<Item = Call>,
-) -> Result<T, StaffApiError> {
-    let call = sent.next();
-    match (replies.take::<T>(), call) {
-        (Err(failure), Some(call)) if failure.code() == "RESPONSE_TOO_LARGE" => {
-            ctx.call::<T>(call).await.map(|reply| reply.data)
-        }
-        (reply, _) => reply.map(|reply| reply.data),
-    }
 }
 
 /// What looking a person up by their email address found.

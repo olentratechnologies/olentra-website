@@ -17,6 +17,10 @@
 //!    marks the others with [`Answer::failed`].
 //! 6. Fields and breakdowns: [`text_field`], [`id_field`], [`email_field`] and [`link_field`]
 //!    shape one value of a reply, and [`named_counts`] turns a breakdown into a list.
+//! 7. Several reads in one answer: send them as one `ctx.batch`, take each reply in order with
+//!    [`taken`] into a [`Read`], and write a piece that has a read of its own as a [`Part`], so
+//!    that a failed read is said to have failed and is never shown as empty. [`unreadable`] is
+//!    the error for a reply the whole answer rests on.
 //!
 //! Rules for what goes into an answer (the owner's, enforced here and in the staff API):
 //!
@@ -45,7 +49,7 @@ use crate::{
     ctx::{Ctx, Meter},
     scrub::{self, Holds, Scrub},
     shape::{self, Day, Page, keep},
-    staff_api::{Call, StaffApiError, WhoAmI},
+    staff_api::{BatchReplies, Call, StaffApiError, WhoAmI},
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -115,6 +119,63 @@ pub fn finished(result: ToolResult) -> CallToolResult {
 /// understand. This turns it into that error.
 pub fn required<T>(part: Option<T>) -> Result<T, ToolError> {
     part.ok_or_else(|| StaffApiError::Unreadable { status: 200 }.into())
+}
+
+// ---------------------------------------------------------------------------------------------
+// 1b. Answers made of several reads
+// ---------------------------------------------------------------------------------------------
+
+/// One piece of a section that comes from a read of its own: what was read, or why it could not
+/// be. A failed piece is never left out, and never written as empty.
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum Part<T> {
+    Told(T),
+    Missing { available: bool, reason: String },
+}
+
+impl<T> Part<T> {
+    pub fn failed(failure: &StaffApiError) -> Self {
+        Self::Missing {
+            available: false,
+            reason: failure.tool_text(),
+        }
+    }
+
+    /// What was read, or "the reply could not be read" when the field is not in it.
+    pub fn told(part: Option<T>) -> Self {
+        part.map_or_else(|| Self::failed(&UNREADABLE), Self::Told)
+    }
+}
+
+/// A reply that lacks the part a section is made of.
+pub static UNREADABLE: StaffApiError = StaffApiError::Unreadable { status: 200 };
+
+/// The same as a failed tool call, for a reply the whole answer rests on.
+pub fn unreadable() -> ToolError {
+    StaffApiError::Unreadable { status: 200 }.into()
+}
+
+/// What one read of a batch gave: `None` when it was not asked for.
+pub type Read<T> = Option<Result<T, StaffApiError>>;
+
+/// The next reply of a batch, as its data. `sent` holds the calls of the batch in their order.
+///
+/// The results of one batch have to fit one answer of the staff API together (2 MB). A read
+/// that no longer did is refused in its place, and the staff API says to ask for it again on
+/// its own: that is done here, once.
+pub async fn taken<T: serde::de::DeserializeOwned>(
+    ctx: &Ctx,
+    replies: &mut BatchReplies,
+    sent: &mut impl Iterator<Item = Call>,
+) -> Result<T, StaffApiError> {
+    let call = sent.next();
+    match (replies.take::<T>(), call) {
+        (Err(failure), Some(call)) if failure.code() == "RESPONSE_TOO_LARGE" => {
+            ctx.call::<T>(call).await.map(|reply| reply.data)
+        }
+        (reply, _) => reply.map(|reply| reply.data),
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
