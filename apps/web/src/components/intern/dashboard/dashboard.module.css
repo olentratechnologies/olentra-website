@@ -1415,3 +1415,14 @@
     flex-wrap: wrap;
   }
 }
+
+/* The assistant's button and chat sit bottom right, above the dashboard: messages move clear of them. */
+:global(html:has([data-olentra-assistant="launcher"])) .toast {
+  bottom: 88px;
+}
+@media (min-width: 681px) {
+  :global(html:has([data-olentra-assistant="panel"])) .toast {
+    right: auto;
+    left: 25px;
+  }
+}

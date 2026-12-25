@@ -46,9 +46,11 @@ export default function AssistantHeader({
                   <span className={styles.toggle}>{autoSpeak ? "On" : "Off"}</span>
                 </Dropdown.CheckboxItem>
               )}
-              <Dropdown.Item disabled={!canHelp} onSelect={() => onHelp("talk_to_person")}><Headset size={17} />Talk to a person</Dropdown.Item>
-              <Dropdown.Item disabled={!canHelp} onSelect={() => onHelp("report_problem")}><Flag size={17} />Report a problem</Dropdown.Item>
-              <Dropdown.Separator className={styles.rule} />
+              {onHelp && <>
+                <Dropdown.Item disabled={!canHelp} onSelect={() => onHelp("talk_to_person")}><Headset size={17} />Talk to a person</Dropdown.Item>
+                <Dropdown.Item disabled={!canHelp} onSelect={() => onHelp("report_problem")}><Flag size={17} />Report a problem</Dropdown.Item>
+                <Dropdown.Separator className={styles.rule} />
+              </>}
               <Dropdown.Item onSelect={onAbout}><Info size={17} />About Olentra Assistant</Dropdown.Item>
             </Dropdown.Content>
           </Dropdown.Portal>

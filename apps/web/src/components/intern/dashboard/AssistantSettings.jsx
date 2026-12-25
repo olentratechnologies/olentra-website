@@ -86,7 +86,7 @@ export default function AssistantSettings({ commands, notify }) {
         <div className={styles.sectionHeading}>
           <span><Sparkles size={19} /></span>
           <div>
-            <h2>Olentra Assistant</h2>
+            <h2>Portal assistant (candidates and interns)</h2>
             <p>An AI assistant in the candidate and intern portal. It answers from the person's own portal data and can prepare changes for them, but nothing changes until the person approves the card it shows (offers and withdrawals also need a typed word). Try it with test accounts before turning it on for everyone.</p>
           </div>
         </div>

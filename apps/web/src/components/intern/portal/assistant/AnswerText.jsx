@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useDeferredValue } from "react";
+import Link from "next/link";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { answerLink } from "@/lib/intern/assistant-ui.mjs";
@@ -10,7 +11,7 @@ const PLUGINS = [remarkGfm];
 
 /**
  * Model output is untrusted, so: no raw HTML (skipHtml), no images, and links only to the web
- * (new tab) or to portal pages (same tab). Anything else shows as plain text.
+ * (new tab) or to pages of the workspace the person is in (same tab). Anything else shows as plain text.
  */
 const COMPONENTS = {
   a: ({ node, href, children }) => {
@@ -29,10 +30,22 @@ const COMPONENTS = {
   h4: ({ node, ...props }) => <p className={styles.heading} {...props} />,
 };
 
+const linkAddress = (href, children) => (href && String(children) !== href ? ` (${href})` : "");
+
+/** In the dashboard, a page opens without a reload, so the chat stays open next to it. */
+const STAFF_COMPONENTS = {
+  ...COMPONENTS,
+  a: ({ node, href, children }) => {
+    const link = answerLink(href, "dashboard");
+    // Not a dashboard page: show the address itself, so a label can't hide where it goes.
+    return link ? <Link href={link.href} prefetch={false}>{children}</Link> : <span>{children}{linkAddress(href, children)}</span>;
+  },
+};
+
 /** An answer's text. While it streams, rendering yields to typing and scrolling (useDeferredValue). */
-function AnswerText({ text }) {
+function AnswerText({ text, staff }) {
   const deferred = useDeferredValue(String(text || ""));
-  return <Markdown remarkPlugins={PLUGINS} components={COMPONENTS} skipHtml>{deferred}</Markdown>;
+  return <Markdown remarkPlugins={PLUGINS} components={staff ? STAFF_COMPONENTS : COMPONENTS} skipHtml>{deferred}</Markdown>;
 }
 
 export default memo(AnswerText);

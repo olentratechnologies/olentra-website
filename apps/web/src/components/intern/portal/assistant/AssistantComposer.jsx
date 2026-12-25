@@ -16,6 +16,7 @@ const PLACEHOLDERS = {
   active: "Ask about your internship…",
   completed: "Ask about certificates…",
   inactive: "Ask about your status…",
+  staff: "Ask about applicants, interns or offers…",
 };
 
 function fitDraft(field) {
@@ -89,7 +90,7 @@ export default function AssistantComposer({
         ))}
         {remaining === 0 && (
           <p className={styles.limit} id={`${id}-limit`} role="status">
-            You’ve reached today’s question limit. For help, open <strong>More options</strong> and choose <strong>Talk to a person</strong>.
+            You’ve reached today’s question limit. {info?.suggestionStage === "staff" ? "It resets at midnight, India time." : <>For help, open <strong>More options</strong> and choose <strong>Talk to a person</strong>.</>}
           </p>
         )}
         {showConsent && (

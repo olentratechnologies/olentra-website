@@ -20,11 +20,13 @@ import { useDictation, useReadAloud } from "./useSpeech";
 import styles from "./assistant.module.css";
 
 /**
- * The Olentra Assistant in the candidate and intern portal (docs/portal-assistant.md).
- * Answers stream in over the portal's socket as assistant.* events. It reads the person's own
- * portal data, and changes something only when they approve the card it shows.
+ * The Olentra Assistant in the candidate and intern portal (docs/portal-assistant.md) and, with its
+ * own server side and wording, in the staff dashboard (docs/staff-assistant.md).
+ * Answers stream in over the portal's socket as assistant.* events. In the portal it reads the
+ * person's own data, and changes something only when they approve the card it shows. In the
+ * dashboard it only looks things up: no cards, no messages to staff.
  */
-const NOTICE_KEY = "olentra.assistant.notice.v1";
+const NOTICE_KEYS = { portal: "olentra.assistant.notice.v1", staff: "olentra.staffAssistant.notice.v1" };
 const AUTO_SPEAK_KEY = "olentra.assistant.autoSpeak.v1";
 const VOICE_NOTE_KEY = "olentra.assistant.voiceNote.v1";
 const WIDE_KEY = "olentra.assistant.wide.v1";
@@ -33,19 +35,22 @@ const STALL_MS = 150_000;
 const now = () => new Date().toISOString();
 
 export default function AssistantPanel() {
-  const { assistantChannel, assistantAvailable, assistantDraft, consumeAssistantDraft, connected, session, sessionReady, authUnavailable, viewAs, my } = useInternship();
-  if (!sessionReady || authUnavailable || viewAs || !assistantAvailable || session?.role !== "intern" || !my?.application?.id) return null;
-  // A different account or application gets independent chat state and in-flight requests.
+  const { assistantChannel, assistantAvailable, assistantScope, assistantDraft, consumeAssistantDraft, connected, session, sessionReady, authUnavailable, viewAs, my } = useInternship();
+  if (!sessionReady || authUnavailable || viewAs || !assistantAvailable) return null;
+  const staff = session?.role === "company";
+  if (!staff && (session?.role !== "intern" || !my?.application?.id)) return null;
+  // A different account or application, or switching Test mode, gets independent chat state and in-flight requests.
   return (
-    <ScopedAssistantPanel key={`${session.accountId}:${my.application.id}`}
+    <ScopedAssistantPanel key={staff ? `staff:${assistantScope}` : `${session.accountId}:${my.application.id}`} staff={staff}
       assistantChannel={assistantChannel} draft={assistantDraft}
       consumeDraft={consumeAssistantDraft} connected={connected} accountId={session.accountId}
     />
   );
 }
 
-function ScopedAssistantPanel({ assistantChannel, draft, consumeDraft, connected, accountId }) {
+function ScopedAssistantPanel({ staff, assistantChannel, draft, consumeDraft, connected, accountId }) {
   const [open, setOpen] = useState(false);
+  const noticeKey = staff ? NOTICE_KEYS.staff : NOTICE_KEYS.portal;
   const [info, setInfo] = useState(null);
   const [loading, setLoading] = useState(false);
   const [messages, setMessages] = useState([]);
@@ -224,7 +229,7 @@ function ScopedAssistantPanel({ assistantChannel, draft, consumeDraft, connected
     const reopened = open && !wasOpen.current;
     const reconnected = connected && !wasConnected.current;
     if (reopened) {
-      try { setNotice(window.localStorage.getItem(NOTICE_KEY) !== "seen"); } catch { setNotice(true); }
+      try { setNotice(window.localStorage.getItem(noticeKey) !== "seen"); } catch { setNotice(true); }
       setUnread(false);
       if (!helpCardId) focusInput();
     } else if (!open && wasOpen.current) {
@@ -244,7 +249,7 @@ function ScopedAssistantPanel({ assistantChannel, draft, consumeDraft, connected
     } else if ((reopened || reconnected) && open && !busyRef.current) {
       void load(false, conversationId, { background: Boolean(conversationId) }).then(loaded => { if (loaded && !conversationId && openRef.current) focusInput(); });
     }
-  }, [open, connected, load, helpCardId, speech.stop, dictation.stop, focusInput]);
+  }, [open, connected, load, helpCardId, noticeKey, speech.stop, dictation.stop, focusInput]);
 
   // Alt+A opens the assistant (or moves to the question box when it's open).
   useEffect(() => {
@@ -451,7 +456,7 @@ function ScopedAssistantPanel({ assistantChannel, draft, consumeDraft, connected
     deletingRef.current = false;
     setDeleting(false);
   };
-  const dismissNotice = () => { setNotice(false); try { window.localStorage.setItem(NOTICE_KEY, "seen"); } catch { /* private mode */ } };
+  const dismissNotice = () => { setNotice(false); try { window.localStorage.setItem(noticeKey, "seen"); } catch { /* private mode */ } };
 
   const lastAnswer = messages.findLast(row => row.role === "assistant");
   const lastUser = messages.findLast(row => row.role === "user");
@@ -480,7 +485,9 @@ function ScopedAssistantPanel({ assistantChannel, draft, consumeDraft, connected
   const privacyNotice = notice && info?.available && (
     <aside className={styles.notice}>
       <ShieldCheck size={17} aria-hidden="true" />
-      <p>This AI uses your portal data. Changes need your approval. Chats are kept for {info.retentionDays ?? 30} days.</p>
+      <p>{staff
+        ? <>This AI looks up what your role can see, and can’t change anything. What it reads, including applicants’ details, is processed by the AI provider. Chats are kept for {info.retentionDays ?? 30} days.</>
+        : <>This AI uses your portal data. Changes need your approval. Chats are kept for {info.retentionDays ?? 30} days.</>}</p>
       <button type="button" onClick={dismissNotice} aria-label="Dismiss AI notice"><X size={16} /></button>
     </aside>
   );
@@ -512,7 +519,7 @@ function ScopedAssistantPanel({ assistantChannel, draft, consumeDraft, connected
               history={isHistory} onHistory={showHistory} onBack={goBack} onNew={fresh} onClose={() => setOpen(false)}
               wide={wide} onToggleWide={toggleWide} mobile={mobile} loading={loading} blocked={blocked}
               canSpeak={info?.speechAutoPlay && speech.supported} autoSpeak={autoSpeak} onToggleSpeech={toggleAutoSpeak}
-              onAbout={aboutAssistant} onHelp={prepareHelp} canHelp={canHelp}
+              onAbout={aboutAssistant} onHelp={staff ? null : prepareHelp} canHelp={canHelp}
             />
             {!connected && <p className={styles.offline} role="status"><WifiOff size={16} />Reconnecting to the portal…</p>}
             {isHistory ? (
@@ -520,7 +527,7 @@ function ScopedAssistantPanel({ assistantChannel, draft, consumeDraft, connected
                 channel={assistantChannel} currentId={info?.conversationId} deletedChats={deletedChats}
                 canChange={!blocked} onOpen={openChat} onDownload={download}
                 canDownload={!busy && !waiting && !loading && messages.some(row => row.text)}
-                onDelete={confirmRemoval} onHelp={prepareHelp} canPrepareHelp={canHelp}
+                onDelete={confirmRemoval} onHelp={staff ? null : prepareHelp} canPrepareHelp={canHelp}
               />
             ) : (
               <>
@@ -551,7 +558,7 @@ function ScopedAssistantPanel({ assistantChannel, draft, consumeDraft, connected
                               <Fragment key={row.id}>
                                 {divider && <div className={styles.date}>{day}</div>}
                                 <AssistantMessage
-                                  row={row} latest={row === lastUser || row === lastAnswer} busy={!canAsk}
+                                  staff={staff} row={row} latest={row === lastUser || row === lastAnswer} busy={!canAsk}
                                   onEdit={edit} onRetry={retry} onAsk={ask} onRate={rateAnswer} onAnnounce={setAnnounce}
                                   speech={speech} feedbackOn={info?.feedback !== false} progress={connected && progress}>
                                   {row.role === "assistant" && cardsByTurn.get(row.turnId)?.map(renderCard)}
@@ -588,10 +595,15 @@ function ScopedAssistantPanel({ assistantChannel, draft, consumeDraft, connected
         </Dialog.Portal>
       </Dialog.Root>
       <Modal open={about} onOpenChange={setAbout} title="About Olentra Assistant"
-        description="Olentra Assistant uses AI to answer questions about your application and internship.">
+        description={staff ? "Olentra Assistant uses AI to answer questions about the internship dashboard." : "Olentra Assistant uses AI to answer questions about your application and internship."}>
         <div className={styles.about}>
-          <p>It reads your own portal information. Review important details in the portal, especially deadlines and offer terms. AI can make mistakes.</p>
-          <p>Only you can approve a proposed change. Review each card before you approve it. To contact staff, choose “Talk to a person” in More options.</p>
+          {staff ? <>
+            <p>It looks things up with your own role, so it sees only what you can see. In Test mode it sees test accounts only. AI can make mistakes: check important details on the page itself before you act on them.</p>
+            <p>It can’t change anything, send emails or make decisions. What it reads to answer you, including applicants’ names and emails, is processed by the AI provider.</p>
+          </> : <>
+            <p>It reads your own portal information. Review important details in the portal, especially deadlines and offer terms. AI can make mistakes.</p>
+            <p>Only you can approve a proposed change. Review each card before you approve it. To contact staff, choose “Talk to a person” in More options.</p>
+          </>}
           <p>Chats are kept for {info?.retentionDays ?? 30} days. You can download or delete them in Your chats. All portal times use India Standard Time (IST).</p>
         </div>
       </Modal>
@@ -602,7 +614,7 @@ function ScopedAssistantPanel({ assistantChannel, draft, consumeDraft, connected
           <Button onClick={() => { putDraft(replacement); setReplacement(null); }}>Replace draft</Button>
         </div>
       </Modal>
-      <Modal open={Boolean(confirmDelete)} onOpenChange={next => { if (!next && !deletingRef.current) setConfirmDelete(null); }} title={confirmDelete?.chat ? "Delete this chat?" : "Delete all your chats?"} description={`${confirmDelete?.chat ? `This removes “${confirmDelete.chat.title}”.` : "This removes all your chats with the assistant."} Changes you already approved stay done. This can't be undone.`}>
+      <Modal open={Boolean(confirmDelete)} onOpenChange={next => { if (!next && !deletingRef.current) setConfirmDelete(null); }} title={confirmDelete?.chat ? "Delete this chat?" : "Delete all your chats?"} description={`${confirmDelete?.chat ? `This removes “${confirmDelete.chat.title}”.` : "This removes all your chats with the assistant."}${staff ? "" : " Changes you already approved stay done."} This can't be undone.`}>
         {deleteError && <p className={styles.sendError} role="alert">{deleteError}</p>}
         <div className={styles.modalActions}>
           <Button variant="secondary" disabled={deleting} onClick={() => setConfirmDelete(null)}>Cancel</Button>

@@ -150,7 +150,7 @@ export function AssistantStatus({ children }) {
 }
 
 export default function AssistantMessage({
-  row, latest, busy, onEdit, onRetry, onRate, onAnnounce, onAsk, speech, feedbackOn,
+  staff, row, latest, busy, onEdit, onRetry, onRate, onAnnounce, onAsk, speech, feedbackOn,
   progress, children,
 }) {
   if (row.role === "update") {
@@ -184,7 +184,7 @@ export default function AssistantMessage({
     <div className={styles.assistant}>
       <div className={styles.author}><AssistantMark size={22} /> Olentra</div>
       {row.steps?.length > 0 && <LookupSummary steps={row.steps} />}
-      {row.text && <div className={styles.text} dir="auto"><AnswerText text={row.text} /></div>}
+      {row.text && <div className={styles.text} dir="auto"><AnswerText text={row.text} staff={staff} /></div>}
       {streaming && progress && <AssistantStatus>{progress}</AssistantStatus>}
       {row.status === "cancelled" && <p className={styles.meta}>Answer stopped.</p>}
       {row.error && <p className={styles.error}>{row.error}</p>}

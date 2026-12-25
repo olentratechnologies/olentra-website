@@ -36,6 +36,12 @@ test("answer links: only web links and portal paths are followed", () => {
   assert.equal(answerLink("/intern/dashboard"), null);
   assert.equal(answerLink("/intern/portal/../dashboard"), null);
   assert.equal(answerLink("//evil.example"), null);
+  // The staff assistant's answers link to dashboard pages, and only those.
+  assert.deepEqual(answerLink("/intern/dashboard/applications/OL-1", "dashboard"), { href: "/intern/dashboard/applications/OL-1", external: false });
+  assert.equal(answerLink("/intern/portal", "dashboard"), null);
+  assert.equal(answerLink("https://example.com/?q=data", "dashboard"), null);
+  assert.equal(answerLink("/intern/dashboard/../portal", "dashboard"), null);
+  assert.equal(answerLink("/intern/dashboardx", "dashboard"), null);
   assert.equal(answerLink(""), null);
 });
 

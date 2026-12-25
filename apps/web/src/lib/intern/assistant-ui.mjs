@@ -33,10 +33,16 @@ export function isComposingEnter(event) {
   return Boolean(event?.isComposing || event?.nativeEvent?.isComposing || event?.keyCode === 229);
 }
 
-/** Only these links in an answer are followed: web links open in a new tab, portal paths in the same tab. */
-export function answerLink(href) {
+/**
+ * Only these links in an answer are followed: paths of `area` (portal or dashboard) in the same tab and, in the
+ * portal, web links in a new tab. Staff answers quote text applicants wrote, so there a web address stays plain
+ * text: a planted link could carry what the assistant read to another site.
+ */
+export function answerLink(href, area = "portal") {
   const value = String(href || "").trim();
-  if (/^\/intern\/portal(\/[\w\-./?=&#%]*)?$/.test(value) && !value.includes("..")) return { href: value, external: false };
+  const inside = area === "dashboard" ? /^\/intern\/dashboard(\/[\w\-./?=&#%]*)?$/ : /^\/intern\/portal(\/[\w\-./?=&#%]*)?$/;
+  if (inside.test(value) && !value.includes("..")) return { href: value, external: false };
+  if (area === "dashboard") return null;
   try {
     const url = new URL(value);
     return ["http:", "https:"].includes(url.protocol) ? { href: url.href, external: true } : null;

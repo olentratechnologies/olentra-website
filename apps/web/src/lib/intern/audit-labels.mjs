@@ -301,6 +301,8 @@ const LABELS = {
   "skill.saved": (detail) => `Saved the skill "${detail?.name || "?"}"`,
   "skill.archived": () => "Retired a skill",
   "skill.restored": () => "Restored a skill",
+  // The staff assistant (docs/staff-assistant.md).
+  "staffAssistant.settings.saved": (detail) => detail?.mode === "off" ? "Turned off the dashboard assistant" : `Set the dashboard assistant to ${detail?.mode === "test" ? "Test mode only" : "on"} for ${detail?.who === "staff" ? "all staff" : "admins"} (budget US$${detail?.monthlyBudgetUsd ?? "?"} a month, ${detail?.dailyLimit ?? "?"} questions a day)`,
   // The portal assistant (docs/portal-assistant.md).
   "assistant.settings.saved": (detail) => detail?.mode === "off" ? "Turned off the portal assistant" : `Set the portal assistant to ${detail?.mode === "test" ? "test accounts only" : "on"} (budget US$${detail?.monthlyBudgetUsd ?? "?"} a month, ${detail?.dailyLimit ?? "?"} questions a day)`,
 };
@@ -322,5 +324,5 @@ export const AUDIT_FILTERS = [
   { id: "publicAssignments", label: "Public assignments" },
   { id: "warnings", label: "Warnings & pauses" },
   { id: "agent", label: "AI agents" },
-  { id: "assistant", label: "Portal assistant" },
+  { id: "assistant", label: "Assistants" },
 ];

@@ -123,6 +123,10 @@ import { createAssistant } from "../modules/assistant/assistant.service";
 import { createClaudeAdapter } from "../modules/assistant/claude-adapter";
 import { createElevenLabs, type SpeechAdapter } from "../modules/assistant/speech-adapter";
 import type { ModelAdapter } from "../modules/assistant/model-adapter";
+import { adminMcpUrl, createMcpClient, type AdminMcp } from "../modules/staff-assistant/mcp-client";
+import { createSessionKeys } from "../modules/staff-assistant/session-keys";
+import { createStaffAssistant } from "../modules/staff-assistant/staff-assistant.service";
+import { staffApiPort } from "../config/env";
 
 type Row = InternshipRow;
 const SNAPSHOT_APPLICATIONS = 100;
@@ -144,7 +148,7 @@ const publicApplication = (row: Row, staff: boolean) => {
 /** Team bookmark on an application; staff-only and never shown to the applicant. */
 const BOOKMARK_FIELDS = ["bookmarked", "bookmarkedBy", "bookmarkedByName", "bookmarkedOn"] as const;
 
-export function createInternshipDomain({ db, client, prefix = "intern_", intakeOpen = async () => true, hooks, github, quidlo, zoom, slack, assistantModel, assistantSpeech }: {
+export function createInternshipDomain({ db, client, prefix = "intern_", intakeOpen = async () => true, hooks, github, quidlo, zoom, slack, assistantModel, assistantSpeech, staffMcp }: {
   db: Db; client: MongoClient; prefix?: string; intakeOpen?: () => Promise<boolean>; hooks?: InternshipHooks;
   /** GitHub App client; read from GITHUB_APP_* when omitted. `null` turns automatic repository access off. */
   github?: GithubApp | null;
@@ -158,6 +162,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   assistantModel?: ModelAdapter | null;
   /** Read-aloud voices; ElevenLabs from ELEVENLABS_API_KEY when omitted. `null` keeps the browser's own voices. */
   assistantSpeech?: SpeechAdapter | null;
+  /** The admin MCP server the staff assistant looks things up through; ADMIN_MCP_URL when omitted. `null` turns the staff assistant off. */
+  staffMcp?: AdminMcp | null;
 }) {
   let activeHooks = recordingRecipients(hooks);
   const setHooks = (h: InternshipHooks) => { activeHooks = recordingRecipients(h); };
@@ -187,6 +193,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       assignments.initialize(),
       projectRequests.initialize(),
       assistant.initialize(),
+      staffAssistant.initialize(),
       lifecycle.initialize(),
       stories.initialize(),
       reviews.initialize(),
@@ -549,13 +556,24 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   // the portal only through its policy table and the same commands the person can run. Off until
   // ANTHROPIC_API_KEY is set and an admin switches it on in Settings → Assistant.
   const assistantKey = assistantModel === undefined ? process.env.ANTHROPIC_API_KEY?.trim() : undefined;
+  const chatModel = assistantModel === undefined ? (assistantKey ? createClaudeAdapter({ apiKey: assistantKey }) : null) : assistantModel;
   const assistant = createAssistant({
     collection, execute: (method, params, actor, key) => execute(method, params, actor, key),
-    model: assistantModel === undefined ? (assistantKey ? createClaudeAdapter({ apiKey: assistantKey }) : null) : assistantModel,
+    model: chatModel,
     speech: assistantSpeech === undefined ? (process.env.ELEVENLABS_API_KEY?.trim() ? createElevenLabs({ apiKey: process.env.ELEVENLABS_API_KEY.trim() }) : null) : assistantSpeech,
     logError: (error, detail) => logger.error("Portal assistant failed", { ...detail, error }),
     // A change the person approved in the assistant is logged like the same click in the portal.
     recordAction: (actor, method, params) => activity.live.recordAction(actor, method, params),
+  });
+  // The Olentra Assistant for staff, in the dashboard (docs/staff-assistant.md). It reads only through the
+  // admin MCP server, which reads from this process's staff API, so it needs STAFF_API_PORT as well.
+  const staffSessionKeys = createSessionKeys();
+  const mcpUrl = staffMcp === undefined && staffApiPort() ? adminMcpUrl(process.env.ADMIN_MCP_URL) : null;
+  if (staffMcp === undefined && staffApiPort() && !mcpUrl) logger.warn("ADMIN_MCP_URL must be an http address on this machine; the staff assistant stays off.");
+  const staffAssistant = createStaffAssistant({
+    collection, model: chatModel, keys: staffSessionKeys,
+    mcp: staffMcp === undefined ? (mcpUrl ? createMcpClient({ url: mcpUrl }) : null) : staffMcp,
+    logError: (error, detail) => logger.error("Staff assistant failed", { ...detail, error }),
   });
   const lifecycle = createLifecycle({ collection, transact, outbox, tests, onResumeChanged: (applicationId, fileId, session) => aiReviews.enqueue(applicationId, fileId, session) });
   const communications = createCommunications({ collection, transact, tests });
@@ -1270,6 +1288,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     if (automation.supports(method)) return automation.execute(method, params, actor, key);
     if (projectRequests.supports(method)) return projectRequests.execute(method, params, actor, key);
     if (assistant.supports(method)) return assistant.execute(method, params, actor);
+    if (staffAssistant.supports(method)) return staffAssistant.execute(method, params, actor);
     if (lifecycle.supports(method)) return lifecycle.execute(method, params, actor, key);
     if (stories.supports(method)) return stories.execute(method, params, actor, key);
     if (reviews.supports(method)) return reviews.execute(method, params, actor, key);
@@ -1602,5 +1621,5 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     const passwordHash = await Bun.password.hash(nextPassword, { algorithm: "argon2id" });
     return savePassword(user, passwordHash, user.sessionVersion ?? 1, "account.passwordChanged");
   }
-  return { recordEmail: (entry: Parameters<typeof emailLog.recordDirect>[0]) => emailLog.recordDirect(entry), resolveAgentKey: agentKeys.resolve, agentApi, runProjectLibrary: () => assignments.maintain(), runProjectAutomation: () => automation.tick(), runProjectRequests: () => projectRequests.maintain(), assistant, runAssistant: () => assistant.maintain(), readAutomatedEmailTemplate: templates.readAutomated, aiReviews, assignmentAi, db, client, prefix, initialize, login, account, createTestStaff, bootstrapFirstAdmin: staffManagement.bootstrapFirstAdmin, execute, publicData, anonymousData, collection, invalidateAnalytics: communications.invalidateAnalytics, invalidatePublicData, roleCatalog: internshipRoles.catalog, runTrackWindows: (at?: number) => internshipRoles.tickWindows(at), rolePreview: internshipRoles.preview, configureMedia: media.configure, mediaIngest: media.ingest, mediaRead: media.read, mediaPurgePending: media.purgePending, resolveRole: staffManagement.resolveRole, setHooks, processOutbox, runGithubAccess: githubAccess.reconcile, githubAccessEnabled: githubAccess.enabled, runQuidloSync: quidloInvites.reconcile, quidloEnabled: quidloInvites.enabled, runSlackSync: () => slackAccess.reconcile(), slackEnabled: slackAccess.enabled, ingestSlackEvent: slackAccess.ingest, slackSigningSecret: slackConfig?.signingSecret ?? null, slackTeamId: slackConfig?.teamId ?? null,ingestZoomEvent: attendance.ingest, zoomWebhookSecret: zoomSetup.client ? zoomSetup.webhookSecret : null, runAttendanceSync: attendance.syncAll, runAttendanceTick: (at?: Date) => attendance.tick(at), zoomEnabled: attendance.enabled, runRetention, runReminders: remind, runWarnings: (at?: Date) => warnings.run(at), activity: activity.live, runActivityRetention: activity.runRetention, closeStaleActivitySessions: activity.closeStaleSessions, autoProvisionAccount, findApplicationByEmail, findUserByEmail, selfResetPassword, changePassword };
+  return { recordEmail: (entry: Parameters<typeof emailLog.recordDirect>[0]) => emailLog.recordDirect(entry), resolveAgentKey: agentKeys.resolve, agentApi, runProjectLibrary: () => assignments.maintain(), runProjectAutomation: () => automation.tick(), runProjectRequests: () => projectRequests.maintain(), assistant, runAssistant: () => assistant.maintain(), staffAssistant, staffSessionKeys, readAutomatedEmailTemplate: templates.readAutomated, aiReviews, assignmentAi, db, client, prefix, initialize, login, account, createTestStaff, bootstrapFirstAdmin: staffManagement.bootstrapFirstAdmin, execute, publicData, anonymousData, collection, invalidateAnalytics: communications.invalidateAnalytics, invalidatePublicData, roleCatalog: internshipRoles.catalog, runTrackWindows: (at?: number) => internshipRoles.tickWindows(at), rolePreview: internshipRoles.preview, configureMedia: media.configure, mediaIngest: media.ingest, mediaRead: media.read, mediaPurgePending: media.purgePending, resolveRole: staffManagement.resolveRole, setHooks, processOutbox, runGithubAccess: githubAccess.reconcile, githubAccessEnabled: githubAccess.enabled, runQuidloSync: quidloInvites.reconcile, quidloEnabled: quidloInvites.enabled, runSlackSync: () => slackAccess.reconcile(), slackEnabled: slackAccess.enabled, ingestSlackEvent: slackAccess.ingest, slackSigningSecret: slackConfig?.signingSecret ?? null, slackTeamId: slackConfig?.teamId ?? null,ingestZoomEvent: attendance.ingest, zoomWebhookSecret: zoomSetup.client ? zoomSetup.webhookSecret : null, runAttendanceSync: attendance.syncAll, runAttendanceTick: (at?: Date) => attendance.tick(at), zoomEnabled: attendance.enabled, runRetention, runReminders: remind, runWarnings: (at?: Date) => warnings.run(at), activity: activity.live, runActivityRetention: activity.runRetention, closeStaleActivitySessions: activity.closeStaleSessions, autoProvisionAccount, findApplicationByEmail, findUserByEmail, selfResetPassword, changePassword };
 }

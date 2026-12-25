@@ -471,7 +471,10 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
     const inviteRoutes = createInviteRoutes({ execute: (method, params, actor) => domain.execute(method, params, actor), limiter, sendJson });
     const agentRoutes = createAgentRoutes({ resolveKey: bearer => domain.resolveAgentKey(bearer), api: domain.agentApi, limiter, logger });
     // The staff API is built only when its port is set, so a server without STAFF_API_PORT never reads the staff keys.
-    const staffRoutes = options.staffApiPort ? createStaffRoutes({ resolveKey: createStaffKeys(domain).resolve, api: createStaffApi({ account: domain.account, execute: domain.execute, collection: domain.collection, logger }), port: options.staffApiPort, logger }) : null;
+    const staffKeys = createStaffKeys(domain);
+    // A key the staff assistant made for one answer, else a key an operator made.
+    const resolveKey = async (bearer: string) => domain.staffSessionKeys.resolve(bearer) ?? staffKeys.resolve(bearer);
+    const staffRoutes = options.staffApiPort ? createStaffRoutes({ resolveKey, api: createStaffApi({ account: domain.account, execute: domain.execute, collection: domain.collection, logger }), port: options.staffApiPort, logger }) : null;
     // Project library: expire unreviewed projects and resume assignments a restart interrupted.
     const stopProjectLibrary = runLeasedJob(jobLeases, "project-library", 15_000, () => domain.runProjectLibrary(), error => logger.error("Project library upkeep failed", { error }));
     // Project automation: assign strong library matches to interns who need work (when an admin has
@@ -510,6 +513,7 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
         localStopped = true;
         // Each job finishes its run in progress (briefly) and hands its lease back, so the next process picks it up at once.
         domain.assistant.stopAll();
+        domain.staffAssistant.stopAll();
         await Promise.all([stopProjectLibrary(), stopProjectAutomation(), stopProjectRequests(), stopAssistant(), stopDirectWorker(), stopDirectCleanup(), stopOutbox(), stopGithubAccess(), stopQuidloSync(), stopSlackSync(), stopAttendance(), stopAiReview(), stopAssignmentAi(), stopUploadCleanup(), stopRetention(), stopReminders(), stopWarnings(), stopTrackWindows(), stopActivityRetention(), stopActivitySessions()]);
         await domain.activity.stop().catch(error => logger.warn("Intern activity could not be saved on shutdown", { error }));
         broadcastInsights.cancel(); broadcastViewers.cancel();
@@ -686,14 +690,14 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
             const principal = data.token ? (await runtime.auth.verify(data.token)).account : null;
             result = await runtime.domain.activity.watch(data.id, principal, request.params || {}, payload => { socket.send(payload); });
             data.activity = true;
-          } else if (request.method === "assistant.send") {
-            // The portal assistant streams its answer to this socket as assistant.* events; the
-            // reply here only says the answer has started (docs/portal-assistant.md).
+          } else if (request.method === "assistant.send" || request.method === "staffAssistant.send") {
+            // The portal and staff assistants stream their answer to this socket as assistant.* events; the
+            // reply here only says the answer has started (docs/portal-assistant.md, docs/staff-assistant.md).
             const data = socket.data as InternSocketData;
             const principal = data.token ? (await runtime.auth.verify(data.token)).account : null;
             await runtime.limiter.consume("assistant", null, principal?.id ?? null);
             // Only while this socket is still signed in as the same person (not after a sign-out or another sign-in).
-            result = await runtime.domain.assistant.execute(request.method, request.params || {}, principal, (event, payload) => {
+            result = await (request.method === "assistant.send" ? runtime.domain.assistant : runtime.domain.staffAssistant).execute(request.method, request.params || {}, principal, (event, payload) => {
               if ((socket.data as InternSocketData).principal?.id !== principal?.id) return;
               socket.send(JSON.stringify({ type: "event", event, data: payload }));
             });
@@ -726,8 +730,9 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
           } else {
             const principal = socket.data.token ? (await runtime.auth.verify(socket.data.token)).account : null;
             // Each portal-assistant chat stores a copy of the person's context: don't let a script open them endlessly.
-            if ((request.method === "assistant.open" || request.method === "assistant.list" || request.method === "assistant.delete") && principal) await runtime.limiter.consume("assistantOpen", null, principal.id);
-            if (request.method === "assistant.feedback" && principal) await runtime.limiter.consume("assistantFeedback", null, principal.id);
+            const chatMethod = request.method.replace(/^staffAssistant\./, "assistant.");
+            if ((chatMethod === "assistant.open" || chatMethod === "assistant.list" || chatMethod === "assistant.delete") && principal) await runtime.limiter.consume("assistantOpen", null, principal.id);
+            if (chatMethod === "assistant.feedback" && principal) await runtime.limiter.consume("assistantFeedback", null, principal.id);
             if (request.method === "assistant.help" && principal) await runtime.limiter.consume("assistantHelp", null, principal.id);
             if (request.method === "assistant.speak" && principal) await runtime.limiter.consume("assistantSpeak", null, principal.id);
             // Consent evidence comes from this connection only, never from the browser's own params.

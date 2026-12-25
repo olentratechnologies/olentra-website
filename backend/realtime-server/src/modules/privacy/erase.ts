@@ -82,6 +82,13 @@ export async function eraseApplicant({ db, client, prefix, applicationId, before
       // Their assistant chats on any application of a removed account.
       for (const name of ["assistant_conversations", "assistant_messages", "assistant_turns", "assistant_actions", "assistant_usage", "assistant_feedback", "assistant_speech"]) removed[name] = (removed[name] || 0) + (await c(name).deleteMany({ accountId: { $in: accountIds } }, opts)).deletedCount;
       await wipe("assistant_locks", { _id: { $in: accountIds } });
+      // Staff assistant chats whose lookups or text hold this person's id or address. The whole chat goes:
+      // the names in it can't be told apart (docs/staff-assistant.md).
+      const staffChats = await c("staff_assistant_messages").distinct("conversationId", { people: { $in: [applicationId, ...(email ? [email] : [])] } }, opts);
+      if (staffChats.length) {
+        await wipe("staff_assistant_conversations", { _id: { $in: staffChats } });
+        for (const name of ["staff_assistant_messages", "staff_assistant_feedback"]) await wipe(name, { conversationId: { $in: staffChats } });
+      }
       await wipe("certificates", { $or: [{ applicationId }, { internId: { $in: internIds } }] });
       // OCI bytes are deleted by the durable cleanup worker after commit.
       await c("files").updateMany({ _id: { $in: uploads.filter(row => row.storage === "oci").map(row => row._id) } }, { $set: { status: "deleting" }, $unset: { applicationId: "", ownerApplicationId: "", accessTokenHash: "", name: "", type: "", size: "" } }, opts);

@@ -34,6 +34,12 @@ const capabilities = {
     card("folder", "Review my project history", "Summarize the projects I worked on during my internship."),
     card("messages", "Prepare my feedback", "Help me organize my thoughts into feedback about my internship."),
   ],
+  // Staff, in the dashboard (docs/staff-assistant.md).
+  staff: [
+    card("checklist", "Review an applicant", "Summarize the application of [name] and what is still open."),
+    card("calendar", "Check an intern’s progress", "How is [name] doing? Include their tasks, hand-ins, attendance and any warnings."),
+    card("messages", "Draft a message", "Draft a short message to [name] about "),
+  ],
   inactive: [
     card("checklist", "Review my internship status", "Explain my current internship status and what I can do next."),
     documents,

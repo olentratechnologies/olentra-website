@@ -87,6 +87,9 @@ backend/
   `list_teams`, `get_attendance`.
 - **Exposure**: `127.0.0.1` only; not deployed. `GET /healthz`. See
   [admin-mcp-server.md](admin-mcp-server.md).
+- **Used by**: AI tools on this machine, and the staff assistant in the internship dashboard
+  (`staffAssistant.*` on the realtime server, `ADMIN_MCP_URL`; off by default). See
+  [staff-assistant.md](staff-assistant.md).
 
 ---
 

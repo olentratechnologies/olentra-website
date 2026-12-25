@@ -25,8 +25,8 @@ export const AUDIT_AREAS = {
   warnings: /^warnings\./,
   /** AI agents and the project library: keys, library projects, assignments and the skill list. */
   agent: /^(agentKey|agentProposal|library|assignment|skill|automation)\./,
-  /** The portal assistant's settings. */
-  assistant: /^assistant\./,
+  /** The settings of the portal assistant and the staff assistant. */
+  assistant: /^(assistant|staffAssistant)\./,
 } as const;
 export type AuditArea = keyof typeof AUDIT_AREAS;
 

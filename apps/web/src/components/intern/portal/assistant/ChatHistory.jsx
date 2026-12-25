@@ -98,8 +98,10 @@ export default function ChatHistory({ channel, currentId, deletedChats, canChang
       </div>
 
       <div className={styles.tools}>
-        <button type="button" onClick={() => onHelp("talk_to_person")} disabled={!canPrepareHelp}><Headset size={16} aria-hidden="true" /> Talk to a person</button>
-        <button type="button" onClick={() => onHelp("report_problem")} disabled={!canPrepareHelp}><Flag size={16} aria-hidden="true" /> Report a problem</button>
+        {onHelp && <>
+          <button type="button" onClick={() => onHelp("talk_to_person")} disabled={!canPrepareHelp}><Headset size={16} aria-hidden="true" /> Talk to a person</button>
+          <button type="button" onClick={() => onHelp("report_problem")} disabled={!canPrepareHelp}><Flag size={16} aria-hidden="true" /> Report a problem</button>
+        </>}
         <button type="button" onClick={onDownload} disabled={!canDownload}><Download size={16} aria-hidden="true" /> Download the open chat</button>
         <button type="button" className={styles.destructive} onClick={() => onDelete(null)} disabled={!canChange}><Trash2 size={16} aria-hidden="true" /> Delete all my chats</button>
       </div>

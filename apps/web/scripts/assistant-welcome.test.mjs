@@ -10,6 +10,7 @@ const subjects = {
   active: [/task/, /attendance/, /handbook/],
   completed: [/certificate/, /projects/, /feedback/],
   inactive: [/status/, /documents/, /message/],
+  staff: [/application/, /attendance/, /message/],
 };
 
 for (const [stage, topics] of Object.entries(subjects)) {
