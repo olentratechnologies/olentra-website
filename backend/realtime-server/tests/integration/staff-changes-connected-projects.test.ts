@@ -180,3 +180,31 @@ test("the project lookups show what they keep, no secrets, and change nothing", 
   const elsewhere = /^(meeting_|slack_|standup_time_check$|free_standup_times$)/;
   expect(Object.keys(CONNECTED_LOOKUPS).filter(name => !elsewhere.test(name) && !lookups.some(sample => sample.lookup === name))).toEqual([]);
 }, 60_000);
+
+test("an intern's own request is on the card of whatever would close it", async () => {
+  const asks = async (name: string, status: string, more = {}) => { people[name] = await w.intern(name, { application: { skills: ["React"] }, intern: { startOn: addDays(today, -5), endOn: addDays(today, 70) } }); await w.c("project_requests").insertOne({ _id: `PRQ-${name}`, scope: "real", open: true, status, origin: "intern", applicationId: id(name), internName: name, programId: "software-engineer", batch: "Batch 1", lengthDays: 14, connectionId: "software-engineer", connectionLabel: "Software Engineer program", category: null, history: [], createdAt: new Date(), updatedAt: new Date(), ...more } as any); };
+  const told = async (name: string) => (await w.c("notifications").find({ applicationId: id(name) } as any).toArray()).map((row: any) => row.title);
+  await asks("Lina Paul", "ready", { libraryId: await fromAgent("own1", "For Lina", { status: "approved" }) });
+  await asks("Moni Dey", "ready", { libraryId: await fromAgent("own2", "For Moni") });
+  await asks("Nila Sen", "researching");
+  await expect(w.changes.prepare(w.key("real"), { action: "retire_library_project", params: { library_project_id: "LIB-own1" } })).rejects.toThrow(/written for Lina Paul.*approve_requested_project/);
+  const rejected = await w.make("reject_library_project", { library_project_id: "LIB-own2", reason: "Too vague" });
+  expect(JSON.stringify(rejected.card.preview)).toContain("Moni Dey asked for it, and gets the portal notification");
+  const given = await w.make("assign_library_projects", { assignments: [{ library_project_id: w.bag.solo, application_id: id("Nila Sen") }] });
+  expect(JSON.stringify(given.card.preview)).toContain("The project asked for Nila Sen is no longer needed");
+  await assigned("Nila Sen"); await w.domain.runProjectRequests();
+  expect([await told("Moni Dey"), await told("Nila Sen"), (await row("project_requests", "PRQ-Lina Paul")).status]).toEqual([expect.arrayContaining(["Your project suggestion wasn't approved"]), expect.arrayContaining(["Your project request was closed"]), "ready"]);
+  await w.c("project_requests").updateOne({ _id: "PRQ-Lina Paul" } as any, { $set: { status: "cancelled" }, $unset: { open: "" } });
+}, 60_000);
+
+test("a paused automation isn't started again by a settings change", async () => {
+  await w.c("accounts").insertOne({ _id: "ACC-third", role: "company", staffRole: "admin", name: "Cora Smith", email: "cora@example.com", sessionVersion: 1 } as any);
+  const before = await w.lookUp("project_automation"); if (before.enabled) await w.make("turn_off_project_automation", {});
+  await w.make("set_automation_mode", { mode: "off" }).catch(() => null);
+  await w.make("turn_on_project_automation", { run_as: "Cora" });
+  await w.c("accounts").updateOne({ _id: "ACC-third" } as any, { $set: { disabled: true } });
+  await w.domain.runProjectAutomation(); expect((await w.lookUp("project_automation")).lastSweep.paused).toBeTruthy();
+  await expect(w.changes.prepare(w.key("real"), { action: "change_automation_settings", params: { run_as: "Bina" } })).rejects.toThrow(/on but paused.*turn_on_project_automation/);
+  const { card } = await w.make("change_automation_settings", { max_per_run: 3 }); expect(JSON.stringify(card.preview)).toContain("Interns without a project now");
+  await w.make("turn_off_project_automation", {}); await w.c("accounts").deleteOne({ _id: "ACC-third" } as any);
+}, 60_000);

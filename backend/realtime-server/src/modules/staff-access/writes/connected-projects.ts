@@ -92,13 +92,18 @@ async function assignmentOf(ctx: PlanContext, id: string): Promise<Assignment> {
   return { row, people: peopleOf(await applicationsFor(ctx, ids.filter(one => left.some(found => found._id === one)))), team: str(row.target?.teamName), done: Object.keys(row.approval?.taskResults ?? {}).length };
 }
 const stopped = (row: Row): CardField => ({ label: "Now", value: row.approval?.error ? `Stopped: ${row.approval.error.message}` : row.approval?.projectId ? "The project is made, its tasks aren't finished" : "Waiting to be set up" });
-const newProjectEmails = (people: Person[]): CardField => ({ label: "Emails", value: `${plural(people.length, "\"new project\" email")} and portal ${people.length === 1 ? "notification" : "notifications"}, once everything is set up` });
+const newProjectEmails = (people: Person[]): CardField => ({ label: "Emails", value: `${plural(people.length, "\"new project\" email")}, once everything is set up. Each person also gets portal notifications about it` });
 
 async function requestOf(ctx: PlanContext, id: string) {
   const request = await ctx.read("projectRequest.get", { id });
   sameSide(ctx, request.scope);
   const rows = await applicationsFor(ctx, [request.applicationId]);
   return { request: request as Row, people: peopleOf(rows), row: rows[0]! };
+}
+/** Open requests for these projects or people: everyone waiting, and those who asked themselves and so are told what happens. */
+async function askedFor(ctx: PlanContext, where: Row): Promise<{ open: Person[]; interns: Person[] }> {
+  const rows: Row[] = await ctx.collection("project_requests").find({ ...where, open: true, scope: ctx.scope }).toArray(), of = (list: Row[]) => list.map(row => ({ id: str(row.applicationId), name: str(row.internName) || "An intern" })).sort((a, b) => a.name.localeCompare(b.name));
+  return { open: of(rows), interns: of(rows.filter(row => row.origin === "intern")) };
 }
 const requestText = (request: Row) => `${request.category?.label ?? "The Director chooses the category"}, ${request.lengthDays} days, ${request.connectionLabel}`;
 
@@ -130,7 +135,7 @@ export const PROJECT_CHANGES: Record<string, ChangeRule> = {
       const { item, skills, roles } = await checkedItem(ctx, itemFrom(input, input.solo ? { ...row, mode: "solo" } : row)), before = contentFields({ plan: "", category: "", links: [], ...row }, skills, await roleNames(ctx, row.programIds)), after = contentFields(item, skills, roles);
       const changes = after.flatMap((field, index) => field.value === before[index]!.value ? [] : [{ label: `${field.label.replace(/ \(\d+\)$/, "")} now`, value: before[index]!.value }, { label: `${field.label.replace(/ \(\d+\)$/, "")} becomes`, value: field.value }]);
       if (!changes.length) refuse("The project is already like that.");
-      return { params: { id: row._id, item }, detail: { status: row.status }, title: `Change the library project "${row.title}"`, fields: [{ label: "Project", value: `${origin(row)}, ${row.status}` }, ...changes, { label: "Told", value: "Nobody. Interns who already have this project keep their copy." }] };
+      return { params: { id: row._id, item }, detail: { status: row.status }, title: `Change the library project "${row.title}"`, fields: [{ label: "Project", value: `${origin(row)}, ${row.status}` }, ...changes, { label: "Told", value: "Nobody. Interns who already have this project keep their copy." }], ...(row.status === "approved" && (await ctx.read("automation.get")).enabled ? { note: "Automation is on, so interns it now suits can be given it, and emailed, from its next run." } : {}) };
     },
     outcome: result => `"${result.title}" is saved. It is ${result.status}.`,
   },
@@ -140,8 +145,8 @@ export const PROJECT_CHANGES: Record<string, ChangeRule> = {
     words: "accept review pending agent",
     methods: ["library.approve", "library.get", "skill.list"], params: { library_project_id: libraryId }, required: ["library_project_id"],
     async plan(input, ctx) {
-      const row = await pendingOf(ctx, input.library_project_id), automatic = (await ctx.read("automation.get")).enabled, skills: Skill[] = (await ctx.read("skill.list")).items;
-      return { params: { id: row._id }, detail: { title: row.title }, title: `Approve the library project "${row.title}"`, fields: [{ label: "Project", value: origin(row) }, ...contentFields({ plan: "", category: "", links: [], ...row }, skills, await roleNames(ctx, row.programIds)), { label: "Told", value: "The agent that wrote it can see the decision. Nobody is emailed." }], ...(automatic ? { note: "Automation is on, so matching interns can be given this project, and emailed, from its next run." } : {}) };
+      const row = await pendingOf(ctx, input.library_project_id), asked = await askedFor(ctx, { libraryId: input.library_project_id }), automatic = (await ctx.read("automation.get")).enabled, skills: Skill[] = (await ctx.read("skill.list")).items;
+      return { params: { id: row._id }, detail: { title: row.title }, title: `Approve the library project "${row.title}"`, fields: [{ label: "Project", value: origin(row) }, ...contentFields({ plan: "", category: "", links: [], ...row }, skills, await roleNames(ctx, row.programIds)), ...(asked.open.length ? [{ label: "Waiting for it", value: `${names(asked.open)}. Approving it here doesn't give it to them: approve_requested_project does both` }] : []), { label: "Told", value: "The agent that wrote it can see the decision. Nobody is emailed." }], ...(automatic ? { note: "Automation is on, so matching interns can be given this project, and emailed, from its next run." } : {}) };
     },
     outcome: (_result, plan) => `"${plan.detail!.title}" is approved.`,
   },
@@ -151,20 +156,22 @@ export const PROJECT_CHANGES: Record<string, ChangeRule> = {
     words: "decline turn down review pending agent",
     methods: ["library.reject", "library.get"], params: { library_project_id: libraryId, reason: text(300, "What to do better, 3 to 300 characters. The agent reads it.") }, required: ["library_project_id", "reason"],
     async plan(input, ctx) {
-      const row = await pendingOf(ctx, input.library_project_id), why = str(input.reason).replace(/\s+/g, " ");
+      const row = await pendingOf(ctx, input.library_project_id), asked = await askedFor(ctx, { libraryId: input.library_project_id }), why = str(input.reason).replace(/\s+/g, " ");
       if (why.length < 3) throw invalid("\"reason\" must be at least 3 characters.");
-      return { params: { id: row._id, reason: why }, detail: { title: row.title }, title: `Reject the library project "${row.title}"`, fields: [{ label: "Project", value: origin(row) }, { label: "Summary", value: row.summary }, { label: "Reason", value: why }, { label: "Told", value: "The agent that wrote it sees the reason. Nobody is emailed." }], note: `This can't be undone.${row.source?.requestId ? " An intern is waiting for this project." : ""}` };
+      return { params: { id: row._id, reason: why }, detail: { title: row.title }, title: `Reject the library project "${row.title}"`, fields: [{ label: "Project", value: origin(row) }, { label: "Summary", value: row.summary }, { label: "Reason", value: why }, { label: "Told", value: `The agent that wrote it sees the reason. ${asked.interns.length ? `${names(asked.interns)} asked for it, and gets the portal notification "Your project suggestion wasn't approved" and a line in their assistant chat. ` : ""}Nobody is emailed.` }, ...(asked.open.length ? [{ label: "Requests closed with it", value: names(asked.open) }] : [])], note: `This can't be undone.` };
     },
     outcome: (_result, plan) => `"${plan.detail!.title}" is rejected.`,
   },
   retire_library_project: {
-    page: PAGE, title: "Retire a library project", level: "now", test: "refuse", repeat: "key",
+    page: PAGE, title: "Retire a library project", level: "now", test: "refuse", repeat: "never",
     description: "Takes an approved project out of suggestions, so nobody new is given it. Interns who have it aren't affected. restore_library_project puts it back.",
     words: "archive hide stop remove",
     methods: ["library.retire", "library.get"], params: { library_project_id: libraryId }, required: ["library_project_id"],
     async plan(input, ctx) {
       const row = await libraryOf(ctx, input.library_project_id);
       if (row.status !== "approved") refuse(`"${row.title}" is ${row.status}. Only an approved project can be retired.`);
+      const waiting = (await askedFor(ctx, { libraryId: row._id })).open;
+      if (waiting.length) refuse(`"${row.title}" was written for ${names(waiting)}, who is still waiting for it, and retiring it would close their request for good. Use approve_requested_project or cancel_project_request first.`);
       return { params: { id: row._id }, detail: { title: row.title }, title: `Retire "${row.title}"`, fields: [{ label: "Now", value: "Approved" }, { label: "Becomes", value: "Retired, not suggested any more" }] };
     },
     outcome: (_result, plan) => `"${plan.detail!.title}" is retired. Before, it was approved. restore_library_project puts it back.`,
@@ -222,7 +229,7 @@ export const PROJECT_CHANGES: Record<string, ChangeRule> = {
       const { items } = await ctx.read("skill.list"), old = skillOf(items, input.skill), active = input.retired === false;
       if (old.active === active) refuse(`${old.name} is already ${active ? "in use" : "retired"}.`);
       const used = await ctx.collection("project_library").countDocuments({ scope: "real", status: { $in: ["pending", "approved"] }, $or: [{ "skills.required": old.slug }, { "skills.nice": old.slug }] });
-      return { params: { slug: old.slug, active }, detail: { name: old.name }, title: `${active ? "Restore" : "Retire"} the skill ${old.name}`, fields: [{ label: "Now", value: old.active ? "In use" : "Retired" }, { label: "Becomes", value: active ? "In use" : "Retired. It stops counting in matches" }, { label: "Library projects that ask for it", value: String(used) }] };
+      return { params: { slug: old.slug, active }, detail: { name: old.name }, title: `${active ? "Restore" : "Retire"} the skill ${old.name}`, fields: [{ label: "Now", value: old.active ? "In use" : "Retired" }, { label: "Becomes", value: active ? "In use" : "Retired. It stops counting in matches" }, { label: "Library projects that ask for it", value: `${used}${used && !active ? ". The ones waiting for review can't be approved, and none can be edited, until this skill is taken off them" : ""}` }] };
     },
     outcome: (result, plan) => `${plan.detail!.name} is ${result.active ? "in use again" : "retired. archive_skill with retired false puts it back"}.`,
   },
@@ -248,8 +255,8 @@ export const PROJECT_CHANGES: Record<string, ChangeRule> = {
         items.push(pair.team_id ? { libraryId: row._id, teamId: pair.team_id } : { libraryId: row._id, applicationIds: [pair.application_id] });
         lines.push({ label, value: shown }); labels.push(label);
       }
-      const people = [...chosen.values()];
-      return { params: { items }, people, ...(teams.size ? { records: [...teams].map(id => ({ kind: "team" as const, id })) } : {}), detail: { labels }, title: items.length === 1 ? `Assign a project to ${labels[0]}` : `Assign ${items.length} library projects`, fields: [everyone(people), ...lines, { label: "In the portal", value: `${plural(items.length, "project")} with all tasks and due dates, created in your name` }, newProjectEmails(people)], note: "Dates are worked out from today and each internship. A pair that no longer suits is skipped." };
+      const people = [...chosen.values()], asked = await askedFor(ctx, { applicationId: { $in: people.map(person => person.id) } });
+      return { params: { items }, people, ...(teams.size ? { records: [...teams].map(id => ({ kind: "team" as const, id })) } : {}), detail: { labels }, title: items.length === 1 ? `Assign a project to ${labels[0]}` : `Assign ${items.length} library projects`, fields: [everyone(people), ...lines, { label: "In the portal", value: `${plural(items.length, "project")} with all tasks and due dates, created in your name` }, newProjectEmails(people), ...(asked.open.length ? [{ label: "Requests closed with it", value: `The project asked for ${names(asked.open)} is no longer needed, so that request is cancelled${asked.interns.length ? `. ${names(asked.interns)} asked for it, and gets a portal notification that it was closed` : ""}` }] : [])], note: "Dates are worked out from today and each internship. A pair that no longer suits is skipped." };
     },
     outcome: (result, plan) => `${plural(result.started, "assignment")} started. The projects and tasks are ready in a minute or two, then the emails go out.${result.skipped ? ` ${result.skipped} skipped. ${(result.results as Row[]).map((row, index) => row.status === "skipped" ? `${plan.detail!.labels[index]}: ${row.reason}` : "").filter(Boolean).join(" ")}` : ""}`,
   },
@@ -359,7 +366,7 @@ export const PROJECT_CHANGES: Record<string, ChangeRule> = {
     outcome: () => "The automation setting is saved.",
   },
   change_automation_settings: {
-    page: AUTOMATION, title: "Change automation's other settings", level: "approve", test: "refuse", repeat: "key",
+    page: AUTOMATION, title: "Change automation's other settings", level: "approve", test: "refuse", repeat: "key", group: true,
     description: "Changes whose name automation assigns under, how many it assigns in one run, and whether staff get the daily summary email. What it assigns is set with set_automation_mode.",
     words: "run as limit daily summary email",
     methods: ["automation.save", "automation.get", "automation.staffOptions"], params: { run_as: text(120, "Name of the staff member."), max_per_run: { type: "int", min: 1, max: 100 }, daily_summary: bool("Email staff who manage projects a summary each working day.") },
@@ -367,12 +374,15 @@ export const PROJECT_CHANGES: Record<string, ChangeRule> = {
       const now = await ctx.read("automation.get"), person = input.run_as ? await runAs(ctx, input.run_as) : null;
       const pairs = [person && person.id !== now.runAs?.id && ["In the name of", now.runAs?.name ?? "Nobody", person.name], input.max_per_run !== undefined && input.max_per_run !== now.maxPerSweep && ["At most each run", String(now.maxPerSweep), String(input.max_per_run)], input.daily_summary !== undefined && input.daily_summary !== now.summary && ["Daily summary email to staff", now.summary ? "On" : "Off", input.daily_summary ? "On" : "Off"]].filter(Boolean) as string[][];
       if (!pairs.length) refuse("Nothing would change. Say what to set.");
-      return { params: { settings: { ...(person ? { runAs: person.id } : {}), ...(input.max_per_run === undefined ? {} : { maxPerSweep: input.max_per_run }), ...(input.daily_summary === undefined ? {} : { summary: input.daily_summary }) } }, title: "Change project automation settings", fields: [...pairs.map(([label, from, to]) => ({ label: label!, value: `${from} → ${to}` })), { label: "Automation", value: now.enabled ? "On" : "Off" }] };
+      // A new name starts a paused automation again, which is as big a step as turning it on.
+      if (person && now.enabled && now.lastSweep?.paused) refuse(`Automation is on but paused: ${now.lastSweep.paused} A new name would start it again. Turn it off with turn_off_project_automation, then on with turn_on_project_automation and the new name.`);
+      const people = now.enabled && (person || input.max_per_run !== undefined) ? await needWork(ctx) : [];
+      return { ...(people.length ? { people } : {}), params: { settings: { ...(person ? { runAs: person.id } : {}), ...(input.max_per_run === undefined ? {} : { maxPerSweep: input.max_per_run }), ...(input.daily_summary === undefined ? {} : { summary: input.daily_summary }) } }, title: "Change project automation settings", fields: [...pairs.map(([label, from, to]) => ({ label: label!, value: `${from} → ${to}` })), { label: "Automation", value: now.enabled ? "On" : "Off" }, ...(people.length ? [workLine(people), { label: "Emails", value: "One \"new project\" email to each intern who is given a project, as now" }] : [])] };
     },
     outcome: () => "The automation settings are saved.",
   },
   run_automation_now: {
-    page: AUTOMATION, title: "Run project automation now", level: "approve", test: "refuse", repeat: "never", group: true,
+    page: AUTOMATION, title: "Run project automation now", level: "typed", test: "refuse", repeat: "never", group: true,
     description: "Runs project automation once now instead of waiting for its next run. It assigns library projects to interns who need work, by the automation settings, and each of them is emailed.",
     words: "sweep start assign everyone",
     methods: ["automation.runNow", "automation.get"], params: {},
@@ -380,14 +390,14 @@ export const PROJECT_CHANGES: Record<string, ChangeRule> = {
       const now = await ctx.read("automation.get");
       if (!now.enabled) refuse("Project automation is off. Turn it on first with turn_on_project_automation.");
       const people = await needWork(ctx);
-      return { params: {}, ...(people.length ? { people } : {}), title: "Run project automation now", fields: [{ label: "In the name of", value: now.runAs?.name ?? "Nobody" }, workLine(people), { label: "At most", value: plural(now.maxPerSweep, "assignment") }, { label: "Every role", value: setting(now.defaults) }, { label: "Different for", value: overrides(now) }, { label: "Emails", value: "One \"new project\" email to each intern who is given a project" }] };
+      return { params: {}, ...(people.length ? { people } : {}), phrase: "run", title: "Run project automation now", fields: [{ label: "In the name of", value: now.runAs?.name ?? "Nobody" }, workLine(people), { label: "At most", value: plural(now.maxPerSweep, "assignment") }, { label: "Every role", value: setting(now.defaults) }, { label: "Different for", value: overrides(now) }, { label: "Emails", value: "One \"new project\" email to each intern who is given a project" }] };
     },
     outcome: result => result.status === "done" ? `${plural(result.assigned, "project")} being assigned. ${result.needWork} needed work${result.belowThreshold ? `, ${result.belowThreshold} are below the score` : ""}${result.noMatch ? `, ${result.noMatch} have no suitable project` : ""}.` : result.status === "busy" ? "Automation is already running." : result.status === "paused" ? `Nothing was assigned: ${result.paused}` : "Nothing was assigned: automation is off.",
   },
 
   // ---- Projects written on request ----
   request_project: {
-    page: REQUESTS, title: "Ask for a project for an intern", level: "approve", test: "people", repeat: "key",
+    page: REQUESTS, title: "Ask for a project for an intern", level: "approve", test: "people", repeat: "never",
     description: "Asks the research agents to write a project for one intern. Staff review it before the intern gets it. project_request_options gives the categories, the possible length and whether the intern can have one.",
     words: "on-demand custom paperclip agent write new",
     methods: ["projectRequest.create", "projectRequest.options"], params: { application_id: applicationId, category_id: categoryId, length_days: { type: "int", min: 7, max: 120, about: "Default: what the portal suggests for them." } }, required: ["application_id", "category_id"],
@@ -423,7 +433,7 @@ export const PROJECT_CHANGES: Record<string, ChangeRule> = {
     async plan(input, ctx) {
       const { request, people, row } = await requestOf(ctx, input.request_id);
       if (!["failed", "stalled"].includes(request.status)) refuse(`This request is ${request.status}. Only a failed or stalled one can be sent again.`);
-      return { params: { id: request.id }, people, detail: { name: row.name }, title: `Send the request for ${row.name} again`, fields: [everyone(people), { label: "Request", value: requestText(request) }, { label: "Now", value: `${request.status}${request.lastError ? `: ${request.lastError}` : ""}` }, { label: "What happens", value: "The research agents are asked again within seconds" }, { label: "Emails", value: ctx.scope === "test" ? "None" : "One to whoever asked for it when the project is ready or if it fails again" }] };
+      return { params: { id: request.id }, people, detail: { name: row.name }, title: `Send the request for ${row.name} again`, fields: [everyone(people), { label: "Request", value: requestText(request) }, { label: "Now", value: `${request.status}${request.lastError ? `: ${request.lastError}` : ""}` }, { label: "What happens", value: "The research agents are asked again within seconds" }, { label: "Emails", value: ctx.scope === "test" ? "None" : request.origin === "staff" ? "One to whoever asked for it when the project is ready or if it fails again" : request.origin === "intern" ? "None. The intern asked for it, so they get a portal notification when it is ready or fails" : "None" }] };
     },
     outcome: (_result, plan) => `The request for ${plan.detail!.name} is sent again.`,
   },
@@ -437,7 +447,7 @@ export const PROJECT_CHANGES: Record<string, ChangeRule> = {
       if (request.status !== "ready" || !request.libraryId) refuse(`This request is ${request.status}. Only a ready project can be approved and assigned.`);
       const item = await libraryOf(ctx, request.libraryId), skills: Skill[] = (await ctx.read("skill.list")).items;
       if (!["pending", "approved"].includes(item.status)) refuse(`The requested project is ${item.status}.`);
-      return { params: { id: request.id }, people, detail: { name: row.name }, title: `Give ${row.name} "${item.title}"`, fields: [everyone(people), { label: "Request", value: requestText(request) }, ...contentFields({ plan: "", category: "", links: [], ...item }, skills, await roleNames(ctx, item.programIds)), { label: "In the portal", value: "The library project is approved, and the project with its tasks is created in your name" }, newProjectEmails(people), ...(request.origin === "intern" ? [{ label: "Also told", value: "They asked for it, so they get one more portal notification and a line in their assistant chat" }] : [])] };
+      return { params: { id: request.id }, people, detail: { name: row.name }, title: `Give ${row.name} "${item.title}"`, fields: [everyone(people), { label: "Request", value: requestText(request) }, ...contentFields({ plan: "", category: "", links: [], ...item }, skills, await roleNames(ctx, item.programIds)), { label: "In the portal", value: "The library project is approved, and the project with its tasks is created in your name" }, newProjectEmails(people), ...(item.status === "pending" && (await ctx.read("automation.get")).enabled ? [{ label: "Automation", value: "On, so other matching interns can be given this library project too" }] : []), ...(request.origin === "intern" ? [{ label: "Also told", value: "They asked for it, so they get one more portal notification and a line in their assistant chat" }] : [])] };
     },
     outcome: (result, plan) => result.assigned ? `The project is approved and being set up for ${plan.detail!.name}. They are emailed when it is ready.` : `The project is approved, but it couldn't be given to ${plan.detail!.name}: ${result.reason}`,
   },
@@ -458,7 +468,7 @@ export const PROJECT_CHANGES: Record<string, ChangeRule> = {
     outcome: (_result, plan) => `The category ${plan.detail!.name} is added.`,
   },
   change_request_category: {
-    page: "Project library → Request setup", title: "Change a project request category", level: "approve", test: "refuse", repeat: "key",
+    page: "Project library → Request setup", title: "Change a project request category", level: "approve", test: "refuse", repeat: "never",
     description: "Changes a research category's name, lead agent, description or position, or turns it on or off (admins only). Requests already made keep what they had.",
     words: "paperclip lead edit disable area",
     methods: ["requestSetup.saveCategory", "requestSetup.get"], params: { category_id: categoryId, name: text(60), lead_agent: text(80, "The lead agent's exact name."), description: text(300), position: { type: "int", min: 0, max: 100 }, on: bool("Whether it can be chosen.") }, required: ["category_id"],
@@ -474,7 +484,7 @@ export const PROJECT_CHANGES: Record<string, ChangeRule> = {
     outcome: (_result, plan) => `The category ${plan.detail!.name} is saved.`,
   },
   change_request_limits: {
-    page: "Project library → Request setup", title: "Change project request limits", level: "approve", test: "refuse", repeat: "key",
+    page: "Project library → Request setup", title: "Change project request limits", level: "approve", test: "refuse", repeat: "never",
     description: "Sets how many projects may be asked for in a day for one role: by staff, and by interns themselves (admins only).",
     words: "daily cap maximum paperclip",
     methods: ["requestSetup.saveSettings", "requestSetup.get"], params: { staff_per_day: { type: "int", min: 1, max: 200 }, interns_per_day: { type: "int", min: 1, max: 50 } },
@@ -487,7 +497,7 @@ export const PROJECT_CHANGES: Record<string, ChangeRule> = {
     outcome: result => `Saved: ${result.settings.manualDailyCap} a day by staff and ${result.settings.internRequests.dailyCap} by interns, for each role.`,
   },
   switch_intern_project_requests: {
-    page: "Project library → Request setup", title: "Let interns ask for projects", level: "approve", test: "refuse", repeat: "key",
+    page: "Project library → Request setup", title: "Let interns ask for projects", level: "approve", test: "refuse", repeat: "never",
     description: "Turns on or off that interns can ask for a project themselves in their portal's assistant (admins only). Staff still review each project before it is assigned.",
     words: "self service enable disable paperclip",
     methods: ["requestSetup.saveSettings", "requestSetup.get"], params: { on: bool() }, required: ["on"],
@@ -499,7 +509,7 @@ export const PROJECT_CHANGES: Record<string, ChangeRule> = {
     outcome: result => `Interns ${result.settings.internRequests.enabled ? "can" : "can't"} ask for projects themselves.`,
   },
   turn_on_automatic_requests: {
-    page: "Project library → Request setup", title: "Ask for projects automatically for a role", level: "typed", test: "refuse", repeat: "key",
+    page: "Project library → Request setup", title: "Ask for projects automatically for a role", level: "typed", test: "refuse", repeat: "never",
     description: "Lets the portal ask the research agents for projects by itself when interns of a role need work and the library has nothing suitable, or changes how it does (admins only). Staff still review each project.",
     words: "auto paperclip enable change",
     methods: ["requestSetup.saveSettings", "requestSetup.get"], params: { role_id: roleId, category_id: { ...categoryId, about: "id of the category, copied exactly from the project_request_setup lookup. Leave out to keep it, or to let the Director choose." } as FieldSpec, length_days: { type: "int", min: 7, max: 120 }, per_day: { type: "int", min: 1, max: 50, about: "Most requests a day." } }, required: ["role_id"],
@@ -509,6 +519,7 @@ export const PROJECT_CHANGES: Record<string, ChangeRule> = {
       if (!programs.length) refuse(`No research program writes projects for ${role.name}. An admin links one on the dashboard first.`);
       const wanted = input.category_id ?? old?.categoryId ?? null, category = programs.flatMap(row => row.categories as Row[]).find(row => row.id === wanted), director = programs.find(row => `director:${row.id}` === wanted);
       if (wanted && !category && !director) missing(`That category isn't for ${role.name}. The project_request_setup lookup lists them.`);
+      if (category && category.enabled === false) refuse(`The category ${category.label} is switched off. Turn it on with change_request_category, or choose another.`);
       const next = { mode: "auto", categoryId: wanted, lengthDays: input.length_days ?? old?.lengthDays ?? 14, dailyCap: input.per_day ?? old?.dailyCap ?? 3 }, name = category?.label ?? (director ? `The Director of ${director.label} chooses` : "The Director chooses");
       if (old && old.mode === "auto" && old.categoryId === next.categoryId && old.lengthDays === next.lengthDays && old.dailyCap === next.dailyCap) refuse(`Automatic requests are already set like that for ${role.name}.`);
       return { params: { settings: { roles: { [role.id]: next } } }, phrase: role.name, detail: { name: role.name }, title: `Ask for ${role.name} projects automatically`, fields: [{ label: "Now", value: old?.mode === "auto" ? `On: ${old.lengthDays} days, at most ${old.dailyCap} a day` : "Off" }, { label: "Becomes", value: `On: ${next.lengthDays} days, at most ${next.dailyCap} a day` }, { label: "Category", value: name }, { label: "For", value: `Active ${role.name} interns who need work and have no suitable library project` }, { label: "Emails", value: "None. Staff see each project waiting for review" }] };

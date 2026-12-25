@@ -74,8 +74,8 @@ const samples: Sample[] = [
   { action: "switch_slack_access_rule", input: async () => ({ rule_id: await ruleId("Engineers and news"), on: true }), after: async () => expect((await sync()).sort()).toEqual(["invite C0ANN U0FARAH", "invite C0ENG U0FARAH", "invite C0ENG U0ISHAN"]) },
   { action: "delete_slack_access_rule", input: async () => ({ rule_id: await ruleId("Engineers and news") }), card: ["Farah Ali"], after: async () => { expect((await w.lookUp("slack_access_rules")).rules).toEqual([]); expect((await sync()).length).toBe(3); } },
   { action: "add_slack_access_rule", test: true, input: () => ({ name: "Trial rule", channel_ids: ["C0ENG"] }), card: ["Tess Trial"] },
-  { action: "create_slack_channel", input: () => ({ name: "#Batch1 Design", private: true }), card: ["#batch1-design", "Only people added to it"], after: () => expect(slack.calls.splice(0)).toEqual(["create batch1-design private"]) },
-  { action: "create_slack_user_group", input: () => ({ name: "Designers", handle: "@designers" }), card: ["@designers"], after: () => expect(slack.calls.splice(0)).toEqual(["new group designers"]) },
+  { action: "create_slack_channel", input: () => ({ name: "#Batch1 Design", private: true }), card: ["#batch1-design", "Only people added to it"], after: () => expect(slack.calls.splice(0).filter(call => call.startsWith("create"))).toEqual(["create batch1-design private"]) },
+  { action: "create_slack_user_group", input: () => ({ name: "Designers", handle: "@designers" }), card: ["@designers"], after: () => expect(slack.calls.splice(0).filter(call => call.startsWith("new"))).toEqual(["new group designers"]) },
   { action: "create_batch_slack_channels", input: () => ({ batch: "batch 1" }), card: ["#batch1-", "Farah Ali"], after: async () => { const calls = await sync(); expect(calls.filter(call => call.startsWith("create")).length).toBe(3); expect((await w.lookUp("slack_batches")).batches.find((batch: any) => batch.batch === "Batch 1").status).toBe("ready"); await sync(); } },
   { action: "switch_auto_batch_channels", input: async () => ({ on: !(await w.lookUp("slack_batches")).autoCreate }) },
   { action: "set_first_slack_batch", input: () => ({ batch: "Batch 2" }), card: ["Earlier batches: Batch 1", "Left out (", "Gita Sen"], after: async () => expect((await w.lookUp("slack_batches")).fromBatch).toBe("Batch 2") },
@@ -88,6 +88,12 @@ const samples: Sample[] = [
     // The stored action never holds the link, and the saved one is still there.
     expect(JSON.stringify(await w.c("staff_assistant_actions").find({}).toArray())).not.toContain("join.slack.com");
     expect((await w.domain.execute("slack.overview", {}, w.admin)).invite).toMatchObject({ autoInvite: true, inviteLink: LINK });
+    // Someone linked by hand, whose email Slack doesn't know, is emailed an invite once they are unlinked: the card says so.
+    const list = await w.c("slack_state").findOne({ _id: "members" } as any) as any, member = (await row("Ishan Bose")).slackAccount.id, turnId = crypto.randomUUID();
+    await w.c("slack_state").updateOne({ _id: "members" } as any, { $set: { members: list.members.map((item: any) => item.id === member ? { ...item, email: "other@example.com" } : item) } });
+    await w.changes.prepare(w.key("real", turnId), { action: "unlink_slack_account", params: { application_id: id("Ishan Bose") } });
+    const [card] = await w.changes.cards({ turnId }); expect(JSON.stringify(card!.preview)).toContain("1 Slack invite, by itself");
+    await w.changes.reject(w.admin, { actionId: card!.id }); await w.c("slack_state").updateOne({ _id: "members" } as any, { $set: { members: list.members } });
   } },
   { action: "switch_slack_auto_invites", input: () => ({ on: false }) },
   { action: "sync_slack", input: () => ({}), card: ["Example Interns"], after: (_w, outcome) => expect(outcome).toMatch(/^Slack is synced\. 6 members/) },

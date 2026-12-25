@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { GithubApp } from "../../src/modules/github/github-app";
+import { grantKey } from "../../src/modules/github/team-revocations";
 import { GITHUB_CHANGES } from "../../src/modules/staff-access/writes/connected-github";
 import { changed, checkSamples, createWorld, type Sample, type World } from "./staff-changes/world";
 
@@ -40,7 +41,7 @@ const samples: Sample[] = [
   { action: "link_github_account", input: () => ({ application_id: id("Ravi Das"), github_username: "@ravi-dev" }), card: ["No GitHub account", "@ravi-dev", "None from the portal"], after: async (_w, outcome) => { expect(outcome).toBe("Ravi Das is linked to @Ravi-Dev on GitHub."); expect(asked()).toEqual(["look up ravi-dev"]); expect(await sync()).toEqual(["invite example-co/api Ravi-Dev"]); expect((await grant("Ravi Das")).status).toBe("invited"); } },
   { action: "resend_repository_invite", input: () => ({ application_id: id("Ravi Das"), project_id: "PRJ-api" }), card: ["Invited, not accepted yet", "Orchestrator"], after: async () => { expect(asked()).toEqual([]); expect(await sync()).toContain("invite example-co/api Ravi-Dev"); } },
   { action: "link_github_account", input: () => ({ application_id: id("Sara Menon"), github_username: "sara-codes" }), after: async () => { await sync(); expect((await grant("Sara Menon")).status).toBe("preexisting"); } },
-  { action: "take_over_repository_access", input: () => ({ application_id: id("Sara Menon"), project_id: "PRJ-api", repository: "https://github.com/Example-Co/api" }), card: ["Added by hand. The portal never removes it"], after: async () => { expect(asked()).toEqual([]); expect((await grant("Sara Menon")).status).toBe("granted"); } },
+  { action: "take_over_repository_access", input: () => ({ application_id: id("Sara Menon"), project_id: "PRJ-api", repository: "https://github.com/Example-Co/api" }), card: ["Added by hand, Write access. The portal never removes it"], after: async () => { expect(asked()).toEqual([]); expect((await grant("Sara Menon")).status).toBe("granted"); } },
   { action: "check_repository_link", input: () => ({ project_id: "PRJ-two", repository: "example-co/docs" }), card: ["Two repositories"], after: (_w, outcome) => { expect(outcome).toBe("The portal manages example-co/docs."); expect(new Set(asked())).toEqual(new Set(["installed example-co/docs"])); } },
   { action: "unlink_github_account", input: () => ({ application_id: id("Sara Menon") }), card: ["example-co/api", "@sara-codes"], after: async () => { expect((await row("Sara Menon")).githubAccount ?? null).toBeNull(); expect(asked()).toEqual([]); expect(await sync()).toEqual(["remove example-co/api sara-codes"]); } },
   { action: "use_github_account", input: () => ({ account: "example-co", use: false }), card: ["Projects there (2)", "Orchestrator"], after: async (_w, outcome) => { expect(outcome).toBe("example-co is not used."); expect(await sync()).toEqual([]); } },
@@ -51,6 +52,18 @@ const samples: Sample[] = [
 test("every change does what its card says, and asks GitHub for exactly that", async () => {
   expect(await checkSamples(w, samples)).toEqual([]);
   expect(Object.keys(GITHUB_CHANGES).filter(name => !samples.some(sample => sample.action === name))).toEqual([]);
+}, 60_000);
+
+test("taking over access says when the role changes and the person is told", async () => {
+  const input = { application_id: id("Sara Menon"), project_id: "PRJ-api", repository: "example-co/api" }, project = await w.c("projects").findOne({ _id: "PRJ-api" } as any) as any, links = project.links, at = links.findIndex((link: any) => /example-co\/api$/i.test(link.url));
+  await w.c("projects").updateOne({ _id: "PRJ-api" } as any, { $set: { [`links.${at}.role`]: "pull" } });
+  const _id = grantKey("example-co", "api", id("Sara Menon")), before = await w.c("github_grants").findOne({ _id } as any);
+  await w.c("github_grants").replaceOne({ _id } as any, { owner: "example-co", repo: "api", applicationId: id("Sara Menon"), login: "sara-codes", status: "preexisting", role: "push" } as any, { upsert: true });
+  const turnId = crypto.randomUUID(); await w.changes.prepare(w.key("real", turnId), { action: "take_over_repository_access", params: input });
+  const [card] = await w.changes.cards({ turnId }), shown = JSON.stringify(card!.preview);
+  for (const words of ["by hand, Write access", "sets it to Read", "Repository access changed"]) expect(shown).toContain(words);
+  await w.changes.reject(w.admin, { actionId: card!.id });
+  await w.c("projects").updateOne({ _id: "PRJ-api" } as any, { $set: { links } }); await w.c("github_grants").deleteOne({ _id } as any); if (before) await w.c("github_grants").insertOne(before);
 }, 60_000);
 
 test("Test mode reaches no real person, and a real chat no test account", async () => {

@@ -93,7 +93,7 @@ const missingText = (view: Row) => [...(view.team.memberCount ? [] : ["members"]
 export const ATTENDANCE_CHANGES: Record<string, ChangeRule> = {
   // ---- Meetings for a batch ----
   add_batch_meeting: {
-    page: PAGE, title: "Add a batch meeting", level: "approve", test: "scoped", repeat: "key", group: true,
+    page: PAGE, title: "Add a batch meeting", level: "approve", test: "scoped", repeat: "never", group: true,
     description: "Adds a recurring Zoom meeting whose attendance the portal tracks, for chosen batches. The person makes the meeting in Zoom first and gives you its meeting ID. For a team's own standup use plan_team_standup.",
     words: "daily standup stand-up series create new zoom attendance",
     methods: ["attendance.series.save"],
@@ -128,19 +128,17 @@ export const ATTENDANCE_CHANGES: Record<string, ChangeRule> = {
 
   change_batch_meeting: {
     page: PAGE, title: "Change a batch meeting", level: "approve", test: "people", repeat: "key", group: true,
-    description: "Changes a batch meeting's title, time, days, length, audience or attendance rules in the portal. Send only what changes. It doesn't change the meeting in Zoom. Not for a team's standup, and not for turning it on or off.",
+    description: "Changes a batch meeting's title, time, days, length, audience or attendance rules in the portal. Send only what changes. It doesn't change the meeting in Zoom. Not for a team's standup, not for turning it on or off, and not for using another Zoom meeting: links already given out would still lead to the old one, so add_batch_meeting makes a new meeting and switch_batch_meeting turns this one off.",
     words: "edit move reschedule time days series audience grace",
     methods: ["attendance.series.save"],
     params: {
       series_id: seriesId, title: text(120), description: prose(500), start_time: startTime, duration_minutes: minutes(480), days, batches: { type: "list", of: text(80), max: 50, min: 0, about: "The full new list. An empty list means every batch." },
       schedule: oneOf(["full_time", "part_time", "both"]), include_teams_with_standup: bool("Also expect interns whose team has its own standup."), late_after_minutes: { type: "int", min: 0, max: 120 }, min_percent: { type: "int", min: 0, max: 100 }, min_minutes: { type: "int", min: 0, max: 480 }, required: bool("Whether attendance counts."),
-      zoom_meeting_id: text(20, "Only to use another Zoom meeting: the ID the person gave you."),
     },
     required: ["series_id"],
     async plan(input, ctx) {
-      const row = await batchMeetingOf(ctx, input.series_id), old = { batches: [], schedules: [], ...row.eligibility }, zoom = input.zoom_meeting_id ? zoomDigits(input.zoom_meeting_id) : String(row.zoomMeetingId);
+      const row = await batchMeetingOf(ctx, input.series_id), old = { batches: [], schedules: [], ...row.eligibility };
       if (input.batches) await knownBatches(ctx, input.batches);
-      if (zoom !== row.zoomMeetingId && await ctx.collection("attendance_series").findOne({ zoomMeetingId: zoom })) refuse("Another meeting in the portal already uses this Zoom meeting.");
       const next = {
         title: input.title ?? row.title, description: input.description ?? row.description ?? "", startTime: input.start_time ? checkTime(input.start_time) : row.startTime, durationMinutes: input.duration_minutes ?? row.durationMinutes,
         days: DAYS.filter(day => (input.days ?? row.days).includes(day)),
@@ -150,13 +148,12 @@ export const ATTENDANCE_CHANGES: Record<string, ChangeRule> = {
       if (next.policy.minMinutes > next.durationMinutes) throw invalid("\"min_minutes\" can't be more than the meeting's length.");
       const pairs: [string, string, string][] = [
         ["Title", row.title, next.title], ["Description", row.description || "None", next.description || "None"], ["When", when(row as any), when(next)], ["For", audienceText(old), audienceText(next.eligibility)], ["Attendance", policyText(row.policy), policyText(next.policy)],
-        ["Zoom meeting", `ends in ${String(row.zoomMeetingId).slice(-3)}`, `ends in ${zoom.slice(-3)}`],
       ];
       const changes = pairs.filter(([, from, to]) => from !== to);
       if (!changes.length) refuse("The meeting is already like that.");
       const before = await expectedPeople(ctx, row._id), after = await audienceOf(ctx, next.eligibility), dropped = before.filter(person => !after.some(other => other.id === person.id));
       return {
-        params: { id: row._id, ...next, zoomMeetingId: zoom, active: row.active === true, ...testMode(ctx) }, ...affects(union(after, before)), records: [{ kind: "series", id: row._id }],
+        params: { id: row._id, ...next, zoomMeetingId: String(row.zoomMeetingId), active: row.active === true, ...testMode(ctx) }, ...affects(union(after, before)), records: [{ kind: "series", id: row._id }],
         title: `Change the meeting "${row.title}"`,
         fields: [...changes.map(([label, from, to]) => ({ label, value: `${from} → ${to}` })), line(after, "Nobody matches after this"), ...(dropped.length ? [{ label: `No longer expected (${dropped.length})`, value: names(dropped, 100) }] : []), { label: "Emails", value: "None now. Anyone newly expected is registered in Zoom within the hour, and Zoom may email them their link." }],
         note: "This changes the portal only. Change the time or days in Zoom too, or the two won't match.",
@@ -176,7 +173,7 @@ export const ATTENDANCE_CHANGES: Record<string, ChangeRule> = {
       const people = await expectedPeople(ctx, row._id);
       return {
         params: { id: row._id, on: input.on, ...(input.reason ? { reason: input.reason } : {}) }, ...affects(people), records: [{ kind: "series", id: row._id }], title: `Turn "${row.title}" ${input.on ? "on" : "off"}`,
-        fields: [line(people), { label: "When", value: when(row as any) }, { label: "Now", value: row.active ? "On" : "Off" }, { label: "Becomes", value: input.on ? "On, from the next meeting" : "Off. Today's meeting is cancelled if nobody has joined yet" }, ...(input.reason ? [{ label: "Note", value: input.reason }] : []), { label: "Emails", value: "None. The meeting stays in Zoom, and nobody is told." }],
+        fields: [line(people), { label: "When", value: when(row as any) }, { label: "Now", value: row.active ? "On" : "Off" }, { label: "Becomes", value: input.on ? "On, from the next meeting" : "Off. Today's meeting is cancelled if nobody has joined yet" }, ...(input.reason ? [{ label: "Note", value: input.reason }] : []), { label: "Emails", value: input.on ? "None from the portal. Anyone not registered yet is registered in Zoom within the hour, and Zoom may email them their link." : "None. The meeting stays in Zoom, and nobody is told." }],
       };
     },
     outcome: result => `The meeting is ${result.on ? "on" : "off"}.${result.cancelled ? ` ${plural(result.cancelled, "planned day")} cancelled.` : ""}${result.restored ? ` ${plural(result.restored, "cancelled day")} restored.` : ""}`,
@@ -230,7 +227,7 @@ export const ATTENDANCE_CHANGES: Record<string, ChangeRule> = {
     outcome: result => result.ready ? "The Zoom meeting is ready: each intern can get their own link." : `The Zoom meeting isn't ready. ${(result.issues ?? []).join(" ")}${result.fixable ? " turn_on_zoom_registration can fix this." : ""}`,
   },
   turn_on_zoom_registration: {
-    page: PAGE, title: "Turn on Zoom registration", level: "approve", test: "people", repeat: "key", group: true,
+    page: PAGE, title: "Turn on Zoom registration", level: "approve", test: "people", repeat: "never", group: true,
     description: "Turns on registration in Zoom for a meeting, so each intern gets a link for their own dates. If Zoom's registration was set up differently, Zoom deletes every registration, and everyone gets a new link.",
     words: "enable registration fix links zoom",
     methods: ["attendance.series.enableRegistration"], params: { series_id: seriesId }, required: ["series_id"],
@@ -326,11 +323,11 @@ export const ATTENDANCE_CHANGES: Record<string, ChangeRule> = {
     words: "refresh fetch report participants pull missing",
     methods: ["attendance.session.sync"], params: { session_id: sessionId }, required: ["session_id"],
     async plan(input, ctx) {
-      const { session, label } = await dayOf(ctx, input.session_id);
+      const { session, label, meeting } = await dayOf(ctx, input.session_id);
       if (session.status === "Cancelled") refuse("This day is cancelled. Restore it first.");
       if (session.scheduledStartAt && new Date(session.scheduledStartAt) > ctx.now) refuse("This meeting hasn't started yet.");
-      const people = await attendedAt(ctx, { _id: session._id });
-      return { params: { sessionId: session._id }, ...affects(people), records: [{ kind: "session", id: session._id }], title: `Read attendance for ${label}`, fields: [line(people, NOT_PLANNED), { label: "Now", value: session.finalizedAt ? "Results are in" : `${session.status}, results not final` }, { label: "What happens", value: `The portal reads the participants from Zoom and works out attendance again.${session.status === "Ended" ? "" : " The day is marked as ended."} What staff corrected stays.` }, { label: "Emails", value: "None" }] };
+      const side = await alsoSettles(ctx, session, meeting), people = union(await attendedAt(ctx, { _id: session._id }), side.people);
+      return { params: { sessionId: session._id }, ...affects(people), records: [{ kind: "session", id: session._id }], title: `Read attendance for ${label}`, fields: [line(people, NOT_PLANNED), { label: "Now", value: session.finalizedAt ? "Results are in" : `${session.status}, results not final` }, { label: "What happens", value: `The portal reads the participants from Zoom and works out attendance again.${session.status === "Ended" ? "" : " The day is marked as ended."} What staff corrected stays.` }, ...side.fields, { label: "Emails", value: "None" }] };
     },
     outcome: result => result.ok ? `Attendance is up to date. ${result.message}` : `Zoom's attendance isn't complete yet. ${result.message}`,
   },
@@ -343,8 +340,8 @@ export const ATTENDANCE_CHANGES: Record<string, ChangeRule> = {
       const { session, label, meeting } = await dayOf(ctx, input.session_id), why = checkReason(input.reason);
       if (session.status === "Cancelled") refuse("This day is cancelled. Restore it first.");
       if (session.scheduledStartAt && new Date(session.scheduledStartAt) > ctx.now) refuse("This meeting hasn't started yet.");
-      const people = await attendedAt(ctx, { _id: session._id });
-      return { params: { sessionId: session._id, reason: why }, ...affects(people), records: [{ kind: "session", id: session._id }], title: `Finish ${label}`, fields: [line(people, NOT_PLANNED), { label: "Now", value: session.finalizedAt ? "Results are in" : `${session.status}, results not final` }, { label: "Becomes", value: `Final, from what Zoom has now. ${meeting.autoDecisions ? "Results count by themselves, so people Zoom doesn't show become Absent" : "Results stay Pending until staff set them"}` }, { label: "Reason", value: why }, { label: "Emails", value: "None" }] };
+      const side = await alsoSettles(ctx, session, meeting), people = union(await attendedAt(ctx, { _id: session._id }), side.people);
+      return { params: { sessionId: session._id, reason: why }, ...affects(people), records: [{ kind: "session", id: session._id }], title: `Finish ${label}`, fields: [line(people, NOT_PLANNED), { label: "Now", value: session.finalizedAt ? "Results are in" : `${session.status}, results not final` }, { label: "Becomes", value: `Final, from what Zoom has now. ${meeting.autoDecisions ? "Results count by themselves, so people Zoom doesn't show become Absent" : side.starts ? "Results stay Pending until staff set them, unless automatic results start as below" : "Results stay Pending until staff set them"}` }, ...side.fields, { label: "Reason", value: why }, { label: "Emails", value: "None" }] };
     },
     outcome: result => `The day is final. ${result.message ?? ""}`.trim(),
   },
@@ -372,13 +369,13 @@ export const ATTENDANCE_CHANGES: Record<string, ChangeRule> = {
   },
   identify_participant: {
     page: PAGE, title: "Say who a Zoom participant was", level: "approve", test: "people", repeat: "key",
-    description: "Matches someone Zoom showed but the portal didn't recognise to an intern, marks them as a guest, or undoes such a decision. Find them with the meeting_participants lookup.",
+    description: "Matches someone Zoom showed but the portal didn't recognise to an intern, marks them as a guest, or undoes the guest mark. A wrong match to an intern is put right with correct_attendance. Find them with the meeting_participants lookup.",
     words: "unidentified unknown unresolved guest match identity resolve",
     methods: ["attendance.resolve", "attendance.session"],
     params: { session_id: sessionId, participant: text(200, "The name Zoom showed, from the lookup."), first_join_at: { type: "instant", about: "firstJoinAt from the lookup. Only when two have the same name." }, decision: oneOf(["intern", "guest", "undo"]), application_id: id("Only for \"intern\": who it was (application_id)."), note: text(300) },
     required: ["session_id", "participant", "decision"],
     async plan(input, ctx) {
-      const { session, label } = await dayOf(ctx, input.session_id), detail = await ctx.read("attendance.session", { sessionId: session._id });
+      const { session, label, meeting } = await dayOf(ctx, input.session_id), detail = await ctx.read("attendance.session", { sessionId: session._id });
       if ((input.decision === "intern") !== Boolean(input.application_id)) throw invalid(input.decision === "intern" ? "\"application_id\" is needed to say who it was." : "\"application_id\" goes only with \"intern\".");
       const wanted = str(input.participant).toLowerCase(), at = input.first_join_at ? Date.parse(input.first_join_at) : null;
       const groups: Row[] = [...detail.unresolved, ...detail.guests].filter((group: Row) => group.names.some((name: string) => name.toLowerCase() === wanted) && (at === null || Date.parse(group.firstJoinAt) === at));
@@ -388,11 +385,13 @@ export const ATTENDANCE_CHANGES: Record<string, ChangeRule> = {
       if (rows.length && !detail.items.some((item: Row) => item.applicationId === rows[0]!.id)) refuse(`${rows[0]!.name} wasn't expected at this meeting, so they can't be matched to it.`);
       if (input.decision === "undo" && !group.decided) refuse("Nothing has been decided about this participant yet.");
       const guest = detail.guests.includes(group);
+      // Results are worked out again only for a day that is final.
+      const last = input.decision !== "undo" && !guest && detail.unresolved.length === 1, side = session.finalizedAt && input.decision !== "undo" ? await alsoSettles(ctx, session, meeting, last || guest || !detail.unresolved.length) : { people: [], fields: [], starts: false }, touched = union(people, side.people);
       if (input.decision === "guest" && guest) refuse("They are already marked as a guest.");
       return {
         params: { sessionId: session._id, groupKey: group.groupKey, reason: input.note ?? "", ...(input.decision === "intern" ? { applicationId: rows[0]!.id } : input.decision === "guest" ? { guest: true } : { clear: true }) },
-        ...(people.length ? { people } : {}), records: [{ kind: "session", id: session._id }], title: input.decision === "intern" ? `"${group.names[0]}" was ${rows[0]!.name}` : input.decision === "guest" ? `"${group.names[0]}" was a guest` : `Undo the decision about "${group.names[0]}"`,
-        fields: [{ label: "Meeting", value: label }, { label: "In Zoom", value: `${group.names.join(", ")}, joined at ${clockText(group.firstJoinAt)} IST` }, ...(people.length ? [everyone(people)] : []), { label: "Now", value: guest ? "Marked as a guest" : "Not identified" }, { label: "Becomes", value: input.decision === "intern" ? `Counted as ${rows[0]!.name}, whose attendance is worked out again. The portal remembers this Zoom account for them` : input.decision === "guest" ? "A guest, whose time counts for nobody" : "Not identified" }, ...(input.note ? [{ label: "Note", value: input.note }] : []), { label: "Emails", value: "None" }],
+        ...(touched.length ? { people: touched } : {}), records: [{ kind: "session", id: session._id }], title: input.decision === "intern" ? `"${group.names[0]}" was ${rows[0]!.name}` : input.decision === "guest" ? `"${group.names[0]}" was a guest` : `Undo the decision about "${group.names[0]}"`,
+        fields: [{ label: "Meeting", value: label }, { label: "In Zoom", value: `${group.names.join(", ")}, joined at ${clockText(group.firstJoinAt)} IST` }, ...(people.length ? [everyone(people)] : []), { label: "Now", value: guest ? "Marked as a guest" : "Not identified" }, { label: "Becomes", value: input.decision === "intern" ? `Counted as ${rows[0]!.name}, whose attendance is worked out again${String(group.groupKey).startsWith("zoom:") ? ". The portal remembers this Zoom account for them" : ""}` : input.decision === "guest" ? "A guest, whose time counts for nobody" : "Not identified" }, ...side.fields, ...(input.note ? [{ label: "Note", value: input.note }] : []), { label: "Emails", value: "None" }],
       };
     },
     outcome: result => `Saved. ${result.unresolved.length ? `${plural(result.unresolved.length, "participant")} still not identified.` : "Nobody is left to identify that day."}`,
@@ -419,7 +418,7 @@ export const ATTENDANCE_CHANGES: Record<string, ChangeRule> = {
         fields: [
           membersLine(members), { label: "Now", value: view.standup ? `${when(view.standup)}${view.standup.managed ? "" : ", in the mentor's own Zoom meeting"}` : view.plan ? `Planned: ${when(view.plan)}` : "No standup" }, { label: "Becomes", value: `${title}: ${when(slot)}` },
           { label: "In Zoom", value: lacks.length ? `Nothing yet. The meeting is made once the team has ${lacks.join(" and ")}` : view.standup?.managed ? "The meeting is changed. Everyone gets a new link if the time or days change" : `A new meeting on the company's account, with a link for each member and the mentor${view.standup ? ". It replaces the one used now" : ""}` },
-          { label: "Told", value: lacks.length ? "Nobody until the meeting is made" : `${told(members, "")}, and a calendar invite by email when the time or days change` },
+          { label: "Told", value: lacks.length ? "Nobody until the meeting is made" : `${told(members, "")}, and members and the mentor get a calendar invite by email. A new title alone, or a paused standup, is told to nobody` },
         ],
         ...(free.startsOn ? { note: `Today's standup is already settled, so the new time starts on ${dayText(free.startsOn)}.` } : {}),
       };
@@ -427,7 +426,7 @@ export const ATTENDANCE_CHANGES: Record<string, ChangeRule> = {
     outcome: (result, plan) => result.plan?.error ? `The time is saved, but Zoom couldn't be set up yet: ${result.plan.error} The portal tries again by itself.` : result.plan ? `The time is saved. The meeting is made once ${plan.detail!.team} is ready${result.plan.missing?.length ? ` (it still needs ${result.plan.missing.join(" and ")})` : ""}.` : `${plan.detail!.team}'s standup is set: ${when(result.standup)}.`,
   },
   plan_standups_for_teams: {
-    page: PAGE, title: "Set standup times for several teams", level: "approve", test: "people", repeat: "key", group: true,
+    page: PAGE, title: "Set standup times for several teams", level: "approve", test: "people", repeat: "never", group: true,
     description: "Sets a standup time for several teams that have none yet. free_standup_times suggests times that don't clash. To change a team's existing standup use plan_team_standup.",
     words: "bulk schedule stand-ups all teams many",
     methods: ["attendance.standups.save", "attendance.standups.times"],
@@ -447,7 +446,7 @@ export const ATTENDANCE_CHANGES: Record<string, ChangeRule> = {
       const people = [...new Map(teams.flatMap(item => item.members).map(person => [person.id, person])).values()], waiting = teams.filter(item => missingText(item.view).length);
       return {
         params: { items: teams.map(({ team, slot }) => ({ teamId: team._id, ...slot })) }, ...(people.length ? { people } : {}), records: ids.map(id => ({ kind: "team" as const, id })), title: `Set standup times for ${plural(teams.length, "team")}`,
-        fields: [...teams.map(({ team, slot }) => ({ label: team.name, value: when(slot as any) })), membersLine(people), { label: "In Zoom", value: `${plural(teams.length - waiting.length, "meeting")} made on the company's account within a few minutes${waiting.length ? `. ${names(waiting.map(item => ({ id: "", name: item.team.name })))} wait until they have members, a mentor and a project` : ""}` }, { label: "Told", value: "As each meeting is made, its members get a portal notification and a calendar invite by email" }],
+        fields: [...teams.map(({ team, slot, view }) => ({ label: team.name, value: `${view.plan ? `${when(view.plan)} (planned, not made yet) → ` : ""}${when(slot as any)}` })), membersLine(people), { label: "In Zoom", value: `${plural(teams.length - waiting.length, "meeting")} made on the company's account within a few minutes${waiting.length ? `. ${names(waiting.map(item => ({ id: "", name: item.team.name })))} wait until they have members, a mentor and a project` : ""}` }, { label: "Told", value: "As each meeting is made, its members get a portal notification and a calendar invite by email" }],
       };
     },
     outcome: result => `${plural(result.planned, "standup")} planned. The portal makes the Zoom meetings within a few minutes.`,
@@ -483,7 +482,7 @@ export const ATTENDANCE_CHANGES: Record<string, ChangeRule> = {
     outcome: (result, plan) => `${plan.detail!.team}'s standup is ${result.standup.active ? "on" : "paused"}.`,
   },
   use_own_zoom_for_standup: {
-    page: STANDUPS, title: "Use a mentor's own Zoom meeting", level: "approve", test: "people", repeat: "key", group: true,
+    page: STANDUPS, title: "Use a mentor's own Zoom meeting", level: "approve", test: "people", repeat: "never", group: true,
     description: "Connects a Zoom meeting someone already made as a team's standup. Its days and time are read from Zoom. The person gives you its meeting ID. Mentors can connect only a meeting they host.",
     words: "connect existing zoom meeting standup own",
     methods: ["attendance.standup.save", "attendance.standup.get", "attendance.standup.preview"], params: { team_id: teamId, zoom_meeting_id: zoomMeetingId, title: text(120) }, required: ["team_id", "zoom_meeting_id"],
@@ -524,6 +523,24 @@ async function namedAt(ctx: PlanContext, row: Row, ids?: string[]) {
 async function attendedAt(ctx: PlanContext, sessions: Row): Promise<Person[]> {
   const days: Row[] = await ctx.collection("attendance_sessions").find(sessions, { projection: { _id: 1 } }).toArray(), rows: Row[] = await ctx.collection("attendance_records").find({ sessionId: { $in: days.map(day => day._id) } }).toArray();
   return union(rows.map(row => ({ id: row.applicationId, name: str(row.member?.name) || row.applicationId, ...(str(row.member?.email) ? { email: str(row.member.email) } : {}) }))).sort((a, b) => a.name.localeCompare(b.name));
+}
+/**
+ * What working out one day again can do beyond that day's own numbers (attendance-records.ts, `computeRecords`
+ * and `startAutomaticResults`): people held at "Requires review" become Absent once nobody is unidentified, and
+ * a team standup's first clean day turns automatic results on and releases every finished day.
+ */
+async function alsoSettles(ctx: PlanContext, session: Row, meeting: Row, clean = true): Promise<{ people: Person[]; fields: CardField[]; starts: boolean }> {
+  if (!clean) return { people: [], fields: [], starts: false };
+  const records: Row[] = await ctx.collection("attendance_records").find({ sessionId: session._id, calculatedStatus: "Requires review", flags: "unresolved-participants" }).toArray();
+  const held = records.filter(row => !row.override).map(row => ({ id: row.applicationId, name: str(row.member?.name) || row.applicationId, ...(str(row.member?.email) ? { email: str(row.member.email) } : {}) })).sort((a, b) => a.name.localeCompare(b.name));
+  const starts = Boolean(meeting.teamId) && !meeting.autoDecisions && !meeting.autoDecisionsChangedAt && session.scheduled !== false;
+  const past = starts ? await attendedAt(ctx, { seriesId: meeting._id, finalizedAt: { $exists: true } }) : [], days = starts ? await ctx.collection("attendance_sessions").countDocuments({ seriesId: meeting._id, finalizedAt: { $exists: true }, _id: { $ne: session._id } }) : 0;
+  return {
+    people: union(held, past), starts, fields: [
+      ...(held.length ? [{ label: `Can become Absent (${held.length})`, value: `${names(held, 100)}. They are held at "Requires review" only while someone is unidentified` }] : []),
+      ...(starts ? [{ label: "Automatic results", value: `If everyone who joined is now recognised by their own link, this standup's results start counting by themselves from here on${days ? `, and so do ${plural(days, "earlier finished day")}` : ""}. Absences can lead to warnings` }, ...(past.length ? [{ label: `Whose results would count (${past.length})`, value: names(past, 100) }] : [])] : []),
+    ],
+  };
 }
 function registrationOutcome(result: Row) {
   const parts = [result.registered && `${plural(result.registered, "person", "people")} registered.`, result.updated && `${plural(result.updated, "person", "people")} given a new link.`, result.failed && `${result.failed} failed: ${[...new Set(result.errors.map((item: Row) => item.message))].slice(0, 3).join(" ")}`, result.waiting && `${result.waiting} reached Zoom's daily limit and wait until tomorrow.`].filter(Boolean);

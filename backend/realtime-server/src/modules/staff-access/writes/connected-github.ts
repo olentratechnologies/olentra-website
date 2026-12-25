@@ -1,10 +1,13 @@
 import { mentorScope } from "../../access/mentor-scope";
 import { githubLogin } from "../../github/github-access";
 import { parseGithubRepo } from "../../github/github-app";
+import { effectiveAccess } from "../../github/repository-roles.mjs";
 import { grantKey } from "../../github/team-revocations";
+import { civilToday } from "../../programs/schedule.mjs";
 import { invalid } from "../param-check";
 import type { ChangeRule, PlanContext } from "../write-rules";
 import { applicationId, applicationsFor, bool, everyone, id, missing, peopleOf, refuse, str, text } from "./helpers";
+import { levelOf } from "./interns-common";
 
 /**
  * Changes to GitHub access. Every handler is in modules/github/github-access.ts, read end to end
@@ -112,8 +115,10 @@ export const GITHUB_CHANGES: Record<string, ChangeRule> = {
     methods: ["github.adopt"], params: { application_id: applicationId, project_id: projectId, repository }, required: ["application_id", "project_id"],
     async plan(input, ctx) {
       const { row, people, project, link, name, grant } = await grantOf(ctx, input);
-      if (grant?.status !== "preexisting") refuse(`${row.name}'s access to ${name} wasn't added by hand, so there is nothing to take over.`);
-      return { params: { applicationId: row.id, projectId: project._id, linkId: link.id }, people, detail: { name: row.name, repo: name }, title: `Manage ${row.name}'s access to ${name}`, fields: [everyone(people), { label: "Project", value: project.name }, { label: "Now", value: "Added by hand. The portal never removes it" }, { label: "Becomes", value: "Managed by the portal, which can change their role and removes it when they no longer need it" }, { label: "Told", value: "Nobody" }], note: "This can't be undone from here." };
+      if (grant?.status !== "preexisting") return refuse(`${row.name}'s access to ${name} wasn't added by hand, so there is nothing to take over.`);
+      // Without a role read from GitHub the sync takes it for Write (github-access.ts, `adopt` and `reconcile`).
+      const has = grant.role || "push", gets = effectiveAccess(link, row.id, civilToday()).githubRole;
+      return { params: { applicationId: row.id, projectId: project._id, linkId: link.id }, people, detail: { name: row.name, repo: name }, title: `Manage ${row.name}'s access to ${name}`, fields: [everyone(people), { label: "Project", value: project.name }, { label: "Now", value: `Added by hand, ${levelOf(has)} access. The portal never removes it` }, { label: "Becomes", value: `Managed by the portal, which sets it to ${levelOf(gets)}, as the project's link says, and removes it when they no longer need it` }, { label: "Told", value: has === gets ? "Nobody" : "They get the portal notification \"Repository access changed\"" }], note: "This can't be undone from here." };
     },
     outcome: (_result, plan) => `The portal now manages ${plan.detail!.name}'s access to ${plan.detail!.repo}.`,
   },

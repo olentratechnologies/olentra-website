@@ -1,3 +1,4 @@
+import { DomainError } from "../../../shared/errors";
 import { stillInterning } from "../../lifecycle/still-interning";
 import { compareBatches, joiningBatchFor } from "../../programs/batches";
 import { invalid } from "../param-check";
@@ -40,10 +41,10 @@ async function interning(ctx: PlanContext, wanted: (person: Intern) => boolean, 
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 /** Who gets an invite by itself at the next sync (slack-access.ts, `autoInvite`). */
-async function waitingForInvite(ctx: PlanContext) {
+async function waitingForInvite(ctx: PlanContext, unlinking?: string) {
   const linkVersion = Number((await ctx.collection("slack_state").findOne({ _id: "settings" }))?.linkVersion) || 0, invited = new Set((await ctx.collection("slack_invites").find({}).toArray()).filter((row: Row) => (Number(row.linkVersion) || 0) >= linkVersion).map((row: Row) => row._id));
   const members = new Set(((await ctx.collection("slack_state").findOne({ _id: "members" }))?.members ?? []).filter((row: Row) => !row.deleted).map((row: Row) => row.email));
-  return plain(await interning(ctx, person => !person.slack && !!person.email && !invited.has(person.id) && !members.has(person.email.toLowerCase())));
+  return plain(await interning(ctx, person => (!person.slack || person.id === unlinking) && !!person.email && !invited.has(person.id) && !members.has(person.email.toLowerCase())));
 }
 const plain = (people: Person[]): Person[] => people.map(({ id, name, email }) => ({ id, name, ...(email ? { email } : {}) }));
 /** The person's other applications share their Slack account, so a change to it touches them too. */
@@ -144,7 +145,7 @@ export const SLACK_CHANGES: Record<string, ChangeRule> = {
       const member: Row = lists.flatMap(list => list.items).find((item: Row) => item.id === input.slack_member_id) ?? missing("That Slack member isn't in the list of unmatched members. Look them up again.");
       if (!row!.row.slackAccount && !await ctx.collection("offers").findOne({ applicationId: row!.id, status: { $in: ["Accepted", "Withdrawn"] } })) refuse(`${row!.name} hasn't accepted an offer, so they aren't managed in Slack.`);
       const people = peopleOf([row!]);
-      return { params: { applicationId: row!.id, slackUserId: member.id }, people, detail: { name: row!.name, member: member.name }, title: `Link ${row!.name} to ${member.name} in Slack`, fields: [everyone(people), { label: "Slack member", value: `${member.name}${member.realName && member.realName !== member.name ? `, ${member.realName}` : ""}${member.email ? ` (${member.email})` : ""}` }, { label: "Now", value: row!.row.slackAccount ? `Linked to ${row!.row.slackAccount.name}` : "Not linked" }, { label: "In Slack", value: `${SOON}, they are added to the channels their access rules give. If the welcome message is on, they get it` }, ...(member.kind === "unknown" ? [] : [{ label: "Check", value: member.kind === "staff" ? "The portal thinks this member is staff" : "This member was set to be ignored" }])] };
+      return { params: { applicationId: row!.id, slackUserId: member.id }, people, detail: { name: row!.name, member: member.name }, title: `Link ${row!.name} to ${member.name} in Slack`, fields: [everyone(people), { label: "Slack member", value: `${member.name}${member.realName && member.realName !== member.name ? `, ${member.realName}` : ""}${member.email ? ` (${member.email})` : ""}` }, { label: "Now", value: row!.row.slackAccount ? `Linked to ${row!.row.slackAccount.name}. That account loses the channels the portal gave it${row!.row.slackAccount.keep ? ", and the \"keep in Slack\" mark is dropped" : ""}` : "Not linked" }, { label: "In Slack", value: `${SOON}, they are added to the channels their access rules give. If the welcome message is on, they get it` }, ...(member.kind === "unknown" ? [] : [{ label: "Check", value: member.kind === "staff" ? "The portal thinks this member is staff" : "This member was set to be ignored" }])] };
     },
     outcome: (_result, plan) => `${plan.detail!.name} is linked to ${plan.detail!.member} in Slack.`,
   },
@@ -157,7 +158,8 @@ export const SLACK_CHANGES: Record<string, ChangeRule> = {
       const [row] = await applicationsFor(ctx, [input.application_id]), account = row!.row.slackAccount, people = peopleOf([row!]);
       if (!account?.id) refuse(`${row!.name} has no linked Slack account.`);
       const others = await sameSlackAccount(ctx, row!.row), added = others.length ? 0 : await ctx.collection("slack_grants").countDocuments({ slackUserId: account.id, status: "added" });
-      return { params: { applicationId: row!.id }, people: [...people, ...others], detail: { name: row!.name }, title: `Unlink ${row!.name}'s Slack account`, fields: [everyone(people), { label: "Linked to", value: `${account.name || "A Slack member"}${account.email ? ` (${account.email})` : ""}` }, { label: "In Slack", value: added ? `${SOON}, they are taken out of ${plural(added, "channel or group", "channels and groups")} the portal added` : "Nothing is taken away" }, NOBODY], note: "The portal won't link the same account again by itself. link_slack_account does it by hand." };
+      const settings = await ctx.collection("slack_state").findOne({ _id: "settings" }), invite = settings?.autoInvite === true && (await waitingForInvite(ctx, row!.id)).some(person => person.id === row!.id);
+      return { params: { applicationId: row!.id }, people: [...people, ...others], detail: { name: row!.name }, title: `Unlink ${row!.name}'s Slack account`, fields: [everyone(people), { label: "Linked to", value: `${account.name || "A Slack member"}${account.email ? ` (${account.email})` : ""}` }, { label: "In Slack", value: added ? `${SOON}, they are taken out of ${plural(added, "channel or group", "channels and groups")} the portal added` : "Nothing is taken away" }, invite ? { label: "Emails", value: "1 Slack invite, by itself at the next sync: automatic invites are on, and they were never sent the current link" } : NOBODY], note: "The portal won't link the same account again by itself. link_slack_account does it by hand." };
     },
     outcome: (result, plan) => `${plan.detail!.name} is unlinked.${result.removals ? ` ${plural(result.removals, "channel or group", "channels and groups")} will be taken back.` : ""}`,
   },
@@ -311,7 +313,7 @@ export const SLACK_CHANGES: Record<string, ChangeRule> = {
     outcome: result => `Automatic batch channels are ${result.autoCreate ? "on" : "off"}.`,
   },
   set_first_slack_batch: {
-    page: PAGE, title: "Choose the first batch on Slack", level: "approve", test: "refuse", repeat: "key", group: true,
+    page: PAGE, title: "Choose the first batch on Slack", level: "typed", test: "refuse", repeat: "key", group: true,
     description: "Sets the batch Slack starts with. Interns of earlier batches are left out of invites, channels and messages, unless they are already linked to Slack. Leave the batch out to include every batch.",
     words: "from batch start older setting",
     methods: ["slack.batches.settings", "slack.batches", "slack.overview"], params: { batch: text(80, "The batch's name. Leave out for every batch.") },
@@ -321,7 +323,7 @@ export const SLACK_CHANGES: Record<string, ChangeRule> = {
       const wider = !next || (now.fromBatch && compareBatches(next, now.fromBatch) < 0);
       const inside = (person: Intern, first: string) => !!person.slack || !first || compareBatches(person.batch, first) >= 0, moved = await interning(ctx, person => inside(person, now.fromBatch ?? "") !== inside(person, next), { everyBatch: true });
       const joins = plain(moved.filter(person => inside(person, next))), leaves = plain(moved.filter(person => !inside(person, next)));
-      return { params: { fromBatch: next }, ...(moved.length ? { people: plain(moved) } : {}), title: next ? `Start Slack with ${next}` : "Use Slack for every batch", fields: [{ label: "Now", value: now.fromBatch ? `From ${now.fromBatch}, with ${plural(overview.scope.leftOut, "intern")} left out` : "Every batch" }, { label: "Becomes", value: next ? `From ${next}. Earlier batches: ${now.batches.filter((item: Row) => compareBatches(item.batch, next) < 0).map((item: Row) => item.batch).join(", ") || "none"}` : "Every batch" }, ...(joins.length ? [{ label: `Newly included (${joins.length})`, value: names(joins, 100) }] : []), ...(leaves.length ? [{ label: `Left out (${leaves.length})`, value: names(leaves, 100) }] : []), { label: "Emails", value: wider && overview.invite.autoInvite ? "Automatic invites are on, so newly included interns who aren't in Slack are emailed an invite at the next sync" : "None" }], note: "People already linked to Slack stay managed whatever their batch." };
+      return { params: { fromBatch: next }, ...(moved.length ? { people: plain(moved) } : {}), phrase: next || "every batch", title: next ? `Start Slack with ${next}` : "Use Slack for every batch", fields: [{ label: "Now", value: now.fromBatch ? `From ${now.fromBatch}, with ${plural(overview.scope.leftOut, "intern")} left out` : "Every batch" }, { label: "Becomes", value: next ? `From ${next}. Earlier batches: ${now.batches.filter((item: Row) => compareBatches(item.batch, next) < 0).map((item: Row) => item.batch).join(", ") || "none"}` : "Every batch" }, ...(joins.length ? [{ label: `Newly included (${joins.length})`, value: names(joins, 100) }] : []), ...(leaves.length ? [{ label: `Left out (${leaves.length})`, value: names(leaves, 100) }] : []), { label: "Emails", value: wider && overview.invite.autoInvite ? "Automatic invites are on, so newly included interns who aren't in Slack are emailed an invite at the next sync" : "None" }], note: "People already linked to Slack stay managed whatever their batch." };
     },
     outcome: result => result.fromBatch ? `Slack now starts with ${result.fromBatch}.` : "Slack now covers every batch.",
   },
@@ -359,10 +361,15 @@ export const SLACK_CHANGES: Record<string, ChangeRule> = {
     // The portal takes 200 people a message.
     async run(plan, ctx) {
       const ids: string[] = plan.params.applicationIds, results: Row[] = [];
-      for (let from = 0; from < ids.length; from += RECIPIENTS) results.push(await ctx.execute("slack.message.send", { applicationIds: ids.slice(from, from + RECIPIENTS), text: plan.params.text }, `${ctx.key}-${from}`));
-      return results;
+      let stopped = "";
+      for (let from = 0; from < ids.length && !stopped; from += RECIPIENTS) {
+        try { results.push(await ctx.execute("slack.message.send", { applicationIds: ids.slice(from, from + RECIPIENTS), text: plan.params.text }, `${ctx.key}-${from}`)); }
+        // The first part is on its way by then: say so, instead of calling the whole message failed.
+        catch (error) { if (!results.length || !(error instanceof DomainError)) throw error; stopped = `The last ${ids.length - from} weren't sent it: ${error.message}`; }
+      }
+      return { results, stopped };
     },
-    outcome: (results: Row[]) => `Queued for ${plural(results.reduce((sum, row) => sum + row.counts.pending + row.counts.sent, 0), "person", "people")}. Message id: ${results.map(row => row.id).join(", ")}.`,
+    outcome: ({ results, stopped }: { results: Row[]; stopped: string }) => `Queued for ${plural(results.reduce((sum, row) => sum + row.counts.pending + row.counts.sent, 0), "person", "people")}. Message id: ${results.map(row => row.id).join(", ")}.${stopped ? ` ${stopped}` : ""}`,
   },
   post_in_slack_channel: {
     page: PAGE, title: "Post in a Slack channel", level: "typed", test: "refuse", repeat: "never",
@@ -394,7 +401,7 @@ export const SLACK_CHANGES: Record<string, ChangeRule> = {
 
   // ---- The workspace ----
   switch_slack_auto_invites: {
-    page: PAGE, title: "Turn automatic Slack invites on or off", level: "approve", test: "refuse", repeat: "key", group: true,
+    page: PAGE, title: "Turn automatic Slack invites on or off", level: "typed", test: "refuse", repeat: "key", group: true,
     description: "Turns on or off that interns who should be in Slack are emailed the invite by themselves. The invite link stays as it is: a new link is pasted on the Slack page by an admin.",
     words: "auto invite email join setting",
     methods: ["slack.settings.save", "slack.overview"], params: { on: bool() }, required: ["on"],
@@ -404,7 +411,7 @@ export const SLACK_CHANGES: Record<string, ChangeRule> = {
       if (!["valid", "expiring"].includes(invite.status)) refuse(invite.status === "expired" ? "The invite link has expired. An admin needs to paste a new one on the Slack page, Setup tab, first." : "There is no invite link yet. An admin adds it on the Slack page, Setup tab, first.");
       const people = input.on ? await waitingForInvite(ctx) : [];
       // The link stays out of the plan, which is stored: `run` reads it again.
-      return { params: { autoInvite: input.on }, ...(people.length ? { people } : {}), title: `Turn automatic Slack invites ${input.on ? "on" : "off"}`, fields: [{ label: "Now", value: invite.autoInvite ? "On" : "Off" }, { label: "Becomes", value: input.on ? `On, with the current link, which works until ${invite.expiresOn}` : "Off. Staff send invites themselves" }, { label: "Emails", value: input.on ? `${plural(people.length, "intern")} waiting now ${people.length === 1 ? "is" : "are"} emailed at the next sync, then each new intern once` : "None" }, ...(people.length ? [{ label: "Emailed at the next sync", value: names(people, 100) }] : [])] };
+      return { params: { autoInvite: input.on }, ...(people.length ? { people } : {}), phrase: input.on ? "turn on" : "turn off", title: `Turn automatic Slack invites ${input.on ? "on" : "off"}`, fields: [{ label: "Now", value: invite.autoInvite ? "On" : "Off" }, { label: "Becomes", value: input.on ? `On, with the current link, which works until ${invite.expiresOn}` : "Off. Staff send invites themselves" }, { label: "Emails", value: input.on ? `${plural(people.length, "intern")} waiting now ${people.length === 1 ? "is" : "are"} emailed at the next sync, then each new intern once` : "None" }, ...(people.length ? [{ label: "Emailed at the next sync", value: names(people, 100) }] : [])] };
     },
     async run(plan, ctx) {
       const { invite } = await ctx.execute("slack.overview", {}, ctx.key);
@@ -448,7 +455,7 @@ export const SLACK_CHANGES: Record<string, ChangeRule> = {
       const { workspaceSwitch: move } = await ctx.read("slack.overview");
       if (!move) return refuse("The portal is already connected to the workspace its Slack token belongs to. A different workspace needs a new token on the server first.");
       const people = plain(await interning(ctx, person => !!person.slack, { linked: true, everyBatch: true })), rules = await ctx.collection("slack_rules").countDocuments({ enabled: { $ne: false } });
-      return { params: { confirm: move.to.name }, ...(people.length ? { people } : {}), phrase: move.to.name, title: `Move the portal to ${move.to.name}`, fields: [{ label: "Now", value: move.from.name || "Another workspace" }, { label: "Becomes", value: move.to.name }, { label: "Cleared", value: `${plural(move.linked, "person", "people")} unlinked from Slack, all exceptions and invite records, and the invite link. Automatic invites go off` }, ...(people.length ? [{ label: `Unlinked (${people.length})`, value: names(people, 100) }] : []), { label: "Turned off", value: `${plural(rules, "access rule")}, and the welcome and farewell messages` }, { label: "In Slack", value: "Nothing is changed in the old workspace. In the new one, members are matched to interns again by email" }, { label: "Emails", value: "None" }], note: "This can't be undone. The invite link and rules have to be set up again." };
+      return { params: { confirm: move.to.name }, ...(people.length ? { people } : {}), phrase: move.to.name, title: `Move the portal to ${move.to.name}`, fields: [{ label: "Now", value: move.from.name || "Another workspace" }, { label: "Becomes", value: move.to.name }, { label: "Cleared", value: `${plural(move.linked, "person", "people")} unlinked from Slack, all exceptions and invite records, the ignored list, the batch channels the portal made, messages still waiting to be sent, and the invite link. Automatic invites go off` }, ...(people.length ? [{ label: `Unlinked (${people.length})`, value: names(people, 100) }] : []), { label: "Turned off", value: `${plural(rules, "access rule")}, and the welcome and farewell messages` }, { label: "In Slack", value: "Nothing is changed in the old workspace. In the new one, members are matched to interns again by email" }, { label: "Emails", value: "None" }], note: "This can't be undone. The invite link and rules have to be set up again." };
     },
     outcome: result => `The portal now uses ${result.workspace.name}. ${plural(result.unlinked, "person", "people")} unlinked and ${plural(result.rulesSwitchedOff, "rule")} turned off. An admin now needs to add the new invite link and check the rules.`,
   },
