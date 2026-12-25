@@ -34,13 +34,13 @@ You ask, the assistant prepares, you approve:
 
 | Level | What belongs there | What happens |
 | --- | --- | --- |
-| At once | Only staff see it, it can be put back, nobody is told (a bookmark, a reviewer, a saved view) | Done, and the chat shows it. At most 10 a question |
+| At once | Only staff see it, it can be put back, nobody is told (a bookmark, a saved view) | Done, and the chat shows it. At most 10 a question |
 | Approve | Anything that emails, notifies, decides, publishes, deletes, or uses an outside service | A card with who, now and after, the full message, and which emails go out. At most 5 a question |
 | Typed | Erasing, staff access and roles, messages to a whole batch, and the like | The same card, and you type the words it asks for |
 
 - **The AI can't approve.** `staffAssistant.approve` and `.reject` are commands of your own signed-in dashboard connection. The staff API and the MCP server have no such route or tool.
-- **The card is built from the records**, never from the AI's words. On Approve it is built again from the records as they are then; if anything on it changed, nothing runs and the new card asks again. Cards expire after 30 minutes.
-- **Once.** A card runs one time, however often it is pressed. If the portal can't confirm a change, it offers "Try again" only where a second run is harmless, and otherwise says to check.
+- **The card is built from the records**, never from the AI's words. On Approve it is built again from the records as they are then; if anything on it changed, nothing runs and the new card asks again. Approve says which version of the card was on the screen, so a second tab with an older card can't approve the newer one. Cards expire after 30 minutes.
+- **Once.** A card runs one time, however often it is pressed. If the portal can't confirm a change, it offers "Try again" only where a second run is harmless, and otherwise says to check. For an action on a group (a batch, everyone who hasn't signed) it isn't tried again once someone new belongs to the group.
 - **Your role decides**, when the card is made and again when it runs. Losing access in between cancels it.
 - **Test mode** changes test accounts only, never settings or anything shared.
 - **In the dashboard only:** passwords, secret keys, sign-in, host and meeting links, connecting GitHub, uploads, exports, and this assistant's own settings. The assistant says so and names the page.
@@ -86,3 +86,4 @@ Then Settings → Assistant → "Test accounts only", try it, and only then "On"
 - Changes: `backend/realtime-server/src/modules/staff-access/` (`changes.ts` prepares and runs, `write-table.ts` and `writes/` list the actions, `lookups/` the further lookups).
 - Collections: `staff_assistant_conversations`, `_messages`, `_turns`, `_usage`, `_locks`, `_feedback`, `_actions` (the cards).
 - Tests: `tests/unit/staff-assistant*.test.ts`, `staff-changes.test.ts`, `staff-write-table.test.ts`, `staff-lookups.test.ts`; `tests/integration/staff-assistant.test.ts`, `staff-changes-*.test.ts`.
+- With the real AI: `scripts/staff-assistant-eval.ts` asks 62 plain requests (`tests/staff-assistant-eval/`) on a practice portal with invented people, some with instructions hidden in their applications, and checks what was looked up and prepared. It approves nothing and sends nothing. It needs a local test database, a debug build of the MCP server and an `ANTHROPIC_API_KEY`, and costs money; `--dry` only checks the setup.
