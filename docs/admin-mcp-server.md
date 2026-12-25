@@ -5,23 +5,24 @@ lets an AI tool (Claude Code, Cursor, VS Code, Codex, Gemini CLI and others) loo
 on a staff member's behalf: who is waiting for a review, what one applicant was sent, which
 interns have no project, what is overdue.
 
-Version 1 is **read-only**. It cannot change anything in the portal. It runs on the same machine
-as the realtime backend and only programs on that machine can reach it. In production that is the
-assistant in the internship dashboard ([staff-assistant.md](staff-assistant.md)); how it gets there is in
-[scripts/deploy/README.md](../scripts/deploy/README.md).
+Only the assistant in the dashboard can also **prepare changes**, and a person approves each one
+there ([staff-assistant.md](staff-assistant.md)). With a key made on the command line, everything is
+**read-only**. The server runs on the same machine as the realtime backend, and only programs on
+that machine can reach it. In production that is the dashboard's assistant; how it gets there is
+in [scripts/deploy/README.md](../scripts/deploy/README.md).
 
 ```
 AI tool (Claude Code, Cursor, MCP Inspector, …)
    │  POST /mcp   Authorization: Bearer osk_…          one key per staff member
    ▼
 olentra-admin-mcp   backend/admin-mcp-server (Rust)   127.0.0.1:3005
-   │  checks the key's shape and the limits, offers 18 lookup tools,
+   │  checks the key's shape and the limits, offers 20 lookup tools and prepare_change,
    │  shapes each answer and removes what must never leave
    │  same key, passed through
    ▼
 staff API   inside backend/realtime-server, own listener on 127.0.0.1:3014
    │  off unless STAFF_API_PORT is set · key → staff member → that person's role, checked on
-   │  every request · a fixed list of 53 reads, each with the settings it may take
+   │  every request · fixed lists of reads and of changes, each with the settings it may take
    ▼
 the same code the dashboard uses
 ```
@@ -33,7 +34,7 @@ it decides who the key belongs to, what that role may see, and which reads exist
 
 | Can | Can't |
 |---|---|
-| Answer with the same data, roles and permissions the staff member has in the dashboard | Change anything: no status changes, no emails, no offers, no tasks, no settings |
+| Answer with the same data, roles and permissions the staff member has in the dashboard | Change anything with a command-line key, or approve a change with any key |
 | Search applications, open one applicant, list interns, offers, projects, teams, tasks, hand-ins, certificates and attendance | Show IP addresses, file or attachment ids, meeting and invite links, sign-in links or resume text, whatever is asked |
 | Show phone, location and staff notes for **one named person** when asked for them | Show phone, location or notes in lists |
 | Work with a **Test mode key**, which sees Test mode accounts only | Be reached from the internet, from a web page, or without a staff key |
@@ -63,6 +64,8 @@ descriptions and picks. `whoami` lists what each tool can do for the role behind
 | Projects | `list_tasks_and_handins` | What is overdue and what waits for review | Tasks and hand-ins permissions |
 | Teams | `list_teams` | Teams, their members and projects, and who is in no team | Teams or projects permission |
 | Attendance | `get_attendance` | Attendance by intern, day, team or meeting | Admins; a mentor only their own team's standup |
+| Every other page | `find_portal_actions`, `look_up_more` | Finds further lookups (messages, staff, activity log, settings, Slack and so on) and runs one by its name | Each by its own permission |
+| Any | `prepare_change` | Prepares one change that `find_portal_actions` listed | Only the dashboard's assistant, for the person who is asking |
 
 Batches work as in the dashboard. Browsing shows the current batch; a search by name, email or id
 with no batch named looks in every batch. Every answer says which batch it covers, and when the
@@ -222,9 +225,14 @@ A failed call is an answer that starts with a code, in the portal's own words: `
 
 ## How it is kept safe
 
-- **Read-only by construction.** The staff API accepts 53 named reads and, for each, a fixed list
-  of settings. Anything else is refused before the backend is asked, and a test proves that
-  calling every listed read changes nothing in the database.
+- **Fixed lists.** The staff API accepts named reads (`read-table.ts` and `lookups/`) and, for each,
+  a fixed list of settings. Anything else is refused before the backend is asked, and tests prove
+  that calling the listed reads changes nothing in the database. A further lookup answers only
+  with the fields its entry names.
+- **Changes can be prepared, never approved.** `POST /staff/v1/changes/prepare` takes only the
+  actions in `write-table.ts`, and only from a key the dashboard's assistant made for one answer.
+  No route, tool or key approves a card. How approval works is in
+  [staff-assistant.md](staff-assistant.md#changes).
 - **Never on the internet.** The staff API and the MCP server both listen on `127.0.0.1` only. The
   staff API is off unless `STAFF_API_PORT` is set, and is never served on the public port.
 - **Not from a web page.** A request that carries a browser's `Origin` header is refused.
@@ -238,11 +246,9 @@ A failed call is an answer that starts with a code, in the portal's own words: `
 
 ## Not in version 1
 
-- Any tool that changes data, and a dashboard page for keys.
+- Changes from any AI tool other than the dashboard's assistant, and a dashboard page for keys.
 - OAuth sign-in, and a public HTTPS address (so: no claude.ai, Claude desktop chat or ChatGPT).
-- The project library's review queue and project requests; Slack, Quidlo and GitHub status;
-  portal activity; messages; staff, roles and the activity log; settings; feedback; custom email
-  campaigns; resume text; success stories.
+- Resume text, file uploads and exports.
 
 ## For developers
 
@@ -260,5 +266,7 @@ cargo test --locked --features spike   # also the probe tools that test the prot
 The staff API is in `backend/realtime-server`: `src/modules/staff-access` (keys, the list of
 reads, removal of fields), `src/interfaces/http/staff.routes.ts` and `scripts/staff-keys.ts`.
 Adding a read means adding it to `read-table.ts` with its settings and its Test mode rule; the
-unit tests pin the whole table. How to add a tool is described at the top of
+unit tests pin the whole table. A further lookup goes in `lookups/<area>.ts` and a change in
+`writes/<area>.ts`; both are pinned in `tests/unit/staff-pins` and run for real by
+`tests/integration/staff-changes-<area>.test.ts`. Neither needs a new version of this server. How to add a tool is described at the top of
 `backend/admin-mcp-server/src/tools/mod.rs`.

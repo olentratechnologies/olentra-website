@@ -2,7 +2,9 @@
 
 A stateless [Model Context Protocol](https://modelcontextprotocol.io) server, written in Rust with
 the official `rmcp` SDK. It lets an AI tool look things up in the internship portal on a staff
-member's behalf, with that person's own role and permissions. Version 1 is **read-only**.
+member's behalf, with that person's own role and permissions. One tool, `prepare_change`, can prepare a
+change for the assistant in the dashboard; a person approves it there, and nothing here can. With every
+other key it is refused.
 
 It holds **no secrets** and no business rules. Each caller sends their own staff key
 (`Authorization: Bearer osk_…`), which is passed through to the staff API inside

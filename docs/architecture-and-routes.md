@@ -13,9 +13,9 @@ backend/
 ├── email-server/        Port 3001 — Central email HTTP REST (Elysia + Google SMTP)
 ├── realtime-server/     Port 3003 — Presence + internship WebSocket/HTTP (Bun native)
 │                        Port 3013 — Private agent API, loopback only, off unless AGENT_API_PORT is set
-│                        Port 3014 — Private staff API (read-only), loopback only, off unless STAFF_API_PORT is set
+│                        Port 3014 — Private staff API, loopback only, off unless STAFF_API_PORT is set
 ├── mcp-server/          Port 3004 — MCP server for AI agents (Bun, official MCP SDK), no secrets
-└── admin-mcp-server/    Port 3005 — Read-only MCP server for staff lookups (Rust, official MCP SDK), loopback only, no secrets
+└── admin-mcp-server/    Port 3005 — MCP server for staff lookups and prepared changes (Rust, official MCP SDK), loopback only, no secrets
 ```
 
 ### 1. Email Server (`backend/email-server` → `:3001`)
@@ -55,8 +55,9 @@ backend/
   assign them to interns by skills in `/intern/dashboard/project-library`. See
   [agent-portal-connection.md](agent-portal-connection.md).
 - **Staff API**: `/staff/v1/*` on its own loopback-only listener
-  (`STAFF_API_PORT`, off by default), never on the public port. It is read-only:
-  a fixed list of 53 reads, each with the settings it may take. Every request
+  (`STAFF_API_PORT`, off by default), never on the public port. It takes
+  fixed lists of reads and of changes to prepare, each with the settings it may
+  take, and has no route that approves a change. Every request
   carries one staff member's own key (`osk_…`) and runs with that person's role
   and permissions. AI tools reach it only through the admin MCP server. See
   [admin-mcp-server.md](admin-mcp-server.md).
@@ -78,8 +79,9 @@ backend/
   VS Code, Codex, Gemini CLI, …) connects with a staff member's own key
   (`Authorization: Bearer osk_…`) and looks things up in the internship portal with
   that person's role. It forwards each read to the private staff API and holds no
-  secrets of its own. **Read-only**: it cannot change anything.
-- **Tools** (18): `whoami`, `get_dashboard_overview`, `search_applications`,
+  secrets of its own. It can prepare a change only for the assistant in the dashboard, where a
+  person approves it.
+- **Tools** (21): `find_portal_actions`, `look_up_more`, `prepare_change`, `whoami`, `get_dashboard_overview`, `search_applications`,
   `get_applicant`, `search_emails`, `list_offers`, `list_followups`,
   `list_assignment_submissions`, `get_roles_and_setup`, `list_certificates`,
   `list_interns`, `get_intern_work`, `get_warnings_and_standing`,
@@ -370,7 +372,8 @@ presence HTTP routes are `/health` and `/stats`; its WebSocket endpoints are
 | Staff API (loopback `:3014`) | `GET` | `/staff/v1/whoami` | The key, the staff member behind it, and which reads that role can use |
 | Staff API | `POST` | `/staff/v1/call` | One read from the fixed list, with that staff member's role (read-only) |
 | Staff API | `POST` | `/staff/v1/batch` | Up to 16 reads in one request, one sign-in check for all |
-| Admin MCP (loopback `:3005`) | `POST` | `/mcp` | MCP Streamable HTTP endpoint for staff lookups (staff key required, read-only) |
+| Staff API | `POST` | `/staff/v1/changes/find`, `/lookup`, `/prepare` | Search the further lookups and changes / run a further lookup / prepare a change (only a key of the dashboard's assistant) |
+| Admin MCP (loopback `:3005`) | `POST` | `/mcp` | MCP Streamable HTTP endpoint for staff lookups and prepared changes (staff key required) |
 | Admin MCP | `GET` | `/healthz` | Admin MCP server liveness |
 
 Internship portal and staff operations are JSON-RPC methods over `/ws/intern`;
