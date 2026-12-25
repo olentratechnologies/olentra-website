@@ -30,5 +30,6 @@ export const DASHBOARD_ONLY: readonly DashboardOnly[] = Object.freeze([
   { title: "Export to a file", page: "The page you want to export", words: "export download csv excel", why: "Exports download in your browser.", methods: ["activity.export", "team.export"] },
   { title: "See who is online now, or one intern's activity timeline", page: "Live activity", words: "online now live timeline watching", why: "Opening it is recorded, so it is only opened by you.", methods: ["activity.live", "activity.timeline"] },
   { title: "Get a new invite link to copy", page: "Custom email", words: "invite link renew reissue copy", why: "Invite links are never shown in this chat. Press New link beside the invite; the old link stops working.", methods: ["invite.reissue"] },
+  { title: "Browse GitHub accounts, repositories or all Slack members", page: "Projects, or Slack", words: "github repositories accounts slack members list", why: "These lists are read live from GitHub or Slack.", methods: ["github.accounts", "github.repositories", "slack.list"] },
   { title: "The assistant's own settings", page: "Settings", words: "assistant limits budget switch changes on off", why: "The assistant can't change its own limits.", methods: ["staffAssistantSettings.save"] },
 ]);

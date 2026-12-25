@@ -43,7 +43,8 @@ test("nothing that notifies, decides or deletes for others runs at once", () => 
 });
 
 test("a command that picks its people itself never reaches others on a second try", () => {
-  expect(table.filter(([, rule]) => rule.group).map(([name]) => name).sort()).toEqual(["move_people_to_batch", "remind_everyone_about_assignment", "remind_everyone_about_handbook", "remind_everyone_about_onboarding", "send_assignment_to_group", "send_batch_welcome", "send_batch_welcome_to_new_people"].sort());
+  expect(table.filter(([, rule]) => rule.group).map(([name]) => name).sort()).toEqual(["move_people_to_batch", "remind_everyone_about_assignment", "remind_everyone_about_handbook", "remind_everyone_about_onboarding", "send_assignment_to_group", "send_batch_welcome", "send_batch_welcome_to_new_people",
+    "add_batch_meeting", "change_batch_meeting", "switch_batch_meeting", "turn_on_automatic_attendance", "turn_off_automatic_attendance", "turn_on_zoom_registration", "cancel_meeting_day", "restore_meeting_day", "sync_meeting_day", "finalize_meeting_day", "plan_team_standup", "plan_standups_for_teams", "cancel_standup_plan", "switch_team_standup", "use_own_zoom_for_standup", "add_slack_access_rule", "change_slack_access_rule", "switch_slack_access_rule", "delete_slack_access_rule", "create_batch_slack_channels", "set_first_slack_batch", "switch_slack_auto_invites", "sync_slack", "apply_slack_removals", "switch_slack_workspace", "use_github_account", "assign_library_projects", "dismiss_project_suggestion", "retry_assignment", "take_over_assignment", "turn_on_project_automation", "set_automation_mode", "run_automation_now"].sort());
 });
 
 test("a value is checked, copied and never passed on as it came", () => {
@@ -68,23 +69,12 @@ test("a value is checked, copied and never passed on as it came", () => {
 /** Only a candidate or intern may do these, about themselves. */
 const CANDIDATE_ONLY = `application.submit application.withdraw offer.accept offer.decline offer.confirmPolicy offer.revision.accept offer.revision.decline activity.mine onboarding.save onboarding.submit onboarding.document profile.update
   submission.create task.start resource.complete checkin.submit feedback.submit feedback.mine story.submit story.withdraw story.mine handbook.acknowledge handbook.mine handbook.read warnings.acknowledge warnings.mine worklog.submit worklog.mine
-  activity.notice.acknowledge activity.notice.get attendance.mine attendance.registration.setEmail github.resendMine projectRequest.ask projectRequest.mine publicAssignment.start publicAssignment.submit publicAssignment.view invite.check preview.read
+  activity.notice.acknowledge activity.notice.get attendance.mine github.disconnect github.resendMine projectRequest.ask projectRequest.mine publicAssignment.start publicAssignment.submit publicAssignment.view invite.check preview.read
   assistant.approve assistant.cancel assistant.delete assistant.feedback assistant.forget assistant.help assistant.history assistant.list assistant.open assistant.reject assistant.send assistant.speak assistant.status assistant.voicePreview`.split(/\s+/);
 /** The assistant itself, the plumbing of open dashboard pages, Zoom's callbacks, two reads another lookup already answers (insights.staff, assistant.stats), one email's sample page (its text is in the automated_emails lookup), and activity.add, the line the dashboard writes after a reviewer's note. */
 const PLUMBING = `staffAssistant.approve staffAssistant.cancel staffAssistant.delete staffAssistant.feedback staffAssistant.forget staffAssistant.history staffAssistant.list staffAssistant.open staffAssistant.reject staffAssistant.send staffAssistant.stats staffAssistant.status
   activity.subscribe activity.unsubscribe insights.subscribe insights.unsubscribe files.subscribe auth.authenticate story.public meeting.started meeting.ended analytics.get assistantSettings.get
   activity.add intern.insights automatedEmail.view`.split(/\s+/);
-/** Built in a later stage of the plan. This list only ever gets shorter, and is empty when the plan is done. */
-const LATER = `assignment.approve assignment.cancel assignment.dismiss assignment.finishWithout assignment.list assignment.retry assignment.takeOver attendance.identity attendance.record.correct
-  attendance.registrations attendance.registrations.sync attendance.resolve attendance.series.autoDecisions attendance.series.check attendance.series.enableRegistration
-  attendance.series.save attendance.series.switch attendance.session.cancel attendance.session.finalize attendance.session.sync attendance.standup.cancelPlan attendance.standup.free
-  attendance.standup.preview attendance.standup.save attendance.standup.schedule attendance.standup.switch attendance.standups.save attendance.standups.times automation.get
-  automation.runNow automation.save automation.staffOptions github.accounts github.adopt github.checkLink github.disconnect github.linkAccount github.repositories github.resend
-  github.setAccount github.unlinkAccount library.approve library.get library.list library.reject library.restore library.retire library.save projectRequest.approveAndAssign
-  projectRequest.cancel projectRequest.create projectRequest.get projectRequest.list projectRequest.options projectRequest.retry requestSetup.get requestSetup.saveCategory
-  requestSetup.saveSettings skill.archive skill.list skill.save slack.access slack.access.set slack.batches slack.batches.create slack.batches.settings slack.channel.create
-  slack.ignore slack.invite.send slack.keep slack.link slack.list slack.message.send slack.message.status slack.messages slack.messages.saveSettings slack.overview slack.rules.delete
-  slack.rules.list slack.rules.save slack.settings.save slack.sync slack.targets slack.unlink slack.unmatched slack.usergroup.create slack.workspace.switch`.split(/\s+/);
 
 /** Every command the portal knows: what the backend compares `method` with, and what the staff policy lists. */
 function commands() {
@@ -103,7 +93,7 @@ function commands() {
 test("every portal command is a lookup, a change, or left out for a reason", () => {
   const known = commands(), places: [string, Iterable<string>][] = [
     ["lookup", new Set([...Object.keys(STAFF_API_READS), ...Object.values(MORE_LOOKUPS).map(entry => entry.method)])], ["change", new Set(table.flatMap(([, rule]) => rule.methods))], ["dashboard only", DASHBOARD_ONLY.flatMap(entry => entry.methods)],
-    ["candidate only", CANDIDATE_ONLY], ["plumbing", PLUMBING], ["later", LATER],
+    ["candidate only", CANDIDATE_ONLY], ["plumbing", PLUMBING]
   ];
   const where = new Map<string, string[]>();
   for (const [place, methods] of places) for (const method of methods) where.set(method, [...(where.get(method) ?? []), place]);
