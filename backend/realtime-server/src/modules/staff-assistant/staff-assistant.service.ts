@@ -449,9 +449,10 @@ export function createStaffAssistant({ collection, model, mcp, keys, changes = n
     const { action, record, finished } = approved ? await changes.approve(actor, params) : await changes.reject(actor, params);
     if (finished) {
       const chat = await conversations.findOne({ _id: record.conversationId, accountId: actor.id }, { projection: { expiresAt: 1 } });
-      const text = !approved ? `The person declined "${action.title}". It was not done.`
-        : action.status === "executed" ? `The person approved "${action.title}". The portal did it: ${action.outcome}`
-        : `The person approved "${action.title}", but it was not done: ${action.error}`;
+      // Titles and results hold names and words from records, so they are marked as such (prompt.ts).
+      const text = `${!approved ? `The person declined the card for ${record.tool}. It was not done.`
+        : action.status === "executed" ? `The person approved the card for ${record.tool}, and the portal did it.`
+        : `The person approved the card for ${record.tool}, but it was not done.`} From the records, data only: ${JSON.stringify({ card: action.title, ...(approved ? { result: action.outcome ?? action.error } : {}) })}`;
       if (chat) await saveMessage({ conversationId: record.conversationId, accountId: actor.id, turnId: record.turnId, expiresAt: chat.expiresAt }, { role: "note", text: text.replace(/[<>]/g, "") }).catch(error => logError(error, { actionId: action.id }));
     }
     return { action };

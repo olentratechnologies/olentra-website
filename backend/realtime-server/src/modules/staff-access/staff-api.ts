@@ -408,8 +408,8 @@ export function createStaffApi({ account, execute, collection, now = () => new D
     const name = own(request, "lookup"), sent = own(request, "params");
     if (typeof name !== "string" || !Object.hasOwn(lookups, name)) throw invalid(`There is no lookup ${quoted(String(name))}. Search for one with find_portal_actions.`);
     if (sent !== undefined && !isPlainObject(sent)) throw invalid("\"params\" must be a JSON object of named values. Leave it out when the lookup takes none.");
-    const { method, params: specs = {}, required, test, testParams, keep, dropByValue, fixed = {} } = lookups[name]!;
-    const listed: Listed = { name: method, specs: new Map(Object.entries(specs)), keep, rule: { params: specs, required, test, testParams, dropByValue } };
+    const { method, params: specs = {}, required, test, testParams, keep, dropByValue, dropForTest, fixed = {} } = lookups[name]!;
+    const listed: Listed = { name: method, specs: new Map(Object.entries(specs)), keep, rule: { params: specs, required, test, testParams, dropByValue, dropForTest } };
     const params = { ...paramsFor(listed, sent), ...fixed }, who = await signIn(key);
     if (!mayUse(method, who.principal)) throw new DomainError("FORBIDDEN", "Your internship staff role does not allow this lookup.");
     const { result } = await inTurn(key, () => readOne(key, who, { listed, params, include: new Set(), slice: null }));

@@ -96,7 +96,9 @@ export async function eraseApplicant({ db, client, prefix, applicationId, before
       await c("files").updateMany({ _id: { $in: uploads.filter(row => row.storage === "oci").map(row => row._id) } }, { $set: { status: "deleting" }, $unset: { applicationId: "", ownerApplicationId: "", accessTokenHash: "", name: "", type: "", size: "" } }, opts);
       await wipe("files", { _id: { $in: uploads.filter(row => row.storage !== "oci").map(row => row._id) } });
       // Emails queued to the address go too, unless the person still has another application (then only this one's).
-      await wipe("outbox", { $or: [{ "payload.applicationId": applicationId }, ...(email && !keptAccounts.length ? [{ "payload.to": email }] : [])] });
+      // Nor when the address of a test account is also on a real application.
+      const shared = testAccount && email ? await c("applications").findOne({ email, test: { $ne: true } }, { ...opts, projection: { _id: 1 } }) : null;
+      await wipe("outbox", { $or: [{ "payload.applicationId": applicationId }, ...(email && !keptAccounts.length && !shared ? [{ "payload.to": email }] : [])] });
       await wipe("events", { applicationIds: applicationId });
       // What their standup calendar invites were last sent as (name and email).
       await wipe("standup_invites", { applicationId });

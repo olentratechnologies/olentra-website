@@ -512,7 +512,7 @@ export function createCommunications({ collection, transact, tests = createTestD
       };
       if (params.dryRun === true) {
         const { group, byStatus, chosen, chosenByStatus } = await pick();
-        return { total: group.length, byStatus, count: chosen.length, chosenByStatus, interns: chosen.filter(person => person.internId).length, to };
+        return { total: group.length, byStatus, count: chosen.length, chosenByStatus, interns: chosen.filter(person => person.internId).length, to, ...(params.withIds === true ? { ids: chosen.map(person => person.applicationId) } : {}) };
       }
       return transact(key, account, { method, params }, async session => {
         const { chosen, chosenByStatus } = await pick(session);

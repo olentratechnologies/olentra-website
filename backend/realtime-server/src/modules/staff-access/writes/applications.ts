@@ -1,6 +1,6 @@
 import { invalid } from "../param-check";
 import type { ChangeRule } from "../write-rules";
-import { applicationId, applicationIds, applicationsFor, bool, id, listOf, missing, names, oneOf, peopleOf, plural, prose, refuse, str, tally, testMode, text, who } from "./helpers";
+import { applicationId, applicationIds, applicationsFor, bool, everyone, id, listOf, missing, names, oneOf, peopleOf, plural, prose, refuse, str, tally, testMode, text, who } from "./helpers";
 
 /**
  * Changes to applications. File notes are relative to src/.
@@ -47,7 +47,7 @@ export const APPLICATION_CHANGES: Record<string, ChangeRule> = {
         people, detail: { names: byId(rows) },
         title: rows.length === 1 ? `Move ${rows[0]!.name} to ${status}` : `Move ${rows.length} applications to ${status}`,
         fields: [
-          who(people),
+          everyone(people),
           { label: "Now", value: rows.length === 1 ? `${rows[0]!.status} · ${rows[0]!.program}` : tally(rows.map(row => row.status)) },
           { label: "Becomes", value: status },
           { label: "Emails", value: email ? `${plural(rows.length, `"${status}" email`)} to ${rows.length === 1 ? "the applicant" : "the applicants"}, right away` : "None. They see the new status in their portal." },
@@ -85,7 +85,7 @@ export const APPLICATION_CHANGES: Record<string, ChangeRule> = {
         detail: { names: byId(rows), late: late.map(row => ({ id: row.id, expectedVersion: row.version })), ...testMode(ctx) },
         title: rows.length === 1 ? `Reject ${rows[0]!.name}` : `Reject ${rows.length} applications`,
         fields: [
-          who(people),
+          everyone(people),
           { label: "Now", value: rows.length === 1 ? `${rows[0]!.status} · ${rows[0]!.program}` : tally(rows.map(row => row.status)) },
           { label: "Becomes", value: "Rejected" },
           { label: "Emails", value: wanted ? `${plural(rows.length, "rejection email")}, right away` : "None. They see the new status in their portal." },
@@ -97,11 +97,12 @@ export const APPLICATION_CHANGES: Record<string, ChangeRule> = {
       const { late = [], names: _names, ...mode } = plan.detail ?? {};
       const early = plan.params.applicationIds.length ? await ctx.execute("application.rejectMany", plan.params, ctx.key) : null;
       const later = late.length ? await ctx.execute("application.bulkUpdate", { status: "Rejected", items: late, ...mode }, `${ctx.key}-late`) : [];
-      return { early, later };
+      return { early, later, again: ctx.again === true };
     },
-    outcome({ early, later }, plan) {
+    outcome({ early, later, again }, plan) {
       const people = plan.detail?.names ?? {}, skipped = [...(early?.skipped ?? []).map((row: any) => ({ id: row.applicationId, error: row.reason })), ...later.filter((row: RowResult) => !row.ok)];
       const lateOk = later.filter((row: RowResult) => row.ok).length, rejected = (early?.rejected ?? 0) + lateOk, emailed = (early?.emailed ?? 0) + (plan.params.sendEmail ? lateOk : 0);
+      if (again) return `Tried again: ${plural(rejected, "application")} rejected and ${plural(emailed, "email")} queued now. ${skipped.length ? `${skipped.length} had nothing left to do, most likely because the first try had done them. ` : ""}Each application shows its status and emails.`;
       return `${plural(rejected, "application")} rejected, ${plural(emailed, "email")} queued.${skipped.length ? ` ${skipped.length} skipped. ${skipped.slice(0, FAILED_SHOWN).map(row => `${people[row.id] ?? row.id}: ${row.error}`).join(" ")}` : ""}`;
     },
   },
@@ -124,10 +125,10 @@ export const APPLICATION_CHANGES: Record<string, ChangeRule> = {
     outcome: () => "The note was added.",
   },
 
-  // Staff accounts have no ids in lookups, so the reviewer is named and matched here.
+  // Staff accounts have no ids in lookups, so the reviewer is named and matched here. The new reviewer is told on their screen, so it asks first.
   assign_reviewer: {
-    page: PAGE, title: "Assign a reviewer", level: "now", test: "people", repeat: "key",
-    description: "Assigns applications to a staff member to review, or clears it with unassign. It replaces any reviewer already assigned. Nobody is notified.",
+    page: PAGE, title: "Assign a reviewer", level: "approve", test: "people", repeat: "key",
+    description: "Assigns applications to a staff member to review, or clears it with unassign. It replaces any reviewer already assigned. The new reviewer is alerted in their dashboard. Applicants are not told.",
     words: "give hand over owner reviewer unassign",
     methods: ["application.assign", "staff.reviewers"],
     params: { application_ids: applicationIds, reviewer: text(120, "The staff member's name, or \"me\"."), unassign: bool("Clear the reviewer instead.") }, required: ["application_ids"],
@@ -147,7 +148,7 @@ export const APPLICATION_CHANGES: Record<string, ChangeRule> = {
       return {
         params: { applicationIds: rows.map(row => row.id), assigneeId: assignee?.id ?? null }, people, detail: { reviewer: assignee?.name ?? null, count: rows.length, before },
         title: assignee ? `Assign ${plural(rows.length, "application")} to ${assignee.name}` : `Clear the reviewer on ${plural(rows.length, "application")}`,
-        fields: [who(people), { label: "Reviewer before", value: before }, { label: "Reviewer now", value: assignee?.name ?? "Nobody" }],
+        fields: [everyone(people), { label: "Reviewer before", value: before }, { label: "Reviewer now", value: assignee?.name ?? "Nobody" }, { label: "Told", value: assignee && assignee.id !== ctx.actor.id ? `${assignee.name}, by an alert in their dashboard. Review reminders, if they are on, go to them too.` : "Nobody" }],
       };
     },
     outcome: (_result, plan) => plan.detail?.reviewer ? `${plural(plan.detail.count, "application")} assigned to ${plan.detail.reviewer}. Before: ${plan.detail.before}.` : `Reviewer cleared on ${plural(plan.detail?.count, "application")}. Before: ${plan.detail?.before}.`,
@@ -159,14 +160,16 @@ export const APPLICATION_CHANGES: Record<string, ChangeRule> = {
     words: "star save favourite unbookmark",
     methods: ["application.bookmark"], params: { application_ids: applicationIds, bookmarked: bool("false removes the bookmark. Default true.") }, required: ["application_ids"],
     async plan(input, ctx) {
-      const rows = await applicationsFor(ctx, input.application_ids), people = peopleOf(rows), bookmarked = input.bookmarked !== false;
+      const bookmarked = input.bookmarked !== false, all = await applicationsFor(ctx, input.application_ids);
+      const rows = all.filter(row => Boolean(row.row.bookmarked) !== bookmarked), people = peopleOf(rows);
+      if (!rows.length) refuse(bookmarked ? "Already bookmarked." : "None of them is bookmarked.");
       return {
-        params: { applicationIds: rows.map(row => row.id), bookmarked }, people,
+        params: { applicationIds: rows.map(row => row.id), bookmarked }, people, detail: { names: names(people, 100) },
         title: `${bookmarked ? "Bookmark" : "Remove the bookmark on"} ${rows.length === 1 ? rows[0]!.name : plural(rows.length, "application")}`,
         fields: [who(people), { label: "Bookmark", value: bookmarked ? "On" : "Off" }],
       };
     },
-    outcome: (result, plan) => `${plural(result.updated, "bookmark")} ${plan.params.bookmarked ? "added" : "removed"}.`,
+    outcome: (result, plan) => `${plural(result.updated, "bookmark")} ${plan.params.bookmarked ? "added" : "removed"}: ${plan.detail?.names}.`,
   },
 
   // It changes the average score the team decides by, and replaces the reviewer's earlier sheet, so it asks first.
@@ -201,8 +204,8 @@ export const APPLICATION_CHANGES: Record<string, ChangeRule> = {
   },
 
   move_people_to_batch: {
-    page: "Settings", title: "Move people to another batch", level: "approve", test: "scoped", repeat: "key",
-    description: "Moves everyone with the given statuses from one batch, or from a public assignment's recipients, to another batch (admins only). Interns move with their application. Nobody is emailed, and the move can be undone. It works on groups, not on one named person.",
+    page: "Settings", title: "Move people to another batch", level: "approve", test: "scoped", repeat: "key", group: true,
+    description: "Moves everyone with the given statuses from one batch, or from a public assignment's recipients, to another batch (admins only). Interns move with their application. The move can be undone, but handbooks, Slack channels and meetings that go by batch follow the new batch. It works on groups, not on one named person.",
     words: "transfer cohort intake shift batch",
     methods: ["application.moveBatch"],
     params: {
@@ -213,17 +216,24 @@ export const APPLICATION_CHANGES: Record<string, ChangeRule> = {
       if (Boolean(input.from_batch) === Boolean(input.from_assignment_id)) throw invalid("Give either \"from_batch\" or \"from_assignment_id\".");
       const source = input.from_batch ? { type: "batch", batch: input.from_batch } : { type: "assignment", assignmentId: input.from_assignment_id };
       const params = { to: input.to_batch, source, statuses: input.statuses, ...(input.role_ids ? { programIds: input.role_ids } : {}), ...(input.schedule ? { schedule: input.schedule } : {}), ...testMode(ctx) };
-      const found = await ctx.read("application.moveBatch", { ...params, dryRun: true });
+      const found = await ctx.read("application.moveBatch", { ...params, dryRun: true, withIds: true });
       if (!found.count) refuse(`Nobody to move: no one with ${input.statuses.join(", ")} is outside ${input.to_batch}. The group has ${found.total}: ${Object.entries(found.byStatus).map(([status, count]) => `${status} ${count}`).join(", ") || "nobody"}.`);
+      if (found.count > 500) refuse(`${found.count} people match. Move at most 500 at a time here: narrow it by status, role or schedule, or do it in Settings → Batches.`);
+      const people = peopleOf(await applicationsFor(ctx, found.ids));
+      const [roles, assignment] = await Promise.all([
+        input.role_ids ? ctx.collection("programs").find({ _id: { $in: input.role_ids } }, { projection: { name: 1 } }).toArray() : [],
+        input.from_assignment_id ? ctx.collection("public_assignments").findOne({ _id: input.from_assignment_id }, { projection: { title: 1 } }) : null,
+      ]);
       return {
-        params, detail: { count: found.count }, title: `Move ${plural(found.count, "person", "people")} to ${input.to_batch}`,
+        params, people, detail: { count: found.count }, title: `Move ${plural(found.count, "person", "people")} to ${input.to_batch}`,
         fields: [
-          { label: "From", value: input.from_batch ?? "Recipients of a public assignment" }, { label: "To", value: input.to_batch },
-          { label: "Who", value: Object.entries(found.chosenByStatus).map(([status, count]) => `${status} ${count}`).join(", ") },
-          ...(input.role_ids || input.schedule ? [{ label: "Only", value: [input.schedule?.replace("_", "-"), input.role_ids ? plural(input.role_ids.length, "chosen role") : ""].filter(Boolean).join(", ") }] : []),
-          { label: "Interns among them", value: String(found.interns) }, { label: "Emails", value: "None" },
+          { label: "From", value: input.from_batch ?? `Recipients of the public assignment "${str(assignment?.title) || "Untitled"}"` }, { label: "To", value: input.to_batch },
+          everyone(people), { label: "Status", value: Object.entries(found.chosenByStatus).map(([status, count]) => `${status} ${count}`).join(", ") },
+          ...(input.role_ids || input.schedule ? [{ label: "Only", value: [input.schedule?.replace("_", "-"), roles.map((role: any) => str(role.name)).join(", ")].filter(Boolean).join(", ") }] : []),
+          { label: "Interns among them", value: String(found.interns) }, { label: "Emails", value: "None for the move itself. Interns are emailed any handbook the new batch must read, within about an hour." },
+          { label: "Also follows the batch", value: "Slack channels and meetings set up for a batch" },
         ],
-        note: "It can be undone from Settings → Batches, or by asking me.",
+        note: "It can be undone from Settings → Batches, or by asking me. An email already sent can't.",
       };
     },
     outcome: result => `${plural(result.moved, "person", "people")} moved to ${result.to}, ${result.interns} of them interns. Move id: ${result.moveId}.`,
@@ -258,6 +268,9 @@ export const APPLICATION_CHANGES: Record<string, ChangeRule> = {
       const [row] = await applicationsFor(ctx, [input.application_id]), resend: string[] = input.resend ?? [];
       const others = (await ctx.collection("applications").find({ email: row!.email }, { projection: { _id: 1, test: 1 } }).toArray()).filter((other: any) => other._id !== row!.id);
       if (others.some((other: any) => (other.test === true) !== (ctx.scope === "test"))) refuse("This address is on both a real application and a test account, so correct it in the dashboard.");
+      const holder = await ctx.collection("applications").findOne({ email: input.new_email, test: ctx.scope === "test" ? { $ne: true } : true }, { projection: { _id: 1 } });
+      if (holder) refuse(ctx.scope === "test" ? "That address belongs to a real applicant. Use another one for a test account." : "That address belongs to a test account. Correct it in the dashboard.");
+      if (resend.includes("status") && !["Shortlisted", "Selected"].includes(row!.status)) refuse(`There is no status email to send again at ${row!.status}. Leave "status" out.`);
       if (row!.status === "Joined") refuse("This person has joined, and their Slack, GitHub and Zoom invitations used the old address. The portal can't correct it any more.");
       return {
         params: { applicationId: row!.id, email: input.new_email, expectedVersion: row!.version, resend: Object.fromEntries(resend.map(kind => [kind, true])) },
@@ -265,7 +278,7 @@ export const APPLICATION_CHANGES: Record<string, ChangeRule> = {
         fields: [
           { label: "Person", value: row!.name }, { label: "Now", value: row!.email }, { label: "Becomes", value: input.new_email },
           { label: "Applications changed", value: String(others.length + 1) },
-          { label: "Emails", value: resend.length ? `Sent again to the new address: ${resend.join(", ")}` : "None" },
+          { label: "Emails", value: resend.length ? `Sent again to the new address: ${resend.join(", ")}` : "None sent again" }, { label: "Also", value: "Emails still waiting to go to the old address go to the new one" },
         ],
         note: "If they have an account, they are signed out and sign in with the new address.",
       };

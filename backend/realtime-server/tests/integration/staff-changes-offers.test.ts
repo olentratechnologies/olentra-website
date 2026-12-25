@@ -132,7 +132,7 @@ test("the typed cards ask for the wizard's own words", async () => {
   const phrase = async (action: string, params: Record<string, unknown>) => { const turnId = crypto.randomUUID(); await w.changes.prepare(w.key("real", turnId), { action, params }); return (await w.changes.cards({ turnId }))[0]!; };
   const offers = await phrase("send_offers_to_many", { application_ids: ids("Rhea Sen", "Uma Bose"), kind: "instant" }), enrol = await phrase("enrol_directly", { application_ids: ids("Rhea Sen", "Uma Bose"), agreement_note: "Agreed at the campus drive" });
   expect([offers.confirmPhrase, enrol.confirmPhrase]).toEqual(["OFFER 2", "ENROL 2"]);
-  await expect(w.changes.approve(w.admin, { actionId: offers.id, typedText: "yes" })).rejects.toThrow("Type OFFER 2");
+  await expect(w.changes.approve(w.admin, { actionId: offers.id, version: offers.version, typedText: "yes" })).rejects.toThrow("Type OFFER 2");
   expect(await w.c("offers").countDocuments({ applicationId: { $in: ids("Rhea Sen", "Uma Bose") } } as any)).toBe(0);
 });
 

@@ -34,6 +34,8 @@ export const CHANGE_LIMITS = { nowPerQuestion: 10, cardsPerQuestion: 5, found: 6
 const AGENT = { id: "olentra-staff-assistant", version: "2.0.0" } as const;
 /** Refusals that mean "not now": the card stays approved, with Try again. */
 const TEMPORARY = new Set(["SERVICE_UNAVAILABLE", "RATE_LIMITED"]);
+const TIMED_OUT = "This couldn't be confirmed in time. Check the dashboard, and ask again if it isn't done.";
+const CHANGED = "Something changed since this card was made. Check it again before you approve.";
 
 export type StaffAction = ActionRecord & {
   scope: StaffKeyScope; level: ChangeLevel; staffRole: string; input: Record<string, unknown>; phrase: string | null; facts: string;
@@ -42,6 +44,8 @@ export type StaffAction = ActionRecord & {
 };
 export type PublicAction = {
   id: string; turnId: string; tool: string; title: string; effect: "approve" | "confirm"; status: ActionStatus; preview: unknown; confirmPhrase: string | null; approveLabel: null;
+  /** What the card says, as a fingerprint. Approve sends it back, so nobody approves a card they were not shown. */
+  version: string;
   editable: []; decideBy: string; outcome: string | null; error: string | null; canRetry: boolean; notice: string | null; at: string;
 };
 export type FoundActions = {
@@ -198,7 +202,7 @@ export function createStaffChanges({ account, execute, collection, settings, now
   const canRunAgain = (action: ActionRecord, at: Date) => rules.get(action.tool)?.repeat === "key" && !!action.decidedAt && at.getTime() - +new Date(action.decidedAt) < CHANGE_LIMITS.retryWindowMs && (!action.runUntil || new Date(action.runUntil) <= at);
   function publicAction(action: StaffAction): PublicAction {
     return {
-      id: action._id, turnId: action.turnId, tool: action.tool, title: action.title, effect: action.effect, status: action.status, preview: action.preview, confirmPhrase: action.phrase, approveLabel: null, editable: [],
+      id: action._id, turnId: action.turnId, tool: action.tool, title: action.title, effect: action.effect, status: action.status, preview: action.preview, confirmPhrase: action.phrase, approveLabel: null, version: action.facts, editable: [],
       decideBy: new Date(action.decideBy).toISOString(), outcome: action.outcome ?? null, error: action.error ?? null, notice: action.status === "proposed" ? action.notice ?? null : null,
       canRetry: action.status === "approved" && canRunAgain(action, now()), at: new Date(action.proposedAt).toISOString(),
     };
@@ -219,7 +223,8 @@ export function createStaffChanges({ account, execute, collection, settings, now
 
   // ---- Preparing ----
 
-  async function prepare(key: SessionKey, request: unknown): Promise<Prepared> {
+  /** `stillValid`: the key may have been taken back (Stop, sign-out) while the plan was made. Then nothing is left behind and nothing runs. */
+  async function prepare(key: SessionKey, request: unknown, stillValid: () => Promise<boolean> = async () => true): Promise<Prepared> {
     const grant = grantOf(key);
     if (!isPlainObject(request) || Reflect.ownKeys(request).some(name => name !== "action" && name !== "params")) throw invalid("Send { \"action\": \"…\", \"params\": { … } }.");
     const name = own(request, "action");
@@ -242,6 +247,7 @@ export function createStaffChanges({ account, execute, collection, settings, now
     await store.propose(action);
     // The chat was deleted meanwhile: nothing is left behind, and nothing runs.
     if (!await chatExists(grant.conversationId)) { await actions.deleteMany({ _id: action._id }); throw new DomainError("CONFLICT", "This chat was deleted."); }
+    if (!await stillValid()) { await actions.deleteMany({ _id: action._id, status: "proposed" }); throw new DomainError("UNAUTHENTICATED", "This question was stopped, so nothing was changed."); }
     if (!atOnce) return { status: "waiting_for_approval", title: action.title, summary: `Nothing has changed yet. A card in the chat shows the details, and it happens only when the person presses Approve${rule.level === "typed" ? " and types the confirmation" : ""}.` };
     const done = await start(actor, action, plan, limits.dailyChanges).catch(async error => { await actions.updateOne({ _id: action._id, status: "proposed" }, { $set: { status: "failed", error: error instanceof DomainError ? error.message : "This couldn't be done.", executedAt: now() } }); throw error; });
     return done.status === "executed" ? { status: "done", title: done.title, summary: done.outcome ?? "Done." } : { status: "failed", title: done.title, summary: done.error ?? "We couldn't confirm this went through. The person can check it in the dashboard." };
@@ -254,7 +260,7 @@ export function createStaffChanges({ account, execute, collection, settings, now
     const at = now();
     await countChange(actor, at, dailyChanges);
     const fields = cardFields(plan);
-    const approved = await store.approve(action._id, mine(actor), { params: plan.params, preview: fields.preview, edited: false, confirmed: action.effect === "confirm", at, runUntil: new Date(at.getTime() + CHANGE_LIMITS.runLeaseMs) }) as StaffAction | null;
+    const approved = await store.approve(action._id, mine(actor), { params: plan.params, preview: fields.preview, edited: false, confirmed: action.effect === "confirm", at, runUntil: new Date(at.getTime() + CHANGE_LIMITS.runLeaseMs) }, { facts: fields.facts }) as StaffAction | null;
     if (!approved) {
       await uncount(actor, at);
       // Another tab or a double click got there first.
@@ -266,16 +272,18 @@ export function createStaffChanges({ account, execute, collection, settings, now
     return run(actor, { ...approved, context: fields.context });
   }
 
-  async function run(actor: Principal, action: StaffAction): Promise<StaffAction> {
+  async function run(actor: Principal, action: StaffAction, again = false): Promise<StaffAction> {
     const rule = rules.get(action.tool)!, plan = { params: action.params, detail: action.context }, id = action._id;
     // The record itself can be gone afterwards: erasing an applicant also erases this card.
     const latest = async (change: Partial<StaffAction>) => (await store.get(id, mine(actor)) as StaffAction | null) ?? { ...action, ...change };
     try {
       const result = rule.run
-        ? await rule.run(plan, { actor, key: id, execute: (method, params, key) => execute(method, params, actor, key) })
+        ? await rule.run(plan, { actor, key: id, again, execute: (method, params, key) => execute(method, params, actor, key) })
         : await execute(rule.methods[0], action.params, actor, id);
       const outcome = rule.outcome(result, plan);
       await store.markExecuted(id, outcome, now());
+      // It took longer than the lease and was given up on, but it did work.
+      await actions.updateOne({ _id: id, status: "failed", error: TIMED_OUT }, { $set: { status: "executed", outcome, executedAt: now(), error: null } });
       await record(actor, action, "done");
       return latest({ status: "executed", outcome });
     } catch (error) {
@@ -318,17 +326,29 @@ export function createStaffChanges({ account, execute, collection, settings, now
       // Approved earlier, and its result is unknown.
       if (!canRunAgain(action, at)) {
         const stuck = !action.runUntil || new Date(action.runUntil) <= at;
-        if (stuck) await store.markFailed(action._id, "This couldn't be confirmed in time. Check the dashboard, and ask again if it isn't done.", at);
+        if (stuck) await store.markFailed(action._id, TIMED_OUT, at);
         return answer(await store.get(action._id, mine(actor)) as StaffAction ?? action);
       }
       if (!await store.claimRun(action._id, at, new Date(at.getTime() + CHANGE_LIMITS.runLeaseMs))) return answer(action);
-      return answer(await run(actor, action), true);
+      // The command picks its people itself, so another try could reach someone who wasn't on the card.
+      if (rules.get(action.tool)!.group) {
+        const today = await makePlan(action.tool, action.input, actor, action.scope).then(made => made.plan, error => { if (error instanceof DomainError) return null; throw error; });
+        if (today?.people?.some(person => !action.people.includes(person.id))) {
+          await store.markFailed(action._id, "Other people belong to this group now, so it wasn't tried again. Check the dashboard for what was done, and ask again for the rest.", at);
+          return answer(await store.get(action._id, mine(actor)) as StaffAction ?? action);
+        }
+      }
+      return answer(await run(actor, action, true), true);
+    }
+    // Another tab may still show the card as it was before it was updated.
+    if (params.version !== action.facts) {
+      await actions.updateOne({ _id: action._id, status: "proposed" }, { $set: { notice: CHANGED } });
+      return answer(await store.get(action._id, mine(actor)) as StaffAction ?? action);
     }
     const { plan } = await makePlan(action.tool, action.input, actor, action.scope);
     const fields = cardFields(plan);
     if (fields.facts !== action.facts) {
-      const notice = "Something changed since this card was made. Check it again before you approve.";
-      await actions.updateOne({ _id: action._id, status: "proposed", facts: action.facts }, { $set: { ...fields, notice, decideBy: new Date(at.getTime() + CHANGE_LIMITS.decideWithinMs) } });
+      await actions.updateOne({ _id: action._id, status: "proposed", facts: action.facts }, { $set: { ...fields, notice: CHANGED, decideBy: new Date(at.getTime() + CHANGE_LIMITS.decideWithinMs) } });
       return answer(await store.get(action._id, mine(actor)) as StaffAction ?? action);
     }
     if (action.level === "typed" && String(params.typedText ?? "").trim().toLowerCase() !== action.phrase!.toLowerCase()) throw new DomainError("INVALID_REQUEST", `Type ${action.phrase} to confirm.`);

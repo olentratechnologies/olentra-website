@@ -142,7 +142,7 @@ export function createStaffRoutes({ resolveKey, api, changes = null, port, logge
         let payload: Record<string, unknown>;
         if (route === "whoami") payload = { ok: true, data: await api.whoami(key) };
         else if (route === "find" && changes) payload = { ok: true, data: await changes.find(key, body) };
-        else if (route === "prepare" && changes) payload = { ok: true, data: await changes.prepare(key, body) };
+        else if (route === "prepare" && changes) payload = { ok: true, data: await changes.prepare(key, body, async () => Boolean(await resolveKey(bearer))) };
         else if (route === "call" || route === "lookup") {
           const result = await (route === "lookup" ? api.lookup(key, body) : api.call(key, body));
           payload = result.slice ? { ok: true, data: result.data ?? null, slice: result.slice } : { ok: true, data: result.data ?? null };

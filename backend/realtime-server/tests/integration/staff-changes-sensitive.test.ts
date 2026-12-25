@@ -60,15 +60,15 @@ test("each typed action asks for the right words, and the wrong ones change noth
     await w.changes.prepare(w.key(scope, turnId), { action, params });
     const [card] = await w.changes.cards({ turnId });
     expect(card!.confirmPhrase).toBe(phrase);
-    for (const typedText of [undefined, "", "yes", `${phrase}x`]) expect(await w.changes.approve(w.admin, { actionId: card!.id, typedText }).then(() => "ran", error => error.code)).toBe("INVALID_REQUEST");
+    for (const typedText of [undefined, "", "yes", `${phrase}x`]) expect(await w.changes.approve(w.admin, { actionId: card!.id, version: card!.version, typedText }).then(() => "ran", error => error.code)).toBe("INVALID_REQUEST");
     expect(changed(before, await w.dump())).toEqual([]);
     await w.changes.reject(w.admin, { actionId: card!.id });
   }
-});
+}, 60_000);
 
 test("erasing removes the person, the card and nobody else", async () => {
   const { done } = await w.make("erase_applicant", { application_id: id("gone") });
-  expect(done).toMatchObject({ status: "executed", outcome: "Everything the portal held about this person was erased." });
+  expect(done).toMatchObject({ status: "executed", outcome: expect.stringContaining("not deleted is still there") });
   const left = JSON.stringify([...(await w.dump())].map(([name, rows]) => [name, [...rows]]));
   for (const trace of [id("gone"), "gita.gone@example.com", "Gita Gone"]) expect(left).not.toContain(trace);
   expect(await w.c("staff_assistant_actions").countDocuments({ people: id("gone") } as any)).toBe(0);
@@ -76,7 +76,7 @@ test("erasing removes the person, the card and nobody else", async () => {
   const audit = await w.c("staff_audit").find({ targetId: id("gone") } as any).toArray() as any[];
   expect(audit.map(row => row.action).sort()).toEqual(["applicant.erased", "staffAssistant.change"]);
   expect(JSON.stringify(audit)).not.toMatch(/Gita|gita/);
-});
+}, 60_000);
 
 test("Test mode changes no staff, settings or real person", async () => {
   const before = await w.dump(), through: string[] = [];

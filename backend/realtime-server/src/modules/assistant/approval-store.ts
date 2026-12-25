@@ -36,8 +36,8 @@ export interface ApprovalStore {
   initialize(): Promise<void>;
   propose(record: ActionRecord): Promise<ActionRecord>;
   get(id: string, owner: Owner): Promise<ActionRecord | null>;
-  /** proposed → approved, only while it can still be decided. Null if it wasn't proposed or has passed its time. */
-  approve(id: string, owner: Owner, change: { params: Record<string, unknown>; preview: unknown; edited: boolean; confirmed: boolean; at: Date; runUntil: Date }): Promise<ActionRecord | null>;
+  /** proposed → approved, only while it can still be decided and still holds what `match` says. Null if it wasn't proposed or has passed its time. */
+  approve(id: string, owner: Owner, change: { params: Record<string, unknown>; preview: unknown; edited: boolean; confirmed: boolean; at: Date; runUntil: Date }, match?: Record<string, unknown>): Promise<ActionRecord | null>;
   /** Claims the next run of an approved action (after an unknown result or a stopped run). False if a run is under way. */
   claimRun(id: string, at: Date, until: Date): Promise<boolean>;
   markExecuted(id: string, outcome: string, at: Date): Promise<void>;
@@ -67,8 +67,8 @@ export function createApprovalStore(actions: any): ApprovalStore {
     },
     async propose(record) { await actions.insertOne(record); return record; },
     get: (id, owner) => actions.findOne(mine(id, owner)),
-    async approve(id, owner, { params, preview, edited, confirmed, at, runUntil }) {
-      const done = await actions.updateOne({ ...mine(id, owner), status: "proposed", decideBy: { $gt: at } }, { $set: { status: "approved", params, preview, edited, confirmed, decidedAt: at, runUntil } });
+    async approve(id, owner, { params, preview, edited, confirmed, at, runUntil }, match = {}) {
+      const done = await actions.updateOne({ ...match, ...mine(id, owner), status: "proposed", decideBy: { $gt: at } }, { $set: { status: "approved", params, preview, edited, confirmed, decidedAt: at, runUntil } });
       return done.matchedCount ? actions.findOne({ _id: id }) : null;
     },
     async claimRun(id, at, until) {

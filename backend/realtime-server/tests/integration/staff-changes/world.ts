@@ -63,7 +63,7 @@ export async function createWorld(area: string, options: DomainOptions = {}) {
     const turnId = randomUUID(), prepared = await changes.prepare(key(scope, turnId), { action, params });
     const [card] = await changes.cards({ turnId });
     if (prepared.status !== "waiting_for_approval") return { prepared, card: card!, done: card! };
-    const { action: done } = await changes.approve(admin, { actionId: card!.id, typedText: card!.confirmPhrase });
+    const { action: done } = await changes.approve(admin, { actionId: card!.id, version: card!.version, typedText: card!.confirmPhrase });
     return { prepared, card: card!, done };
   }
   const api = createStaffApi({ account: domain.account, execute: domain.execute, collection: c });

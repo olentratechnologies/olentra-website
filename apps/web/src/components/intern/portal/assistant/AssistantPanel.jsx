@@ -374,7 +374,7 @@ function ScopedAssistantPanel({ staff, assistantChannel, draft, consumeDraft, co
     dictation.start();
   };
   const acceptVoiceNote = () => { setVoiceNote(false); try { window.localStorage.setItem(VOICE_NOTE_KEY, "seen"); } catch { /* private mode */ } dictation.start(); };
-  const approveAction = async (action, options) => settle(await assistantChannel.approve(action.id, options), action);
+  const approveAction = async (action, options) => settle(await assistantChannel.approve(action.id, { ...options, version: action.version }), action);
   const rejectAction = async action => settle(await assistantChannel.reject(action.id), action);
 
   const stop = async () => {

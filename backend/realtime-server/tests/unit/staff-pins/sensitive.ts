@@ -12,7 +12,7 @@ export const pins: Pins = {
     set_scoring_criteria: "approve refuse key | settings.update | criteria!",
     set_onboarding_documents: "approve refuse key | settings.update | documents!",
     set_applicant_data_deletion: "typed refuse key | settings.update | days turn_off",
-    set_activity_history_days: "approve refuse never | activity.settings.save | days!",
+    set_activity_history_days: "typed refuse never | activity.settings.save | days!",
     change_portal_assistant_settings: "approve refuse never | assistantSettings.save | available_to candidates interns monthly_budget_usd questions_per_day voice_input",
     link_agent_key: "approve refuse never | agentKey.setConnection | key_id! connection_id",
     delete_test_account: "typed people never | testAccount.delete | application_id!",

@@ -70,13 +70,34 @@ test("a request that makes no sense is refused before there is a card", async ()
   expect(await refused("assign_reviewer", { application_ids: [id("Meera Nair")], reviewer: "admin" })).toMatch(/More than one reviewer/);
   expect(await refused("assign_reviewer", { application_ids: [id("Meera Nair")], reviewer: "Zoe" })).toMatch(/No reviewer/);
   expect(await refused("undo_batch_move", { move_id: w.bag.move })).toMatch(/already been undone/);
+  expect(await refused("bookmark_applications", { application_ids: [id("Lina Paul")], bookmarked: false })).toMatch(/None of them is bookmarked/);
+  expect(await refused("correct_applicant_email", { application_id: id("Lina Paul"), new_email: people.tester!.email })).toMatch(/belongs to a test account/);
+  expect(await refused("correct_applicant_email", { application_id: id("Lina Paul"), new_email: "lina.new@example.com", resend: ["status"] })).toMatch(/no status email/);
+  // A test account is never pointed at a real person's address, which would send them its emails.
+  expect(await w.changes.prepare(w.key("test"), { action: "correct_applicant_email", params: { application_id: id("tester"), new_email: people["Lina Paul"]!.email, resend: ["confirmation"] } }).then(() => "accepted", error => error.message)).toMatch(/belongs to a real applicant/);
   expect(await refused("move_people_to_batch", { to_batch: "Batch 2", from_batch: "Batch 1", statuses: ["Withdrawn"] })).toMatch(/Nobody to move/);
+});
+
+test("a batch move names who moves, and a group that changed needs a new approval", async () => {
+  const one = await w.applicant("Nila Sen", { batch: "Batch 3" }), turnId = crypto.randomUUID();
+  await w.c("applications").insertOne({ _id: "OL-batch4", name: "Yan Four", email: "yan.four@example.com", status: "Applied", batch: "Batch 4", programId: "software-engineer", program: "Software Engineer Intern", schedule: "full_time", version: 1 } as any);
+  await w.changes.prepare(w.key("real", turnId), { action: "move_people_to_batch", params: { to_batch: "Batch 4", from_batch: "Batch 3", statuses: ["Applied"] } });
+  const [card] = await w.changes.cards({ turnId });
+  expect(JSON.stringify(card!.preview)).toContain("Nila Sen");
+  // The same number of people, but someone else.
+  await w.c("applications").updateOne({ _id: one.application } as any, { $set: { status: "Withdrawn" } });
+  const other = await w.applicant("Omi Das", { batch: "Batch 3" });
+  const again = await w.changes.approve(w.admin, { actionId: card!.id, version: card!.version });
+  expect(again.action.status).toBe("proposed"); expect(JSON.stringify(again.action.preview)).toContain("Omi Das");
+  expect((await w.c("applications").findOne({ _id: other.application } as any) as any).batch).toBe("Batch 3");
+  expect((await w.changes.approve(w.admin, { actionId: card!.id, version: again.action.version })).action.status).toBe("executed");
+  expect((await w.c("applications").findOne({ _id: other.application } as any) as any).batch).toBe("Batch 4");
 });
 
 test("the further lookups show what they keep, nothing private, and change nothing", async () => {
   await w.domain.execute("view.save", { name: "Mine", filters: { status: "Applied" } }, w.admin, "save-view-for-lookup");
   expect(await checkLookups(w, [
-    { lookup: "batches", shows: world => [world.bag.move, "Batch 2"] }, { lookup: "batches", test: true, hides: () => ["Batch 2 x"] },
+    { lookup: "batches", shows: world => [world.bag.move, "Batch 2"] }, { lookup: "batches", test: true, hides: world => [world.bag.move, "Moved", "history"] },
     { lookup: "reviewers", shows: () => ["Bina Admin"] }, { lookup: "saved_views", shows: () => ["Mine"] },
   ], { "batches assignments.*.id": "no public assignment here", "batches assignments.*.title": "same", "batches assignments.*.total": "same", "batches assignments.*.byBatch.*": "same", "batches history.*.detail.name": "no batch was created here", "batches welcomes.*": "no welcome was sent here" })).toEqual([]);
   expect(Object.keys(APPLICATION_LOOKUPS)).toEqual(["batches", "reviewers", "saved_views"]);

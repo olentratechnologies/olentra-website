@@ -1,3 +1,4 @@
+import { PERMISSION_NEEDS } from "../../staff/staff.service";
 import { expiredApplicationIds, FINAL_STATUSES } from "../../privacy/erase";
 import { durationLabel, parseDuration } from "../../programs/schedule.mjs";
 import { DEFAULT_RUBRIC } from "../../reviews/reviews.service";
@@ -59,6 +60,11 @@ function settingsPlan(title: string, changes: Change[], note?: string) {
     params: { patch: Object.assign({}, ...real.map(change => change.patch)) }, title,
     fields: real.map(change => ({ label: change.label, value: `${change.now} → ${change.next}` })), ...(note ? { note } : {}), detail: { labels: real.map(change => change.label) },
   };
+}
+/** A permission that needs another one is refused before the card, not after it was approved. */
+function needsMet(permissions: readonly string[]) {
+  const short = permissions.flatMap(one => (PERMISSION_NEEDS[one] ?? []).filter(need => !permissions.includes(need)).map(need => `${one} also needs ${need}`));
+  if (short.length) refuse(`${short.join("; ")}. Add what is missing, or leave those out.`);
 }
 const settingsSaved = (_result: unknown, plan: { detail?: Record<string, any> }) => `Saved: ${(plan.detail?.labels ?? []).join(", ")}.`;
 /** Keeps the saved id of a row whose name stays, so earlier scores and uploads stay with it. */
@@ -127,6 +133,7 @@ export const SENSITIVE_CHANGES: Record<string, ChangeRule> = {
     params: { name: text(100), permissions: permissionIds("Permission ids from staff_roles."), mentoring: bool("true if its staff only work with the interns assigned to them.") }, required: ["name", "permissions"],
     async plan(input, ctx) {
       const catalog = await roleCatalog(ctx), permissions = catalog.known(input.permissions);
+      needsMet(permissions);
       if (catalog.roles.some(role => same(role.name, input.name))) refuse(`There is already a role called "${input.name}".`);
       return { params: { name: input.name, permissions, mentoring: input.mentoring === true }, phrase: input.name, title: `Create the staff role "${input.name}"`, fields: [{ label: "Allows", value: catalog.labels(permissions) }, { label: "Only their own interns", value: input.mentoring ? "Yes" : "No" }] };
     },
@@ -142,6 +149,7 @@ export const SENSITIVE_CHANGES: Record<string, ChangeRule> = {
       if (role.id === "admin") refuse("The Admin role can't be changed.");
       const removed = catalog.known(input.remove_permissions ?? []).filter(one => role.permissions.includes(one)), added = catalog.known(input.add_permissions ?? []).filter(one => !role.permissions.includes(one));
       const permissions = [...role.permissions.filter(one => !removed.includes(one)), ...added.filter(one => !removed.includes(one))], mentoring = role.id === "mentor" || (input.mentoring ?? role.mentoring);
+      needsMet(permissions);
       if (name === role.name && !removed.length && !added.length && mentoring === role.mentoring) refuse(`The role "${role.name}" is already like that.`);
       if (!same(name, role.name) && catalog.roles.some(other => same(other.name, name))) refuse(`There is already a role called "${name}".`);
       const members = (await staffAccounts(ctx)).filter(person => person.staffRole === role.id);
@@ -170,7 +178,7 @@ export const SENSITIVE_CHANGES: Record<string, ChangeRule> = {
       duration_quantity: { type: "int", min: 1, max: 366 }, duration_unit: oneOf(["months", "weeks", "days"]), onboarding_lead_days: { type: "int", min: 0, max: 30, about: "Offers must close at least this many days before the start." },
     },
     async plan(input, ctx) {
-      const now = await program(ctx), changes: Change[] = [];
+      const now = await program(ctx), changes: Change[] = [], also: string[] = [];
       if (input.program_name) changes.push({ label: "Program name", now: str(now.programName) || "Olentra Internship Program", next: input.program_name, patch: { programName: input.program_name } });
       if (input.taking_applications !== undefined) changes.push({ label: "Taking applications", now: onOff(now.programEnabled === true), next: onOff(input.taking_applications), patch: { programEnabled: input.taking_applications } });
       if (input.internship_type) changes.push({ label: "Internship type", now: str(now.compensationMode) || "both", next: input.internship_type, patch: { compensationMode: input.internship_type } });
@@ -179,6 +187,8 @@ export const SENSITIVE_CHANGES: Record<string, ChangeRule> = {
         if (input.deadline && Date.parse(input.deadline) <= ctx.now.getTime()) refuse("Choose a deadline in the future.");
         const next = input.deadline ? new Date(input.deadline).toISOString() : null;
         changes.push({ label: "Default deadline", now: day(now.applicationDeadline), next: day(next), patch: { applicationDeadline: next } });
+        if (next && now.resultsSharedAt) also.push("The careers page stops saying the results are out.");
+        if (now.deadlineExtension) also.push("The \"deadline extended\" banner is taken down.");
       }
       if ((input.duration_quantity === undefined) !== (input.duration_unit === undefined)) refuse("Give both duration_quantity and duration_unit.");
       if (input.duration_quantity) {
@@ -187,7 +197,7 @@ export const SENSITIVE_CHANGES: Record<string, ChangeRule> = {
       }
       if (input.onboarding_lead_days !== undefined) changes.push({ label: "Onboarding lead time", now: now.onboardingLeadDays === undefined ? "Default" : plural(now.onboardingLeadDays, "day"), next: plural(input.onboarding_lead_days, "day"), patch: { onboardingLeadDays: input.onboarding_lead_days } });
       const visible = input.program_name || input.taking_applications !== undefined || input.internship_type || input.deadline || input.remove_deadline;
-      return settingsPlan("Change the program settings", changes, `${visible ? "The careers page shows this right away. " : ""}Offers already sent keep their dates. Nobody is emailed.`);
+      return settingsPlan("Change the program settings", changes, `${visible ? "The careers page shows this right away. " : ""}${also.length ? `${also.join(" ")} ` : ""}Offers already sent keep their dates. Nobody is emailed.`);
     },
     outcome: settingsSaved,
   },
@@ -213,7 +223,7 @@ export const SENSITIVE_CHANGES: Record<string, ChangeRule> = {
     async plan(input, ctx) {
       const rubric = (await program(ctx)).rubric, saved = Array.isArray(rubric) && rubric.length ? rubric : DEFAULT_RUBRIC, line = (rows: any[]) => rows.map(row => `${row.label} ×${row.weight}`).join(", ");
       noRepeats(input.criteria.map((row: any) => row.label));
-      return settingsPlan("Set the scoring criteria", [{ label: "Criteria", now: line(saved), next: line(input.criteria), patch: { rubric: keepIds(input.criteria, saved) } }], "Scores already given for a criterion that is removed no longer count in the average.");
+      return settingsPlan("Set the scoring criteria", [{ label: "Criteria", now: line(saved), next: line(input.criteria), patch: { rubric: keepIds(input.criteria, saved) } }], "Averages already shown on applications stay as they are until someone scores that application again.");
     },
     outcome: settingsSaved,
   },
@@ -246,13 +256,13 @@ export const SENSITIVE_CHANGES: Record<string, ChangeRule> = {
     outcome: settingsSaved,
   },
   set_activity_history_days: {
-    page: SETTINGS, title: "Set how long intern activity is kept", level: "approve", test: "refuse", repeat: "never",
+    page: SETTINGS, title: "Set how long intern activity is kept", level: "typed", test: "refuse", repeat: "never",
     description: "Sets how many days of intern portal activity (visits, pages, actions) are kept. Older activity is deleted.",
     words: "retention activity log tracking", methods: ["activity.settings.save"], params: { days: { type: "int", min: 7, max: 365 } }, required: ["days"],
     async plan(input, ctx) {
       const { retentionDays } = await ctx.read("activity.settings.get");
       if (retentionDays === input.days) refuse(`It is already ${input.days} days.`);
-      return { params: { retentionDays: input.days }, title: `Keep intern activity for ${input.days} days`, fields: [{ label: "Kept for", value: `${retentionDays} days → ${input.days} days` }], ...(input.days < retentionDays ? { note: `Activity older than ${input.days} days is deleted and can't be brought back.` } : {}) };
+      return { params: { retentionDays: input.days }, phrase: `${input.days} days`, title: `Keep intern activity for ${input.days} days`, fields: [{ label: "Kept for", value: `${retentionDays} days → ${input.days} days` }], ...(input.days < retentionDays ? { note: `Activity older than ${input.days} days is deleted and can't be brought back.` } : {}) };
     },
     outcome: result => `Intern activity is now kept for ${result.retentionDays} days.`,
   },
@@ -302,7 +312,7 @@ export const SENSITIVE_CHANGES: Record<string, ChangeRule> = {
   },
   erase_applicant: {
     page: "Applications", title: "Erase an applicant's data", level: "typed", test: "refuse", repeat: "never",
-    description: "Permanently deletes one real person's application and everything the portal holds about them. Admins only. For a privacy request, not for rejecting someone. It can't be undone. An active internship has to be ended first.",
+    description: "Permanently deletes one real person's application, account and records. A few records keep their name or email; the card lists them. Admins only. For a privacy request, not for rejecting someone. It can't be undone. An active internship has to be ended first.",
     words: "delete remove gdpr privacy forget person data", methods: ["applicant.erase"], params: { application_id: applicationId }, required: ["application_id"],
     async plan(input, ctx) {
       const [row] = await applicationsFor(ctx, [input.application_id]), people = peopleOf([row!]);
@@ -310,11 +320,11 @@ export const SENSITIVE_CHANGES: Record<string, ChangeRule> = {
       if (await ctx.collection("interns").findOne({ applicationId: row!.id, status: { $in: ["Active", "Paused"] } }, { projection: { _id: 1 } })) refuse(`${row!.name}'s internship is still running. End it first.`);
       const others = await ctx.collection("applications").countDocuments({ email: row!.email, _id: { $ne: row!.id } });
       return {
-        params: { applicationId: row!.id, confirmEmail: row!.email }, people, phrase: row!.email, title: `Erase everything about ${row!.name}`,
-        fields: [who(people), { label: "Application", value: `${row!.status} · ${row!.program}${row!.batch ? ` · ${row!.batch}` : ""}` }, { label: "Deleted for good", value: "The application, offers, internship, work, certificates, messages, files and emails, and every assistant chat that mentions them, this one included." }, ...(others ? [{ label: "Kept", value: `Their ${plural(others, "other application")}, and the account they sign in with` }] : [])],
+        params: { applicationId: row!.id, confirmEmail: row!.email }, people, phrase: row!.email, title: `Erase ${row!.name}`,
+        fields: [who(people), { label: "Application", value: `${row!.status} · ${row!.program}${row!.batch ? ` · ${row!.batch}` : ""}` }, { label: "Deleted for good", value: "The application, offers, internship, work, certificates, messages, files and emails, and every assistant chat that mentions them, this one included." }, { label: "Not deleted", value: "Their name or email stays in: meeting registrations and attendance, the AI resume review, handbook progress and confirmations, the Quidlo invite, team places, and the staff activity log. Zoom, Slack, GitHub and Quidlo keep their own records." }, ...(others ? [{ label: "Kept", value: `Their ${plural(others, "other application")}, and the account they sign in with` }] : [])],
         note: "This can't be undone. Nobody is emailed.",
       };
     },
-    outcome: () => "Everything the portal held about this person was erased.",
+    outcome: () => "The application and the records listed on the card were erased. What the card lists as not deleted is still there.",
   },
 };

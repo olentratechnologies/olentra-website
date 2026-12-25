@@ -23,6 +23,12 @@ export const who = (people: readonly Person[]): CardField => ({
   label: people.length === 1 ? "Person" : `People (${people.length})`,
   value: names(people.map(person => ({ ...person, name: person.email && (people.length === 1 || people.filter(other => other.name.toLowerCase() === person.name.toLowerCase()).length > 1) ? `${person.name} (${person.email})` : person.name }))),
 });
+/** Everyone by name: for a card where nobody may be left out of the list, such as one that asks for a typed confirmation. */
+export const everyone = (people: readonly Person[], show = 100): CardField => {
+  const shared = (person: Person) => people.length === 1 || people.some(other => other !== person && other.name.toLowerCase() === person.name.toLowerCase());
+  const list = people.slice(0, show).map(person => person.email && shared(person) ? `${person.name} (${person.email})` : person.name).join(", ");
+  return { label: people.length === 1 ? "Person" : `People (${people.length})`, value: people.length > show ? `${list} and ${people.length - show} more` : list };
+};
 export const testMode = (ctx: Pick<PlanContext, "scope">) => ctx.scope === "test" ? { testMode: true } : {};
 export const str = (value: unknown) => typeof value === "string" ? value.trim() : "";
 

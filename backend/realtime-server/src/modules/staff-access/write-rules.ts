@@ -68,7 +68,7 @@ export type PlanContext = {
   /** A portal read as this person, with Test mode applied. */
   read: (method: string, params?: Record<string, any>) => Promise<any>;
 };
-export type RunContext = { actor: Principal; key: string; execute: (method: string, params: Record<string, any>, key: string) => Promise<any> };
+export type RunContext = { actor: Principal; key: string; /** A second try, after a first one whose result is unknown. */ again?: boolean; execute: (method: string, params: Record<string, any>, key: string) => Promise<any> };
 
 export type ChangeRule = {
   /** The dashboard page it is done on. */
@@ -90,6 +90,8 @@ export type ChangeRule = {
    * `never`: it doesn't, so the person is told to check the portal instead.
    */
   repeat: "key" | "never";
+  /** The command works out who it is for when it runs (a batch, an audience). The plan must name them all in `people`, so another try never reaches someone who wasn't on the card. */
+  group?: true;
   plan(input: Record<string, any>, ctx: PlanContext): Promise<Plan>;
   /** For an action that needs more than one command. The default runs `methods[0]` once. */
   run?(plan: Pick<Plan, "params" | "detail">, ctx: RunContext): Promise<any>;

@@ -25,6 +25,8 @@ export type MoreLookup = {
   /** Dotted paths; "*" is every item of a list, or every value of a map. A path ends at a text, a number, a switch, or a list of those. */
   keep: readonly string[];
   dropByValue?: readonly ValueRule[];
+  /** Taken out for a Test-mode chat: parts the handler doesn't filter by mode. */
+  dropForTest?: readonly string[];
 };
 export const FORCE: TestRule = { kind: "force" }, CONTENT: TestRule = { kind: "content" }, REFUSE: TestRule = { kind: "refuse" };
 export const testPerson = (param: string): TestRule => ({ kind: "person", param });

@@ -57,8 +57,8 @@ test("asking for a risky change shows a card, and only the person's own approval
   expect(cards).toEqual([expect.objectContaining({ status: "proposed", title: "Move Meera Nair to Shortlisted" })]);
   expect(t.ran).toEqual([]);
   expect(t.held[0]).toMatchObject({ accountId: admin.id, change: { conversationId: opened.conversationId } });
-  await expect(t.assistant.execute("staffAssistant.approve", { actionId: cards[0].id }, other)).rejects.toMatchObject({ code: "NOT_FOUND" });
-  const { action } = await t.assistant.execute("staffAssistant.approve", { actionId: cards[0].id }, admin);
+  await expect(t.assistant.execute("staffAssistant.approve", { actionId: cards[0].id, version: cards[0].version }, other)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  const { action } = await t.assistant.execute("staffAssistant.approve", { actionId: cards[0].id, version: cards[0].version }, admin);
   expect(action).toMatchObject({ status: "executed", outcome: "1 application moved to Shortlisted." });
   expect(t.ran.map(row => row.method)).toEqual(["application.bulkUpdate"]);
   // The next question knows what became of the card, and the card is there when the chat is opened again.
@@ -69,7 +69,7 @@ test("asking for a risky change shows a card, and only the person's own approval
 test("a small change is made in the answer, and shown", async () => {
   const t = await setup({ mode: "on", changes: "on" }, [() => use("prepare_change", { action: "bookmark_applications", params: { application_ids: ["OL-1"] } }), () => reply({ text: "Bookmarked." })]);
   const { cards } = await t.ask("Bookmark Meera");
-  expect(cards).toEqual([expect.objectContaining({ status: "executed", outcome: "1 bookmark added." })]);
+  expect(cards).toEqual([expect.objectContaining({ status: "executed", outcome: "1 bookmark added: Meera Nair." })]);
   expect(t.ran).toEqual([{ method: "application.bookmark", params: { applicationIds: ["OL-1"], bookmarked: true } }]);
 });
 

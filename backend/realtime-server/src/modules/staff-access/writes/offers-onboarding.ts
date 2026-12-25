@@ -134,7 +134,7 @@ export const ONBOARDING_CHANGES: Record<string, ChangeRule> = {
   },
 
   remind_everyone_about_onboarding: {
-    page: PAGE, title: "Remind everybody about onboarding", level: "typed", test: "people", repeat: "key",
+    page: PAGE, title: "Remind everybody about onboarding", level: "typed", test: "people", repeat: "key", group: true,
     description: "Emails everybody who accepted an offer but hasn't submitted onboarding, or only one batch, one schedule or the people named. Anyone reminded in the last 24 hours is left out.",
     words: "remind all bulk pending incomplete onboarding nudge",
     methods: ["onboarding.remindAll", "onboarding.pending"],

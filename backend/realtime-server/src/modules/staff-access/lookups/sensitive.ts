@@ -14,7 +14,12 @@ export const SENSITIVE_LOOKUPS: Record<string, MoreLookup> = {
     description: "The log of staff actions, newest first: who did what, when, and to which record. Narrow it with area. Admins only.",
     params: { page: { type: "int", min: 1, max: 100_000 }, pageSize: { type: "int", min: 1, max: 100 }, area: { type: "enum", values: ["staff", "applications", "attendance", "testAccounts", "programs", "publicAssignments", "projects", "activity", "integrations", "warnings", "agent", "assistant"] } },
     keep: ["total", "page", "pageSize", ...under("items.*", "action", "actorName", "targetId", "createdAt"), ...under("items.*.detail", "name", "label", "title", "from", "to", "status", "change", "result", "count", "batch")],
-    dropByValue: [{ path: "items.*.targetId", startsWith: "ACC-", becomes: "a staff or intern account" }],
+    dropByValue: [
+      { path: "items.*.targetId", startsWith: "ACC-", becomes: "a staff or intern account" },
+      // These lines outlive an erased applicant, so their name and address stay in.
+      { path: "items.*", where: "action", is: ["applicant.portalViewed", "testAccount.deleted", "attendance.recordCorrected", "attendance.correctionCleared"], remove: ["detail"] },
+      { path: "items.*", where: "action", is: ["email.retried"], remove: ["targetId"] },
+    ],
   },
   // The dashboard's own snapshot (app/command-dispatcher.ts, intern.snapshot): the only read with the settings. Nothing about people is kept.
   program_settings: {

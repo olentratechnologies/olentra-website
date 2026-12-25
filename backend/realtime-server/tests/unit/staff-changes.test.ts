@@ -25,6 +25,7 @@ const table: Record<string, ChangeRule> = {
   pin: rule({ title: "Pin people", level: "now" }),
   erase: rule({ title: "Erase", level: "typed", methods: ["applicant.erase"], async plan(input, ctx) { return { ...(await greet.plan(input, ctx)), phrase: "erase me" }; } }),
   everyone: rule({ title: "Change a shared setting", methods: ["settings.update"], test: "refuse", params: {}, required: [], async plan() { return { params: {}, title: "Everyone", fields: [] }; } }),
+  batch: rule({ title: "Greet a group", group: true, params: {}, required: [], async plan(_input, ctx) { const rows = await ctx.collection("applications").find({ status: "Shortlisted" }).toArray(), people = [{ id: "OL-1", name: "Meera" }, ...rows.map((row: any) => ({ id: row._id, name: row.name }))]; return { params: {}, people, title: `Greet ${people.length}`, fields: [who(people)] }; } }),
   nobody: rule({ title: "Names nobody", params: {}, required: [], async plan() { return { params: {}, title: "Nobody", fields: [] }; } }),
 };
 
@@ -41,9 +42,11 @@ async function setup({ settings = {} as Record<string, unknown>, run = (async (_
   await changes.initialize();
   const key = (over: Partial<SessionKey> = {}, turnId = "TURN-1"): SessionKey => ({ id: "K", accountId: admin.id, label: "", scope: "real", readOnly: false, expiresAt: null, change: { conversationId: "CHAT-1", turnId, model: "m", promptHash: "h", keepUntil: new Date("2027-06-01") }, ...over } as any);
   const card = async (turnId = "TURN-1") => (await changes.cards({ turnId })).at(-1)!;
+  /** What the browser sends for the card on the screen. */
+  const seen = async () => { const { id, version } = await card(); return { actionId: id, version }; };
   const prepare = (action: string, params: unknown = { application_ids: ["OL-1"] }, over?: Partial<SessionKey>, turnId?: string) => changes.prepare(key(over, turnId), { action, params });
   const audit = async () => (await db.collection("staff_audit").find({ action: "staffAssistant.change" }).toArray()).map((row: any) => row.detail ?? row);
-  return { db, clock, ran, errors, accounts, limits, changes, key, card, prepare, audit };
+  return { db, clock, ran, errors, accounts, limits, changes, key, card, seen, prepare, audit };
 }
 const refusal = async (promise: Promise<unknown>) => { try { await promise; } catch (error) { if (error instanceof DomainError) return `${error.code}: ${error.message}`; throw error; } throw new Error("expected a refusal"); };
 
@@ -53,10 +56,10 @@ test("a risky change only makes a card; it runs once, as the person, when they a
   expect(t.ran).toEqual([]);
   const card = await t.card();
   expect(card).toMatchObject({ status: "proposed", effect: "approve", confirmPhrase: null, title: "Greet 1", preview: { title: "Greet 1", fields: [{ label: "Person", value: "Meera (ol-1@example.test)" }, { label: "Status", value: "Applied" }] } });
-  const [first, second] = await Promise.all([t.changes.approve(admin, { actionId: card.id }), t.changes.approve(admin, { actionId: card.id })]);
+  const [first, second] = await Promise.all([t.changes.approve(admin, { actionId: card.id, version: card.version }), t.changes.approve(admin, { actionId: card.id, version: card.version })]);
   expect(t.ran).toEqual([{ method: "application.update", params: { ids: ["OL-1"], text: "" }, actor: admin.id, key: card.id }]);
   expect([first, second].filter(row => row.finished)).toHaveLength(1);
-  expect(await t.changes.approve(admin, { actionId: card.id })).toMatchObject({ finished: false, action: { status: "executed", outcome: "Greeted 1." } });
+  expect(await t.changes.approve(admin, { actionId: card.id, version: card.version })).toMatchObject({ finished: false, action: { status: "executed", outcome: "Greeted 1." } });
   expect(t.ran).toHaveLength(1);
   expect(await t.audit()).toEqual([expect.objectContaining({ change: "Greet people", result: "done", asked: "approve", people: 1 })]);
   expect(JSON.stringify(await t.audit())).not.toContain("Meera");
@@ -94,7 +97,7 @@ test("only the person who asked can approve, with the access they had, before it
   expect(await refusal(t.changes.approve({ ...admin, staffRole: "reviewer", permissions: ["applications.read", "applications.review"] }, { actionId: id }))).toMatch(/access changed/);
   expect(await refusal(t.changes.approve({ ...admin, sessionVersion: 4 }, { actionId: id }))).toMatch(/access changed/);
   t.clock.now = new Date(t.clock.now.getTime() + CHANGE_LIMITS.decideWithinMs + 1000);
-  expect(await refusal(t.changes.approve(admin, { actionId: id }))).toMatch(/expired/);
+  expect(await refusal(t.changes.approve(admin, await t.seen()))).toMatch(/expired/);
   expect((await t.card()).status).toBe("expired");
   expect(t.ran).toEqual([]);
 });
@@ -104,14 +107,14 @@ test("a card whose facts changed is shown again and needs a new approval", async
   await t.prepare("greet");
   const { id } = await t.card();
   await t.db.collection("applications").updateOne({ _id: "OL-1" }, { $set: { status: "Shortlisted" } });
-  const again = await t.changes.approve(admin, { actionId: id });
+  const again = await t.changes.approve(admin, await t.seen());
   expect(again).toMatchObject({ finished: false, action: { status: "proposed", notice: expect.stringContaining("Something changed"), preview: { fields: [{}, { value: "Shortlisted" }] } } });
   expect(t.ran).toEqual([]);
-  expect((await t.changes.approve(admin, { actionId: id })).action.status).toBe("executed");
+  expect((await t.changes.approve(admin, await t.seen())).action.status).toBe("executed");
   // Only the version moved: nothing on the card is different, so nobody is asked twice.
   await t.prepare("greet", { application_ids: ["OL-2"] });
   await t.db.collection("applications").updateOne({ _id: "OL-2" }, { $set: { version: 9 } });
-  expect((await t.changes.approve(admin, { actionId: (await t.card()).id })).action.status).toBe("executed");
+  expect((await t.changes.approve(admin, await t.seen())).action.status).toBe("executed");
 });
 
 test("a declined card never runs", async () => {
@@ -119,7 +122,7 @@ test("a declined card never runs", async () => {
   await t.prepare("greet");
   const { id } = await t.card();
   expect(await t.changes.reject(admin, { actionId: id })).toMatchObject({ finished: true, action: { status: "rejected" } });
-  expect(await refusal(t.changes.approve(admin, { actionId: id }))).toMatch(/declined/);
+  expect(await refusal(t.changes.approve(admin, await t.seen()))).toMatch(/declined/);
   expect(t.ran).toEqual([]);
 });
 
@@ -128,9 +131,9 @@ test("a typed confirmation must match, whatever its capitals", async () => {
   await t.prepare("erase");
   const { id, effect, confirmPhrase } = await t.card();
   expect([effect, confirmPhrase]).toEqual(["confirm", "erase me"]);
-  for (const typedText of [undefined, "", "erase", "erase me now"]) expect(await refusal(t.changes.approve(admin, { actionId: id, typedText }))).toBe("INVALID_REQUEST: Type erase me to confirm.");
+  for (const typedText of [undefined, "", "erase", "erase me now"]) expect(await refusal(t.changes.approve(admin, { ...await t.seen(), typedText }))).toBe("INVALID_REQUEST: Type erase me to confirm.");
   expect(t.ran).toEqual([]);
-  expect((await t.changes.approve(admin, { actionId: id, typedText: " Erase Me " })).action.status).toBe("executed");
+  expect((await t.changes.approve(admin, { ...await t.seen(), typedText: " Erase Me " })).action.status).toBe("executed");
 });
 
 test("a small change runs at once, at most ten for one question", async () => {
@@ -154,15 +157,15 @@ test("the switch, the daily limit and the role are checked again on approval", a
   await t.prepare("greet"); const first = await t.card();
   await t.prepare("greet", { application_ids: ["OL-2"] }); const second = await t.card();
   t.limits.changes = "off";
-  expect(await refusal(t.changes.approve(admin, { actionId: first.id }))).toMatch(/switched off/);
+  expect(await refusal(t.changes.approve(admin, { actionId: first.id, version: first.version }))).toMatch(/switched off/);
   expect(await refusal(t.prepare("greet"))).toMatch(/switched off/);
   t.limits.changes = "test";
-  expect(await refusal(t.changes.approve(admin, { actionId: first.id }))).toMatch(/test accounts only/);
+  expect(await refusal(t.changes.approve(admin, { actionId: first.id, version: first.version }))).toMatch(/test accounts only/);
   t.limits.changes = "on";
-  expect((await t.changes.approve(admin, { actionId: first.id })).action.status).toBe("executed");
-  expect(await refusal(t.changes.approve(admin, { actionId: second.id }))).toMatch(/today's limit of 1/);
+  expect((await t.changes.approve(admin, { actionId: first.id, version: first.version })).action.status).toBe("executed");
+  expect(await refusal(t.changes.approve(admin, { actionId: second.id, version: second.version }))).toMatch(/today's limit of 1/);
   t.clock.now = new Date("2026-12-26T06:20:00Z"); t.limits.dailyChanges = 2;
-  expect((await t.changes.approve(admin, { actionId: second.id })).action.status).toBe("executed");
+  expect((await t.changes.approve(admin, { actionId: second.id, version: second.version })).action.status).toBe("executed");
   expect(t.ran).toHaveLength(2);
 });
 
@@ -183,7 +186,7 @@ test("Test mode changes test accounts only, and never shared settings", async ()
   expect(await refusal(t.prepare("nobody", {}, testing))).toStartWith("TEST_SCOPE");
   expect(await refusal(t.prepare("greet", { application_ids: ["OL-T"] }))).toStartWith("TEST_SCOPE");
   await t.prepare("greet", { application_ids: ["OL-T"] }, testing);
-  expect((await t.changes.approve(admin, { actionId: (await t.card()).id })).action.status).toBe("executed");
+  expect((await t.changes.approve(admin, await t.seen())).action.status).toBe("executed");
   expect(t.ran).toEqual([expect.objectContaining({ params: { ids: ["OL-T"], text: "", testMode: true } })]);
 });
 
@@ -191,33 +194,33 @@ test("an unknown result is retried with the same key only where that is safe", a
   let broken = true;
   const t = await setup({ run: async () => { if (broken) throw new Error("socket closed"); return { count: 1 }; } });
   await t.prepare("greet"); const safe = await t.card();
-  expect(await refusal(t.changes.approve(admin, { actionId: safe.id }))).toMatch(/won't be done twice/);
+  expect(await refusal(t.changes.approve(admin, { actionId: safe.id, version: safe.version }))).toMatch(/won't be done twice/);
   // Not while the first run may still be going.
   t.clock.now = new Date(t.clock.now.getTime() + CHANGE_LIMITS.runLeaseMs + 1000);
   expect(await t.card()).toMatchObject({ status: "approved", canRetry: true });
   broken = false;
-  expect((await t.changes.approve(admin, { actionId: safe.id })).action).toMatchObject({ status: "executed" });
+  expect((await t.changes.approve(admin, { actionId: safe.id, version: safe.version })).action).toMatchObject({ status: "executed" });
   expect(new Set(t.ran.map(row => row.key))).toEqual(new Set([safe.id]));
   broken = true;
   await t.prepare("greet_once"); const risky = await t.card();
-  expect((await t.changes.approve(admin, { actionId: risky.id })).action).toMatchObject({ status: "failed", canRetry: false, error: expect.stringContaining("Check the dashboard") });
+  expect((await t.changes.approve(admin, { actionId: risky.id, version: risky.version })).action).toMatchObject({ status: "failed", canRetry: false, error: expect.stringContaining("Check the dashboard") });
   const before = t.ran.length;
-  await t.changes.approve(admin, { actionId: risky.id });
+  await t.changes.approve(admin, { actionId: risky.id, version: risky.version });
   expect(t.ran).toHaveLength(before);
 });
 
 test("a refusal by the portal is shown on the card and doesn't use up the daily limit", async () => {
   const t = await setup({ settings: { dailyChanges: 1 }, run: async () => { throw new DomainError("CONFLICT", "Meera already joined."); } });
   await t.prepare("greet");
-  expect((await t.changes.approve(admin, { actionId: (await t.card()).id })).action).toMatchObject({ status: "failed", error: "Meera already joined." });
+  expect((await t.changes.approve(admin, await t.seen())).action).toMatchObject({ status: "failed", error: "Meera already joined." });
   expect(await t.audit()).toEqual([expect.objectContaining({ result: "refused" })]);
   await t.prepare("greet", { application_ids: ["OL-2"] });
-  expect((await t.changes.approve(admin, { actionId: (await t.card()).id })).action.error).toBe("Meera already joined.");
+  expect((await t.changes.approve(admin, await t.seen())).action.error).toBe("Meera already joined.");
 });
 
 test("deleting a chat stops its cards and removes the people from what ran", async () => {
   const t = await setup();
-  await t.prepare("greet"); await t.changes.approve(admin, { actionId: (await t.card()).id });
+  await t.prepare("greet"); await t.changes.approve(admin, await t.seen());
   await t.prepare("greet", { application_ids: ["OL-2"] }); const waiting = await t.card();
   await t.db.collection("staff_assistant_conversations").deleteMany({ _id: "CHAT-1" });
   await t.changes.forget(admin.id, "CHAT-1");
@@ -236,4 +239,52 @@ test("the search finds an action by how staff say it, and says when it is done e
   expect((await t.changes.find(t.key(), { query: "reset password" })).only_in_dashboard[0]).toMatchObject({ why: "Passwords are only ever typed in the dashboard." });
   expect((await t.changes.find(t.key(), { query: "zzzz" })).all_actions).toEqual({ Applications: Object.keys(table) });
   for (const query of ["", "  ", "x".repeat(201), 5, null]) expect(await refusal(t.changes.find(t.key(), { query }))).toStartWith("INVALID_REQUEST");
+});
+
+test("a tab that still shows an older card can't approve the newer one", async () => {
+  for (const action of ["greet", "erase"]) {
+    const t = await setup(), typedText = "erase me";
+    await t.prepare(action);
+    const old = await t.seen();
+    await t.db.collection("applications").updateOne({ _id: "OL-1" }, { $set: { status: "Rejected" } });
+    expect((await t.changes.approve(admin, { ...old, typedText })).action.status).toBe("proposed");
+    // The second tab never saw the updated card.
+    for (const sent of [old, { actionId: old.actionId }, { ...old, version: "x" }, { ...old, version: { $ne: "" } }]) expect((await t.changes.approve(admin, { ...sent, typedText })).action).toMatchObject({ status: "proposed", notice: expect.stringContaining("Something changed") });
+    expect(t.ran).toEqual([]);
+    expect((await t.changes.approve(admin, { ...await t.seen(), typedText })).action.status).toBe("executed");
+  }
+});
+
+test("a question that was stopped leaves no card and changes nothing", async () => {
+  const t = await setup();
+  for (const action of ["pin", "greet"]) expect(await refusal(t.changes.prepare(t.key(), { action, params: { application_ids: ["OL-1"] } }, async () => false))).toMatch(/stopped/);
+  expect(t.ran).toEqual([]);
+  expect(await t.changes.cards({ turnId: "TURN-1" })).toEqual([]);
+});
+
+test("a change that outlasted its time and then worked is shown as done", async () => {
+  let release = () => {};
+  const held = new Promise<void>(done => { release = done; }), t = await setup({ run: async (_method, params) => { await held; return { count: params.ids.length }; } });
+  await t.prepare("greet_once");
+  const seen = await t.seen(), first = t.changes.approve(admin, seen);
+  while (!t.ran.length) await Bun.sleep(1);
+  t.clock.now = new Date(t.clock.now.getTime() + CHANGE_LIMITS.runLeaseMs + 1000);
+  expect((await t.changes.approve(admin, seen)).action.status).toBe("failed");
+  release();
+  expect((await first).action).toMatchObject({ status: "executed", error: null });
+  expect((await t.card()).status).toBe("executed");
+  expect(t.ran).toHaveLength(1);
+});
+
+test("trying a group again never reaches someone who wasn't on the card", async () => {
+  for (const joins of [false, true]) {
+    let broken = true;
+    const t = await setup({ run: async () => { if (broken) throw new Error("lost"); return { count: 1 }; } });
+    await t.prepare("batch", {});
+    expect(await refusal(t.changes.approve(admin, await t.seen()))).toMatch(/Try again/);
+    broken = false;
+    if (joins) await t.db.collection("applications").updateOne({ _id: "OL-2" }, { $set: { status: "Shortlisted" } });
+    expect((await t.changes.approve(admin, await t.seen())).action).toMatchObject(joins ? { status: "failed", error: expect.stringContaining("Other people") } : { status: "executed" });
+    expect(t.ran).toHaveLength(joins ? 1 : 2);
+  }
 });

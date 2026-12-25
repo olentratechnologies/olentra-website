@@ -1,15 +1,10 @@
 import { DomainError } from "../../../shared/errors";
-import type { CardField, Person, RunContext } from "../write-rules";
+import type { RunContext } from "../write-rules";
 import { plural } from "./helpers";
 
 /** Shared by the offer, onboarding and Quidlo tables beside it. */
 
-/** Everyone by name: a card that asks for a typed confirmation leaves nobody out of the list. */
-export const everyone = (people: readonly Person[], show = 100): CardField => {
-  const shared = (person: Person) => people.length === 1 || people.some(other => other !== person && other.name.toLowerCase() === person.name.toLowerCase());
-  const list = people.slice(0, show).map(person => person.email && shared(person) ? `${person.name} (${person.email})` : person.name).join(", ");
-  return { label: people.length === 1 ? "Person" : `People (${people.length})`, value: people.length > show ? `${list} and ${people.length - show} more` : list };
-};
+export { everyone } from "./helpers";
 
 export type Skipped = { id: string; error: string };
 const SHOWN = 5;
