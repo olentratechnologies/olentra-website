@@ -2534,3 +2534,25 @@ async fn the_tool_describes_itself_for_a_model() {
         "{batch}"
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn someone_who_joined_directly_can_be_ready_with_the_form_still_a_draft() {
+    let server = server().await;
+    let mut queue = fixture("followups__onboarding_review_queue");
+    queue["items"][1]["ready"] = json!(true);
+    queue["items"][1]["blocked"] = Value::Null;
+    queue["items"][1]["missing"] = json!([]);
+    server
+        .staff
+        .answer("onboarding.reviewQueue", Answer::sliced(queue, 0, 20, 3));
+    let answer = server
+        .call(TOOL, json!({ "queue": "onboarding_to_approve" }))
+        .await
+        .json();
+    let rows = answer["onboarding_to_approve"].as_array().unwrap();
+    let said: Vec<bool> = rows
+        .iter()
+        .map(|row| row.get("form_not_submitted").is_some())
+        .collect();
+    assert_eq!(said, [false, true, false], "{rows:?}");
+}

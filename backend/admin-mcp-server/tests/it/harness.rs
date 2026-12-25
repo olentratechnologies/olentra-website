@@ -685,6 +685,17 @@ async fn stand_in_answer(
             }
             envelope(200, json!({ "ok": true, "data": { "results": results } }))
         }
+        // A test answers these by their path, as `answer("/changes/prepare", …)`.
+        ("POST", "/changes/find" | "/changes/lookup" | "/changes/prepare") => {
+            match next_answer(state, route) {
+                Some(answer) => send(answer).await,
+                None => refused(
+                    403,
+                    "FORBIDDEN",
+                    "Changes are prepared only in the dashboard's assistant.",
+                ),
+            }
+        }
         _ => refused(404, "NOT_FOUND", "Endpoint not found."),
     }
 }
