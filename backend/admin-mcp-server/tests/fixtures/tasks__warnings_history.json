@@ -1,0 +1,83 @@
+{
+  "name": "Asha Verma",
+  "email": "asha.verma@example.com",
+  "standing": {
+    "status": "Active",
+    "level": 1,
+    "lastWarningAt": "CANARY-lastWarningAt",
+    "pausedAt": null,
+    "pausedReason": "CANARY-pausedReason",
+    "resumedAt": null,
+    "excusedUntil": null,
+    "excusedReason": "CANARY-excusedReason",
+    "pauseRecommendedAt": null
+  },
+  "evaluation": {
+    "state": "CANARY-state",
+    "reasons": [
+      {
+        "code": "overdue",
+        "label": "CANARY-reason-label",
+        "detail": "CANARY-reason-detail",
+        "tasks": [
+          {
+            "id": "TASK-CANARY-task",
+            "title": "CANARY-task-title",
+            "projectId": "PRJ-CANARY-project",
+            "dueOn": "2026-12-20"
+          }
+        ]
+      }
+    ],
+    "action": "warning",
+    "nextLevel": 2,
+    "anchor": "CANARY-anchor",
+    "checkableOn": null,
+    "openTasks": 3
+  },
+  "policy": {
+    "mode": "on",
+    "inactiveDays": 2,
+    "autoPause": true
+  },
+  "rows": [
+    {
+      "id": "WRN-CANARY-warning-id",
+      "kind": "warning",
+      "level": 1,
+      "label": "CANARY-warning-label",
+      "reasons": [
+        {
+          "code": "manual",
+          "label": "CANARY-reason-label",
+          "detail": "CANARY-reason-detail"
+        }
+      ],
+      "note": "CANARY-note",
+      "source": "manual",
+      "issuedAt": "2026-12-15T04:30:00.000Z",
+      "status": "active",
+      "until": null,
+      "issuedBy": "CANARY-issuedBy",
+      "withdrawnAt": null,
+      "withdrawReason": "CANARY-withdrawReason",
+      "withdrawnBy": "",
+      "acknowledgedAt": null,
+      "response": "CANARY-response"
+    }
+  ],
+  "worklogs": [
+    {
+      "id": "WLG-CANARY-worklog-id",
+      "day": "2026-12-24",
+      "summary": "CANARY-worklog-summary",
+      "link": "https://CANARY-worklog-link.example.com",
+      "hours": 6,
+      "taskId": "TASK-CANARY-task",
+      "taskTitle": "CANARY-task-title",
+      "createdAt": "2026-12-24T12:00:00.000Z",
+      "updatedAt": "2026-12-24T12:00:00.000Z"
+    }
+  ],
+  "canManage": true
+}

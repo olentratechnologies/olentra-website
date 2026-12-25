@@ -1,0 +1,44 @@
+{
+  "items": [
+    {
+      "id": "OL-d8e9f0a1-7890-4234-b678-901234567890",
+      "name": "Aditi Rao",
+      "email": "aditi.rao@example.com",
+      "college": "CANARY-college",
+      "program": "Software Engineer Intern",
+      "batch": "Batch 1",
+      "initials": "CANARY-initials",
+      "avatarColor": "CANARY-avatarColor",
+      "githubLogin": "CANARY-githubLogin",
+      "skills": ["CANARY-skill-one", "CANARY-skill-two"],
+      "aiScore": 7.31
+    },
+    {
+      "id": "OL-e9f0a1b2-8901-4345-8789-012345678901",
+      "name": "Dev Anand (WhatsApp 98765 43210)",
+      "email": "9234567890@mail.example.org",
+      "college": "CANARY-college",
+      "program": "Product Design Intern, brief at https://zoom.us/j/98765432101?pwd=HIDDENzoompwd",
+      "batch": "Batch 1",
+      "initials": "CANARY-initials",
+      "avatarColor": "CANARY-avatarColor",
+      "githubLogin": null,
+      "skills": [],
+      "aiScore": null
+    },
+    {
+      "id": "OL-f0a1b2c3-9012-4456-9890-123456789012",
+      "name": "Lakshmi Menon",
+      "email": "lakshmi.menon@example.com",
+      "college": "",
+      "program": "",
+      "batch": "Winter cohort https://join.slack.com/t/example/shared_invite/zt-HIDDENslackinvite",
+      "initials": "CANARY-initials",
+      "avatarColor": "CANARY-avatarColor",
+      "githubLogin": "CANARY-githubLogin"
+    }
+  ],
+  "total": 3,
+  "page": 1,
+  "pageSize": 20
+}

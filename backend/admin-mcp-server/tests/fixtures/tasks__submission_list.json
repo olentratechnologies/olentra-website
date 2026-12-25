@@ -1,0 +1,176 @@
+{
+  "items": [
+    {
+      "id": "SUB-33333333-4444-4555-8666-000000000001",
+      "taskId": "TASK-22222222-3333-4444-8555-000000000004",
+      "applicationId": "OL-2d3e4f50-6789-4123-8567-890123456789",
+      "version": 1,
+      "notes": "Cards are done. Ring me on +91 98765 43210 if the preview is down.",
+      "url": "https://github.com/zoya-khan/dashboard-cards/pull/7",
+      "links": [
+        {
+          "label": "Preview",
+          "url": "https://dashboard-cards.example.org/preview"
+        }
+      ],
+      "attachmentId": "FILE-CANARY-attachmentId",
+      "hasAttachment": true,
+      "submittedOn": "2026-12-21T10:15:00.000Z",
+      "status": "Submitted",
+      "feedback": "CANARY-feedback",
+      "reviewedOn": null,
+      "reviewerAccountId": "ACC-CANARY-reviewerAccountId",
+      "application": {
+        "id": "OL-2d3e4f50-6789-4123-8567-890123456789",
+        "name": "Zoya Khan",
+        "email": "zoya.khan@example.com",
+        "program": "CANARY-program",
+        "programId": "CANARY-programId",
+        "college": "CANARY-college",
+        "schedule": "CANARY-schedule",
+        "status": "CANARY-application-status",
+        "initials": "CANARY-initials",
+        "avatarColor": "CANARY-avatarColor",
+        "appliedOn": "CANARY-appliedOn",
+        "accountId": "ACC-CANARY-accountId"
+      },
+      "task": {
+        "id": "TASK-22222222-3333-4444-8555-000000000004",
+        "title": "Design the dashboard cards",
+        "projectId": "PRJ-11111111-2222-4333-8444-000000000002",
+        "status": "Under review",
+        "applicationId": "OL-2d3e4f50-6789-4123-8567-890123456789"
+      }
+    },
+    {
+      "id": "SUB-33333333-4444-4555-8666-000000000002",
+      "taskId": "TASK-22222222-3333-4444-8555-000000000003",
+      "applicationId": "OL-1c2d3e4f-5678-4012-b456-789012345678",
+      "version": 2,
+      "notes": "Reworked after the review. Join https://zoom.us/j/98765432101?pwd=HIDDEN-zoom to walk through it.",
+      "url": "",
+      "late": true,
+      "attachmentId": null,
+      "hasAttachment": false,
+      "submittedOn": "2026-12-11T09:30:00.000Z",
+      "status": "Changes requested",
+      "feedback": "CANARY-feedback: what the reviewer wrote about the work",
+      "reviewedOn": "2026-12-12T11:00:00.000Z",
+      "reviewerAccountId": "ACC-CANARY-reviewerAccountId",
+      "application": {
+        "id": "OL-1c2d3e4f-5678-4012-b456-789012345678",
+        "name": "Rohan Mehta (call 98765 43210)",
+        "email": "rohan.mehta@example.com",
+        "program": "CANARY-program",
+        "programId": "CANARY-programId",
+        "college": "CANARY-college",
+        "schedule": "CANARY-schedule",
+        "status": "CANARY-application-status",
+        "initials": "CANARY-initials",
+        "avatarColor": "CANARY-avatarColor",
+        "appliedOn": "CANARY-appliedOn",
+        "accountId": "ACC-CANARY-accountId"
+      },
+      "task": {
+        "id": "TASK-22222222-3333-4444-8555-000000000003",
+        "title": "Fix the review comments",
+        "projectId": "PRJ-11111111-2222-4333-8444-000000000001",
+        "status": "Changes requested",
+        "applicationId": "OL-1c2d3e4f-5678-4012-b456-789012345678"
+      }
+    },
+    {
+      "id": "SUB-33333333-4444-4555-8666-000000000003",
+      "taskId": "TASK-22222222-3333-4444-8555-000000000006",
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "version": 1,
+      "notes": "First try.",
+      "url": "https://files.example.com/ci-report.pdf?sig=HIDDEN-signature",
+      "attachmentId": null,
+      "hasAttachment": false,
+      "submittedOn": "2026-12-03T06:00:00.000Z",
+      "status": "Replaced",
+      "replacedOn": "2026-12-04T12:00:00.000Z",
+      "feedback": "",
+      "reviewedOn": null,
+      "application": {
+        "id": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+        "name": "Asha Verma",
+        "email": "asha.verma@example.com",
+        "program": "CANARY-program",
+        "programId": "CANARY-programId",
+        "college": "CANARY-college",
+        "schedule": "CANARY-schedule",
+        "status": "CANARY-application-status",
+        "initials": "CANARY-initials",
+        "avatarColor": "CANARY-avatarColor",
+        "appliedOn": "CANARY-appliedOn",
+        "accountId": "ACC-CANARY-accountId"
+      },
+      "task": {
+        "id": "TASK-22222222-3333-4444-8555-000000000006",
+        "title": "Set up CI",
+        "projectId": "PRJ-11111111-2222-4333-8444-000000000001",
+        "status": "Approved",
+        "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567"
+      }
+    },
+    {
+      "id": "SUB-33333333-4444-4555-8666-000000000004",
+      "taskId": "TASK-22222222-3333-4444-8555-000000000006",
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "version": 2,
+      "notes": "",
+      "url": "https://x-access-token:HIDDEN-token@github.com/asha-verma/portal-ci.git",
+      "links": [
+        {
+          "label": "Standup room",
+          "url": "https://join.slack.com/t/olentra-example/shared_invite/zt-HIDDEN-slack"
+        }
+      ],
+      "attachmentId": null,
+      "hasAttachment": false,
+      "submittedOn": "2026-12-04T12:00:00.000Z",
+      "status": "Approved",
+      "feedback": "CANARY-feedback",
+      "reviewedOn": "2026-12-05T08:00:00.000Z",
+      "reviewerAccountId": "ACC-CANARY-reviewerAccountId",
+      "application": {
+        "id": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+        "name": "Asha Verma",
+        "email": "asha.verma@example.com",
+        "program": "CANARY-program",
+        "programId": "CANARY-programId",
+        "college": "CANARY-college",
+        "schedule": "CANARY-schedule",
+        "status": "CANARY-application-status",
+        "initials": "CANARY-initials",
+        "avatarColor": "CANARY-avatarColor",
+        "appliedOn": "CANARY-appliedOn",
+        "accountId": "ACC-CANARY-accountId"
+      },
+      "task": {
+        "id": "TASK-22222222-3333-4444-8555-000000000006",
+        "title": "Set up CI",
+        "projectId": "PRJ-11111111-2222-4333-8444-000000000001",
+        "status": "Approved",
+        "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567"
+      }
+    }
+  ],
+  "total": 4,
+  "page": 1,
+  "pageSize": 25,
+  "counts": {
+    "statuses": {
+      "Submitted": 1,
+      "Changes requested": 1,
+      "Replaced": 1,
+      "Approved": 1
+    },
+    "programs": {
+      "CANARY-programId": 4
+    }
+  },
+  "batches": []
+}

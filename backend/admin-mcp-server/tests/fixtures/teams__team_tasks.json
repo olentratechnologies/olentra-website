@@ -1,0 +1,37 @@
+{
+  "items": [
+    {
+      "teamTaskId": "TTK-CANARY-teamTaskId-1",
+      "title": "Write the release notes (template at https://zoom.us/j/98765432101?pwd=HIDDENzoompwd)",
+      "projectId": "PRJ-11111111-2222-4333-8444-000000000001",
+      "projectName": "Applicant portal redesign",
+      "dueOn": "2027-01-04",
+      "required": true,
+      "createdOn": "2026-12-22T06:00:00.000Z",
+      "members": [
+        { "taskId": "TASK-CANARY-taskId-1", "applicationId": "OL-CANARY-task-member-1", "name": "CANARY-task-member-name-1", "status": "Approved" },
+        { "taskId": "TASK-CANARY-taskId-2", "applicationId": "OL-CANARY-task-member-2", "name": "CANARY-task-member-name-2", "status": "Under review" },
+        { "taskId": "TASK-CANARY-taskId-3", "applicationId": "OL-CANARY-task-member-3", "name": "CANARY-task-member-name-3", "status": "Todo" }
+      ],
+      "approved": 1,
+      "underReview": 1,
+      "total": 3
+    },
+    {
+      "teamTaskId": "TTK-CANARY-teamTaskId-2",
+      "title": "Set up the repository",
+      "projectId": "PRJ-11111111-2222-4333-8444-000000000001",
+      "projectName": "Applicant portal redesign",
+      "dueOn": "2026-12-28",
+      "required": false,
+      "createdOn": "2026-12-18T06:00:00.000Z",
+      "members": [
+        { "taskId": "TASK-CANARY-taskId-4", "applicationId": "OL-CANARY-task-member-1", "name": "CANARY-task-member-name-1", "status": "Approved" },
+        { "taskId": "TASK-CANARY-taskId-5", "applicationId": "OL-CANARY-task-member-2", "name": "CANARY-task-member-name-2", "status": "Approved" }
+      ],
+      "approved": 2,
+      "underReview": 0,
+      "total": 2
+    }
+  ]
+}

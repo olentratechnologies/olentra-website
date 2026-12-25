@@ -1,0 +1,68 @@
+{
+  "week": "2026-W52",
+  "current": null,
+  "recent": [
+    {
+      "id": "CHK-CANARY-2026-W51",
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "week": "2026-W51",
+      "done": "Wrote the API tests and reviewed the design notes.",
+      "blockers": "Auth setup is unclear. I asked on https://join.slack.com/t/olentra-example/shared_invite/zt-HIDDEN-slack",
+      "mood": 3,
+      "submittedOn": "2026-12-19T11:00:00.000Z",
+      "reply": "NOTE: pair with Ishaan on Monday, he knows the auth setup",
+      "repliedBy": "Meera Nair",
+      "repliedOn": "2026-12-20T06:00:00.000Z"
+    },
+    {
+      "id": "CHK-CANARY-2026-W50",
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "week": "2026-W50",
+      "done": "Was away most of the week.",
+      "blockers": "Travel. My number while away: 98765 43210",
+      "mood": 2,
+      "submittedOn": "2026-12-12T11:00:00.000Z",
+      "reply": "",
+      "repliedBy": "",
+      "repliedOn": null
+    },
+    {
+      "id": "CHK-CANARY-2026-W49",
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "week": "2026-W49",
+      "done": "Review fixes, second version sent.",
+      "blockers": "",
+      "mood": 4,
+      "submittedOn": "2026-12-05T11:00:00.000Z",
+      "reply": "NOTE: good progress, keep the tests coming",
+      "repliedBy": "Meera Nair",
+      "repliedOn": "2026-12-06T06:00:00.000Z"
+    },
+    {
+      "id": "CHK-CANARY-2026-W48",
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "week": "2026-W48",
+      "done": "CI setup finished.",
+      "blockers": "",
+      "mood": 5,
+      "submittedOn": "2026-11-28T11:00:00.000Z",
+      "reply": "",
+      "repliedBy": "",
+      "repliedOn": null
+    },
+    {
+      "id": "CHK-CANARY-2026-W47",
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "week": "2026-W47",
+      "done": "Read the handbook and set up my machine.",
+      "blockers": "",
+      "mood": 4,
+      "submittedOn": "2026-11-21T11:00:00.000Z",
+      "reply": "",
+      "repliedBy": "",
+      "repliedOn": null
+    }
+  ],
+  "streak": 5,
+  "canReply": true
+}

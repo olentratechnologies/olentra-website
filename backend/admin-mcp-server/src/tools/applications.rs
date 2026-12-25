@@ -1078,7 +1078,7 @@ keep! {
 }
 
 keep! {
-    struct TimelineEntry {
+    pub(crate) struct TimelineEntry {
         title: String,
         date: String,
         detail: String,
@@ -1487,7 +1487,7 @@ const STAFF_TYPED_ENTRIES: [&str; 6] = [
 
 /// The portal writes an interview's time into the application's timeline and nowhere else that
 /// can be read here. Every answer that shows it says so.
-const INTERVIEW_SOURCE: &str = "from the application timeline";
+pub(crate) const INTERVIEW_SOURCE: &str = "from the application timeline";
 const INTERVIEW_SET: [&str; 2] = ["Interview scheduled", "Interview rescheduled"];
 const INTERVIEW_CANCELLED: &str = "Interview cancelled";
 const INTERVIEW_SENTENCE: (&str, &str) = ("Interview scheduled for ", ".");
@@ -1589,10 +1589,10 @@ shown! {
 }
 
 shown! {
-    struct InterviewShown {
+    pub(crate) struct InterviewShown {
         /// `scheduled` or `cancelled`.
-        state: &'static str,
-        scheduled_for: String,
+        pub(crate) state: &'static str,
+        pub(crate) scheduled_for: String,
         scheduled_for_india: String,
         has_passed: bool,
         cancelled_on: String,
@@ -2450,7 +2450,7 @@ fn shown_status(
 /// The interview as the timeline tells it: the latest entry about one decides. Its time is in
 /// the sentence the portal writes, "Interview scheduled for <time>."; a sentence that reads any
 /// other way gives no time, and never a guessed one.
-fn shown_interview(
+pub(crate) fn shown_interview(
     history: &[TimelineEntry],
     now: Option<&str>,
     scrub: Scrub,

@@ -1,0 +1,70 @@
+{
+  "handbook": {
+    "id": "HBK-11111111-2222-4333-8444-000000000001",
+    "title": "Intern handbook",
+    "summary": "CANARY-handbook-summary",
+    "audience": {
+      "batches": [
+        "CANARY-audience-batch"
+      ],
+      "schedules": [
+        "CANARY-audience-schedule"
+      ],
+      "programIds": [
+        "CANARY-audience-programId"
+      ]
+    },
+    "requireAck": "CANARY-requireAck",
+    "lockWork": "CANARY-lockWork",
+    "status": "Published",
+    "version": 3,
+    "requiredVersion": "CANARY-requiredVersion",
+    "publishedAt": "CANARY-publishedAt",
+    "createdAt": "CANARY-createdAt",
+    "updatedAt": "CANARY-updatedAt",
+    "updatedBy": "CANARY-updatedBy",
+    "hasDraftChanges": true,
+    "splitFrom": null,
+    "body": "CANARY-draft-body: the editor's unpublished text. It must not be shown as the handbook."
+  },
+  "related": [
+    {
+      "id": "HBK-CANARY-related",
+      "title": "CANARY-related-title",
+      "schedules": [
+        "CANARY-related-schedule"
+      ],
+      "status": "CANARY-related-status",
+      "version": "CANARY-related-version"
+    }
+  ],
+  "versions": [
+    {
+      "version": 3,
+      "title": "CANARY-version-title",
+      "changeNote": "Leave rules rewritten. Ask on 98765 43210.",
+      "important": true,
+      "publishedAt": "2026-12-01T05:30:00.000Z",
+      "publishedBy": "Meera Nair",
+      "acknowledgements": 11
+    },
+    {
+      "version": 2,
+      "title": "CANARY-version-title",
+      "changeNote": "",
+      "important": false,
+      "publishedAt": "2026-11-10T05:30:00.000Z",
+      "publishedBy": "Meera Nair",
+      "acknowledgements": 14
+    },
+    {
+      "version": 1,
+      "title": "CANARY-version-title",
+      "changeNote": "First version.",
+      "important": true,
+      "publishedAt": "2026-10-01T05:30:00.000Z",
+      "publishedBy": "Ishaan Rao",
+      "acknowledgements": 14
+    }
+  ]
+}

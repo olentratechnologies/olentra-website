@@ -1,0 +1,37 @@
+{
+  "id": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+  "name": "Asha Verma",
+  "email": "asha.verma@example.com",
+  "programId": "CANARY-programId",
+  "program": "CANARY-program",
+  "schedule": "CANARY-schedule",
+  "appliedOn": "CANARY-appliedOn",
+  "status": "CANARY-status",
+  "batch": "CANARY-batch",
+  "college": "CANARY-college",
+  "phone": "+91 98765 43210",
+  "location": "CANARY-location",
+  "skills": ["CANARY-skill"],
+  "linkedin": "https://www.linkedin.com/in/CANARY-linkedin",
+  "github": "https://github.com/CANARY-github",
+  "videoUrl": "https://video.example.com/watch/CANARY-video",
+  "bio": "CANARY-bio, standup at https://zoom.us/j/98765432101?pwd=HIDDENzoompwd",
+  "resumeSummary": "CANARY-resumeSummary",
+  "resumeAttachmentId": "CANARY-resumeAttachmentId",
+  "history": [
+    { "id": "HST-CANARY-0001", "title": "CANARY-history-title", "date": "2026-12-01T05:10:00.000Z", "detail": "CANARY-history-detail" }
+  ],
+  "notes": [
+    { "id": "NOTE-CANARY-01", "text": "CANARY-note", "author": "CANARY-note-author", "date": "2026-12-02T10:00:00.000Z" }
+  ],
+  "aiScore": 8.4,
+  "aiRecommendation": "CANARY-aiRecommendation",
+  "assignedTo": "ACC-CANARY-assignedTo",
+  "assignedToName": "CANARY-assignedToName",
+  "accountId": "ACC-CANARY-accountId",
+  "ip": "203.0.113.77",
+  "userAgent": "CANARY-userAgent",
+  "otherApplications": [
+    { "id": "OL-CANARY-otherApplication", "program": "CANARY-other-program", "programId": "CANARY-other-programId", "status": "CANARY-other-status", "appliedOn": "2026-08-14" }
+  ]
+}

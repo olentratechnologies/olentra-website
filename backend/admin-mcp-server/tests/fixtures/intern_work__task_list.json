@@ -1,0 +1,315 @@
+{
+  "items": [
+    {
+      "id": "TASK-22222222-3333-4444-8555-000000000001",
+      "projectId": "PRJ-11111111-2222-4333-8444-000000000001",
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "title": "Write API tests (pair on https://zoom.us/j/98765432101?pwd=HIDDEN-zoom)",
+      "description": "CANARY-description",
+      "dueOn": "2026-12-28",
+      "required": false,
+      "links": [
+        {
+          "id": "LNK-CANARY-link-id-1",
+          "kind": "repository",
+          "label": "Portal repository",
+          "url": "https://github.com/olentra-example/portal",
+          "note": "CANARY-link-note",
+          "visibleToInterns": true
+        }
+      ],
+      "status": "In progress",
+      "createdOn": "2026-12-10T05:00:00.000Z",
+      "submissionVersion": 0,
+      "reminderAfterDays": null,
+      "reminderDueAt": null,
+      "reminderVersion": "CANARY-reminderVersion",
+      "lastWorkedOn": "CANARY-lastWorkedOn",
+      "application": {
+        "id": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+        "name": "Asha Verma",
+        "email": "asha.verma@example.com",
+        "program": "CANARY-program",
+        "programId": "CANARY-programId",
+        "college": "CANARY-college",
+        "schedule": "CANARY-schedule",
+        "status": "CANARY-application-status",
+        "initials": "CANARY-initials",
+        "avatarColor": "CANARY-avatarColor",
+        "appliedOn": "CANARY-appliedOn",
+        "accountId": "ACC-CANARY-accountId"
+      },
+      "project": {
+        "id": "PRJ-11111111-2222-4333-8444-000000000001",
+        "name": "Applicant portal redesign",
+        "status": "In progress"
+      },
+      "startedOn": "2026-12-18T04:10:00.000Z"
+    },
+    {
+      "id": "TASK-22222222-3333-4444-8555-000000000002",
+      "projectId": "PRJ-11111111-2222-4333-8444-000000000001",
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "title": "Design review notes",
+      "description": "CANARY-description",
+      "dueOn": "2026-12-23",
+      "required": true,
+      "links": [],
+      "status": "Under review",
+      "createdOn": "2026-12-12T05:00:00.000Z",
+      "submissionVersion": 1,
+      "reminderAfterDays": null,
+      "reminderDueAt": null,
+      "reminderVersion": "CANARY-reminderVersion",
+      "lastWorkedOn": "CANARY-lastWorkedOn",
+      "application": {
+        "id": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+        "name": "Asha Verma",
+        "email": "asha.verma@example.com",
+        "program": "CANARY-program",
+        "programId": "CANARY-programId",
+        "college": "CANARY-college",
+        "schedule": "CANARY-schedule",
+        "status": "CANARY-application-status",
+        "initials": "CANARY-initials",
+        "avatarColor": "CANARY-avatarColor",
+        "appliedOn": "CANARY-appliedOn",
+        "accountId": "ACC-CANARY-accountId"
+      },
+      "project": {
+        "id": "PRJ-11111111-2222-4333-8444-000000000001",
+        "name": "Applicant portal redesign",
+        "status": "In progress"
+      },
+      "startedOn": "2026-12-19T05:00:00.000Z",
+      "submittedOn": "2026-12-22T09:00:00.000Z",
+      "submittedLate": false
+    },
+    {
+      "id": "TASK-22222222-3333-4444-8555-000000000003",
+      "projectId": "PRJ-11111111-2222-4333-8444-000000000001",
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "title": "Build the login page",
+      "description": "CANARY-description",
+      "dueOn": "2026-12-20",
+      "required": true,
+      "links": [
+        {
+          "id": "LNK-CANARY-link-id-1",
+          "kind": "repository",
+          "label": "Portal repository",
+          "url": "https://github.com/olentra-example/portal",
+          "note": "CANARY-link-note",
+          "visibleToInterns": true
+        },
+        {
+          "id": "LNK-CANARY-link-id-2",
+          "kind": "board",
+          "label": "Sprint board",
+          "url": "https://CANARY-staff-only-board.example.com/b/1",
+          "note": "CANARY-staff-only-note",
+          "visibleToInterns": false
+        }
+      ],
+      "status": "Todo",
+      "createdOn": "2026-12-01T05:00:00.000Z",
+      "submissionVersion": 0,
+      "reminderAfterDays": null,
+      "reminderDueAt": null,
+      "reminderVersion": "CANARY-reminderVersion",
+      "lastWorkedOn": "CANARY-lastWorkedOn",
+      "application": {
+        "id": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+        "name": "Asha Verma",
+        "email": "asha.verma@example.com",
+        "program": "CANARY-program",
+        "programId": "CANARY-programId",
+        "college": "CANARY-college",
+        "schedule": "CANARY-schedule",
+        "status": "CANARY-application-status",
+        "initials": "CANARY-initials",
+        "avatarColor": "CANARY-avatarColor",
+        "appliedOn": "CANARY-appliedOn",
+        "accountId": "ACC-CANARY-accountId"
+      },
+      "project": {
+        "id": "PRJ-11111111-2222-4333-8444-000000000001",
+        "name": "Applicant portal redesign",
+        "status": "In progress"
+      }
+    },
+    {
+      "id": "TASK-22222222-3333-4444-8555-000000000004",
+      "projectId": "PRJ-11111111-2222-4333-8444-000000000001",
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "title": "Submit project: Applicant portal redesign",
+      "description": "",
+      "dueOn": "2026-12-20",
+      "required": true,
+      "links": [],
+      "status": "Todo",
+      "createdOn": "2026-11-20T05:00:00.000Z",
+      "submissionVersion": 0,
+      "reminderAfterDays": null,
+      "reminderDueAt": null,
+      "reminderVersion": "CANARY-reminderVersion",
+      "lastWorkedOn": "CANARY-lastWorkedOn",
+      "application": {
+        "id": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+        "name": "Asha Verma",
+        "email": "asha.verma@example.com",
+        "program": "CANARY-program",
+        "programId": "CANARY-programId",
+        "college": "CANARY-college",
+        "schedule": "CANARY-schedule",
+        "status": "CANARY-application-status",
+        "initials": "CANARY-initials",
+        "avatarColor": "CANARY-avatarColor",
+        "appliedOn": "CANARY-appliedOn",
+        "accountId": "ACC-CANARY-accountId"
+      },
+      "project": {
+        "id": "PRJ-11111111-2222-4333-8444-000000000001",
+        "name": "Applicant portal redesign",
+        "status": "In progress"
+      },
+      "kind": "project"
+    },
+    {
+      "id": "TASK-22222222-3333-4444-8555-000000000005",
+      "projectId": "PRJ-11111111-2222-4333-8444-000000000001",
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "title": "Fix the review comments",
+      "description": "CANARY-description",
+      "dueOn": "2026-12-10",
+      "required": true,
+      "links": [],
+      "status": "Changes requested",
+      "createdOn": "2026-11-28T05:00:00.000Z",
+      "submissionVersion": 2,
+      "reminderAfterDays": null,
+      "reminderDueAt": null,
+      "reminderVersion": "CANARY-reminderVersion",
+      "lastWorkedOn": "CANARY-lastWorkedOn",
+      "application": {
+        "id": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+        "name": "Asha Verma",
+        "email": "asha.verma@example.com",
+        "program": "CANARY-program",
+        "programId": "CANARY-programId",
+        "college": "CANARY-college",
+        "schedule": "CANARY-schedule",
+        "status": "CANARY-application-status",
+        "initials": "CANARY-initials",
+        "avatarColor": "CANARY-avatarColor",
+        "appliedOn": "CANARY-appliedOn",
+        "accountId": "ACC-CANARY-accountId"
+      },
+      "project": {
+        "id": "PRJ-11111111-2222-4333-8444-000000000001",
+        "name": "Applicant portal redesign",
+        "status": "In progress"
+      },
+      "startedOn": "2026-12-02T06:00:00.000Z",
+      "submittedOn": "2026-12-11T09:30:00.000Z",
+      "submittedLate": true,
+      "reviewedOn": "2026-12-12T11:00:00.000Z"
+    },
+    {
+      "id": "TASK-22222222-3333-4444-8555-000000000006",
+      "projectId": "PRJ-11111111-2222-4333-8444-000000000001",
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "title": "Set up CI",
+      "description": "CANARY-description",
+      "dueOn": "2026-12-05",
+      "required": false,
+      "links": [],
+      "status": "Approved",
+      "createdOn": "2026-11-25T05:00:00.000Z",
+      "submissionVersion": 2,
+      "reminderAfterDays": null,
+      "reminderDueAt": null,
+      "reminderVersion": "CANARY-reminderVersion",
+      "lastWorkedOn": "CANARY-lastWorkedOn",
+      "application": {
+        "id": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+        "name": "Asha Verma",
+        "email": "asha.verma@example.com",
+        "program": "CANARY-program",
+        "programId": "CANARY-programId",
+        "college": "CANARY-college",
+        "schedule": "CANARY-schedule",
+        "status": "CANARY-application-status",
+        "initials": "CANARY-initials",
+        "avatarColor": "CANARY-avatarColor",
+        "appliedOn": "CANARY-appliedOn",
+        "accountId": "ACC-CANARY-accountId"
+      },
+      "project": {
+        "id": "PRJ-11111111-2222-4333-8444-000000000001",
+        "name": "Applicant portal redesign",
+        "status": "In progress"
+      },
+      "startedOn": "2026-11-26T05:00:00.000Z",
+      "submittedOn": "2026-12-04T12:00:00.000Z",
+      "submittedLate": false,
+      "reviewedOn": "2026-12-05T08:00:00.000Z"
+    },
+    {
+      "id": "TASK-22222222-3333-4444-8555-000000000007",
+      "projectId": "PRJ-11111111-2222-4333-8444-000000000001",
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "title": "Read the handbook",
+      "description": "CANARY-description",
+      "dueOn": "2026-11-28",
+      "required": true,
+      "links": [],
+      "status": "Approved",
+      "createdOn": "2026-11-21T05:00:00.000Z",
+      "submissionVersion": 1,
+      "reminderAfterDays": null,
+      "reminderDueAt": null,
+      "reminderVersion": "CANARY-reminderVersion",
+      "lastWorkedOn": "CANARY-lastWorkedOn",
+      "application": {
+        "id": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+        "name": "Asha Verma",
+        "email": "asha.verma@example.com",
+        "program": "CANARY-program",
+        "programId": "CANARY-programId",
+        "college": "CANARY-college",
+        "schedule": "CANARY-schedule",
+        "status": "CANARY-application-status",
+        "initials": "CANARY-initials",
+        "avatarColor": "CANARY-avatarColor",
+        "appliedOn": "CANARY-appliedOn",
+        "accountId": "ACC-CANARY-accountId"
+      },
+      "project": {
+        "id": "PRJ-11111111-2222-4333-8444-000000000001",
+        "name": "Applicant portal redesign",
+        "status": "In progress"
+      },
+      "startedOn": "2026-11-22T05:00:00.000Z",
+      "submittedOn": "2026-11-26T12:00:00.000Z",
+      "submittedLate": false,
+      "reviewedOn": "2026-11-27T08:00:00.000Z"
+    }
+  ],
+  "total": 7,
+  "page": 1,
+  "pageSize": 100,
+  "counts": {
+    "statuses": {
+      "Todo": 2,
+      "In progress": 1,
+      "Under review": 1,
+      "Changes requested": 1,
+      "Approved": 2
+    },
+    "programs": {
+      "CANARY-programId": 7
+    }
+  },
+  "batches": []
+}

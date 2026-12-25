@@ -1,0 +1,59 @@
+{
+  "count": 4,
+  "unprocessed": 2,
+  "noEmail": 2,
+  "items": [
+    {
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "name": "Asha Verma",
+      "email": "asha.verma@example.com",
+      "scheduleId": "full_time",
+      "batch": "Batch 2",
+      "program": "Software Engineer Intern",
+      "status": "Applied",
+      "appliedOn": "2026-11-28",
+      "group": "unprocessed",
+      "blocked": null,
+      "delivery": null
+    },
+    {
+      "applicationId": "OL-1c2d3e4f-5678-4012-b456-789012345678",
+      "name": "Rohan Mehta, tel 98765 43210",
+      "email": "rohan.mehta@example.com",
+      "scheduleId": "part_time",
+      "batch": "Batch 2 (standup https://zoom.us/j/98765432101?pwd=HIDDENpwd)",
+      "program": "Product Design Intern, chat https://join.slack.com/t/example/shared_invite/zt-HIDDENinvite",
+      "status": "Under Review",
+      "appliedOn": "2026-12-10",
+      "group": "unprocessed",
+      "blocked": null,
+      "delivery": null
+    },
+    {
+      "applicationId": "OL-2d3e4f50-6789-4123-8567-890123456789",
+      "name": "Zoya Khan",
+      "email": "zoya.khan@example.com",
+      "scheduleId": "full_time",
+      "batch": "Batch 2",
+      "program": "Software Engineer Intern",
+      "status": "Rejected",
+      "appliedOn": "2026-12-12",
+      "group": "no-email",
+      "blocked": null,
+      "delivery": { "status": "failed", "queuedAt": "2026-12-20T05:00:01.000Z", "at": "2026-12-20T05:00:04.000Z", "error": "CANARY-delivery-error" }
+    },
+    {
+      "applicationId": "OL-3e4f5061-7890-4234-9678-901234567890",
+      "name": "Kabir Das",
+      "email": "kabir.das@example.com",
+      "scheduleId": "full_time",
+      "batch": "Batch 2",
+      "program": "Software Engineer Intern",
+      "status": "Rejected",
+      "appliedOn": "2026-12-14",
+      "group": "no-email",
+      "blocked": "The rejection email is already on its way.",
+      "delivery": { "status": "queued", "queuedAt": "2026-12-25T06:29:00.000Z", "at": "2026-12-25T06:29:00.000Z", "error": null }
+    }
+  ]
+}

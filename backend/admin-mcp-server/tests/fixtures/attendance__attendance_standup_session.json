@@ -1,0 +1,47 @@
+{
+  "session": {
+    "id": "ATSN-ATS-TEAM-7a1b2c3d-0001-4aaa-8bbb-000000000001-2026-12-24",
+    "date": "2026-12-24",
+    "status": "Ended",
+    "scheduledStartAt": "2026-12-24T05:00:00.000Z",
+    "cancelReason": null,
+    "syncStatus": "Completed"
+  },
+  "final": true,
+  "unidentified": 1,
+  "items": [
+    {
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "name": "Asha Verma",
+      "expected": true,
+      "connectedNow": false,
+      "status": "Pending",
+      "calculatedStatus": "Present",
+      "firstJoinAt": "2026-12-24T04:59:30.000Z",
+      "creditedSeconds": 870,
+      "excusedOrCorrected": false
+    },
+    {
+      "applicationId": "OL-1c2d3e4f-5678-4012-b456-789012345678",
+      "name": "Rohan Mehta (chat https://join.slack.com/t/example/shared_invite/zt-HIDDENslackinvite)",
+      "expected": true,
+      "connectedNow": false,
+      "status": "Excused",
+      "calculatedStatus": "Absent",
+      "firstJoinAt": null,
+      "creditedSeconds": 0,
+      "excusedOrCorrected": true
+    },
+    {
+      "applicationId": "OL-2d3e4f50-6789-4123-8567-890123456789",
+      "name": "Zoya Khan (call 98765 43210, room https://zoom.us/j/98765432101?pwd=HIDDENzoompwd)",
+      "expected": true,
+      "connectedNow": false,
+      "status": "Pending",
+      "calculatedStatus": "Absent",
+      "firstJoinAt": null,
+      "creditedSeconds": null,
+      "excusedOrCorrected": false
+    }
+  ]
+}

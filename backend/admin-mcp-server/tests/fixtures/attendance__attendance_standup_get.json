@@ -1,0 +1,119 @@
+{
+  "team": {
+    "id": "TEAM-7a1b2c3d-0001-4aaa-8bbb-000000000001",
+    "name": "Team Orion",
+    "status": "Active",
+    "mentorName": "Ishaan Rao (desk 98765 43210)",
+    "memberCount": 3,
+    "hasProject": true
+  },
+  "zoomReady": true,
+  "limits": { "maxMinutes": 30, "minDays": 3, "minDaysSolo": 2, "earliest": "CANARY-limits-earliest", "latest": "CANARY-limits-latest" },
+  "portal": { "ready": true, "hostEmail": "canary-host@example.com" },
+  "plan": {
+    "days": ["mon", "wed", "fri"],
+    "startTime": "11:15",
+    "durationMinutes": 20,
+    "title": "CANARY-plan-title",
+    "missing": [],
+    "error": "CANARY-plan-error Zoom said: meeting 98765432101 is hosted by canary-host@example.com"
+  },
+  "offer": { "days": ["mon", "tue", "wed", "thu", "fri"], "startTime": "CANARY-offer-startTime", "durationMinutes": 15 },
+  "standup": {
+    "id": "ATS-TEAM-7a1b2c3d-0001-4aaa-8bbb-000000000001",
+    "title": "Team Orion standup (room https://zoom.us/j/98765432101?pwd=HIDDENzoompwd)",
+    "zoomMeetingId": "CANARY-zoomMeetingId",
+    "hostEmail": "canary-host@example.com",
+    "startTime": "10:30",
+    "durationMinutes": 15,
+    "days": ["mon", "tue", "wed", "thu", "fri"],
+    "lastDate": "2027-01-29",
+    "policy": { "graceMinutes": 5, "minPercent": 80, "minMinutes": 5, "required": true },
+    "active": true,
+    "activeChangedAt": "CANARY-activeChangedAt",
+    "activeChangedBy": "CANARY-activeChangedBy",
+    "autoDecisions": false,
+    "updatedAt": "CANARY-updatedAt",
+    "updatedBy": "CANARY-updatedBy",
+    "expected": 3,
+    "registered": 2,
+    "failed": [
+      { "applicationId": "OL-2d3e4f50-6789-4123-8567-890123456789", "name": "Zoya Khan", "message": "CANARY-failed-message Zoom said: registrant limit" }
+    ],
+    "registrationError": "CANARY-registrationError",
+    "managed": true,
+    "autoDecisionsHold": { "reason": "CANARY-autoDecisionsHold-reason", "date": "2026-12-22", "at": "CANARY-autoDecisionsHold-at" },
+    "autoDecisionsChangedAt": null,
+    "closeError": "CANARY-closeError",
+    "join": { "ready": true, "error": "CANARY-join-error" },
+    "next": {
+      "date": "2026-12-28",
+      "startAt": "2026-12-28T05:00:00.000Z",
+      "endAt": "2026-12-28T05:15:00.000Z",
+      "status": "Upcoming",
+      "today": false,
+      "sessionId": null,
+      "openRoom": true,
+      "opensAt": "CANARY-next-opensAt"
+    }
+  },
+  "sessions": [
+    {
+      "id": "ATSN-ATS-TEAM-7a1b2c3d-0001-4aaa-8bbb-000000000001-2026-12-24",
+      "date": "2026-12-24",
+      "status": "Ended",
+      "scheduledStartAt": "2026-12-24T05:00:00.000Z",
+      "cancelReason": null,
+      "counts": {
+        "required": 3,
+        "counts": { "Present": 0, "Late": 0, "Partial": 0, "Absent": 0, "Excused": 1, "Pending": 2, "Requires review": 0, "Cancelled": 0 },
+        "counted": 0,
+        "attended": 0,
+        "percent": null
+      },
+      "calculatedCounts": {
+        "required": 3,
+        "counts": { "Present": 1, "Late": 0, "Partial": 0, "Absent": 1, "Excused": 1, "Pending": 0, "Requires review": 0, "Cancelled": 0 },
+        "counted": 2,
+        "attended": 1,
+        "percent": 50
+      },
+      "final": true,
+      "syncStatus": "Completed",
+      "unresolvedCount": 1,
+      "scheduled": true
+    },
+    {
+      "id": "ATSN-ATS-TEAM-7a1b2c3d-0001-4aaa-8bbb-000000000001-2026-12-23",
+      "date": "2026-12-23",
+      "status": "Cancelled",
+      "scheduledStartAt": "2026-12-23T05:00:00.000Z",
+      "cancelReason": "Mentor away. Ask in https://join.slack.com/t/example/shared_invite/zt-HIDDENslackinvite or ring 98765 43210.",
+      "counts": {
+        "required": 3,
+        "counts": { "Present": 0, "Late": 0, "Partial": 0, "Absent": 0, "Excused": 0, "Pending": 0, "Requires review": 0, "Cancelled": 3 },
+        "counted": 0,
+        "attended": 0,
+        "percent": null
+      },
+      "calculatedCounts": null,
+      "final": false,
+      "syncStatus": "Pending",
+      "unresolvedCount": 0,
+      "scheduled": true
+    },
+    {
+      "id": "ATSN-ATS-TEAM-7a1b2c3d-0001-4aaa-8bbb-000000000001-2026-12-22",
+      "date": "2026-12-22",
+      "status": "Ended",
+      "scheduledStartAt": "2026-12-22T05:00:00.000Z",
+      "cancelReason": null,
+      "counts": null,
+      "calculatedCounts": null,
+      "final": false,
+      "syncStatus": "Requires review",
+      "unresolvedCount": 0,
+      "scheduled": true
+    }
+  ]
+}

@@ -1,0 +1,83 @@
+{
+  "items": [
+    {
+      "id": "TEAM-7a1b2c3d-0001-4aaa-8bbb-000000000001",
+      "name": "Team Orion",
+      "batch": "Batch 1",
+      "program": "Software Engineer Intern",
+      "status": "Active",
+      "leadId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "memberCount": 12,
+      "createdOn": "2026-10-14T05:30:00.000Z",
+      "archivedOn": null,
+      "mentorId": "ACC-CANARY-mentorId",
+      "mentorName": "Ishaan Rao (desk 98765 43210)",
+      "progress": { "approved": 14, "total": 30 },
+      "members": [
+        { "id": "OL-0b1e2f3a-4567-4901-a345-678901234567", "name": "Asha Verma", "initials": "CANARY-initials", "avatarColor": "CANARY-avatarColor" },
+        { "id": "OL-1c2d3e4f-5678-4012-b456-789012345678", "name": "Rohan Mehta", "initials": "CANARY-initials", "avatarColor": "CANARY-avatarColor" },
+        { "id": "OL-2d3e4f50-6789-4123-8567-890123456789", "name": "Zoya Khan", "initials": "CANARY-initials", "avatarColor": "CANARY-avatarColor" },
+        { "id": "OL-3e4f5061-7890-4234-9678-901234567890", "name": "Kabir Das", "initials": "CANARY-initials", "avatarColor": "CANARY-avatarColor" },
+        { "id": "OL-4f506172-8901-4345-a789-012345678901", "name": "Neha Sharma (WhatsApp +91 98765 43210)", "initials": "CANARY-initials", "avatarColor": "CANARY-avatarColor" },
+        { "id": "OL-50617283-9012-4456-b890-123456789012", "name": "Farhan Ali", "initials": "CANARY-initials", "avatarColor": "CANARY-avatarColor" },
+        { "id": "OL-61728394-0123-4567-8901-234567890123", "name": "Meenal Joshi", "initials": "CANARY-initials", "avatarColor": "CANARY-avatarColor" },
+        { "id": "OL-728394a5-1234-4678-9012-345678901234", "name": "Arjun Pillai", "initials": "CANARY-initials", "avatarColor": "CANARY-avatarColor" },
+        { "id": "OL-8394a5b6-2345-4789-a123-456789012345", "name": "Sana Qureshi", "initials": "CANARY-initials", "avatarColor": "CANARY-avatarColor" },
+        { "id": "OL-94a5b6c7-3456-4890-b234-567890123456", "name": "Vikram Nair", "initials": "CANARY-initials", "avatarColor": "CANARY-avatarColor" },
+        { "id": "OL-CANARY-eleventh-member", "name": "CANARY-eleventh-member-name", "initials": "CANARY-initials", "avatarColor": "CANARY-avatarColor" },
+        { "id": "OL-CANARY-twelfth-member", "name": "CANARY-twelfth-member-name", "initials": "CANARY-initials", "avatarColor": "CANARY-avatarColor" }
+      ],
+      "projects": [
+        { "id": "PRJ-11111111-2222-4333-8444-000000000001", "name": "Applicant portal redesign", "status": "In progress" },
+        { "id": "PRJ-11111111-2222-4333-8444-000000000002", "name": "Landing page (standup on https://zoom.us/j/98765432101?pwd=HIDDENzoompwd)", "status": "In review" },
+        { "id": "PRJ-11111111-2222-4333-8444-000000000003", "name": "Email templates", "status": "Completed" },
+        { "id": "PRJ-11111111-2222-4333-8444-000000000004", "name": "Onboarding checklist", "status": "Completed" },
+        { "id": "PRJ-11111111-2222-4333-8444-000000000005", "name": "Team chat https://join.slack.com/t/example/shared_invite/zt-HIDDENslackinvite", "status": "Planning" },
+        { "id": "PRJ-CANARY-sixth-project", "name": "CANARY-sixth-project-name", "status": "Planning" }
+      ]
+    },
+    {
+      "id": "TEAM-7a1b2c3d-0002-4aaa-8bbb-000000000002",
+      "name": "Team Lyra",
+      "batch": "Batch 1",
+      "program": "",
+      "status": "Active",
+      "leadId": null,
+      "memberCount": 2,
+      "createdOn": "2026-11-02T09:15:00.000Z",
+      "archivedOn": null,
+      "mentorId": null,
+      "mentorName": null,
+      "progress": { "approved": 0, "total": 0 },
+      "members": [
+        { "id": "OL-a5b6c7d8-4567-4901-8345-678901234567", "name": "Ira Bose", "initials": "CANARY-initials", "avatarColor": "CANARY-avatarColor" },
+        { "id": "OL-b6c7d8e9-5678-4012-9456-789012345678", "name": "Dev Malhotra", "initials": "CANARY-initials", "avatarColor": "CANARY-avatarColor" }
+      ],
+      "projects": []
+    },
+    {
+      "id": "TEAM-7a1b2c3d-0003-4aaa-8bbb-000000000003",
+      "name": "Tara Iyer",
+      "batch": "Winter cohort",
+      "program": "Product Design Intern",
+      "status": "Active",
+      "leadId": null,
+      "memberCount": 1,
+      "createdOn": "2026-12-01T04:00:00.000Z",
+      "archivedOn": null,
+      "mentorId": "ACC-CANARY-mentorId",
+      "mentorName": "Meera Nair",
+      "progress": { "approved": 3, "total": 3 },
+      "members": [
+        { "id": "OL-c7d8e9f0-6789-4123-a567-890123456789", "name": "Tara Iyer", "initials": "CANARY-initials", "avatarColor": "CANARY-avatarColor" }
+      ],
+      "projects": [
+        { "id": "PRJ-11111111-2222-4333-8444-000000000006", "name": "Brand guidelines", "status": "Completed" }
+      ]
+    }
+  ],
+  "total": 3,
+  "page": 1,
+  "pageSize": 20,
+  "counts": { "Active": 3, "Archived": 1 }
+}

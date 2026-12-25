@@ -200,7 +200,21 @@ async fn a_role_is_told_which_tools_it_cannot_use_and_why() {
             "whoami",
             "search_applications",
             "get_applicant",
-            "list_interns"
+            "list_interns",
+            "get_dashboard_overview",
+            "search_emails",
+            "list_offers",
+            "list_followups",
+            "list_assignment_submissions",
+            "get_roles_and_setup",
+            "list_certificates",
+            "get_intern_work",
+            "find_interns_needing_work",
+            "list_intern_projects",
+            "list_tasks_and_handins",
+            "list_teams",
+            "get_attendance",
+            "get_warnings_and_standing"
         ]
     );
 

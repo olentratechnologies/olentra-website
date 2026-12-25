@@ -1,0 +1,259 @@
+{
+  "name": "Asha Verma",
+  "email": "asha.verma@example.com",
+  "standing": {
+    "status": "Active",
+    "level": 1,
+    "lastWarningAt": "2026-12-15T04:30:00.000Z",
+    "pausedAt": null,
+    "pausedReason": "",
+    "resumedAt": null,
+    "excusedUntil": "2026-12-05",
+    "excusedReason": "NOTE: exams until the 5th of December",
+    "pauseRecommendedAt": null
+  },
+  "evaluation": {
+    "state": "due",
+    "reasons": [
+      {
+        "code": "overdue",
+        "label": "Task overdue",
+        "detail": "“Build the login page” was due on 20 Dec and hasn't been submitted.",
+        "tasks": [
+          {
+            "id": "TASK-CANARY-lapse-task",
+            "title": "CANARY-lapse-task-title",
+            "projectId": "PRJ-CANARY-lapse-project",
+            "dueOn": "2026-12-20"
+          }
+        ]
+      },
+      {
+        "code": "changesPending",
+        "label": "Requested changes not made",
+        "detail": "Changes were requested on “Fix the review comments” more than 2 working days ago and it hasn't been resubmitted. Ask on https://zoom.us/j/98765432101?pwd=HIDDEN-zoom",
+        "tasks": [
+          {
+            "id": "TASK-CANARY-lapse-task",
+            "title": "CANARY-lapse-task-title",
+            "projectId": "PRJ-CANARY-lapse-project",
+            "dueOn": "2026-12-10"
+          }
+        ]
+      }
+    ],
+    "action": "warning",
+    "nextLevel": 2,
+    "anchor": "CANARY-anchor",
+    "checkableOn": null,
+    "openTasks": 5
+  },
+  "policy": {
+    "mode": "on",
+    "inactiveDays": 2,
+    "autoPause": true
+  },
+  "rows": [
+    {
+      "id": "WRN-CANARY-warning-1",
+      "kind": "warning",
+      "level": 1,
+      "label": "First warning",
+      "reasons": [
+        {
+          "code": "noActivity",
+          "label": "No work reported",
+          "detail": "NOTE: No task started, work submitted, daily update or check-in since 8 Dec, while 2 tasks wait for you."
+        }
+      ],
+      "note": "",
+      "source": "automatic",
+      "issuedAt": "2026-12-15T04:30:00.000Z",
+      "status": "active",
+      "until": null,
+      "issuedBy": "Automatic check",
+      "withdrawnAt": null,
+      "withdrawReason": "",
+      "withdrawnBy": "",
+      "acknowledgedAt": "2026-12-15T09:12:00.000Z",
+      "response": "Sorry, I was travelling. I am back now, call me on 98765 43210."
+    },
+    {
+      "id": "WRN-CANARY-warning-2",
+      "kind": "excuse",
+      "level": null,
+      "label": "Leave recorded",
+      "reasons": [],
+      "note": "NOTE: exams until the 5th of December",
+      "source": "manual",
+      "issuedAt": "2026-11-28T06:00:00.000Z",
+      "status": "active",
+      "until": "2026-12-05",
+      "issuedBy": "Meera Nair",
+      "withdrawnAt": null,
+      "withdrawReason": "",
+      "withdrawnBy": "",
+      "acknowledgedAt": null,
+      "response": ""
+    },
+    {
+      "id": "WRN-CANARY-warning-3",
+      "kind": "warning",
+      "level": 1,
+      "label": "First warning",
+      "reasons": [
+        {
+          "code": "manual",
+          "label": "Warning from the internship team",
+          "detail": "NOTE: two stand-ups missed without a word"
+        }
+      ],
+      "note": "NOTE: two stand-ups missed without a word",
+      "source": "manual",
+      "issuedAt": "2026-11-10T05:15:00.000Z",
+      "status": "withdrawn",
+      "until": null,
+      "issuedBy": "Ishaan Rao",
+      "withdrawnAt": "2026-11-12T07:00:00.000Z",
+      "withdrawReason": "NOTE: she had told her mentor, the message was missed",
+      "withdrawnBy": "Meera Nair",
+      "acknowledgedAt": null,
+      "response": ""
+    }
+  ],
+  "worklogs": [
+    {
+      "id": "WLG-CANARY-2026-12-24",
+      "day": "2026-12-24",
+      "summary": "Wrote the first API tests for the status endpoint and fixed two failing ones.",
+      "link": "https://github.com/asha-verma/portal/pull/14",
+      "hours": 6,
+      "taskId": "TASK-22222222-3333-4444-8555-000000000001",
+      "taskTitle": "Write API tests",
+      "createdAt": "2026-12-24T12:30:00.000Z",
+      "updatedAt": "2026-12-24T13:05:00.000Z"
+    },
+    {
+      "id": "WLG-CANARY-2026-12-23",
+      "day": "2026-12-23",
+      "summary": "Reviewed the design notes with Rohan on https://zoom.us/j/98765432101?pwd=HIDDEN-zoom and sent them in.",
+      "link": "",
+      "hours": 5.5,
+      "taskId": "TASK-22222222-3333-4444-8555-000000000002",
+      "taskTitle": "Design review notes",
+      "createdAt": "2026-12-23T12:30:00.000Z",
+      "updatedAt": "2026-12-23T13:05:00.000Z"
+    },
+    {
+      "id": "WLG-CANARY-2026-12-22",
+      "day": "2026-12-22",
+      "summary": "Set up the test database and seeded it.",
+      "link": "",
+      "hours": 4,
+      "taskId": null,
+      "taskTitle": "",
+      "createdAt": "2026-12-22T12:30:00.000Z",
+      "updatedAt": "2026-12-22T13:05:00.000Z"
+    },
+    {
+      "id": "WLG-CANARY-2026-12-21",
+      "day": "2026-12-21",
+      "summary": "Read the API guide. Stuck on auth, pinged the channel https://join.slack.com/t/olentra-example/shared_invite/zt-HIDDEN-slack",
+      "link": "",
+      "hours": 3,
+      "taskId": null,
+      "taskTitle": "",
+      "createdAt": "2026-12-21T12:30:00.000Z",
+      "updatedAt": "2026-12-21T13:05:00.000Z"
+    },
+    {
+      "id": "WLG-CANARY-2026-12-18",
+      "day": "2026-12-18",
+      "summary": "Started on the login page layout.",
+      "link": "",
+      "hours": 2.5,
+      "taskId": "TASK-22222222-3333-4444-8555-000000000003",
+      "taskTitle": "Build the login page",
+      "createdAt": "2026-12-18T12:30:00.000Z",
+      "updatedAt": "2026-12-18T13:05:00.000Z"
+    },
+    {
+      "id": "WLG-CANARY-2026-12-17",
+      "day": "2026-12-17",
+      "summary": "Pairing session with my mentor.",
+      "link": "",
+      "hours": 1,
+      "taskId": null,
+      "taskTitle": "",
+      "createdAt": "2026-12-17T12:30:00.000Z",
+      "updatedAt": "2026-12-17T13:05:00.000Z"
+    },
+    {
+      "id": "WLG-CANARY-2026-12-16",
+      "day": "2026-12-16",
+      "summary": "Read the review comments and planned the fixes.",
+      "link": "",
+      "hours": 2,
+      "taskId": null,
+      "taskTitle": "",
+      "createdAt": "2026-12-16T12:30:00.000Z",
+      "updatedAt": "2026-12-16T13:05:00.000Z"
+    },
+    {
+      "id": "WLG-CANARY-2026-12-15",
+      "day": "2026-12-15",
+      "summary": "Back from travel, caught up on messages.",
+      "link": "",
+      "hours": 1.5,
+      "taskId": null,
+      "taskTitle": "",
+      "createdAt": "2026-12-15T12:30:00.000Z",
+      "updatedAt": "2026-12-15T13:05:00.000Z"
+    },
+    {
+      "id": "WLG-CANARY-2026-12-08",
+      "day": "2026-12-08",
+      "summary": "Sent the second version of the fixes.",
+      "link": "",
+      "hours": 6,
+      "taskId": null,
+      "taskTitle": "",
+      "createdAt": "2026-12-08T12:30:00.000Z",
+      "updatedAt": "2026-12-08T13:05:00.000Z"
+    },
+    {
+      "id": "WLG-CANARY-2026-12-07",
+      "day": "2026-12-07",
+      "summary": "Worked on the review comments.",
+      "link": "",
+      "hours": 5,
+      "taskId": null,
+      "taskTitle": "",
+      "createdAt": "2026-12-07T12:30:00.000Z",
+      "updatedAt": "2026-12-07T13:05:00.000Z"
+    },
+    {
+      "id": "WLG-CANARY-2026-12-04",
+      "day": "2026-12-04",
+      "summary": "Finished the CI setup.",
+      "link": "",
+      "hours": 7,
+      "taskId": null,
+      "taskTitle": "",
+      "createdAt": "2026-12-04T12:30:00.000Z",
+      "updatedAt": "2026-12-04T13:05:00.000Z"
+    },
+    {
+      "id": "WLG-CANARY-2026-12-03",
+      "day": "2026-12-03",
+      "summary": "First try at the CI setup.",
+      "link": "",
+      "hours": 6,
+      "taskId": null,
+      "taskTitle": "",
+      "createdAt": "2026-12-03T12:30:00.000Z",
+      "updatedAt": "2026-12-03T13:05:00.000Z"
+    }
+  ],
+  "canManage": true
+}

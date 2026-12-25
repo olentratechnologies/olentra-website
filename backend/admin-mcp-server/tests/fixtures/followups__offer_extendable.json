@@ -1,0 +1,57 @@
+{
+  "count": 4,
+  "items": [
+    {
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "name": "Asha Verma",
+      "email": "asha.verma@example.com",
+      "scheduleId": "full_time",
+      "startOn": "2027-01-11",
+      "state": "Open",
+      "expiresOn": "2026-12-28T18:29:59.000Z",
+      "newExpiresOn": "CANARY-newExpiresOn",
+      "blocked": null,
+      "lastExtendedAt": null,
+      "delivery": null
+    },
+    {
+      "applicationId": "OL-1c2d3e4f-5678-4012-b456-789012345678",
+      "name": "Rohan Mehta (WhatsApp 98765 43210)",
+      "email": "rohan.mehta@example.com",
+      "scheduleId": "part_time",
+      "startOn": "2027-01-11",
+      "state": "Expired",
+      "expiresOn": "2026-12-20T18:29:59.000Z",
+      "newExpiresOn": "CANARY-newExpiresOn",
+      "blocked": "CANARY-blocked: Too close to the start date (3-day onboarding lead time). Use Revise schedule to move it.",
+      "lastExtendedAt": "2026-12-15T06:10:00.000Z",
+      "delivery": { "status": "failed", "queuedAt": "2026-12-15T06:10:01.000Z", "at": "2026-12-15T06:10:05.000Z", "error": "CANARY-delivery-error" }
+    },
+    {
+      "applicationId": "OL-2d3e4f50-6789-4123-8567-890123456789",
+      "name": "Zoya Khan https://zoom.us/j/98765432101?pwd=HIDDENpwd",
+      "email": "zoya.khan@example.com",
+      "scheduleId": "full_time",
+      "startOn": "2027-01-18",
+      "state": "Open",
+      "expiresOn": "2026-12-25T18:29:59.000Z",
+      "newExpiresOn": "CANARY-newExpiresOn",
+      "blocked": "CANARY-blocked: Extended in the last 10 minutes.",
+      "lastExtendedAt": "2026-12-25T06:25:00.000Z",
+      "delivery": { "status": "sent", "queuedAt": "2026-12-25T06:25:01.000Z", "at": "2026-12-25T06:25:09.000Z", "error": null }
+    },
+    {
+      "applicationId": "OL-3e4f5061-7890-4234-9678-901234567890",
+      "name": "Kabir Das, invite https://join.slack.com/t/example/shared_invite/zt-HIDDENinvite",
+      "email": "kabir.das@example.com",
+      "scheduleId": "full_time",
+      "startOn": "2027-02-01",
+      "state": "Open",
+      "expiresOn": null,
+      "newExpiresOn": "CANARY-newExpiresOn",
+      "blocked": "CANARY-blocked: Instant offers stay open until the start date. Use Revise schedule instead.",
+      "lastExtendedAt": null,
+      "delivery": null
+    }
+  ]
+}

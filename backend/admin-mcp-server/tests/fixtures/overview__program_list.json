@@ -1,0 +1,87 @@
+{
+  "items": [
+    {
+      "id": "software-engineer",
+      "slug": "CANARY-slug",
+      "name": "Software Engineer Intern",
+      "status": "published",
+      "order": 0,
+      "version": 7,
+      "enabled": true,
+      "fee": 0,
+      "stipend": 10000,
+      "payType": "CANARY-payType",
+      "publishedRevision": 3,
+      "publishedAt": "CANARY-publishedAt",
+      "publishedBy": "CANARY-publishedBy",
+      "updatedAt": "CANARY-updatedAt",
+      "updatedBy": "CANARY-updatedBy",
+      "hasUnpublishedChanges": false,
+      "draftName": "CANARY-draftName",
+      "summary": "CANARY-summary",
+      "art": "CANARY-art",
+      "accent": "CANARY-accent",
+      "applications": 22,
+      "interns": 3,
+      "terms": { "duration": "CANARY-terms-duration", "schedules": ["CANARY-terms-schedule"] },
+      "windowConfig": { "mode": "CANARY-windowConfig-mode", "opensAt": null, "closesAt": "CANARY-windowConfig-closesAt", "extensions": [], "updatedBy": "CANARY-windowConfig-updatedBy" },
+      "window": {
+        "mode": "CANARY-window-mode",
+        "phase": "open",
+        "opensAt": null,
+        "closesAt": "2026-12-26T18:29:59.000Z",
+        "extension": { "until": "CANARY-extension-until", "note": "CANARY-extension-note" },
+        "nextChangeAt": "CANARY-nextChangeAt"
+      }
+    },
+    {
+      "id": "product-design",
+      "slug": "CANARY-slug",
+      "name": "Product Design Intern (questions: 98765 43210)",
+      "status": "published",
+      "enabled": true,
+      "draftName": "CANARY-draftName",
+      "summary": "CANARY-summary",
+      "applications": 9,
+      "interns": 0,
+      "window": { "mode": "CANARY-window-mode", "phase": "open", "opensAt": null, "closesAt": "2026-12-30T18:29:59.000Z", "extension": null, "nextChangeAt": "CANARY-nextChangeAt" }
+    },
+    {
+      "id": "CANARY-draft-role-id",
+      "slug": "CANARY-slug",
+      "name": "CANARY-draft-role-name",
+      "status": "draft",
+      "enabled": false,
+      "draftName": "CANARY-draftName",
+      "window": { "mode": "CANARY-window-mode", "phase": "off", "opensAt": null, "closesAt": "2026-12-26T18:29:59.000Z", "extension": null, "nextChangeAt": null }
+    },
+    {
+      "id": "marketing",
+      "slug": "CANARY-slug",
+      "name": "Marketing Intern",
+      "status": "published",
+      "enabled": false,
+      "draftName": "CANARY-draftName",
+      "window": { "mode": "CANARY-window-mode", "phase": "off", "opensAt": null, "closesAt": "2026-12-27T18:29:59.000Z", "extension": null, "nextChangeAt": null }
+    },
+    {
+      "id": "CANARY-archived-role-id",
+      "slug": "CANARY-slug",
+      "name": "CANARY-archived-role-name",
+      "status": "archived",
+      "enabled": false,
+      "draftName": "CANARY-draftName",
+      "window": { "mode": "CANARY-window-mode", "phase": "off", "opensAt": null, "closesAt": "2026-12-28T18:29:59.000Z", "extension": null, "nextChangeAt": null }
+    },
+    {
+      "id": "CANARY-no-deadline-role-id",
+      "slug": "CANARY-slug",
+      "name": "CANARY-no-deadline-role-name",
+      "status": "published",
+      "enabled": true,
+      "draftName": "CANARY-draftName",
+      "window": { "mode": "CANARY-window-mode", "phase": "open", "opensAt": null, "closesAt": null, "extension": null, "nextChangeAt": null }
+    }
+  ],
+  "max": 50
+}

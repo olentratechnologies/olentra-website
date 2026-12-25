@@ -1,0 +1,218 @@
+{
+  "items": [
+    {
+      "id": "PA-software-engineer",
+      "title": "Day-1 Assignment: Build a Professional 3D Website",
+      "brief": "CANARY-brief: build any professional, responsive 3D website you like.",
+      "programIds": [
+        "software-engineer"
+      ],
+      "autoSend": true,
+      "archived": false,
+      "timer": {
+        "mode": "sent",
+        "hours": 24,
+        "startWithinDays": 3
+      },
+      "acceptLate": true,
+      "allowChanges": true,
+      "reminder": {
+        "enabled": true,
+        "hoursBefore": 4,
+        "ladder": true
+      },
+      "secondChance": {
+        "enabled": true,
+        "hours": 24
+      },
+      "deliverables": [
+        {
+          "id": "repoUrl",
+          "label": "GitHub repository",
+          "type": "github",
+          "required": true,
+          "hint": "CANARY-hint"
+        },
+        {
+          "id": "liveUrl",
+          "label": "Live deployment",
+          "type": "website",
+          "required": true,
+          "hint": "CANARY-hint"
+        },
+        {
+          "id": "videoUrl",
+          "label": "Video walkthrough",
+          "type": "video",
+          "required": false,
+          "hint": "CANARY-hint"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "frontend",
+          "label": "CANARY-criterion-label"
+        },
+        {
+          "id": "backend",
+          "label": "CANARY-criterion-label"
+        },
+        {
+          "id": "email",
+          "label": "CANARY-criterion-label"
+        },
+        {
+          "id": "deployment",
+          "label": "CANARY-criterion-label"
+        },
+        {
+          "id": "code",
+          "label": "CANARY-criterion-label"
+        },
+        {
+          "id": "communication",
+          "label": "CANARY-criterion-label"
+        }
+      ],
+      "checklist": [
+        "CANARY-checklist-item"
+      ],
+      "sampleVideo": {
+        "url": "https://video.example.com/CANARY-sample-video",
+        "caption": "CANARY-caption"
+      },
+      "version": 4,
+      "updatedAt": "2026-12-10T06:00:00.000Z",
+      "updatedBy": "Meera Nair",
+      "counts": {
+        "sent": 131,
+        "submitted": 64
+      }
+    },
+    {
+      "id": "PA-9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+      "title": "Why this role? (briefing https://zoom.us/j/98765432101?pwd=HIDDENpwd)",
+      "brief": "CANARY-brief: tell us in a few sentences why you want this role.",
+      "programIds": [
+        "software-engineer",
+        "product-design"
+      ],
+      "autoSend": false,
+      "archived": false,
+      "timer": {
+        "mode": "start",
+        "hours": 12,
+        "startWithinDays": 3
+      },
+      "acceptLate": true,
+      "allowChanges": false,
+      "reminder": {
+        "enabled": false,
+        "hoursBefore": 4,
+        "ladder": false
+      },
+      "secondChance": {
+        "enabled": false,
+        "hours": 24
+      },
+      "deliverables": [
+        {
+          "id": "answer",
+          "label": "Written answer",
+          "type": "text",
+          "required": true,
+          "hint": "CANARY-hint"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "clarity",
+          "label": "CANARY-criterion-label"
+        }
+      ],
+      "checklist": [],
+      "sampleVideo": null,
+      "version": 1,
+      "updatedAt": "2026-12-15T09:30:00.000Z",
+      "updatedBy": "Kabir Sethi (desk 98765 43210)",
+      "counts": {
+        "sent": 12,
+        "submitted": 5
+      }
+    },
+    {
+      "id": "PA-0f1e2d3c-4b5a-4968-8776-655443322110",
+      "title": "Old design task, chat https://join.slack.com/t/example/shared_invite/zt-HIDDENinvite",
+      "brief": "CANARY-brief",
+      "programIds": [
+        "retired-role"
+      ],
+      "autoSend": false,
+      "archived": true,
+      "timer": {
+        "mode": "sent",
+        "hours": 48,
+        "startWithinDays": 3
+      },
+      "acceptLate": false,
+      "allowChanges": true,
+      "reminder": {
+        "enabled": true,
+        "hoursBefore": 4,
+        "ladder": true
+      },
+      "secondChance": {
+        "enabled": true,
+        "hours": 24
+      },
+      "deliverables": [
+        {
+          "id": "deck",
+          "label": "Design deck",
+          "type": "link",
+          "required": true,
+          "hint": "CANARY-hint"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "craft",
+          "label": "CANARY-criterion-label"
+        },
+        {
+          "id": "story",
+          "label": "CANARY-criterion-label"
+        }
+      ],
+      "checklist": [
+        "CANARY-checklist-item"
+      ],
+      "sampleVideo": null,
+      "version": 2,
+      "updatedAt": "2026-09-01T06:00:00.000Z",
+      "updatedBy": "Meera Nair",
+      "counts": {
+        "sent": 0,
+        "submitted": 0
+      }
+    }
+  ],
+  "roles": [
+    {
+      "id": "software-engineer",
+      "name": "Software Engineer Intern",
+      "status": "published"
+    },
+    {
+      "id": "product-design",
+      "name": "Product Design Intern",
+      "status": "published"
+    },
+    {
+      "id": "data-analyst",
+      "name": "Data Analyst Intern",
+      "status": "draft"
+    }
+  ],
+  "max": 20
+}

@@ -1,0 +1,61 @@
+{
+  "items": [
+    {
+      "id": "SUB-CANARY-submission-id-1",
+      "taskId": "TASK-CANARY-taskId",
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "version": 2,
+      "notes": "CANARY-notes",
+      "url": "https://github.com/example/CANARY-url",
+      "links": [{ "url": "https://files.example.com/CANARY-link-url", "label": "CANARY-link-label" }],
+      "late": true,
+      "hasAttachment": true,
+      "submittedOn": "2026-12-19T10:00:00.000Z",
+      "status": "CANARY-status",
+      "feedback": "CANARY-feedback",
+      "reviewedOn": "CANARY-reviewedOn",
+      "application": {
+        "id": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+        "name": "Asha Verma",
+        "email": "asha.verma@example.com",
+        "program": "CANARY-program",
+        "programId": "CANARY-programId",
+        "college": "CANARY-college",
+        "schedule": "full_time",
+        "status": "CANARY-application-status",
+        "appliedOn": "CANARY-appliedOn",
+        "accountId": "ACC-CANARY-accountId"
+      },
+      "task": { "id": "TASK-CANARY-task-id", "title": "Fix the header", "projectId": "PRJ-CANARY-projectId", "status": "CANARY-task-status", "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567", "kind": "CANARY-task-kind" }
+    },
+    {
+      "id": "SUB-CANARY-submission-id-2",
+      "taskId": "TASK-CANARY-taskId",
+      "applicationId": "OL-ffffffff-0000-4000-8000-00000000000f",
+      "version": 1,
+      "notes": "CANARY-notes",
+      "url": "https://github.com/example/CANARY-url",
+      "submittedOn": "2026-12-22T08:00:00.000Z",
+      "status": "CANARY-status",
+      "application": { "id": "OL-ffffffff-0000-4000-8000-00000000000f", "name": "Uma Outsider", "email": "uma.outsider@example.com", "schedule": "part_time", "college": "CANARY-college" },
+      "task": { "id": "TASK-CANARY-task-id", "title": "Draft the newsletter", "projectId": "PRJ-CANARY-projectId", "status": "CANARY-task-status" }
+    },
+    {
+      "id": "SUB-CANARY-submission-id-3",
+      "taskId": "TASK-CANARY-taskId",
+      "applicationId": "OL-e2000000-0000-4000-8000-000000000002",
+      "version": 1,
+      "notes": "CANARY-notes",
+      "url": "https://github.com/example/CANARY-url",
+      "submittedOn": "2026-12-23T12:30:00.000Z",
+      "status": "CANARY-status",
+      "application": { "id": "OL-e2000000-0000-4000-8000-000000000002", "name": "Neel Shah (WhatsApp 98765 43210)", "email": "neel.shah@example.com", "schedule": "part_time", "college": "CANARY-college" },
+      "task": { "id": "TASK-CANARY-task-id", "title": "Submit project: Applicant portal, invite https://join.slack.com/t/example/shared_invite/zt-HIDDENslackinvite", "projectId": "PRJ-CANARY-projectId", "status": "CANARY-task-status", "kind": "CANARY-task-kind" }
+    }
+  ],
+  "total": 3,
+  "page": 1,
+  "pageSize": 100,
+  "counts": { "statuses": { "CANARY-counts-status": 3 }, "programs": { "CANARY-counts-program": 3 } },
+  "batches": []
+}

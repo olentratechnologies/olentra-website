@@ -1,0 +1,49 @@
+{
+  "name": "Rohan Mehta",
+  "email": "rohan.mehta@example.com",
+  "standing": {
+    "status": "Paused",
+    "level": 3,
+    "lastWarningAt": "2026-12-08T04:30:00.000Z",
+    "pausedAt": "2026-12-15T04:30:00.000Z",
+    "pausedReason": "NOTE: no work for three weeks after the final warning",
+    "resumedAt": null,
+    "excusedUntil": "2026-12-31",
+    "excusedReason": "NOTE: medical leave, papers sent to Meera",
+    "pauseRecommendedAt": null
+  },
+  "evaluation": null,
+  "policy": {
+    "mode": "on",
+    "inactiveDays": 2,
+    "autoPause": false
+  },
+  "rows": [
+    {
+      "id": "WRN-CANARY-warning-4",
+      "kind": "pause",
+      "level": null,
+      "label": "Internship paused",
+      "reasons": [
+        {
+          "code": "manual",
+          "label": "Paused by the internship team",
+          "detail": "NOTE: no work for three weeks after the final warning"
+        }
+      ],
+      "note": "NOTE: no work for three weeks after the final warning",
+      "source": "manual",
+      "issuedAt": "2026-12-15T04:30:00.000Z",
+      "status": "active",
+      "until": null,
+      "issuedBy": "Meera Nair",
+      "withdrawnAt": null,
+      "withdrawReason": "",
+      "withdrawnBy": "",
+      "acknowledgedAt": null,
+      "response": ""
+    }
+  ],
+  "worklogs": [],
+  "canManage": true
+}

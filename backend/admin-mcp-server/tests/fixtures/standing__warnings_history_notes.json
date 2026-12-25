@@ -1,0 +1,202 @@
+{
+  "name": "Asha Verma",
+  "email": "asha.verma@example.com",
+  "standing": {
+    "status": "Active",
+    "level": 2,
+    "lastWarningAt": "2026-12-18T04:30:06.000Z",
+    "pausedAt": null,
+    "pausedReason": "",
+    "resumedAt": "2026-11-24T10:02:11.000Z",
+    "excusedUntil": null,
+    "excusedReason": "",
+    "pauseRecommendedAt": null
+  },
+  "evaluation": {
+    "state": "due",
+    "reasons": [
+      {
+        "code": "overdue",
+        "label": "Task overdue",
+        "detail": "“Checkout page (notes at https://zoom.us/j/98765432101?pwd=HIDDENzoompwd)” was due on 20 Dec and hasn't been submitted.",
+        "tasks": [
+          {
+            "id": "TSK-CANARY-task-id",
+            "title": "CANARY-task-title",
+            "projectId": "PRJ-CANARY-projectId",
+            "dueOn": "CANARY-dueOn"
+          }
+        ]
+      },
+      {
+        "code": "noActivity",
+        "label": "No work reported",
+        "detail": "No task started, work submitted, daily update or check-in since 19 Dec, while 3 tasks wait for you.",
+        "since": "CANARY-since"
+      }
+    ],
+    "action": "warning",
+    "nextLevel": 3,
+    "anchor": "CANARY-anchor",
+    "checkableOn": null,
+    "openTasks": 3
+  },
+  "policy": {
+    "mode": "on",
+    "inactiveDays": 2,
+    "autoPause": true
+  },
+  "rows": [
+    {
+      "id": "WRN-CANARY-entry-id-1",
+      "kind": "warning",
+      "level": 2,
+      "label": "Second warning",
+      "reasons": [
+        {
+          "code": "overdue",
+          "label": "Task overdue",
+          "detail": "“Checkout page” was due on 16 Dec and hasn't been submitted."
+        },
+        {
+          "code": "checkins",
+          "label": "Weekly check-in missed",
+          "detail": "No weekly check-in for the week of 7 Dec. Standup is at https://zoom.us/j/98765432101?pwd=HIDDENzoompwd"
+        }
+      ],
+      "note": "",
+      "source": "automatic",
+      "issuedAt": "2026-12-18T04:30:06.000Z",
+      "status": "active",
+      "until": null,
+      "issuedBy": "Automatic check",
+      "withdrawnAt": null,
+      "withdrawReason": "",
+      "withdrawnBy": "",
+      "acknowledgedAt": "2026-12-18T07:15:40.000Z",
+      "response": "Sorry, I was unwell. Call me on 98765 43210 if you need me."
+    },
+    {
+      "id": "WRN-CANARY-entry-id-2",
+      "kind": "excuse",
+      "level": null,
+      "label": "Leave recorded",
+      "reasons": [],
+      "note": "Exams until the 5th.",
+      "source": "manual",
+      "issuedAt": "2026-12-01T06:00:00.000Z",
+      "status": "active",
+      "until": "2026-12-05",
+      "issuedBy": "Meera Nair",
+      "withdrawnAt": null,
+      "withdrawReason": "",
+      "withdrawnBy": "",
+      "acknowledgedAt": null,
+      "response": ""
+    },
+    {
+      "id": "WRN-CANARY-entry-id-3",
+      "kind": "warning",
+      "level": 1,
+      "label": "First warning",
+      "reasons": [
+        {
+          "code": "manual",
+          "label": "Warning from the internship team",
+          "detail": "Missed two reviews without telling anyone."
+        }
+      ],
+      "note": "Missed two reviews without telling anyone.",
+      "source": "manual",
+      "issuedAt": "2026-11-26T05:45:00.000Z",
+      "status": "withdrawn",
+      "until": null,
+      "issuedBy": "Ishaan Rao",
+      "withdrawnAt": "2026-11-28T08:00:00.000Z",
+      "withdrawReason": "Issued to the wrong intern, ring 98765 43210 to confirm.",
+      "withdrawnBy": "Meera Nair",
+      "acknowledgedAt": null,
+      "response": ""
+    },
+    {
+      "id": "WRN-CANARY-entry-id-4",
+      "kind": "resume",
+      "level": null,
+      "label": "Internship resumed",
+      "reasons": [],
+      "note": "Back from sick leave, plan agreed. Rejoin with https://join.slack.com/t/example/shared_invite/zt-HIDDENslackinvite",
+      "source": "manual",
+      "issuedAt": "2026-11-24T10:02:11.000Z",
+      "status": "active",
+      "until": null,
+      "issuedBy": "Meera Nair",
+      "withdrawnAt": null,
+      "withdrawReason": "",
+      "withdrawnBy": "",
+      "acknowledgedAt": null,
+      "response": ""
+    },
+    {
+      "id": "WRN-CANARY-entry-id-5",
+      "kind": "pause",
+      "level": null,
+      "label": "Internship paused",
+      "reasons": [
+        {
+          "code": "manual",
+          "label": "Paused by the internship team",
+          "detail": "No reply for a week."
+        }
+      ],
+      "note": "No reply for a week.",
+      "source": "manual",
+      "issuedAt": "2026-11-17T09:30:00.000Z",
+      "status": "active",
+      "until": null,
+      "issuedBy": "Meera Nair",
+      "withdrawnAt": null,
+      "withdrawReason": "",
+      "withdrawnBy": "",
+      "acknowledgedAt": null,
+      "response": ""
+    },
+    {
+      "id": "WRN-CANARY-entry-id-6",
+      "kind": "warning",
+      "level": 1,
+      "label": "First warning",
+      "reasons": [
+        {
+          "code": "noActivity",
+          "label": "No work reported",
+          "detail": "No task started, work submitted, daily update or check-in since 3 Nov, while 2 tasks wait for you."
+        }
+      ],
+      "note": "",
+      "source": "automatic",
+      "issuedAt": "2026-11-10T04:30:02.000Z",
+      "status": "cleared",
+      "until": null,
+      "issuedBy": "Automatic check",
+      "withdrawnAt": null,
+      "withdrawReason": "",
+      "withdrawnBy": "",
+      "acknowledgedAt": "2026-11-10T06:00:00.000Z",
+      "response": ""
+    }
+  ],
+  "worklogs": [
+    {
+      "id": "WLG-CANARY-worklog-id",
+      "day": "CANARY-worklog-day",
+      "summary": "CANARY-worklog-summary",
+      "link": "https://files.example.com/CANARY-worklog-link",
+      "hours": "CANARY-worklog-hours",
+      "taskId": "TSK-CANARY-worklog-taskId",
+      "taskTitle": "CANARY-worklog-taskTitle",
+      "createdAt": "CANARY-worklog-createdAt",
+      "updatedAt": "CANARY-worklog-updatedAt"
+    }
+  ],
+  "canManage": "CANARY-canManage"
+}

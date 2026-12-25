@@ -1,0 +1,49 @@
+[
+  {
+    "id": "RES-11111111-2222-4333-8444-000000000001",
+    "title": "React documentation",
+    "url": "https://react.example.org/learn",
+    "type": "doc",
+    "minutes": 90,
+    "programIds": [
+      "software-engineer"
+    ],
+    "order": "CANARY-order",
+    "createdOn": "CANARY-createdOn"
+  },
+  {
+    "id": "RES-11111111-2222-4333-8444-000000000002",
+    "title": "Welcome call recording",
+    "url": "https://zoom.us/rec/share/HIDDENzoomrecording?pwd=HIDDENzoompwd",
+    "type": "video",
+    "minutes": 45,
+    "programIds": [],
+    "order": "CANARY-order",
+    "createdOn": "CANARY-createdOn"
+  },
+  {
+    "id": "RES-11111111-2222-4333-8444-000000000003",
+    "title": "Design critique basics (ask in https://join.slack.com/t/example/shared_invite/zt-HIDDENslackinvite)",
+    "url": "https://design.example.com/critique?lesson=2",
+    "type": "article",
+    "minutes": 20,
+    "programIds": [
+      "product-design"
+    ],
+    "order": "CANARY-order",
+    "createdOn": "CANARY-createdOn"
+  },
+  {
+    "id": "RES-11111111-2222-4333-8444-000000000004",
+    "title": "Sales scripts, hotline 98765 43210",
+    "url": "https://files.example.com/scripts.pdf?token=HIDDENsignedtoken",
+    "type": "doc",
+    "minutes": 0,
+    "programIds": [
+      "business-development",
+      "customer-support"
+    ],
+    "order": "CANARY-order",
+    "createdOn": "CANARY-createdOn"
+  }
+]

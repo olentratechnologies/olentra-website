@@ -1,0 +1,20 @@
+{
+  "items": [
+    {
+      "id": "OL-CANARY-ai-pending-id",
+      "name": "CANARY-ai-pending-name",
+      "email": "canary-ai-pending@example.com",
+      "program": "CANARY-program",
+      "appliedOn": "CANARY-appliedOn",
+      "status": "CANARY-status",
+      "college": "CANARY-college",
+      "phone": "+91 91234 56783",
+      "aiReviewStatus": "pending",
+      "history": [{ "id": "HST-CANARY-id", "title": "CANARY-history-title", "date": "CANARY-history-date", "detail": "CANARY-history-detail" }],
+      "notes": []
+    }
+  ],
+  "total": 2,
+  "page": 1,
+  "pageSize": 1
+}

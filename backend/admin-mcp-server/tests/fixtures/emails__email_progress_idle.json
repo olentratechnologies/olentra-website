@@ -1,0 +1,13 @@
+{
+  "active": false,
+  "since": null,
+  "total": 0,
+  "sent": 0,
+  "failed": 0,
+  "skipped": 0,
+  "queued": 0,
+  "retrying": 0,
+  "groups": [],
+  "nextRetryAt": null,
+  "errors": []
+}

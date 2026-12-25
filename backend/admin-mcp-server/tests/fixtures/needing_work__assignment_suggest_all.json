@@ -1,0 +1,146 @@
+{
+  "view": "CANARY-view",
+  "scope": "CANARY-scope",
+  "showsResume": "CANARY-showsResume",
+  "total": 4,
+  "page": "CANARY-page",
+  "pageSize": "CANARY-pageSize",
+  "library": { "approved": 12, "solo": 9, "team": "CANARY-library-team" },
+  "items": [
+    {
+      "key": "CANARY-key-1",
+      "kind": "CANARY-kind",
+      "applicationIds": ["OL-CANARY-applicationIds-1"],
+      "applicationId": "OL-4f506172-8901-4345-a789-012345678901",
+      "name": "CANARY-name-of-the-match-row",
+      "batch": "Batch 1",
+      "schedule": "CANARY-schedule-of-the-match-row",
+      "programId": "CANARY-programId-of-the-match-row",
+      "skills": [
+        { "slug": "CANARY-skill-slug", "name": "JavaScript" },
+        { "slug": "CANARY-skill-slug", "name": "HTML & CSS" }
+      ],
+      "resumeSkills": [
+        { "slug": "CANARY-resume-skill-slug", "name": "CANARY-resume-skill" }
+      ],
+      "openTasks": 2,
+      "hasActiveProject": true,
+      "startOn": "2026-10-12",
+      "endOn": "2027-01-11",
+      "needsWork": false,
+      "suggestion": {
+        "libraryId": "LIB-7a1b2c3d-4e5f-4a6b-8c7d-000000000003",
+        "title": "Landing page rebuild (brief on https://zoom.us/j/98765432101?pwd=HIDDENzoompwd)",
+        "score": 58,
+        "reasons": [
+          "Matches JavaScript, HTML & CSS (2 of 3 required)",
+          "CANARY-resume-skill from resume",
+          "Missing React",
+          "2 open tasks",
+          "Fits 18 days left",
+          "Used 2 of 3 this batch"
+        ],
+        "dates": {
+          "start": "2026-12-25",
+          "dueOn": "2027-01-08",
+          "taskDue": ["CANARY-taskDue"],
+          "daysLeft": "CANARY-daysLeft",
+          "shortened": false,
+          "endUnknown": "CANARY-endUnknown"
+        },
+        "usage": "CANARY-usage"
+      },
+      "alternatives": [
+        {
+          "libraryId": "LIB-CANARY-alternative-1",
+          "title": "CANARY-alternative-title",
+          "score": "CANARY-alternative-score",
+          "reasons": ["CANARY-alternative-reason"],
+          "dates": { "start": "CANARY-alternative-start", "dueOn": "CANARY-alternative-dueOn" },
+          "usage": "CANARY-usage"
+        }
+      ],
+      "noMatch": null
+    },
+    {
+      "key": "CANARY-key-2",
+      "kind": "CANARY-kind",
+      "applicationIds": ["OL-CANARY-applicationIds-2"],
+      "applicationId": "OL-5a617283-9012-4456-b890-123456789012",
+      "name": "CANARY-name-of-the-match-row",
+      "batch": "Winter cohort",
+      "schedule": "CANARY-schedule-of-the-match-row",
+      "programId": "CANARY-programId-of-the-match-row",
+      "skills": [
+        { "slug": "CANARY-skill-slug", "name": "Figma" }
+      ],
+      "resumeSkills": [],
+      "openTasks": 0,
+      "hasActiveProject": false,
+      "startOn": "2026-11-16",
+      "endOn": "2027-02-15",
+      "needsWork": true,
+      "suggestion": null,
+      "alternatives": [],
+      "noMatch": "Every suitable project is used up for this batch. Ask on https://join.slack.com/t/example/shared_invite/zt-HIDDENslackinvite"
+    },
+    {
+      "key": "CANARY-key-3",
+      "kind": "CANARY-kind",
+      "applicationIds": ["OL-CANARY-applicationIds-3"],
+      "applicationId": "OL-CANARY-not-on-the-list-1",
+      "name": "CANARY-not-on-the-list",
+      "batch": "CANARY-not-on-the-list-batch",
+      "schedule": "CANARY-not-on-the-list-schedule",
+      "programId": "CANARY-not-on-the-list-programId",
+      "skills": [
+        { "slug": "CANARY-skill-slug", "name": "CANARY-not-on-the-list-skill" }
+      ],
+      "resumeSkills": [],
+      "openTasks": 4,
+      "hasActiveProject": true,
+      "startOn": "CANARY-not-on-the-list-startOn",
+      "endOn": "CANARY-not-on-the-list-endOn",
+      "needsWork": false,
+      "suggestion": {
+        "libraryId": "LIB-CANARY-not-on-the-list",
+        "title": "CANARY-not-on-the-list-title",
+        "score": 40,
+        "reasons": ["CANARY-not-on-the-list-reason"],
+        "dates": { "start": "CANARY-not-on-the-list-start", "dueOn": "CANARY-not-on-the-list-dueOn" },
+        "usage": "CANARY-usage"
+      },
+      "alternatives": [],
+      "noMatch": null
+    },
+    {
+      "key": "CANARY-key-4",
+      "kind": "CANARY-kind",
+      "applicationIds": ["OL-CANARY-applicationIds-4"],
+      "applicationId": "OL-CANARY-not-on-the-list-2",
+      "name": "CANARY-not-on-the-list, ph 98765 43210",
+      "batch": "CANARY-not-on-the-list-batch",
+      "schedule": "CANARY-not-on-the-list-schedule",
+      "programId": "CANARY-not-on-the-list-programId",
+      "skills": [],
+      "resumeSkills": [],
+      "openTasks": 1,
+      "hasActiveProject": true,
+      "startOn": "CANARY-not-on-the-list-startOn",
+      "endOn": "CANARY-not-on-the-list-endOn",
+      "needsWork": false,
+      "suggestion": null,
+      "alternatives": [],
+      "noMatch": "CANARY-not-on-the-list-noMatch"
+    }
+  ],
+  "gaps": {
+    "count": "CANARY-gaps-count",
+    "skills": [
+      { "slug": "CANARY-gap-skill-slug", "name": "CANARY-gap-skill", "count": 1 }
+    ],
+    "reasons": [
+      { "reason": "CANARY-gap-reason", "count": 1 }
+    ]
+  }
+}

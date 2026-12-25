@@ -1,0 +1,41 @@
+{
+  "items": [
+    {
+      "id": "TASK-CANARY-task-id",
+      "projectId": "PRJ-11111111-2222-4333-8444-000000000001",
+      "applicationId": "OL-CANARY-task-intern",
+      "title": "CANARY-task-title",
+      "description": "CANARY-description",
+      "dueOn": "2026-12-20",
+      "required": true,
+      "links": [],
+      "status": "Todo",
+      "createdOn": "2026-12-01T05:00:00.000Z",
+      "submissionVersion": 0,
+      "application": {
+        "id": "OL-CANARY-task-intern",
+        "name": "CANARY-intern-name",
+        "email": "canary@example.com",
+        "accountId": "ACC-CANARY-accountId"
+      },
+      "project": {
+        "id": "PRJ-11111111-2222-4333-8444-000000000001",
+        "name": "CANARY-project-name",
+        "status": "In progress"
+      }
+    }
+  ],
+  "total": 2,
+  "page": 1,
+  "pageSize": 1,
+  "counts": {
+    "statuses": {
+      "Todo": 1,
+      "Under review": 1
+    },
+    "programs": {
+      "CANARY-programId": 2
+    }
+  },
+  "batches": []
+}

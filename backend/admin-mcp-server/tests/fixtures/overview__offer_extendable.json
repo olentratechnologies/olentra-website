@@ -1,0 +1,64 @@
+{
+  "count": 5,
+  "items": [
+    {
+      "applicationId": "OL-f1000000-0000-4000-8000-000000000001",
+      "name": "Aarav Gupta",
+      "email": "aarav.gupta@example.com",
+      "scheduleId": "CANARY-scheduleId",
+      "startOn": "CANARY-startOn",
+      "state": "CANARY-state",
+      "expiresOn": "2026-12-25T18:29:59.000Z",
+      "newExpiresOn": "CANARY-newExpiresOn",
+      "blocked": "CANARY-blocked",
+      "lastExtendedAt": "CANARY-lastExtendedAt",
+      "delivery": { "status": "CANARY-delivery-status", "at": "CANARY-delivery-at", "error": "CANARY-delivery-error" }
+    },
+    {
+      "applicationId": "OL-f2000000-0000-4000-8000-000000000002",
+      "name": "Bela Thomas (mobile 98765 43210)",
+      "email": "bela.thomas@example.com",
+      "scheduleId": "CANARY-scheduleId",
+      "startOn": "CANARY-startOn",
+      "state": "CANARY-state",
+      "expiresOn": "2026-12-27T18:29:59.000Z",
+      "newExpiresOn": "CANARY-newExpiresOn",
+      "blocked": null,
+      "lastExtendedAt": null,
+      "delivery": null
+    },
+    {
+      "applicationId": "OL-f3000000-0000-4000-8000-000000000003",
+      "name": "Chirag Rao",
+      "email": "chirag.rao@example.com",
+      "scheduleId": "CANARY-scheduleId",
+      "state": "CANARY-state",
+      "expiresOn": "2026-12-30T18:29:59.000Z",
+      "newExpiresOn": "CANARY-newExpiresOn",
+      "blocked": null,
+      "delivery": null
+    },
+    {
+      "applicationId": "OL-f4000000-0000-4000-8000-000000000004",
+      "name": "CANARY-expired-offer-name",
+      "email": "canary-expired-offer@example.com",
+      "scheduleId": "CANARY-scheduleId",
+      "state": "CANARY-state",
+      "expiresOn": "2026-12-24T18:29:59.000Z",
+      "newExpiresOn": "CANARY-newExpiresOn",
+      "blocked": null,
+      "delivery": null
+    },
+    {
+      "applicationId": "OL-f5000000-0000-4000-8000-000000000005",
+      "name": "CANARY-offer-without-deadline-name",
+      "email": "canary-offer-without-deadline@example.com",
+      "scheduleId": "CANARY-scheduleId",
+      "state": "CANARY-state",
+      "expiresOn": null,
+      "newExpiresOn": null,
+      "blocked": "CANARY-blocked",
+      "delivery": null
+    }
+  ]
+}

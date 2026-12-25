@@ -1,0 +1,42 @@
+{
+  "items": [
+    {
+      "id": "OL-b1000000-0000-4000-8000-000000000001",
+      "name": "Rohan Mehta",
+      "email": "rohan.mehta@example.com",
+      "program": "CANARY-program",
+      "programId": "CANARY-programId",
+      "appliedOn": "2026-12-14",
+      "status": "Under Review",
+      "batch": "CANARY-batch",
+      "college": "CANARY-college",
+      "phone": "+91 91234 56782",
+      "location": "CANARY-location",
+      "skills": ["CANARY-skill"],
+      "bio": "CANARY-bio",
+      "assignedTo": "ACC-CANARY-assignedTo",
+      "assignedToName": "CANARY-assignedToName",
+      "history": [
+        { "id": "HST-CANARY-id", "title": "Application received", "date": "2026-12-14T15:40:00.000Z", "detail": "CANARY-history-detail" },
+        { "id": "HST-CANARY-id", "title": "CANARY-history-title", "date": "2026-12-15T08:00:00.000Z", "detail": "CANARY-history-detail" }
+      ],
+      "notes": [{ "id": "NOTE-CANARY-id", "text": "CANARY-note-text", "author": "CANARY-note-author", "date": "2026-12-16T10:00:00.000Z" }]
+    },
+    {
+      "id": "OL-b2000000-0000-4000-8000-000000000002",
+      "name": "Hina Kapoor (call +91 98765 43210)",
+      "email": "hina.kapoor@example.com",
+      "program": "CANARY-program",
+      "appliedOn": "2026-12-20",
+      "status": "Under Review",
+      "college": "CANARY-college",
+      "history": [
+        { "id": "HST-CANARY-id", "title": "Application received", "date": "2026-12-20T09:00:00.000Z", "detail": "CANARY-history-detail" }
+      ],
+      "notes": []
+    }
+  ],
+  "total": 2,
+  "page": 1,
+  "pageSize": 25
+}

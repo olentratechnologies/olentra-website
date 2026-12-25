@@ -1,0 +1,91 @@
+{
+  "count": 3,
+  "ready": 1,
+  "checklist": [
+    { "id": "id-proof", "label": "CANARY-checklist ID proof", "required": true },
+    { "id": "bank-details", "label": "CANARY-checklist Bank details", "required": true },
+    { "id": "address-proof", "label": "CANARY-checklist Address proof", "required": false }
+  ],
+  "items": [
+    {
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "name": "Asha Verma",
+      "email": "asha.verma@example.com",
+      "scheduleId": "full_time",
+      "program": "Software Engineer Intern",
+      "startOn": "2027-01-11",
+      "route": "formal",
+      "joined": false,
+      "submittedOn": "2026-12-22T10:30:00.000Z",
+      "details": {
+        "phone": "CANARY-details-phone",
+        "college": "CANARY-details-college",
+        "location": "CANARY-details-location",
+        "skills": ["CANARY-details-skill"],
+        "resumeAttachmentId": "FILE-CANARY-resume",
+        "hasResume": true,
+        "acknowledged": true
+      },
+      "documents": {
+        "id-proof": { "attachmentId": "FILE-CANARY-document", "hasAttachment": true, "name": "CANARY-file-name.pdf", "status": "Submitted", "note": "CANARY-document-note", "uploadedOn": "2026-12-22T10:20:00.000Z" },
+        "bank-details": { "attachmentId": "FILE-CANARY-document", "hasAttachment": true, "name": "CANARY-file-name.pdf", "status": "Approved", "uploadedOn": "2026-12-22T10:22:00.000Z", "reviewedOn": "2026-12-23T05:00:00.000Z" }
+      },
+      "missing": [],
+      "pendingDocs": ["id-proof"],
+      "blocked": null,
+      "ready": true
+    },
+    {
+      "applicationId": "OL-1c2d3e4f-5678-4012-b456-789012345678",
+      "name": "Rohan Mehta",
+      "email": "rohan.mehta@example.com",
+      "scheduleId": "part_time",
+      "program": "Product Design Intern",
+      "startOn": "2026-12-14",
+      "route": "instant",
+      "joined": true,
+      "submittedOn": null,
+      "details": {
+        "phone": "CANARY-details-phone",
+        "college": "CANARY-details-college",
+        "location": "CANARY-details-location",
+        "skills": [],
+        "resumeAttachmentId": "",
+        "hasResume": false,
+        "acknowledged": false
+      },
+      "documents": {},
+      "missing": ["ID proof", "Bank details (send to +91 98765 43210)"],
+      "pendingDocs": [],
+      "blocked": "Missing: ID proof, Bank details (send to +91 98765 43210).",
+      "ready": false
+    },
+    {
+      "applicationId": "OL-2d3e4f50-6789-4123-8567-890123456789",
+      "name": "Zoya Khan",
+      "email": "zoya.khan@example.com",
+      "scheduleId": "full_time",
+      "program": "Software Engineer Intern",
+      "startOn": "2027-01-18",
+      "route": "formal",
+      "joined": false,
+      "submittedOn": "2026-12-19T20:00:00.000Z",
+      "details": {
+        "phone": "CANARY-details-phone",
+        "college": "CANARY-details-college",
+        "location": "CANARY-details-location",
+        "skills": ["CANARY-details-skill"],
+        "resumeAttachmentId": "FILE-CANARY-resume",
+        "hasResume": true,
+        "acknowledged": true
+      },
+      "documents": {
+        "id-proof": { "attachmentId": "FILE-CANARY-document", "hasAttachment": true, "name": "CANARY-file-name.pdf", "status": "Changes requested", "note": "CANARY-document-note", "uploadedOn": "2026-12-19T19:50:00.000Z", "reviewedOn": "2026-12-21T05:00:00.000Z" }
+      },
+      "missing": [],
+      "pendingDocs": [],
+      "blocked": "Waiting for a new upload: ID proof. Standup on https://zoom.us/j/98765432101?pwd=HIDDENpwd, chat https://join.slack.com/t/example/shared_invite/zt-HIDDENinvite",
+      "ready": false
+    }
+  ]
+}

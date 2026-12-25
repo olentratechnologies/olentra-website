@@ -1,0 +1,26 @@
+{
+  "items": [
+    {
+      "id": "TASK-CANARY-task-id-8",
+      "kind": "project",
+      "projectId": "PRJ-CANARY-projectId",
+      "applicationId": "OL-2d3e4f50-6789-4123-8567-890123456789",
+      "title": "CANARY-project-due-monday-title",
+      "description": "",
+      "dueOn": "2026-12-28",
+      "required": true,
+      "links": [],
+      "status": "CANARY-status",
+      "submissionVersion": 1,
+      "submittedOn": "CANARY-submittedOn",
+      "submission": { "url": "https://files.example.com/CANARY-submission-url", "links": [], "hasAttachment": true },
+      "application": { "id": "OL-2d3e4f50-6789-4123-8567-890123456789", "name": "CANARY-project-due-name", "email": "canary-project-due@example.com", "schedule": "full_time" },
+      "project": { "id": "PRJ-CANARY-project-id", "name": "CANARY-project-name", "status": "CANARY-project-status" }
+    }
+  ],
+  "total": 1,
+  "page": 1,
+  "pageSize": 100,
+  "counts": { "statuses": { "CANARY-counts-status": 1 }, "programs": { "CANARY-counts-program": 1 } },
+  "batches": []
+}

@@ -1,0 +1,134 @@
+{
+  "items": [
+    {
+      "id": "INT-CANARY-intern-id-1",
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "batch": "Batch 2",
+      "joinedOn": "CANARY-joinedOn",
+      "startOn": "2026-10-12",
+      "endOn": "2026-12-28",
+      "offerVersion": 2,
+      "duration": { "quantity": 3, "unit": "CANARY-duration-unit" },
+      "durationLabel": "CANARY-durationLabel",
+      "status": "Active",
+      "projectIds": ["PRJ-CANARY-projectIds"],
+      "revision": 9,
+      "route": "CANARY-route",
+      "mentorId": "ACC-CANARY-mentorId",
+      "mentorName": "CANARY-mentorName",
+      "standing": {
+        "level": 1,
+        "lastWarningAt": "CANARY-lastWarningAt",
+        "pausedAt": "CANARY-pausedAt",
+        "pausedReason": "CANARY-pausedReason",
+        "pausedBy": { "id": "ACC-CANARY-pausedBy", "name": "CANARY-pausedBy-name" },
+        "excusedUntil": "CANARY-excusedUntil",
+        "excusedReason": "CANARY-excusedReason"
+      },
+      "application": {
+        "id": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+        "name": "Asha Verma",
+        "email": "asha.verma@example.com",
+        "program": "CANARY-program",
+        "programId": "CANARY-programId",
+        "college": "CANARY-college",
+        "schedule": "full_time",
+        "status": "CANARY-application-status",
+        "initials": "CANARY-initials",
+        "avatarColor": "CANARY-avatarColor",
+        "appliedOn": "CANARY-appliedOn",
+        "accountId": "ACC-CANARY-accountId",
+        "skills": ["CANARY-skill"],
+        "bio": "CANARY-bio",
+        "resumeSummary": "CANARY-resumeSummary",
+        "github": "https://github.com/CANARY-github",
+        "linkedin": "https://www.linkedin.com/in/CANARY-linkedin",
+        "videoUrl": "https://video.example.com/CANARY-videoUrl",
+        "aiScore": 8.4,
+        "aiRecommendation": "CANARY-aiRecommendation",
+        "hasResume": true
+      },
+      "projects": [
+        { "id": "PRJ-CANARY-project-id", "name": "CANARY-project-name", "status": "CANARY-project-status", "program": "CANARY-project-program" }
+      ]
+    },
+    {
+      "id": "INT-CANARY-intern-id-2",
+      "applicationId": "OL-e2000000-0000-4000-8000-000000000002",
+      "batch": "Batch 2",
+      "joinedOn": "CANARY-joinedOn",
+      "startOn": "2026-10-01",
+      "endOn": "2027-01-01",
+      "status": "Active",
+      "mentorId": "ACC-CANARY-mentorId",
+      "mentorName": "CANARY-mentorName",
+      "application": {
+        "id": "OL-e2000000-0000-4000-8000-000000000002",
+        "name": "Neel Shah (WhatsApp 98765 43210)",
+        "email": "neel.shah@example.com",
+        "program": "CANARY-program",
+        "schedule": "part_time",
+        "accountId": "ACC-CANARY-accountId"
+      },
+      "projects": []
+    },
+    {
+      "id": "INT-CANARY-intern-id-3",
+      "applicationId": "OL-2d3e4f50-6789-4123-8567-890123456789",
+      "batch": "Batch 2 (standup https://zoom.us/j/98765432101?pwd=HIDDENzoompwd)",
+      "joinedOn": "CANARY-joinedOn",
+      "startOn": "2026-12-26",
+      "endOn": "2027-03-25",
+      "status": "Active",
+      "mentorName": "CANARY-mentorName",
+      "application": {
+        "id": "OL-2d3e4f50-6789-4123-8567-890123456789",
+        "name": "Zoya Khan",
+        "email": "zoya.khan@example.com",
+        "program": "CANARY-program",
+        "schedule": "full_time"
+      },
+      "projects": []
+    },
+    {
+      "id": "INT-CANARY-intern-id-4",
+      "applicationId": "OL-3e4f5061-7890-4234-9678-901234567890",
+      "batch": "Batch 2",
+      "startOn": "2026-07-06",
+      "endOn": "2026-12-27",
+      "completedOn": "CANARY-completedOn",
+      "status": "Completed",
+      "application": {
+        "id": "OL-3e4f5061-7890-4234-9678-901234567890",
+        "name": "CANARY-completed-intern-name",
+        "email": "canary-completed-intern@example.com",
+        "schedule": "full_time"
+      },
+      "projects": []
+    },
+    {
+      "id": "INT-CANARY-intern-id-5",
+      "applicationId": "OL-e5000000-0000-4000-8000-000000000005",
+      "batch": "Batch 2",
+      "startOn": "2026-12-27",
+      "endOn": "2026-12-26",
+      "status": "Paused",
+      "application": {
+        "id": "OL-e5000000-0000-4000-8000-000000000005",
+        "name": "CANARY-paused-intern-name",
+        "email": "canary-paused-intern@example.com",
+        "schedule": "part_time"
+      },
+      "projects": []
+    }
+  ],
+  "total": 5,
+  "page": 1,
+  "pageSize": 100,
+  "counts": {
+    "statuses": { "Active": 3, "Completed": 1, "Paused": 1 },
+    "programs": { "CANARY-counts-program": 5 },
+    "schedules": { "CANARY-counts-schedule": 5 }
+  },
+  "batches": ["CANARY-batches"]
+}

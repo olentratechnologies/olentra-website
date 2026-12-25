@@ -1,0 +1,135 @@
+{
+  "id": "TEAM-7a1b2c3d-0001-4aaa-8bbb-000000000001",
+  "name": "Team Orion",
+  "batch": "Batch 1",
+  "program": "Software Engineer Intern",
+  "status": "Active",
+  "leadId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+  "memberCount": 3,
+  "createdOn": "2026-10-14T05:30:00.000Z",
+  "archivedOn": null,
+  "mentorId": "ACC-CANARY-mentorId",
+  "mentorName": "Ishaan Rao (desk 98765 43210)",
+  "progress": { "approved": 14, "total": 30 },
+  "members": [
+    {
+      "id": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "name": "Asha Verma",
+      "initials": "CANARY-initials",
+      "avatarColor": "CANARY-avatarColor",
+      "githubLogin": "CANARY-githubLogin",
+      "email": "asha.verma@example.com",
+      "college": "CANARY-college",
+      "program": "Software Engineer Intern",
+      "internStatus": "Active",
+      "mentorName": "Ishaan Rao",
+      "openTasks": 4
+    },
+    {
+      "id": "OL-1c2d3e4f-5678-4012-b456-789012345678",
+      "name": "Rohan Mehta",
+      "initials": "CANARY-initials",
+      "avatarColor": "CANARY-avatarColor",
+      "githubLogin": null,
+      "email": "9234567890@mail.example.org",
+      "college": "CANARY-college",
+      "program": "Product Design Intern",
+      "internStatus": "Paused",
+      "mentorName": "Meera Nair",
+      "openTasks": 0
+    },
+    {
+      "id": "OL-2d3e4f50-6789-4123-8567-890123456789",
+      "name": "Zoya Khan",
+      "initials": "CANARY-initials",
+      "avatarColor": "CANARY-avatarColor",
+      "githubLogin": "CANARY-githubLogin",
+      "email": "zoya.khan@example.com",
+      "college": "",
+      "program": "",
+      "internStatus": null,
+      "mentorName": null,
+      "openTasks": 2
+    }
+  ],
+  "projects": [
+    {
+      "id": "PRJ-11111111-2222-4333-8444-000000000001",
+      "name": "Applicant portal redesign",
+      "status": "In progress",
+      "dueOn": "2027-01-05",
+      "missing": ["OL-2d3e4f50-6789-4123-8567-890123456789"]
+    },
+    {
+      "id": "PRJ-11111111-2222-4333-8444-000000000005",
+      "name": "Team chat https://join.slack.com/t/example/shared_invite/zt-HIDDENslackinvite",
+      "status": "Planning",
+      "dueOn": "2027-01-20",
+      "missing": []
+    }
+  ],
+  "announcements": [
+    {
+      "id": "ANN-CANARY-announcement-id-1",
+      "title": "Standup moves to 10:30",
+      "body": "From Monday we meet at 10:30 India time. Join at https://zoom.us/j/98765432101?pwd=HIDDENzoompwd or use the backup room https://join.slack.com/t/example/shared_invite/zt-HIDDENslackinvite. Questions: call Ishaan on 98765 43210. Bring your notes on the applicant portal: what you finished last week, what is still open, and anything that blocks you. We will go through the board together and move the cards, so please update yours before the call and say in the thread if you cannot make it.",
+      "pinned": true,
+      "createdOn": "2026-12-20T04:00:00.000Z"
+    },
+    {
+      "id": "ANN-CANARY-announcement-id-2",
+      "title": "Demo day on Friday",
+      "body": "Each of you shows one thing you built.",
+      "pinned": false,
+      "createdOn": "2026-12-18T11:30:00.000Z"
+    },
+    {
+      "id": "ANN-CANARY-announcement-id-3",
+      "title": "Welcome to the team",
+      "body": "Say hello in the thread.",
+      "pinned": false,
+      "createdOn": "2026-10-14T06:00:00.000Z"
+    },
+    {
+      "id": "ANN-CANARY-announcement-id-4",
+      "title": "Holiday on 2 October",
+      "body": "No standup that day.",
+      "pinned": false,
+      "createdOn": "2026-10-01T06:00:00.000Z"
+    },
+    {
+      "id": "ANN-CANARY-announcement-id-5",
+      "title": "Use the shared board",
+      "body": "Move your own cards.",
+      "pinned": false,
+      "createdOn": "2026-09-28T06:00:00.000Z"
+    },
+    {
+      "id": "ANN-CANARY-announcement-id-6",
+      "title": "CANARY-sixth-announcement-title",
+      "body": "CANARY-sixth-announcement-body",
+      "pinned": false,
+      "createdOn": "2026-09-20T06:00:00.000Z"
+    }
+  ],
+  "milestones": [
+    {
+      "id": "MS-CANARY-milestone-id-1",
+      "title": "Design review",
+      "projectId": "PRJ-11111111-2222-4333-8444-000000000001",
+      "ownerId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "ownerName": "Asha Verma",
+      "dueOn": "2026-12-31",
+      "status": "In progress"
+    },
+    {
+      "id": "MS-CANARY-milestone-id-2",
+      "title": "First release",
+      "projectId": null,
+      "ownerId": null,
+      "ownerName": null,
+      "dueOn": "2027-01-15",
+      "status": "Planned"
+    }
+  ]
+}

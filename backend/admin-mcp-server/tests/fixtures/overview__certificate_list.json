@@ -1,0 +1,31 @@
+{
+  "items": [
+    {
+      "id": "CERT-CANARY-id-1",
+      "certificateNumber": "OLENTRA-CANARY-certificateNumber",
+      "internId": "INT-CANARY-internId",
+      "applicationId": "OL-CANARY-certificate-applicationId",
+      "recipient": "CANARY-recipient",
+      "program": "CANARY-program",
+      "programId": "CANARY-programId",
+      "issuedOn": "2026-12-20",
+      "status": "Issued",
+      "application": { "id": "OL-CANARY-certificate-application", "name": "CANARY-certificate-name", "email": "canary-certificate@example.com", "batch": "CANARY-batch", "schedule": "CANARY-schedule", "accountId": "ACC-CANARY-accountId" },
+      "intern": { "id": "INT-CANARY-intern", "applicationId": "OL-CANARY-certificate-intern", "status": "CANARY-intern-status", "batch": "CANARY-batch", "joinedOn": "CANARY-joinedOn", "completedOn": "CANARY-completedOn" }
+    },
+    { "id": "CERT-CANARY-id-2", "certificateNumber": "OLENTRA-CANARY-certificateNumber", "recipient": "CANARY-recipient", "program": "CANARY-program", "issuedOn": "2026-12-01", "status": "Issued" },
+    { "id": "CERT-CANARY-id-3", "certificateNumber": "OLENTRA-CANARY-certificateNumber", "recipient": "CANARY-recipient", "program": "CANARY-program", "issuedOn": "2026-11-26", "status": "Revoked" },
+    { "id": "CERT-CANARY-id-4", "certificateNumber": "OLENTRA-CANARY-certificateNumber", "recipient": "CANARY-recipient", "program": "CANARY-program", "issuedOn": "2026-11-25" },
+    { "id": "CERT-CANARY-id-5", "certificateNumber": "OLENTRA-CANARY-certificateNumber", "recipient": "CANARY-recipient", "program": "CANARY-program", "issuedOn": "2026-11-24", "status": "Issued" },
+    { "id": "CERT-CANARY-id-6", "certificateNumber": "OLENTRA-CANARY-certificateNumber", "recipient": "CANARY-recipient", "program": "CANARY-program", "issuedOn": "2026-10-05", "status": "Issued" }
+  ],
+  "total": 6,
+  "page": 1,
+  "pageSize": 100,
+  "counts": {
+    "statuses": { "Issued": 4, "Revoked": 1 },
+    "programs": { "CANARY-counts-program": 6 },
+    "schedules": { "CANARY-counts-schedule": 6 }
+  },
+  "batches": []
+}

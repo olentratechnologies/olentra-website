@@ -1,0 +1,9 @@
+{
+  "valid": false,
+  "test": true,
+  "certificateNumber": "OLENTRA-9f8e7d6c-5b4a-4321-8fed-cba987654321",
+  "recipient": "Test Intern One",
+  "program": "Software Engineer Intern",
+  "issuedOn": "2026-12-22",
+  "applicationId": "CANARY-applicationId"
+}

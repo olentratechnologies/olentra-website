@@ -1,0 +1,117 @@
+{
+  "items": [
+    {
+      "id": "OL-c1000000-0000-4000-8000-000000000001",
+      "name": "Ishita Bose",
+      "email": "ishita.bose@example.com",
+      "program": "CANARY-program",
+      "programId": "CANARY-programId",
+      "appliedOn": "CANARY-appliedOn",
+      "status": "CANARY-status",
+      "batch": "CANARY-batch",
+      "college": "CANARY-college",
+      "phone": "+91 91234 56785",
+      "location": "CANARY-location",
+      "skills": ["CANARY-skill"],
+      "bio": "CANARY-bio",
+      "linkedin": "https://www.linkedin.com/in/CANARY-linkedin",
+      "github": "https://github.com/CANARY-github",
+      "videoUrl": "https://video.example.com/CANARY-videoUrl",
+      "resumeSummary": "CANARY-resumeSummary",
+      "hasResume": true,
+      "history": [
+        { "id": "HST-CANARY-id", "title": "Application received", "date": "2026-12-12T05:10:00.000Z", "detail": "CANARY-history-detail" },
+        { "id": "HST-CANARY-id", "title": "Interview scheduled", "date": "2026-12-22T07:00:00.000Z", "detail": "Interview scheduled for 2026-12-25T09:30:00.000Z." }
+      ],
+      "notes": [{ "id": "NOTE-CANARY-id", "text": "CANARY-note-text", "author": "CANARY-note-author", "date": "CANARY-note-date" }],
+      "assignedTo": "ACC-CANARY-assignedTo",
+      "assignedToName": "CANARY-assignedToName",
+      "accountId": "ACC-CANARY-accountId"
+    },
+    {
+      "id": "OL-c2000000-0000-4000-8000-000000000002",
+      "name": "Jatin Arora",
+      "email": "jatin.arora@example.com",
+      "program": "CANARY-program",
+      "status": "CANARY-status",
+      "college": "CANARY-college",
+      "history": [
+        { "id": "HST-CANARY-id", "title": "Interview scheduled", "date": "2026-12-23T07:00:00.000Z", "detail": "Interview scheduled for 2026-12-25T05:45:00.000Z." }
+      ],
+      "notes": []
+    },
+    {
+      "id": "OL-c3000000-0000-4000-8000-000000000003",
+      "name": "Kavya Reddy",
+      "email": "kavya.reddy@example.com",
+      "program": "CANARY-program",
+      "status": "CANARY-status",
+      "history": [
+        { "id": "HST-CANARY-id", "title": "Interview scheduled", "date": "2026-12-20T07:00:00.000Z", "detail": "Interview scheduled for 2026-12-24T09:30:00.000Z." },
+        { "id": "HST-CANARY-id", "title": "Interview cancelled", "date": "2026-12-21T07:00:00.000Z" },
+        { "id": "HST-CANARY-id", "title": "Interview rescheduled", "date": "2026-12-22T07:00:00.000Z", "detail": "Interview scheduled for 2026-12-27T04:30:00.000Z." }
+      ],
+      "notes": []
+    },
+    {
+      "id": "OL-c4000000-0000-4000-8000-000000000004",
+      "name": "CANARY-cancelled-interview-name",
+      "email": "canary-cancelled-interview@example.com",
+      "program": "CANARY-program",
+      "status": "CANARY-status",
+      "history": [
+        { "id": "HST-CANARY-id", "title": "Interview scheduled", "date": "2026-12-20T07:00:00.000Z", "detail": "Interview scheduled for 2026-12-26T10:00:00.000Z." },
+        { "id": "HST-CANARY-id", "title": "Interview cancelled", "date": "2026-12-24T07:00:00.000Z" }
+      ],
+      "notes": []
+    },
+    {
+      "id": "OL-c5000000-0000-4000-8000-000000000005",
+      "name": "CANARY-interview-long-past-name",
+      "email": "canary-interview-long-past@example.com",
+      "program": "CANARY-program",
+      "status": "CANARY-status",
+      "history": [
+        { "id": "HST-CANARY-id", "title": "Interview scheduled", "date": "2026-12-20T07:00:00.000Z", "detail": "Interview scheduled for 2026-12-25T03:00:00.000Z." }
+      ],
+      "notes": []
+    },
+    {
+      "id": "OL-c6000000-0000-4000-8000-000000000006",
+      "name": "CANARY-unreadable-interview-name",
+      "email": "canary-unreadable-interview@example.com",
+      "program": "CANARY-program",
+      "status": "CANARY-status",
+      "history": [
+        { "id": "HST-CANARY-id", "title": "Interview scheduled", "date": "2026-12-20T07:00:00.000Z", "detail": "Interview scheduled for Monday at ten, CANARY-reworded-sentence." }
+      ],
+      "notes": []
+    },
+    {
+      "id": "OL-c7000000-0000-4000-8000-000000000007",
+      "name": "CANARY-interview-next-week-name",
+      "email": "canary-interview-next-week@example.com",
+      "program": "CANARY-program",
+      "status": "CANARY-status",
+      "history": [
+        { "id": "HST-CANARY-id", "title": "Interview scheduled", "date": "2026-12-20T07:00:00.000Z", "detail": "Interview scheduled for 2026-12-31T19:00:00.000Z." }
+      ],
+      "notes": []
+    },
+    {
+      "id": "OL-c8000000-0000-4000-8000-000000000008",
+      "name": "Pooja Nair",
+      "email": "pooja.nair@example.com",
+      "program": "CANARY-program",
+      "status": "CANARY-status",
+      "history": [
+        { "id": "HST-CANARY-id", "title": "Application received", "date": "2026-12-15T05:10:00.000Z", "detail": "CANARY-history-detail" },
+        { "id": "HST-CANARY-id", "title": "Interview scheduled", "date": "2026-12-23T07:00:00.000Z", "detail": "Interview scheduled for 2026-12-31T18:00:00.000Z." }
+      ],
+      "notes": []
+    }
+  ],
+  "total": 8,
+  "page": 1,
+  "pageSize": 100
+}

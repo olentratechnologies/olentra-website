@@ -1,0 +1,13 @@
+{
+  "valid": true,
+  "certificateNumber": "OLENTRA-1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+  "recipient": "Kabir Das (call 98765 43210)",
+  "program": "Software Engineer Intern, kickoff https://zoom.us/j/98765432101?pwd=HIDDENzoompwd",
+  "issuedOn": "2026-12-20",
+  "status": "Issued",
+  "applicationId": "CANARY-applicationId",
+  "internId": "INT-CANARY-0001",
+  "email": "canary-verify@example.com",
+  "fileId": "CANARY-fileId",
+  "imagePath": "https://media.example.com/certificates/CANARY-image.png?sig=HIDDENsig"
+}

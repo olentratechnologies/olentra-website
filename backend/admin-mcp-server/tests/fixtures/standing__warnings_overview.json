@@ -1,0 +1,155 @@
+{
+  "policy": {
+    "mode": "on",
+    "inactiveDays": 2,
+    "weekends": false,
+    "overdueGraceDays": 1,
+    "missedMeetings": 2,
+    "autoPause": false,
+    "rules": {
+      "notStarted": true,
+      "noActivity": true,
+      "overdue": true,
+      "changesPending": false,
+      "checkins": true,
+      "meetings": true
+    },
+    "supportEmail": "CANARY-supportEmail@example.com",
+    "enforcedSince": "CANARY-enforcedSince",
+    "lastRun": {
+      "day": "2026-12-25",
+      "at": "2026-12-25T04:30:09.000Z",
+      "startedAt": "CANARY-startedAt",
+      "mode": "on",
+      "checked": 14,
+      "due": 3,
+      "warned": 2,
+      "paused": 0,
+      "recommended": 1,
+      "failed": 0
+    },
+    "nextRunAt": "2026-12-28T04:30:00.000Z"
+  },
+  "counts": {
+    "active": 14,
+    "good": 9,
+    "level1": 3,
+    "level2": 1,
+    "level3": 1,
+    "excused": 1,
+    "paused": 2,
+    "due": 3,
+    "noWork": 2,
+    "pauseRecommended": 1
+  },
+  "due": [
+    {
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "internId": "INT-CANARY-internId-1",
+      "name": "Asha Verma",
+      "email": "asha.verma@example.com",
+      "program": "Software Engineer Intern",
+      "programId": "software-engineer",
+      "schedule": "full_time",
+      "mentorName": "Ishaan Rao (desk 98765 43210)",
+      "level": 3,
+      "action": "recommend",
+      "nextLevel": 4,
+      "reasons": [
+        {
+          "code": "CANARY-reason-code",
+          "label": "CANARY-reason-label",
+          "detail": "CANARY-reason-detail",
+          "tasks": [
+            { "id": "TSK-CANARY-task-id", "title": "CANARY-task-title", "projectId": "PRJ-CANARY-projectId", "dueOn": "CANARY-dueOn" }
+          ]
+        },
+        { "code": "CANARY-reason-code", "label": "CANARY-reason-label", "detail": "CANARY-reason-detail", "since": "CANARY-since" }
+      ],
+      "pauseRecommendedAt": "2026-12-22T04:30:10.000Z"
+    },
+    {
+      "applicationId": "OL-3e4f5061-7890-4234-9678-901234567890",
+      "internId": "INT-CANARY-internId-2",
+      "name": "Kabir Das",
+      "email": "kabir.das@example.com",
+      "program": "Software Engineer Intern (standup on https://zoom.us/j/98765432101?pwd=HIDDENzoompwd)",
+      "programId": "software-engineer",
+      "schedule": "full_time",
+      "mentorName": "Meera Nair",
+      "level": 1,
+      "action": "warning",
+      "nextLevel": 2,
+      "reasons": [
+        { "code": "CANARY-reason-code", "label": "CANARY-reason-label", "detail": "CANARY-reason-detail", "week": "CANARY-week" }
+      ],
+      "pauseRecommendedAt": null
+    },
+    {
+      "applicationId": "OL-2d3e4f50-6789-4123-8567-890123456789",
+      "internId": "INT-CANARY-internId-3",
+      "name": "Zoya Khan",
+      "email": "zoya.khan@example.com",
+      "program": "Product Design Intern",
+      "programId": "product-design",
+      "schedule": "part_time",
+      "mentorName": "Meera Nair https://join.slack.com/t/example/shared_invite/zt-HIDDENslackinvite",
+      "level": 0,
+      "action": "warning",
+      "nextLevel": 1,
+      "reasons": [
+        { "code": "CANARY-reason-code", "label": "CANARY-reason-label", "detail": "CANARY-reason-detail", "dates": ["CANARY-date"] }
+      ],
+      "pauseRecommendedAt": null
+    }
+  ],
+  "noWork": [
+    {
+      "applicationId": "OL-CANARY-noWork-1",
+      "internId": "INT-CANARY-noWork-1",
+      "name": "CANARY-noWork-name-1",
+      "email": "CANARY-noWork-1@example.com",
+      "program": "CANARY-noWork-program",
+      "programId": "CANARY-noWork-programId",
+      "schedule": "CANARY-noWork-schedule",
+      "mentorName": "CANARY-noWork-mentor"
+    },
+    {
+      "applicationId": "OL-CANARY-noWork-2",
+      "internId": "INT-CANARY-noWork-2",
+      "name": "CANARY-noWork-name-2",
+      "email": "CANARY-noWork-2@example.com",
+      "program": "CANARY-noWork-program",
+      "programId": "CANARY-noWork-programId",
+      "schedule": "CANARY-noWork-schedule",
+      "mentorName": "CANARY-noWork-mentor"
+    }
+  ],
+  "paused": [
+    {
+      "applicationId": "OL-1c2d3e4f-5678-4012-b456-789012345678",
+      "internId": "INT-CANARY-internId-4",
+      "name": "Rohan Mehta",
+      "email": "rohan.mehta@example.com",
+      "program": "Product Design Intern",
+      "programId": "product-design",
+      "schedule": "part_time",
+      "mentorName": "Meera Nair",
+      "pausedAt": "2026-12-15T04:30:00.000Z",
+      "pausedReason": "CANARY-pausedReason-1"
+    },
+    {
+      "applicationId": "OL-4f506172-8901-4345-a789-012345678901",
+      "internId": "INT-CANARY-internId-5",
+      "name": "Dev Malhotra",
+      "email": "dev.malhotra@example.com",
+      "program": "Software Engineer Intern",
+      "programId": "software-engineer",
+      "schedule": "full_time",
+      "mentorName": "",
+      "pausedAt": "2026-12-02T09:12:44.000Z",
+      "pausedReason": "CANARY-pausedReason-2"
+    }
+  ],
+  "canManage": "CANARY-canManage"
+}

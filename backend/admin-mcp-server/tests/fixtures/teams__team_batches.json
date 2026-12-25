@@ -1,0 +1,6 @@
+{
+  "batches": [
+    { "batch": "Batch 1", "active": 14, "unassigned": 2 },
+    { "batch": "Winter cohort", "active": 4, "unassigned": 3 }
+  ]
+}

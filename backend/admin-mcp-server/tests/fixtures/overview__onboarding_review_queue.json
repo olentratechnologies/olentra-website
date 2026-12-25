@@ -1,0 +1,67 @@
+{
+  "count": 3,
+  "ready": 2,
+  "checklist": [{ "id": "CANARY-checklist-id", "label": "CANARY-checklist-label", "required": true }],
+  "items": [
+    {
+      "applicationId": "OL-91000000-0000-4000-8000-000000000001",
+      "name": "Farhan Qureshi",
+      "email": "farhan.qureshi@example.com",
+      "scheduleId": "CANARY-scheduleId",
+      "program": "CANARY-program",
+      "startOn": "CANARY-startOn",
+      "route": "CANARY-route",
+      "joined": false,
+      "submittedOn": "2026-12-20T07:00:00.000Z",
+      "details": {
+        "phone": "+91 91234 56786",
+        "college": "CANARY-college",
+        "location": "CANARY-location",
+        "skills": ["CANARY-skill"],
+        "hasResume": true,
+        "acknowledged": true
+      },
+      "documents": {
+        "CANARY-document-key": { "hasAttachment": true, "name": "CANARY-document-name", "status": "CANARY-document-status", "note": "CANARY-document-note", "uploadedOn": "CANARY-uploadedOn" }
+      },
+      "missing": ["CANARY-missing"],
+      "pendingDocs": ["CANARY-pendingDocs"],
+      "blocked": null,
+      "ready": true
+    },
+    {
+      "applicationId": "OL-92000000-0000-4000-8000-000000000002",
+      "name": "Gita Rao, join https://join.slack.com/t/example/shared_invite/zt-HIDDENslackinvite",
+      "email": "gita.rao@example.com",
+      "scheduleId": "CANARY-scheduleId",
+      "program": "CANARY-program",
+      "startOn": "CANARY-startOn",
+      "route": "CANARY-route",
+      "joined": false,
+      "submittedOn": "2026-12-18T09:30:00.000Z",
+      "details": { "phone": "9123456787", "college": "CANARY-college", "location": "CANARY-location", "skills": [], "hasResume": false, "acknowledged": false },
+      "documents": {},
+      "missing": ["CANARY-missing"],
+      "pendingDocs": [],
+      "blocked": "CANARY-blocked",
+      "ready": false
+    },
+    {
+      "applicationId": "OL-93000000-0000-4000-8000-000000000003",
+      "name": "Harsh Vardhan",
+      "email": "harsh.vardhan@example.com",
+      "scheduleId": "CANARY-scheduleId",
+      "program": "CANARY-program",
+      "startOn": "CANARY-startOn",
+      "route": "CANARY-route",
+      "joined": true,
+      "submittedOn": null,
+      "details": { "phone": "", "college": "CANARY-college", "location": "", "skills": [], "hasResume": false, "acknowledged": true },
+      "documents": {},
+      "missing": [],
+      "pendingDocs": ["CANARY-pendingDocs"],
+      "blocked": null,
+      "ready": true
+    }
+  ]
+}

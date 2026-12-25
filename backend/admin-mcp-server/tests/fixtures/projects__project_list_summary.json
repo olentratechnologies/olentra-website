@@ -1,0 +1,40 @@
+{
+  "items": [
+    {
+      "id": "PRJ-11111111-2222-4333-8444-000000000001",
+      "name": "Applicant portal redesign",
+      "status": "In progress",
+      "progress": 40,
+      "dueOn": "2026-12-20",
+      "program": "Software Engineer Intern"
+    },
+    {
+      "id": "PRJ-11111111-2222-4333-8444-000000000002",
+      "name": "Landing page (chat https://join.slack.com/t/olentra-example/shared_invite/zt-HIDDEN-slack)",
+      "status": "In review",
+      "progress": 80.4,
+      "dueOn": "2026-12-30",
+      "program": "Product Design Intern"
+    },
+    {
+      "id": "PRJ-11111111-2222-4333-8444-000000000003",
+      "name": "Email templates",
+      "status": "Completed",
+      "progress": 100,
+      "dueOn": "2026-10-01",
+      "program": "Software Engineer Intern"
+    }
+  ],
+  "total": 3,
+  "page": 1,
+  "pageSize": 20,
+  "counts": {
+    "statuses": {
+      "In progress": 1,
+      "In review": 1,
+      "Completed": 1
+    },
+    "programs": {}
+  },
+  "batches": []
+}

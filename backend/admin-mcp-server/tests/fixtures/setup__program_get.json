@@ -1,0 +1,116 @@
+{
+  "id": "software-engineer",
+  "slug": "CANARY-slug",
+  "name": "Software Engineer Intern",
+  "status": "published",
+  "order": "CANARY-order",
+  "version": "CANARY-version",
+  "enabled": true,
+  "fee": 91000001,
+  "stipend": 91000002,
+  "payType": "CANARY-payType",
+  "publishedRevision": "CANARY-publishedRevision",
+  "publishedAt": "2026-11-02T09:15:00.000Z",
+  "publishedBy": "CANARY-publishedBy",
+  "updatedAt": "CANARY-updatedAt",
+  "updatedBy": "CANARY-updatedBy",
+  "hasUnpublishedChanges": true,
+  "draftName": "CANARY-draftName",
+  "summary": "CANARY-card-summary",
+  "art": "CANARY-art",
+  "accent": "CANARY-accent",
+  "coverImageId": "MED-CANARY-coverImageId",
+  "applications": 91000003,
+  "interns": 91000004,
+  "terms": {
+    "durationSpec": "CANARY-durationSpec",
+    "duration": "CANARY-terms-duration",
+    "schedules": ["CANARY-terms-schedule"],
+    "scheduleRevision": "CANARY-scheduleRevision"
+  },
+  "windowConfig": {
+    "mode": "CANARY-windowConfig-mode",
+    "opensAt": "CANARY-windowConfig-opensAt",
+    "closesAt": "CANARY-windowConfig-closesAt",
+    "updatedBy": "CANARY-windowConfig-updatedBy"
+  },
+  "draft": {
+    "name": "CANARY-draft-name",
+    "subtitle": "CANARY-draft-subtitle",
+    "summary": "CANARY-draft-summary",
+    "description": "CANARY-draft-description",
+    "ctaLabel": "CANARY-draft-ctaLabel",
+    "accent": "CANARY-accent",
+    "art": "CANARY-art",
+    "coverImageId": "MED-CANARY-coverImageId",
+    "coverAlt": "CANARY-coverAlt",
+    "labels": { "workMode": "CANARY-draft-workMode", "schedule": "CANARY-draft-schedule", "certificate": "CANARY-draft-certificate" },
+    "benefits": ["CANARY-draft-benefit"],
+    "paidBenefits": ["CANARY-draft-paidBenefit"],
+    "workAreas": ["CANARY-draft-workArea"],
+    "skills": ["CANARY-draft-skill"],
+    "prerequisites": [{ "icon": "CANARY-icon", "title": "CANARY-draft-prerequisite-title", "text": "CANARY-draft-prerequisite-text" }],
+    "faq": [{ "id": "CANARY-faq-id", "question": "CANARY-draft-question", "answer": "CANARY-draft-answer" }],
+    "gallery": [{ "mediaId": "MED-CANARY-gallery", "alt": "CANARY-gallery-alt", "caption": "CANARY-gallery-caption" }],
+    "seo": { "title": "CANARY-draft-seo-title", "description": "CANARY-draft-seo-description", "keywords": ["CANARY-draft-keyword"], "ogImageId": "MED-CANARY-ogImageId", "applicantCountries": ["CANARY-draft-country"] },
+    "form": { "linkedin": "CANARY-draft-form", "github": "CANARY-draft-form", "videoUrl": "CANARY-draft-form", "githubLabel": "CANARY-draft-githubLabel" },
+    "screening": { "focus": "CANARY-draft-screening" }
+  },
+  "published": {
+    "name": "Software Engineer Intern",
+    "subtitle": "Internship program",
+    "summary": "Build real products with a small team, with a mentor beside you.",
+    "description": "## What you will do\n\nYou join a product team for three months and ship features end to end.\n\nThe weekly demo is on https://zoom.us/j/98765432101?pwd=HIDDENzoompwd and the team chats in https://join.slack.com/t/example/shared_invite/zt-HIDDENslackinvite .\n\nQuestions before you apply? Call 98765 43210.",
+    "ctaLabel": "CANARY-ctaLabel",
+    "accent": "CANARY-accent",
+    "art": "CANARY-art",
+    "coverImageId": "MED-CANARY-coverImageId",
+    "coverAlt": "CANARY-coverAlt",
+    "labels": { "workMode": "100% remote", "schedule": "Part-time/full-time", "certificate": "Free" },
+    "benefits": ["A mentor for every intern", "Real code reviews", "A certificate on completion"],
+    "paidBenefits": ["Monthly stipend"],
+    "workAreas": ["React and Node.js applications", "AI agents and automation"],
+    "skills": ["JavaScript basics", "Git"],
+    "prerequisites": [
+      { "icon": "CANARY-icon", "title": "A laptop", "text": "With a stable connection for the daily standup." },
+      { "icon": "CANARY-icon", "title": "15 hours a week", "text": "" }
+    ],
+    "faq": [
+      { "id": "CANARY-faq-id", "question": "Is the internship paid?", "answer": "Yes. The stipend is paid monthly." },
+      { "id": "CANARY-faq-id", "question": "Can I work part-time?", "answer": "Yes, both schedules are open." }
+    ],
+    "gallery": [
+      { "mediaId": "MED-CANARY-gallery", "alt": "CANARY-gallery-alt", "caption": "CANARY-gallery-caption" }
+    ],
+    "seo": {
+      "title": "Software Engineer Internship",
+      "description": "A remote software engineering internship.",
+      "keywords": ["software internship", "remote internship"],
+      "ogImageId": "MED-CANARY-ogImageId",
+      "applicantCountries": ["India"]
+    },
+    "form": { "linkedin": "required", "github": "optional", "videoUrl": "hidden", "githubLabel": "Portfolio or work samples" },
+    "screening": { "focus": "Look for shipped side projects and clear writing." }
+  },
+  "media": {
+    "MED-CANARY-coverImageId": {
+      "id": "MED-CANARY-coverImageId",
+      "type": "CANARY-media-type",
+      "width": 1600,
+      "height": 900,
+      "alt": "CANARY-media-alt",
+      "variants": [
+        { "width": 640, "path": "/media/CANARY-media-path?exp=1767000000&sig=CANARYmediasig" }
+      ]
+    }
+  },
+  "revisions": [
+    { "revision": 7, "note": "Stipend wording", "publishedAt": "2026-11-02T09:15:00.000Z", "publishedBy": "Meera Nair" },
+    { "revision": 6, "note": "", "publishedAt": "2026-10-20T07:00:00.000Z", "publishedBy": "Meera Nair" },
+    { "revision": 5, "note": "New FAQ", "publishedAt": "2026-10-01T07:00:00.000Z", "publishedBy": "Ishaan Rao" },
+    { "revision": 4, "note": "", "publishedAt": "2026-09-12T07:00:00.000Z", "publishedBy": "Ishaan Rao" },
+    { "revision": 3, "note": "", "publishedAt": "2026-08-30T07:00:00.000Z", "publishedBy": "Meera Nair" },
+    { "revision": 2, "note": "CANARY-older-revision-note", "publishedAt": "CANARY-older-revision", "publishedBy": "CANARY-older-revision-by" },
+    { "revision": 1, "note": "CANARY-older-revision-note", "publishedAt": "CANARY-older-revision", "publishedBy": "CANARY-older-revision-by" }
+  ]
+}

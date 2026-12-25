@@ -1,0 +1,331 @@
+{
+  "items": [
+    {
+      "id": "PRJ-11111111-2222-4333-8444-000000000001",
+      "name": "Applicant portal redesign",
+      "description": "Rebuild the status page of the applicant portal. Daily standup on https://zoom.us/j/98765432101?pwd=HIDDEN-zoom, questions to +91 98765 43210.",
+      "team": [
+        "OL-0b1e2f3a-4567-4901-a345-678901234567",
+        "OL-1c2d3e4f-5678-4012-b456-789012345678"
+      ],
+      "dueOn": "2026-12-20",
+      "createdOn": "2026-11-20",
+      "art": "CANARY-art",
+      "progress": 40,
+      "status": "In progress",
+      "program": "Software Engineer Intern",
+      "programId": "software-engineer",
+      "batch": "Batch 1",
+      "handIn": "tasks",
+      "hasPlan": true,
+      "revision": 7,
+      "assignmentId": "ASG-CANARY-assignmentId",
+      "copiedFrom": "PRJ-CANARY-copiedFrom",
+      "links": [
+        {
+          "id": "LNK-CANARY-link-id-1",
+          "kind": "repository",
+          "label": "Portal repository",
+          "url": "https://github.com/olentra-example/portal",
+          "note": "Ask your mentor for write access.",
+          "visibleToInterns": true,
+          "role": "CANARY-role",
+          "members": [
+            "OL-CANARY-link-member"
+          ],
+          "audienceVersion": 3,
+          "access": {
+            "OL-CANARY-access-key": {
+              "status": "CANARY-access",
+              "by": "ACC-CANARY-accountId",
+              "source": "github"
+            }
+          },
+          "overrides": {
+            "OL-CANARY-override-key": {
+              "role": "CANARY-override",
+              "by": "ACC-CANARY-accountId"
+            }
+          },
+          "github": {
+            "installed": true,
+            "repositoryId": "CANARY-github-repository",
+            "defaultBranch": "CANARY-branch"
+          },
+          "createdOn": "CANARY-link-createdOn",
+          "updatedOn": "CANARY-link-updatedOn"
+        },
+        {
+          "id": "LNK-CANARY-link-id-2",
+          "kind": "environment",
+          "label": "Staging",
+          "url": "https://CANARY-staff-only.example.com/admin",
+          "note": "CANARY-staff-only-note",
+          "visibleToInterns": false,
+          "access": {},
+          "createdOn": "CANARY-link-createdOn"
+        },
+        {
+          "id": "LNK-CANARY-link-id-3",
+          "kind": "docs",
+          "label": "Design notes",
+          "url": "https://docs.example.com/d/portal-notes?sig=HIDDEN-signature",
+          "note": "Read before the kickoff. Room: https://join.slack.com/t/olentra-example/shared_invite/zt-HIDDEN-slack",
+          "visibleToInterns": true,
+          "access": {},
+          "teamIds": [
+            "TEAM-CANARY-link-team"
+          ],
+          "resolvedMemberIds": [
+            "OL-CANARY-resolved-member"
+          ],
+          "createdOn": "CANARY-link-createdOn"
+        }
+      ],
+      "teamIds": [
+        "TEAM-44444444-5555-4666-8777-000000000001"
+      ],
+      "teamSources": {
+        "OL-CANARY-team-source-key": "TEAM-CANARY-teamSources"
+      },
+      "resourceTeams": [
+        {
+          "id": "TEAM-44444444-5555-4666-8777-000000000001",
+          "name": "Team Falcon",
+          "status": "Active",
+          "members": [
+            "OL-CANARY-team-member"
+          ],
+          "canShare": true
+        }
+      ],
+      "members": [
+        {
+          "id": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+          "name": "Asha Verma",
+          "email": "asha.verma@example.com",
+          "program": "CANARY-program",
+          "programId": "CANARY-programId",
+          "college": "CANARY-college",
+          "schedule": "CANARY-schedule",
+          "status": "CANARY-application-status",
+          "initials": "CANARY-initials",
+          "avatarColor": "CANARY-avatarColor",
+          "appliedOn": "CANARY-appliedOn",
+          "accountId": "ACC-CANARY-accountId",
+          "github": "https://github.com/CANARY-github-profile",
+          "githubAccount": {
+            "login": "CANARY-github-login",
+            "id": 424242
+          }
+        },
+        {
+          "id": "OL-1c2d3e4f-5678-4012-b456-789012345678",
+          "name": "Rohan Mehta (call 98765 43210)",
+          "email": "rohan.mehta@example.com",
+          "program": "CANARY-program",
+          "programId": "CANARY-programId",
+          "college": "CANARY-college",
+          "schedule": "CANARY-schedule",
+          "status": "CANARY-application-status",
+          "initials": "CANARY-initials",
+          "avatarColor": "CANARY-avatarColor",
+          "appliedOn": "CANARY-appliedOn",
+          "accountId": "ACC-CANARY-accountId",
+          "github": "https://github.com/CANARY-github-profile",
+          "githubAccount": {
+            "login": "CANARY-github-login",
+            "id": 424242
+          }
+        }
+      ],
+      "teamInterns": [
+        {
+          "id": "INT-CANARY-intern-id",
+          "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+          "status": "Active",
+          "batch": "Batch 1",
+          "endOn": "2027-01-11"
+        },
+        {
+          "id": "INT-CANARY-intern-id",
+          "applicationId": "OL-1c2d3e4f-5678-4012-b456-789012345678",
+          "status": "Paused",
+          "batch": "Batch 1",
+          "endOn": "2027-01-11"
+        }
+      ]
+    },
+    {
+      "id": "PRJ-11111111-2222-4333-8444-000000000002",
+      "name": "Landing page (chat https://join.slack.com/t/olentra-example/shared_invite/zt-HIDDEN-slack)",
+      "description": "Brief: a new landing page for the careers site, built from the approved designs.",
+      "team": [
+        "OL-2d3e4f50-6789-4123-8567-890123456789",
+        "OL-3e4f5061-7890-4234-9678-901234567890"
+      ],
+      "dueOn": "2026-12-30",
+      "createdOn": "2026-11-25",
+      "art": "CANARY-art",
+      "progress": 80.4,
+      "status": "In review",
+      "program": "Product Design Intern",
+      "programId": "product-design",
+      "handIn": "project",
+      "handInRequired": false,
+      "hasPlan": true,
+      "planHidden": true,
+      "links": [],
+      "members": [
+        {
+          "id": "OL-2d3e4f50-6789-4123-8567-890123456789",
+          "name": "Zoya Khan",
+          "email": "zoya.khan@example.com",
+          "program": "CANARY-program",
+          "programId": "CANARY-programId",
+          "college": "CANARY-college",
+          "schedule": "CANARY-schedule",
+          "status": "CANARY-application-status",
+          "initials": "CANARY-initials",
+          "avatarColor": "CANARY-avatarColor",
+          "appliedOn": "CANARY-appliedOn",
+          "accountId": "ACC-CANARY-accountId",
+          "github": "https://github.com/CANARY-github-profile",
+          "githubAccount": {
+            "login": "CANARY-github-login",
+            "id": 424242
+          }
+        },
+        {
+          "id": "OL-3e4f5061-7890-4234-9678-901234567890",
+          "name": "Kabir Das",
+          "email": "kabir.das@example.com",
+          "program": "CANARY-program",
+          "programId": "CANARY-programId",
+          "college": "CANARY-college",
+          "schedule": "CANARY-schedule",
+          "status": "CANARY-application-status",
+          "initials": "CANARY-initials",
+          "avatarColor": "CANARY-avatarColor",
+          "appliedOn": "CANARY-appliedOn",
+          "accountId": "ACC-CANARY-accountId",
+          "github": "https://github.com/CANARY-github-profile",
+          "githubAccount": {
+            "login": "CANARY-github-login",
+            "id": 424242
+          }
+        }
+      ],
+      "teamInterns": [
+        {
+          "id": "INT-CANARY-intern-id",
+          "applicationId": "OL-2d3e4f50-6789-4123-8567-890123456789",
+          "status": "Active",
+          "batch": "Winter cohort",
+          "endOn": "2027-01-25"
+        },
+        {
+          "id": "INT-CANARY-intern-id",
+          "applicationId": "OL-3e4f5061-7890-4234-9678-901234567890",
+          "status": "Completed",
+          "batch": "Batch 1",
+          "endOn": "2026-10-05"
+        }
+      ]
+    },
+    {
+      "id": "PRJ-11111111-2222-4333-8444-000000000003",
+      "name": "Email templates",
+      "description": "Brief: reusable templates for the emails the portal sends.",
+      "team": [],
+      "dueOn": "2026-10-01",
+      "createdOn": "2026-08-15",
+      "art": "CANARY-art",
+      "progress": 100,
+      "status": "Completed",
+      "program": "Software Engineer Intern",
+      "programId": "software-engineer",
+      "batch": "Batch 1",
+      "handIn": "tasks",
+      "hasPlan": false,
+      "members": [],
+      "teamInterns": []
+    },
+    {
+      "id": "PRJ-11111111-2222-4333-8444-000000000004",
+      "name": "Onboarding checklist",
+      "description": "Brief: a checklist for a new intern's first week.",
+      "team": [
+        "OL-3e4f5061-7890-4234-9678-901234567890"
+      ],
+      "dueOn": "2026-12-24",
+      "createdOn": "2026-12-15",
+      "art": "CANARY-art",
+      "progress": 0,
+      "status": "Planning",
+      "program": "Software Engineer Intern",
+      "programId": "software-engineer",
+      "batch": "Batch 1",
+      "handIn": "project",
+      "hasPlan": false,
+      "test": true,
+      "links": [
+        {
+          "id": "LNK-CANARY-link-id-4",
+          "kind": "board",
+          "label": "Checklist board",
+          "url": "https://boards.example.org/b/onboarding",
+          "note": "CANARY-link-note",
+          "visibleToInterns": true,
+          "access": {}
+        }
+      ],
+      "members": [
+        {
+          "id": "OL-3e4f5061-7890-4234-9678-901234567890",
+          "name": "Kabir Das",
+          "email": "kabir.das@example.com",
+          "program": "CANARY-program",
+          "programId": "CANARY-programId",
+          "college": "CANARY-college",
+          "schedule": "CANARY-schedule",
+          "status": "CANARY-application-status",
+          "initials": "CANARY-initials",
+          "avatarColor": "CANARY-avatarColor",
+          "appliedOn": "CANARY-appliedOn",
+          "accountId": "ACC-CANARY-accountId",
+          "github": "https://github.com/CANARY-github-profile",
+          "githubAccount": {
+            "login": "CANARY-github-login",
+            "id": 424242
+          }
+        }
+      ],
+      "teamInterns": [
+        {
+          "id": "INT-CANARY-intern-id",
+          "applicationId": "OL-3e4f5061-7890-4234-9678-901234567890",
+          "status": "Completed",
+          "batch": "Batch 1",
+          "endOn": "2026-10-05"
+        }
+      ]
+    }
+  ],
+  "total": 4,
+  "page": 1,
+  "pageSize": 20,
+  "counts": {
+    "statuses": {
+      "In progress": 1,
+      "In review": 1,
+      "Completed": 1,
+      "Planning": 1
+    },
+    "programs": {
+      "Software Engineer Intern": 3,
+      "Product Design Intern": 1
+    }
+  },
+  "batches": []
+}

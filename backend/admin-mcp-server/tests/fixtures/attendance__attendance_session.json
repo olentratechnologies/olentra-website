@@ -1,0 +1,255 @@
+{
+  "session": {
+    "id": "ATSN-ATS-3c4d5e6f-0001-4aaa-8bbb-000000000001-2026-12-24",
+    "seriesId": "ATS-3c4d5e6f-0001-4aaa-8bbb-000000000001",
+    "date": "2026-12-24",
+    "title": "Daily all-hands (chat https://join.slack.com/t/example/shared_invite/zt-HIDDENslackinvite)",
+    "scheduledStartAt": "2026-12-24T04:30:00.000Z",
+    "scheduledEndAt": "2026-12-24T05:00:00.000Z",
+    "durationMinutes": 30,
+    "actualStartAt": "2026-12-24T04:31:10.000Z",
+    "actualEndAt": "2026-12-24T05:02:00.000Z",
+    "scheduled": true,
+    "unscheduledReason": null,
+    "status": "Ended",
+    "cancel": null,
+    "policy": { "graceMinutes": 5, "minPercent": 80, "minMinutes": 0, "required": true },
+    "syncStatus": "Completed",
+    "syncAttempts": 1,
+    "nextSyncAt": null,
+    "lastSyncAt": "CANARY-lastSyncAt",
+    "syncMessage": "CANARY-syncMessage",
+    "finalizedAt": "2026-12-24T05:07:00.000Z",
+    "counts": {
+      "required": 4,
+      "counts": { "Present": 0, "Late": 0, "Partial": 0, "Absent": 0, "Excused": 1, "Pending": 2, "Requires review": 1, "Cancelled": 0 },
+      "counted": 0,
+      "attended": 0,
+      "percent": null
+    },
+    "calculatedCounts": {
+      "required": 4,
+      "counts": { "Present": 1, "Late": 1, "Partial": 0, "Absent": 0, "Excused": 1, "Pending": 0, "Requires review": 1, "Cancelled": 0 },
+      "counted": 2,
+      "attended": 2,
+      "percent": 100
+    },
+    "unresolvedCount": 2,
+    "syncLog": [
+      { "at": "CANARY-syncLog-at", "manual": false, "ok": true, "connections": 9, "message": "CANARY-syncLog-message" }
+    ]
+  },
+  "autoDecisions": false,
+  "final": true,
+  "items": [
+    {
+      "recordId": "ATRC-CANARY-recordId-1",
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "name": "Asha Verma",
+      "email": "asha.verma@example.com",
+      "batch": "Batch 1",
+      "scheduleId": "full_time",
+      "zoomEmail": "canary-zoom-email-asha@example.com",
+      "expected": true,
+      "required": true,
+      "metrics": {
+        "firstJoinAt": "2026-12-24T04:29:40.000Z",
+        "lastLeaveAt": "2026-12-24T05:01:00.000Z",
+        "connectedSeconds": 1880,
+        "creditedSeconds": 1790,
+        "percent": 99.4,
+        "lateSeconds": 0,
+        "earlyLeaveSeconds": 0,
+        "connections": 1
+      },
+      "provisional": false,
+      "connectedNow": false,
+      "provisionalStatus": null,
+      "calculatedStatus": "Present",
+      "effectiveStatus": "Pending",
+      "override": null,
+      "corrections": [],
+      "flags": [],
+      "matchedBy": ["CANARY-matchedBy"]
+    },
+    {
+      "recordId": "ATRC-CANARY-recordId-2",
+      "applicationId": "OL-3e4f5061-7890-4234-9678-901234567890",
+      "name": "Kabir Das (call 98765 43210)",
+      "email": "9234567890@mail.example.org",
+      "batch": "Batch 1",
+      "scheduleId": "full_time",
+      "zoomEmail": "canary-zoom-email-kabir@example.com",
+      "expected": true,
+      "required": true,
+      "metrics": {
+        "firstJoinAt": "2026-12-24T04:37:10.000Z",
+        "lastLeaveAt": "2026-12-24T05:01:10.000Z",
+        "connectedSeconds": 1440,
+        "creditedSeconds": 1440,
+        "percent": 80,
+        "lateSeconds": 360,
+        "earlyLeaveSeconds": 0,
+        "connections": 2
+      },
+      "provisional": false,
+      "connectedNow": false,
+      "provisionalStatus": null,
+      "calculatedStatus": "Late",
+      "effectiveStatus": "Pending",
+      "override": null,
+      "corrections": [],
+      "flags": ["shared-link"],
+      "matchedBy": ["CANARY-matchedBy"]
+    },
+    {
+      "recordId": "ATRC-CANARY-recordId-3",
+      "applicationId": "OL-1c2d3e4f-5678-4012-b456-789012345678",
+      "name": "Rohan Mehta",
+      "email": "rohan.mehta@example.com",
+      "batch": "Batch 1",
+      "scheduleId": "part_time",
+      "zoomEmail": "",
+      "expected": true,
+      "required": true,
+      "metrics": {
+        "firstJoinAt": null,
+        "lastLeaveAt": null,
+        "connectedSeconds": 0,
+        "creditedSeconds": 0,
+        "percent": 0,
+        "lateSeconds": 1800,
+        "earlyLeaveSeconds": 0,
+        "connections": 0
+      },
+      "provisional": false,
+      "connectedNow": false,
+      "provisionalStatus": null,
+      "calculatedStatus": "Absent",
+      "effectiveStatus": "Excused",
+      "override": {
+        "status": "Excused",
+        "reason": "CANARY-override-reason",
+        "by": "CANARY-override-by",
+        "byId": "ACC-CANARY-override-byId",
+        "at": "CANARY-override-at"
+      },
+      "corrections": [
+        { "at": "CANARY-correction-at", "by": "CANARY-correction-by", "from": "Absent", "to": "Excused", "override": "Excused", "reason": "CANARY-correction-reason" }
+      ],
+      "flags": [],
+      "matchedBy": []
+    },
+    {
+      "recordId": "ATRC-CANARY-recordId-4",
+      "applicationId": "OL-2d3e4f50-6789-4123-8567-890123456789",
+      "name": "Zoya Khan https://zoom.us/j/98765432101?pwd=HIDDENzoompwd",
+      "email": "zoya.khan@example.com",
+      "batch": "Winter cohort",
+      "scheduleId": "full_time",
+      "zoomEmail": "canary-zoom-email-zoya@example.com",
+      "expected": true,
+      "required": true,
+      "metrics": null,
+      "provisional": false,
+      "connectedNow": false,
+      "provisionalStatus": null,
+      "calculatedStatus": "Requires review",
+      "effectiveStatus": "Requires review",
+      "override": null,
+      "corrections": [],
+      "flags": ["unresolved-participants"],
+      "matchedBy": []
+    },
+    {
+      "recordId": "ATRC-CANARY-recordId-5",
+      "applicationId": "OL-4f506172-8901-4345-a789-012345678901",
+      "name": "Neha Sharma",
+      "email": "",
+      "batch": "",
+      "scheduleId": "",
+      "zoomEmail": "",
+      "expected": false,
+      "required": false,
+      "metrics": {
+        "firstJoinAt": "2026-12-24T04:40:00.000Z",
+        "lastLeaveAt": "2026-12-24T04:52:00.000Z",
+        "connectedSeconds": 720,
+        "creditedSeconds": 720,
+        "percent": 40,
+        "lateSeconds": 530,
+        "earlyLeaveSeconds": 600,
+        "connections": 1
+      },
+      "provisional": false,
+      "connectedNow": false,
+      "provisionalStatus": null,
+      "calculatedStatus": "Partial",
+      "effectiveStatus": "Pending",
+      "override": null,
+      "corrections": [],
+      "flags": [],
+      "matchedBy": ["CANARY-matchedBy"]
+    }
+  ],
+  "counts": {
+    "required": 4,
+    "counts": { "Present": 0, "Late": 0, "Partial": 0, "Absent": 0, "Excused": 1, "Pending": 2, "Requires review": 1, "Cancelled": 0 },
+    "counted": 0,
+    "attended": 0,
+    "percent": null
+  },
+  "calculated": {
+    "required": 4,
+    "counts": { "Present": 1, "Late": 1, "Partial": 0, "Absent": 0, "Excused": 1, "Pending": 0, "Requires review": 1, "Cancelled": 0 },
+    "counted": 2,
+    "attended": 2,
+    "percent": 100
+  },
+  "expected": 4,
+  "connectedNow": 0,
+  "unresolved": [
+    {
+      "groupKey": "CANARY-groupKey-name:ravi k",
+      "names": ["CANARY-unidentified-name Ravi K", "CANARY-unidentified-name Ravi's iPhone"],
+      "email": "CANARY-unidentified-masked-email",
+      "connections": 2,
+      "firstJoinAt": "CANARY-unidentified-firstJoinAt",
+      "lastLeaveAt": "CANARY-unidentified-lastLeaveAt",
+      "minutes": 25,
+      "identifiers": { "zoomAccount": false, "email": false, "registrantId": false },
+      "suggestions": [{ "applicationId": "OL-CANARY-suggestion", "name": "CANARY-suggestion-name" }],
+      "decided": null
+    },
+    {
+      "groupKey": "CANARY-groupKey-zoom:abc",
+      "names": ["CANARY-unidentified-name Guest 2"],
+      "email": "",
+      "connections": 1,
+      "firstJoinAt": "CANARY-unidentified-firstJoinAt",
+      "lastLeaveAt": null,
+      "minutes": 0,
+      "identifiers": { "zoomAccount": true, "email": false, "registrantId": false },
+      "suggestions": [],
+      "decided": null
+    }
+  ],
+  "guests": [
+    {
+      "groupKey": "CANARY-groupKey-staff:email",
+      "names": ["CANARY-guest-name Meera Nair"],
+      "email": "CANARY-guest-masked-email",
+      "connections": 1,
+      "firstJoinAt": "CANARY-guest-firstJoinAt",
+      "lastLeaveAt": "CANARY-guest-lastLeaveAt",
+      "minutes": 31,
+      "identifiers": { "zoomAccount": true, "email": true, "registrantId": false },
+      "suggestions": [],
+      "decided": { "applicationId": null, "guest": true }
+    }
+  ],
+  "resolutions": [
+    { "groupKey": "CANARY-resolution-groupKey", "applicationId": null, "guest": true, "by": "CANARY-resolution-by", "at": "CANARY-resolution-at" }
+  ],
+  "percentRule": "Attendance % = (Present + Late) ÷ (Present + Late + Partial + Absent), counting required meetings with a final result. Excused absences, cancelled meetings and results still pending are not counted."
+}

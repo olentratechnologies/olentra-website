@@ -1,0 +1,26 @@
+[
+  {
+    "id": "TPL-11111111-2222-4333-8444-000000000001",
+    "name": "Interview invite",
+    "subject": "Your interview for {programName}",
+    "body": "Hi {firstName},\n\nWe would like to talk to you. Join on https://zoom.us/j/98765432101?pwd=HIDDENzoompwd at the time in your portal, or say hello in https://join.slack.com/t/example/shared_invite/zt-HIDDENslackinvite first.\n\nIf anything comes up, call 98765 43210.\n\nThe internship team",
+    "updatedOn": "2026-12-10T08:00:00.000Z",
+    "createdOn": "CANARY-createdOn"
+  },
+  {
+    "id": "TPL-11111111-2222-4333-8444-000000000002",
+    "name": "Offer follow-up",
+    "subject": "A reminder about your offer, hotline 98765 43210",
+    "body": "CANARY-template-body-2: only the template that was asked for is shown.",
+    "updatedOn": "2026-12-12T08:00:00.000Z",
+    "createdOn": "CANARY-createdOn"
+  },
+  {
+    "id": "TPL-11111111-2222-4333-8444-000000000003",
+    "name": "Welcome",
+    "subject": "Welcome aboard",
+    "body": "CANARY-template-body-3",
+    "updatedOn": "2026-11-01T08:00:00.000Z",
+    "createdOn": "CANARY-createdOn"
+  }
+]

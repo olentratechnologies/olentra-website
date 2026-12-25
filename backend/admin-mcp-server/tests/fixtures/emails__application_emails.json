@@ -1,0 +1,16 @@
+{
+  "items": [
+    { "id": "CANARY-mail-id-12", "label": "Custom email: Orientation call on https://zoom.us/j/98765432101?pwd=HIDDENzoompwd and group https://join.slack.com/t/example/shared_invite/zt-HIDDENslackinvite (questions to 98765 43210)", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-24T12:40:10.000Z", "body": "CANARY-body", "subject": "CANARY-subject", "kind": "CANARY-kind", "templateId": "CANARY-templateId", "applicationId": "CANARY-applicationId" },
+    { "id": "CANARY-mail-id-11", "label": "Onboarding reminder", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-22T04:30:00.000Z" },
+    { "id": "CANARY-mail-id-10", "label": "Offer accepted & letter", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-18T10:00:05.000Z" },
+    { "id": "CANARY-mail-id-09", "label": "Offer deadline reminder", "to": "asha.verma@example.com", "status": "failed", "error": "550 mailbox full, retry via https://mail.example.com/retry?token=HIDDENtoken or call 98765 43210", "at": "2026-12-13T06:00:05.000Z" },
+    { "id": "CANARY-mail-id-08", "label": "Formal offer", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-12T06:00:05.000Z" },
+    { "id": "CANARY-mail-id-07", "label": "Selected", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-10T09:15:05.000Z" },
+    { "id": "CANARY-mail-id-06", "label": "Interview scheduled or updated", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-09T20:00:00.000Z" },
+    { "id": "CANARY-mail-id-05", "label": "Shortlisted", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-04T07:30:05.000Z" },
+    { "id": "CANARY-mail-id-04", "label": "Public assignment", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-01T06:00:10.000Z" },
+    { "id": "CANARY-mail-id-03", "label": "Email address corrected", "to": "asha.verma@example.com", "status": "sent", "at": "2026-12-01T06:00:05.000Z" },
+    { "id": "CANARY-mail-id-02", "label": "Public assignment", "to": "asha.v@example.com", "status": "failed", "error": "550 no such user", "at": "2026-12-01T05:10:20.000Z" },
+    { "id": "CANARY-mail-id-01", "label": "Application received", "to": "asha.v@example.com", "status": "sent", "at": "2026-12-01T05:10:10.000Z" }
+  ]
+}

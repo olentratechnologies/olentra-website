@@ -1,0 +1,20 @@
+{
+  "active": true,
+  "since": "2026-12-25T05:58:00.000Z",
+  "total": 120,
+  "sent": 96,
+  "failed": 2,
+  "skipped": 4,
+  "queued": 15,
+  "retrying": 3,
+  "groups": [
+    { "label": "Batch welcome & first session", "total": 80, "done": 70, "failed": 1 },
+    { "label": "Custom email", "total": 30, "done": 25, "failed": 1 },
+    { "label": "Notice (questions to 98765 43210, call on https://zoom.us/j/98765432101?pwd=HIDDENzoompwd)", "total": 10, "done": 7, "failed": 0 }
+  ],
+  "nextRetryAt": "2026-12-25T06:35:00.000Z",
+  "errors": [
+    "CANARY-error 550 5.1.1 rohan.mehta@example.com mailbox unavailable",
+    "CANARY-error 421 try again later, or call 98765 43210"
+  ]
+}

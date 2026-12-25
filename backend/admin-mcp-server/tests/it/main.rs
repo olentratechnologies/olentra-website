@@ -10,7 +10,8 @@
 //! - `shaping`: lenient reading, text cutting, the byte budget, the scrub and the tripwire, as
 //!   they show in what a tool answers.
 //! - `limits`: the two budgets per key, and the rule about cached answers.
-//! - `whoami`, `applications`, `applicants`, `interns`: one module per tool.
+//! - `whoami`, `applications`, `applicants`, `interns` and every module named after a file in
+//!   `src/tools`: the tools of that file.
 //! - `bench`: the cost of this server's own hop. Ignored unless asked for.
 
 #![allow(
@@ -22,13 +23,27 @@
 
 mod applicants;
 mod applications;
+mod assignments;
+mod attendance;
 mod bench;
+mod certificates;
+mod emails;
+mod followups;
 mod harness;
 mod http_edges;
+mod intern_work;
 mod interns;
 mod limits;
+mod needing_work;
+mod offers;
+mod overview;
+mod projects;
 #[cfg(feature = "spike")]
 mod protocol;
+mod setup;
 mod shaping;
 mod staff_api;
+mod standing;
+mod tasks;
+mod teams;
 mod whoami;

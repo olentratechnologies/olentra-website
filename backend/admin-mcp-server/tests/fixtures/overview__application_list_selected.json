@@ -1,0 +1,45 @@
+{
+  "items": [
+    {
+      "id": "OL-d1000000-0000-4000-8000-000000000001",
+      "name": "Qadir Hussain",
+      "email": "qadir.hussain@example.com",
+      "program": "CANARY-program",
+      "programId": "CANARY-programId",
+      "appliedOn": "2026-11-20",
+      "status": "CANARY-status",
+      "statusChangedOn": "CANARY-statusChangedOn",
+      "college": "CANARY-college",
+      "phone": "+91 91234 56784",
+      "location": "CANARY-location",
+      "bio": "CANARY-bio",
+      "history": [{ "id": "HST-CANARY-id", "title": "CANARY-history-title", "date": "CANARY-history-date", "detail": "CANARY-history-detail" }],
+      "notes": [{ "id": "NOTE-CANARY-id", "text": "CANARY-note-text", "author": "CANARY-note-author", "date": "CANARY-note-date" }],
+      "offerReminder": { "expiresOn": "CANARY-offerReminder-expiresOn", "covered": false, "lastQueuedAt": "CANARY-lastQueuedAt" }
+    },
+    {
+      "id": "OL-d2000000-0000-4000-8000-000000000002",
+      "name": "Ritu Saxena, group https://join.slack.com/t/example/shared_invite/zt-HIDDENslackinvite",
+      "email": "ritu.saxena@example.com",
+      "program": "CANARY-program",
+      "appliedOn": "2026-11-28",
+      "status": "CANARY-status",
+      "college": "CANARY-college",
+      "history": [],
+      "notes": []
+    },
+    {
+      "id": "OL-d3000000-0000-4000-8000-000000000003",
+      "name": "Sahil Tandon",
+      "email": "sahil.tandon@example.com",
+      "program": "CANARY-program",
+      "appliedOn": "2026-12-02",
+      "status": "CANARY-status",
+      "history": [],
+      "notes": []
+    }
+  ],
+  "total": 3,
+  "page": 1,
+  "pageSize": 5
+}

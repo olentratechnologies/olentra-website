@@ -1,0 +1,81 @@
+{
+  "from": "2026-11-26",
+  "to": "2026-12-25",
+  "groupBy": "intern",
+  "total": {
+    "required": 55,
+    "counts": { "Present": 32, "Late": 5, "Partial": 3, "Absent": 6, "Excused": 2, "Pending": 5, "Requires review": 1, "Cancelled": 1 },
+    "counted": 46,
+    "attended": 37,
+    "percent": 80.4
+  },
+  "groups": [
+    {
+      "key": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "label": "Asha Verma",
+      "batch": "Batch 1",
+      "scheduleId": "full_time",
+      "required": 20,
+      "counts": { "Present": 17, "Late": 2, "Partial": 0, "Absent": 1, "Excused": 0, "Pending": 0, "Requires review": 0, "Cancelled": 0 },
+      "counted": 20,
+      "attended": 19,
+      "percent": 95
+    },
+    {
+      "key": "OL-3e4f5061-7890-4234-9678-901234567890",
+      "label": "Kabir Das (call 98765 43210)",
+      "batch": "Batch 1",
+      "scheduleId": "full_time",
+      "required": 10,
+      "counts": { "Present": 3, "Late": 1, "Partial": 1, "Absent": 3, "Excused": 2, "Pending": 0, "Requires review": 0, "Cancelled": 0 },
+      "counted": 8,
+      "attended": 4,
+      "percent": 50
+    },
+    {
+      "key": "OL-1c2d3e4f-5678-4012-b456-789012345678",
+      "label": "Rohan Mehta https://zoom.us/j/98765432101?pwd=HIDDENzoompwd",
+      "batch": "Batch 1",
+      "scheduleId": "part_time",
+      "required": 21,
+      "counts": { "Present": 12, "Late": 2, "Partial": 2, "Absent": 2, "Excused": 0, "Pending": 1, "Requires review": 1, "Cancelled": 1 },
+      "counted": 18,
+      "attended": 14,
+      "percent": 77.8
+    },
+    {
+      "key": "OL-2d3e4f50-6789-4123-8567-890123456789",
+      "label": "Zoya Khan",
+      "batch": "Winter cohort https://join.slack.com/t/example/shared_invite/zt-HIDDENslackinvite",
+      "scheduleId": "full_time",
+      "required": 4,
+      "counts": { "Present": 0, "Late": 0, "Partial": 0, "Absent": 0, "Excused": 0, "Pending": 4, "Requires review": 0, "Cancelled": 0 },
+      "counted": 0,
+      "attended": 0,
+      "percent": null
+    }
+  ],
+  "rows": [
+    {
+      "date": "CANARY-row-date",
+      "meeting": "CANARY-row-meeting",
+      "scheduledStartAt": "CANARY-row-scheduledStartAt",
+      "applicationId": "OL-CANARY-row-applicationId",
+      "name": "CANARY-row-name",
+      "batch": "CANARY-row-batch",
+      "scheduleId": "CANARY-row-scheduleId",
+      "required": true,
+      "firstJoinAt": "CANARY-row-firstJoinAt",
+      "lastLeaveAt": "CANARY-row-lastLeaveAt",
+      "creditedSeconds": 1790,
+      "connectedSeconds": 1880,
+      "percent": 99.4,
+      "lateSeconds": 0,
+      "connections": 1,
+      "status": "CANARY-row-status",
+      "calculatedStatus": "CANARY-row-calculatedStatus",
+      "correctionReason": "CANARY-row-correctionReason"
+    }
+  ],
+  "percentRule": "Attendance % = (Present + Late) ÷ (Present + Late + Partial + Absent), counting required meetings with a final result. Excused absences, cancelled meetings and results still pending are not counted."
+}

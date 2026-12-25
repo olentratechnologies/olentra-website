@@ -78,10 +78,27 @@ use serde_json::Value;
 use crate::server::AdminMcp;
 
 pub mod applications;
+pub mod assignments;
+pub mod attendance;
+pub mod certificates;
 pub mod common;
+pub mod emails;
+pub mod followups;
+pub mod followups_support;
+pub mod intern_work;
+pub mod intern_work_support;
 pub mod interns;
+pub mod needing_work;
+pub mod offers;
+pub mod overview;
+pub mod projects;
+pub mod setup;
 #[cfg(feature = "spike")]
 pub mod spike;
+pub mod standing;
+pub mod standing_support;
+pub mod tasks;
+pub mod teams;
 pub mod whoami;
 
 /// The pages of the staff dashboard, as its sidebar names them. Every tool's description starts
@@ -112,7 +129,26 @@ pub const DASHBOARD_PAGES: [&str; 21] = [
 
 /// What every tool of this server needs from a role, in the order `whoami` reports it.
 pub(crate) fn registry() -> Vec<&'static common::ToolSpec> {
-    [whoami::TOOLS, applications::TOOLS, interns::TOOLS].concat()
+    [
+        whoami::TOOLS,
+        applications::TOOLS,
+        interns::TOOLS,
+        overview::TOOLS,
+        emails::TOOLS,
+        offers::TOOLS,
+        followups::TOOLS,
+        assignments::TOOLS,
+        setup::TOOLS,
+        certificates::TOOLS,
+        intern_work::TOOLS,
+        needing_work::TOOLS,
+        projects::TOOLS,
+        tasks::TOOLS,
+        teams::TOOLS,
+        attendance::TOOLS,
+        standing::TOOLS,
+    ]
+    .concat()
 }
 
 /// Every tool this build serves.
@@ -121,6 +157,20 @@ pub(crate) fn router() -> ToolRouter<AdminMcp> {
     joined.merge(AdminMcp::tool_router_whoami());
     joined.merge(AdminMcp::tool_router_applications());
     joined.merge(AdminMcp::tool_router_interns());
+    joined.merge(AdminMcp::tool_router_overview());
+    joined.merge(AdminMcp::tool_router_emails());
+    joined.merge(AdminMcp::tool_router_offers());
+    joined.merge(AdminMcp::tool_router_followups());
+    joined.merge(AdminMcp::tool_router_assignments());
+    joined.merge(AdminMcp::tool_router_setup());
+    joined.merge(AdminMcp::tool_router_certificates());
+    joined.merge(AdminMcp::tool_router_intern_work());
+    joined.merge(AdminMcp::tool_router_needing_work());
+    joined.merge(AdminMcp::tool_router_projects());
+    joined.merge(AdminMcp::tool_router_tasks());
+    joined.merge(AdminMcp::tool_router_teams());
+    joined.merge(AdminMcp::tool_router_attendance());
+    joined.merge(AdminMcp::tool_router_standing());
     #[cfg(feature = "spike")]
     joined.merge(AdminMcp::tool_router_spike());
 

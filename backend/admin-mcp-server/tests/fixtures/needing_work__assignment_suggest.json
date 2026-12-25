@@ -1,0 +1,156 @@
+{
+  "view": "CANARY-view",
+  "scope": "CANARY-scope",
+  "showsResume": "CANARY-showsResume",
+  "total": 3,
+  "page": "CANARY-page",
+  "pageSize": "CANARY-pageSize",
+  "library": { "approved": 12, "solo": 9, "team": "CANARY-library-team" },
+  "items": [
+    {
+      "key": "CANARY-key-1",
+      "kind": "CANARY-kind",
+      "applicationIds": ["OL-CANARY-applicationIds-1"],
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "name": "Asha Verma",
+      "batch": "Batch 1",
+      "schedule": "full_time",
+      "programId": "software-engineer",
+      "skills": [
+        { "slug": "CANARY-skill-slug", "name": "React" },
+        { "slug": "CANARY-skill-slug", "name": "Node.js" },
+        { "slug": "CANARY-skill-slug", "name": "TypeScript" },
+        { "slug": "CANARY-skill-slug", "name": "PostgreSQL" },
+        { "slug": "CANARY-skill-slug", "name": "REST APIs" },
+        { "slug": "CANARY-skill-slug", "name": "Git" },
+        { "slug": "CANARY-skill-slug", "name": "Docker" },
+        { "slug": "CANARY-skill-slug", "name": "Testing" },
+        { "slug": "CANARY-skill-slug", "name": "CANARY-ninth-skill" },
+        { "slug": "CANARY-skill-slug", "name": "CANARY-tenth-skill" }
+      ],
+      "resumeSkills": [
+        { "slug": "CANARY-resume-skill-slug", "name": "CANARY-resume-skill" }
+      ],
+      "openTasks": 0,
+      "hasActiveProject": false,
+      "startOn": "2026-10-12",
+      "endOn": "2027-01-11",
+      "needsWork": true,
+      "suggestion": {
+        "libraryId": "LIB-7a1b2c3d-4e5f-4a6b-8c7d-000000000001",
+        "title": "Inventory dashboard with React and Node.js",
+        "score": 86,
+        "reasons": [
+          "Matches React, Node.js, PostgreSQL (3 of 3 required)",
+          "CANARY-resume-skill from resume",
+          "Also TypeScript",
+          "0 open tasks",
+          "Fits 18 days left",
+          "Used 1 of 3 this batch"
+        ],
+        "dates": {
+          "start": "2026-12-25",
+          "dueOn": "2027-01-08",
+          "taskDue": ["CANARY-taskDue"],
+          "daysLeft": "CANARY-daysLeft",
+          "shortened": false,
+          "endUnknown": "CANARY-endUnknown"
+        },
+        "usage": "CANARY-usage"
+      },
+      "alternatives": [
+        {
+          "libraryId": "LIB-CANARY-alternative-1",
+          "title": "CANARY-alternative-title",
+          "score": "CANARY-alternative-score",
+          "reasons": ["CANARY-alternative-reason"],
+          "dates": { "start": "CANARY-alternative-start", "dueOn": "CANARY-alternative-dueOn" },
+          "usage": "CANARY-usage"
+        },
+        {
+          "libraryId": "LIB-CANARY-alternative-2",
+          "title": "CANARY-alternative-title",
+          "score": "CANARY-alternative-score",
+          "reasons": ["CANARY-alternative-reason"],
+          "dates": { "start": "CANARY-alternative-start", "dueOn": "CANARY-alternative-dueOn" },
+          "usage": "CANARY-usage"
+        }
+      ],
+      "noMatch": null
+    },
+    {
+      "key": "CANARY-key-2",
+      "kind": "CANARY-kind",
+      "applicationIds": ["OL-CANARY-applicationIds-2"],
+      "applicationId": "OL-3e4f5061-7890-4234-9678-901234567890",
+      "name": "Kabir Das",
+      "batch": "Batch 1",
+      "schedule": "part_time",
+      "programId": "software-engineer",
+      "skills": [
+        { "slug": "CANARY-skill-slug", "name": "Python" },
+        { "slug": "CANARY-skill-slug", "name": "LLMs & prompting" }
+      ],
+      "resumeSkills": [],
+      "openTasks": 1,
+      "hasActiveProject": false,
+      "startOn": "2026-11-02",
+      "endOn": "2027-01-11",
+      "needsWork": true,
+      "suggestion": {
+        "libraryId": "LIB-7a1b2c3d-4e5f-4a6b-8c7d-000000000002",
+        "title": "Support chatbot (demo on https://zoom.us/j/98765432101?pwd=HIDDENzoompwd)",
+        "score": 64,
+        "reasons": [
+          "Matches Python (1 of 2 required)",
+          "Also LLMs & prompting",
+          "Missing Slack bots https://join.slack.com/t/example/shared_invite/zt-HIDDENslackinvite",
+          "1 open task",
+          "Shortened to fit 18 days left",
+          "Used 0 of 2 this batch"
+        ],
+        "dates": {
+          "start": "2026-12-25",
+          "dueOn": "2027-01-11",
+          "taskDue": ["CANARY-taskDue"],
+          "daysLeft": "CANARY-daysLeft",
+          "shortened": true,
+          "endUnknown": "CANARY-endUnknown"
+        },
+        "usage": "CANARY-usage"
+      },
+      "alternatives": [],
+      "noMatch": null
+    },
+    {
+      "key": "CANARY-key-3",
+      "kind": "CANARY-kind",
+      "applicationIds": ["OL-CANARY-applicationIds-3"],
+      "applicationId": "OL-2d3e4f50-6789-4123-8567-890123456789",
+      "name": "Zoya Khan, ph 98765 43210",
+      "batch": "Batch 1",
+      "schedule": "part_time",
+      "programId": "product-design",
+      "skills": [],
+      "resumeSkills": [],
+      "openTasks": 2,
+      "hasActiveProject": false,
+      "startOn": "2026-10-26",
+      "endOn": null,
+      "needsWork": false,
+      "suggestion": null,
+      "alternatives": [],
+      "noMatch": "Not for this intern's role."
+    }
+  ],
+  "gaps": {
+    "count": 1,
+    "skills": [
+      { "slug": "CANARY-gap-skill-slug", "name": "Figma", "count": 1 },
+      { "slug": "CANARY-gap-skill-slug", "name": "UI/UX", "count": 1 }
+    ],
+    "reasons": [
+      { "reason": "Not for this intern's role.", "count": 1 }
+    ]
+  }
+}

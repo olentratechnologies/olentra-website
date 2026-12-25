@@ -1,0 +1,47 @@
+{
+  "organization": {
+    "name": "CANARY-organization-name",
+    "legalName": "CANARY-organization-legalName",
+    "website": "CANARY-organization-website"
+  },
+  "programs": [
+    {
+      "id": "CANARY-public-program-id",
+      "name": "CANARY-public-program-name",
+      "fee": "CANARY-public-program-fee",
+      "stipend": "CANARY-public-program-stipend",
+      "payType": "CANARY-public-program-payType",
+      "enabled": "CANARY-public-program-enabled",
+      "status": "CANARY-public-program-status",
+      "order": "CANARY-order",
+      "accent": "CANARY-accent",
+      "duration": "CANARY-public-program-duration",
+      "durationSpec": "CANARY-durationSpec",
+      "schedules": ["CANARY-public-program-schedule"],
+      "window": { "mode": "CANARY-public-window-mode", "phase": "CANARY-public-window-phase" }
+    }
+  ],
+  "opportunities": {
+    "workAreas": ["CANARY-workArea"],
+    "helpfulSkills": ["CANARY-helpfulSkill"],
+    "schedules": [{ "id": "CANARY-schedule-id", "label": "CANARY-schedule-label" }],
+    "workMode": "CANARY-workMode",
+    "duration": "CANARY-opportunities-duration"
+  },
+  "settings": {
+    "programEnabled": true,
+    "compensationMode": "both",
+    "programName": "Example Internship Program (helpline 98765 43210)",
+    "applicationDeadline": "2027-01-31T18:29:59.000Z",
+    "duration": "2 months",
+    "deadlineExtension": {
+      "amount": 5,
+      "unit": "days",
+      "previousDeadline": "2027-01-26T18:29:59.000Z",
+      "deadline": "CANARY-extension-deadline",
+      "reopened": true,
+      "extendedOn": "2026-12-21T05:00:00.000Z"
+    },
+    "resultsSharedAt": "2026-12-01T12:00:00.000Z"
+  }
+}

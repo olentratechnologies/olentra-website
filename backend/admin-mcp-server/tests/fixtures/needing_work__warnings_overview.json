@@ -1,0 +1,85 @@
+{
+  "policy": {
+    "mode": "CANARY-policy-mode",
+    "inactiveDays": "CANARY-inactiveDays",
+    "supportEmail": "CANARY-supportEmail@example.com",
+    "lastRun": { "day": "CANARY-lastRun-day", "warned": "CANARY-lastRun-warned" },
+    "nextRunAt": "CANARY-nextRunAt"
+  },
+  "counts": {
+    "active": "CANARY-count-active",
+    "good": "CANARY-count-good",
+    "level1": "CANARY-count-level1",
+    "level2": "CANARY-count-level2",
+    "level3": "CANARY-count-level3",
+    "excused": "CANARY-count-excused",
+    "paused": "CANARY-count-paused",
+    "due": "CANARY-count-due",
+    "noWork": 3,
+    "pauseRecommended": "CANARY-count-pauseRecommended"
+  },
+  "due": [
+    {
+      "applicationId": "OL-CANARY-due-1",
+      "internId": "INT-CANARY-due-1",
+      "name": "CANARY-due-name",
+      "email": "CANARY-due@example.com",
+      "program": "CANARY-due-program",
+      "programId": "CANARY-due-programId",
+      "schedule": "CANARY-due-schedule",
+      "mentorName": "CANARY-due-mentor",
+      "level": 2,
+      "action": "CANARY-due-action",
+      "nextLevel": 3,
+      "reasons": [{ "code": "CANARY-reason-code", "label": "CANARY-reason-label", "detail": "CANARY-reason-detail" }],
+      "pauseRecommendedAt": "CANARY-pauseRecommendedAt"
+    }
+  ],
+  "noWork": [
+    {
+      "applicationId": "OL-4f506172-8901-4345-a789-012345678901",
+      "internId": "INT-CANARY-internId-1",
+      "name": "Dev Malhotra",
+      "email": "dev.malhotra@example.com",
+      "program": "Software Engineer Intern",
+      "programId": "software-engineer",
+      "schedule": "full_time",
+      "mentorName": "Ishaan Rao (desk 98765 43210)"
+    },
+    {
+      "applicationId": "OL-5a617283-9012-4456-b890-123456789012",
+      "internId": "INT-CANARY-internId-2",
+      "name": "Nisha Rao",
+      "email": "nisha.rao@example.com",
+      "program": "Product Design Intern",
+      "programId": "product-design",
+      "schedule": "part_time",
+      "mentorName": "Meera Nair"
+    },
+    {
+      "applicationId": "OL-6b728394-0123-4567-8901-234567890123",
+      "internId": "INT-CANARY-internId-3",
+      "name": "Tara Singh",
+      "email": "tara.singh@example.com",
+      "program": "Software Engineer Intern",
+      "programId": "software-engineer",
+      "schedule": "full_time",
+      "mentorName": ""
+    }
+  ],
+  "paused": [
+    {
+      "applicationId": "OL-CANARY-paused-1",
+      "internId": "INT-CANARY-paused-1",
+      "name": "CANARY-paused-name",
+      "email": "CANARY-paused@example.com",
+      "program": "CANARY-paused-program",
+      "programId": "CANARY-paused-programId",
+      "schedule": "CANARY-paused-schedule",
+      "mentorName": "CANARY-paused-mentor",
+      "pausedAt": "CANARY-pausedAt",
+      "pausedReason": "CANARY-pausedReason"
+    }
+  ],
+  "canManage": "CANARY-canManage"
+}

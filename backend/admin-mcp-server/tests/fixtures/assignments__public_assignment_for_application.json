@@ -1,0 +1,369 @@
+{
+  "items": [
+    {
+      "id": "PAS-aaaaaaaa-0004-4004-8004-000000000004",
+      "assignmentId": "PA-9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+      "title": "Second-chance task",
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "name": "Asha Verma",
+      "email": "asha.verma@example.com",
+      "program": "Software Engineer Intern",
+      "programId": "software-engineer",
+      "applicationStatus": "Selected",
+      "applicationVersion": 7,
+      "test": false,
+      "batch": "Batch 2",
+      "schedule": "full_time",
+      "sentAt": "2026-12-03T13:00:00.000Z",
+      "sentBy": "ACC-CANARY-sentBy",
+      "dueAt": null,
+      "startBy": "2026-12-06T13:00:00.000Z",
+      "startedAt": null,
+      "openedAt": null,
+      "extendedAt": null,
+      "previousDueAt": null,
+      "secondChanceAt": null,
+      "lastReminderAt": null,
+      "status": "Not opened",
+      "submission": null,
+      "review": null,
+      "delivery": {
+        "status": "failed",
+        "queuedAt": "2026-12-03T13:00:04.000Z",
+        "at": "2026-12-03T13:00:04.000Z",
+        "error": "CANARY-delivery-error"
+      },
+      "deliverables": [
+        {
+          "id": "answer",
+          "label": "Written answer",
+          "type": "text",
+          "required": true,
+          "hint": "CANARY-hint"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "clarity",
+          "label": "CANARY-criterion-label"
+        }
+      ],
+      "timer": {
+        "mode": "start",
+        "hours": 12,
+        "startWithinDays": 3
+      },
+      "acceptLate": true,
+      "allowChanges": true,
+      "college": "CANARY-college",
+      "skills": [
+        "CANARY-skill"
+      ],
+      "github": "https://github.com/CANARY-github-profile",
+      "linkedin": "https://www.linkedin.com/in/CANARY-linkedin-profile",
+      "videoUrl": "https://video.example.com/CANARY-intro-video",
+      "hasResume": true,
+      "resumeRecommendation": "CANARY-resumeRecommendation",
+      "resumeAiScore": 9.9,
+      "resumeAiReviewStatus": "CANARY-resumeAiReviewStatus",
+      "aiScore": null,
+      "aiReadiness": "",
+      "aiReviewStatus": "",
+      "aiReviewedOn": "",
+      "brief": "CANARY-brief",
+      "checklist": [
+        "CANARY-checklist-item"
+      ]
+    },
+    {
+      "id": "PAS-aaaaaaaa-0003-4003-8003-000000000003",
+      "assignmentId": "PA-software-engineer",
+      "title": "Build a 3D landing page",
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "name": "Asha Verma",
+      "email": "asha.verma@example.com",
+      "program": "Software Engineer Intern",
+      "programId": "software-engineer",
+      "applicationStatus": "Selected",
+      "applicationVersion": 7,
+      "test": false,
+      "batch": "Batch 2",
+      "schedule": "full_time",
+      "sentAt": "2026-12-01T06:00:00.000Z",
+      "sentBy": "ACC-CANARY-sentBy",
+      "dueAt": "2026-12-02T18:00:00.000Z",
+      "startBy": null,
+      "startedAt": null,
+      "openedAt": "2026-12-01T07:12:00.000Z",
+      "extendedAt": "2026-12-02T05:00:00.000Z",
+      "previousDueAt": "CANARY-previousDueAt",
+      "secondChanceAt": null,
+      "lastReminderAt": "2026-12-02T01:15:00.000Z",
+      "status": "Reviewed",
+      "submission": {
+        "repoUrl": "https://github.com/asha-verma-example/landing-3d",
+        "liveUrl": "https://landing-3d.example.com",
+        "videoUrl": "https://zoom.us/rec/share/HIDDENzoomrecording",
+        "slides": "https://files.example.com/decks/landing-3d.pdf?X-Amz-Signature=HIDDENsignature&X-Amz-Expires=600",
+        "notes": "Contact form uses an app password. Ping me on 98765 43210 if the demo is down.",
+        "submittedAt": "2026-12-02T15:40:00.000Z",
+        "late": false,
+        "version": 2,
+        "firstSubmittedAt": "2026-12-02T12:05:00.000Z",
+        "attachmentId": "FILE-CANARY-hand-in-attachment",
+        "undeclared": "CANARY-value-of-nothing-that-was-asked-for"
+      },
+      "review": {
+        "scores": {
+          "frontend": 4,
+          "backend": 4,
+          "email": 5,
+          "deployment": 4,
+          "code": 3,
+          "communication": 4
+        },
+        "total": 24,
+        "max": 30,
+        "notes": "CANARY-review-notes",
+        "decision": "Qualified",
+        "reviewerId": "ACC-CANARY-reviewerId",
+        "reviewerName": "Kabir Sethi",
+        "reviewedAt": "2026-12-03T12:00:00.000Z"
+      },
+      "delivery": {
+        "status": "sent",
+        "queuedAt": "2026-12-01T06:00:10.000Z",
+        "at": "2026-12-01T06:00:10.000Z",
+        "error": null
+      },
+      "deliverables": [
+        {
+          "id": "repoUrl",
+          "label": "GitHub repository",
+          "type": "github",
+          "required": true,
+          "hint": "CANARY-hint"
+        },
+        {
+          "id": "liveUrl",
+          "label": "Live deployment",
+          "type": "website",
+          "required": true,
+          "hint": "CANARY-hint"
+        },
+        {
+          "id": "videoUrl",
+          "label": "Video walkthrough",
+          "type": "video",
+          "required": false,
+          "hint": "CANARY-hint"
+        },
+        {
+          "id": "slides",
+          "label": "Slides (optional)",
+          "type": "link",
+          "required": false,
+          "hint": "CANARY-hint"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "frontend",
+          "label": "CANARY-criterion-label"
+        },
+        {
+          "id": "backend",
+          "label": "CANARY-criterion-label"
+        },
+        {
+          "id": "email",
+          "label": "CANARY-criterion-label"
+        },
+        {
+          "id": "deployment",
+          "label": "CANARY-criterion-label"
+        },
+        {
+          "id": "code",
+          "label": "CANARY-criterion-label"
+        },
+        {
+          "id": "communication",
+          "label": "CANARY-criterion-label"
+        }
+      ],
+      "timer": {
+        "mode": "sent",
+        "hours": 24,
+        "startWithinDays": 3
+      },
+      "acceptLate": true,
+      "allowChanges": true,
+      "college": "CANARY-college",
+      "skills": [
+        "CANARY-skill"
+      ],
+      "github": "https://github.com/CANARY-github-profile",
+      "linkedin": "https://www.linkedin.com/in/CANARY-linkedin-profile",
+      "videoUrl": "https://video.example.com/CANARY-intro-video",
+      "hasResume": true,
+      "resumeRecommendation": "CANARY-resumeRecommendation",
+      "resumeAiScore": 9.9,
+      "resumeAiReviewStatus": "CANARY-resumeAiReviewStatus",
+      "aiScore": 7.2,
+      "aiReadiness": "Ready with mentoring",
+      "aiReviewStatus": "done",
+      "aiReviewedOn": "2026-12-02T15:44:10.000Z",
+      "brief": "CANARY-brief",
+      "checklist": [
+        "CANARY-checklist-item"
+      ]
+    },
+    {
+      "id": "PAS-aaaaaaaa-0002-4002-8002-000000000002",
+      "assignmentId": "PA-9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
+      "title": "Why this role?",
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "name": "Asha Verma",
+      "email": "asha.verma@example.com",
+      "program": "Software Engineer Intern",
+      "programId": "software-engineer",
+      "applicationStatus": "Selected",
+      "applicationVersion": 7,
+      "test": false,
+      "batch": "Batch 2",
+      "schedule": "full_time",
+      "sentAt": "2026-12-01T05:30:00.000Z",
+      "sentBy": "ACC-CANARY-sentBy",
+      "dueAt": "2026-12-01T17:30:00.000Z",
+      "startBy": null,
+      "startedAt": "2026-12-01T05:46:00.000Z",
+      "openedAt": "2026-12-01T05:45:00.000Z",
+      "extendedAt": null,
+      "previousDueAt": null,
+      "secondChanceAt": null,
+      "lastReminderAt": null,
+      "status": "Submitted late",
+      "submission": {
+        "answer": "I want to learn how production systems are run. You can reach my club lead on 98765 43210. I am free from January.",
+        "submittedAt": "2026-12-01T19:02:00.000Z",
+        "late": true,
+        "version": 1,
+        "firstSubmittedAt": "2026-12-01T19:02:00.000Z"
+      },
+      "review": null,
+      "delivery": {
+        "status": "sent",
+        "queuedAt": "2026-12-01T05:30:08.000Z",
+        "at": "2026-12-01T05:30:08.000Z",
+        "error": null
+      },
+      "deliverables": [
+        {
+          "id": "answer",
+          "label": "Written answer",
+          "type": "text",
+          "required": true,
+          "hint": "CANARY-hint"
+        }
+      ],
+      "criteria": [
+        {
+          "id": "clarity",
+          "label": "CANARY-criterion-label"
+        }
+      ],
+      "timer": {
+        "mode": "start",
+        "hours": 12,
+        "startWithinDays": 3
+      },
+      "acceptLate": true,
+      "allowChanges": true,
+      "college": "CANARY-college",
+      "skills": [
+        "CANARY-skill"
+      ],
+      "github": "https://github.com/CANARY-github-profile",
+      "linkedin": "https://www.linkedin.com/in/CANARY-linkedin-profile",
+      "videoUrl": "https://video.example.com/CANARY-intro-video",
+      "hasResume": true,
+      "resumeRecommendation": "CANARY-resumeRecommendation",
+      "resumeAiScore": 9.9,
+      "resumeAiReviewStatus": "CANARY-resumeAiReviewStatus",
+      "aiScore": null,
+      "aiReadiness": "",
+      "aiReviewStatus": "pending",
+      "aiReviewedOn": "",
+      "brief": "CANARY-brief",
+      "checklist": [
+        "CANARY-checklist-item"
+      ]
+    },
+    {
+      "id": "PAS-aaaaaaaa-0001-4001-8001-000000000001",
+      "assignmentId": "PA-software-engineer",
+      "title": "Oldest task",
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "name": "Asha Verma",
+      "email": "asha.verma@example.com",
+      "program": "Software Engineer Intern",
+      "programId": "software-engineer",
+      "applicationStatus": "Selected",
+      "applicationVersion": 7,
+      "test": false,
+      "batch": "Batch 2",
+      "schedule": "full_time",
+      "sentAt": "2026-11-20T05:11:00.000Z",
+      "sentBy": "ACC-CANARY-sentBy",
+      "dueAt": "2026-11-21T05:20:00.000Z",
+      "startBy": null,
+      "startedAt": null,
+      "openedAt": null,
+      "extendedAt": null,
+      "previousDueAt": null,
+      "secondChanceAt": null,
+      "lastReminderAt": null,
+      "status": "Missed",
+      "submission": null,
+      "review": null,
+      "delivery": null,
+      "deliverables": [],
+      "criteria": [],
+      "timer": {
+        "mode": "sent",
+        "hours": 24,
+        "startWithinDays": 3
+      },
+      "acceptLate": true,
+      "allowChanges": true,
+      "college": "CANARY-college",
+      "skills": [
+        "CANARY-skill"
+      ],
+      "github": "https://github.com/CANARY-github-profile",
+      "linkedin": "https://www.linkedin.com/in/CANARY-linkedin-profile",
+      "videoUrl": "https://video.example.com/CANARY-intro-video",
+      "hasResume": true,
+      "resumeRecommendation": "CANARY-resumeRecommendation",
+      "resumeAiScore": 9.9,
+      "resumeAiReviewStatus": "CANARY-resumeAiReviewStatus",
+      "aiScore": null,
+      "aiReadiness": "",
+      "aiReviewStatus": "",
+      "aiReviewedOn": "",
+      "brief": "CANARY-brief",
+      "checklist": [
+        "CANARY-checklist-item"
+      ]
+    }
+  ],
+  "available": [
+    {
+      "assignmentId": "PA-CANARY-available",
+      "title": "CANARY-available-title"
+    }
+  ],
+  "canManage": true,
+  "canReview": true
+}

@@ -1,0 +1,205 @@
+{
+  "items": [
+    {
+      "id": "CERT-CANARY-0001",
+      "certificateNumber": "OLENTRA-1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
+      "internId": "INT-CANARY-0001",
+      "applicationId": "OL-3e4f5061-7890-4234-9678-901234567890",
+      "recipient": "Kabir Das",
+      "program": "Software Engineer Intern",
+      "programId": "software-engineer",
+      "issuedOn": "2026-12-20",
+      "status": "Issued",
+      "issuedBy": "ACC-CANARY-issuedBy",
+      "fileId": "CANARY-fileId",
+      "coverImageId": "CANARY-coverImageId",
+      "imagePath": "https://media.example.com/certificates/CANARY-image.png?sig=HIDDENsig&exp=1798790400",
+      "application": {
+        "id": "OL-3e4f5061-7890-4234-9678-901234567890",
+        "name": "CANARY-application-name",
+        "email": "kabir.das@example.com",
+        "program": "CANARY-application-program",
+        "programId": "CANARY-application-programId",
+        "college": "CANARY-college",
+        "schedule": "full_time",
+        "status": "CANARY-application-status",
+        "initials": "CANARY-initials",
+        "avatarColor": "CANARY-avatarColor",
+        "appliedOn": "CANARY-appliedOn",
+        "accountId": "ACC-CANARY-accountId",
+        "batch": "Batch 2"
+      },
+      "intern": {
+        "id": "INT-CANARY-0001",
+        "applicationId": "OL-3e4f5061-7890-4234-9678-901234567890",
+        "status": "CANARY-intern-status",
+        "batch": "Batch 1",
+        "joinedOn": "CANARY-joinedOn",
+        "completedOn": "CANARY-completedOn"
+      }
+    },
+    {
+      "id": "CERT-CANARY-0002",
+      "certificateNumber": "OLENTRA-2b3c4d5e-6f70-4b8c-9d0e-1f2a3b4c5d6e",
+      "internId": "INT-CANARY-0002",
+      "applicationId": "OL-1c2d3e4f-5678-4012-b456-789012345678",
+      "recipient": "Rohan Mehta",
+      "program": "Product Design Intern",
+      "programId": "product-design",
+      "issuedOn": "2026-12-20",
+      "status": "Issued",
+      "issuedBy": "ACC-CANARY-issuedBy",
+      "fileId": "CANARY-fileId",
+      "coverImageId": "CANARY-coverImageId",
+      "imagePath": "https://media.example.com/certificates/CANARY-image.png?sig=HIDDENsig&exp=1798790400",
+      "application": {
+        "id": "OL-1c2d3e4f-5678-4012-b456-789012345678",
+        "name": "CANARY-application-name",
+        "email": "rohan.mehta@example.com",
+        "program": "CANARY-application-program",
+        "programId": "CANARY-application-programId",
+        "college": "CANARY-college",
+        "schedule": "part_time",
+        "status": "CANARY-application-status",
+        "initials": "CANARY-initials",
+        "avatarColor": "CANARY-avatarColor",
+        "appliedOn": "CANARY-appliedOn",
+        "accountId": "ACC-CANARY-accountId",
+        "batch": "Batch 1"
+      },
+      "intern": {
+        "id": "INT-CANARY-0002",
+        "applicationId": "OL-1c2d3e4f-5678-4012-b456-789012345678",
+        "status": "CANARY-intern-status",
+        "batch": "",
+        "joinedOn": "CANARY-joinedOn",
+        "completedOn": "CANARY-completedOn"
+      }
+    },
+    {
+      "id": "CERT-CANARY-0003",
+      "certificateNumber": "OLENTRA-3c4d5e6f-7081-4c9d-8e1f-2a3b4c5d6e7f",
+      "internId": "INT-CANARY-0003",
+      "applicationId": "OL-2d3e4f50-6789-4123-8567-890123456789",
+      "recipient": "Zoya Khan",
+      "program": "Software Engineer Intern",
+      "programId": "software-engineer",
+      "issuedOn": "2026-07-15",
+      "status": "Revoked",
+      "issuedBy": "ACC-CANARY-issuedBy",
+      "fileId": "CANARY-fileId",
+      "coverImageId": "CANARY-coverImageId",
+      "imagePath": "https://media.example.com/certificates/CANARY-image.png?sig=HIDDENsig&exp=1798790400",
+      "application": {
+        "id": "OL-2d3e4f50-6789-4123-8567-890123456789",
+        "name": "CANARY-application-name",
+        "email": "zoya.khan@example.com",
+        "program": "CANARY-application-program",
+        "programId": "CANARY-application-programId",
+        "college": "CANARY-college",
+        "schedule": "full_time",
+        "status": "CANARY-application-status",
+        "initials": "CANARY-initials",
+        "avatarColor": "CANARY-avatarColor",
+        "appliedOn": "CANARY-appliedOn",
+        "accountId": "ACC-CANARY-accountId",
+        "batch": "Batch 1"
+      },
+      "revokedBy": "ACC-CANARY-revokedBy"
+    },
+    {
+      "id": "CERT-CANARY-0004",
+      "certificateNumber": "OLENTRA-4d5e6f70-8192-4dae-9f20-3b4c5d6e7f80",
+      "internId": "INT-CANARY-0004",
+      "applicationId": "OL-4f506172-8901-4345-a789-012345678901",
+      "recipient": "Neha Iyer",
+      "program": "Software Engineer Intern",
+      "programId": "software-engineer",
+      "issuedOn": "2026-10-05",
+      "status": "Issued",
+      "issuedBy": "ACC-CANARY-issuedBy",
+      "fileId": "CANARY-fileId",
+      "coverImageId": "CANARY-coverImageId",
+      "imagePath": "https://media.example.com/certificates/CANARY-image.png?sig=HIDDENsig&exp=1798790400",
+      "application": {
+        "id": "OL-4f506172-8901-4345-a789-012345678901",
+        "name": "CANARY-application-name",
+        "email": "9234567890@mail.example.org",
+        "program": "CANARY-application-program",
+        "programId": "CANARY-application-programId",
+        "college": "CANARY-college",
+        "schedule": "full_time",
+        "status": "CANARY-application-status",
+        "initials": "CANARY-initials",
+        "avatarColor": "CANARY-avatarColor",
+        "appliedOn": "CANARY-appliedOn",
+        "accountId": "ACC-CANARY-accountId",
+        "batch": "Batch 1"
+      },
+      "intern": {
+        "id": "INT-CANARY-0004",
+        "applicationId": "OL-4f506172-8901-4345-a789-012345678901",
+        "status": "CANARY-intern-status",
+        "batch": "Batch 1",
+        "joinedOn": "CANARY-joinedOn",
+        "completedOn": "CANARY-completedOn"
+      }
+    },
+    {
+      "id": "CERT-CANARY-0005",
+      "certificateNumber": "OLENTRA-5e6f7081-92a3-4ebf-8031-4c5d6e7f8091",
+      "internId": "INT-CANARY-0005",
+      "applicationId": "OL-61728394-0123-4567-8901-234567890123",
+      "recipient": "Dev Malhotra (WhatsApp 98765 43210)",
+      "program": "Product Design Intern, kickoff https://zoom.us/j/98765432101?pwd=HIDDENzoompwd",
+      "programId": "product-design",
+      "issuedOn": "2026-10-05",
+      "status": "Issued",
+      "issuedBy": "ACC-CANARY-issuedBy",
+      "fileId": "CANARY-fileId",
+      "coverImageId": "CANARY-coverImageId",
+      "imagePath": "https://media.example.com/certificates/CANARY-image.png?sig=HIDDENsig&exp=1798790400",
+      "application": {
+        "id": "OL-61728394-0123-4567-8901-234567890123",
+        "name": "CANARY-application-name",
+        "email": "dev.malhotra@example.com",
+        "program": "CANARY-application-program",
+        "programId": "CANARY-application-programId",
+        "college": "CANARY-college",
+        "schedule": "full_time",
+        "status": "CANARY-application-status",
+        "initials": "CANARY-initials",
+        "avatarColor": "CANARY-avatarColor",
+        "appliedOn": "CANARY-appliedOn",
+        "accountId": "ACC-CANARY-accountId",
+        "batch": "Batch 1"
+      },
+      "intern": {
+        "id": "INT-CANARY-0005",
+        "applicationId": "OL-61728394-0123-4567-8901-234567890123",
+        "status": "CANARY-intern-status",
+        "batch": "Winter cohort (invite https://join.slack.com/t/example/shared_invite/zt-HIDDENslackinvite)",
+        "joinedOn": "CANARY-joinedOn",
+        "completedOn": "CANARY-completedOn"
+      }
+    }
+  ],
+  "total": 5,
+  "page": 1,
+  "pageSize": 25,
+  "counts": {
+    "statuses": {
+      "Issued": 4,
+      "Revoked": 1
+    },
+    "programs": {
+      "software-engineer": 3,
+      "product-design": 2
+    },
+    "schedules": {
+      "full_time": 4,
+      "part_time": 1
+    }
+  },
+  "batches": []
+}

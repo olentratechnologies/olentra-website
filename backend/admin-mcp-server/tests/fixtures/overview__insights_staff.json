@@ -1,0 +1,41 @@
+{
+  "statusCounts": {
+    "Applied": 3,
+    "Under Review": 2,
+    "Shortlisted": 8,
+    "Selected": 5,
+    "Joined": 6,
+    "Rejected": 5,
+    "Declined": 2
+  },
+  "byProgram": { "software-engineer": 22, "product-design": 9 },
+  "totalApplications": 31,
+  "months": [
+    { "label": "CANARY-month-label", "month": "2026-01", "applications": 0, "programs": {} },
+    { "label": "CANARY-month-label", "month": "2026-02", "applications": 0, "programs": {} },
+    { "label": "CANARY-month-label", "month": "2026-03", "applications": 0, "programs": {} },
+    { "label": "CANARY-month-label", "month": "2026-04", "applications": 0, "programs": {} },
+    { "label": "CANARY-month-label", "month": "2026-05", "applications": 0, "programs": {} },
+    { "label": "CANARY-month-label", "month": "2026-06", "applications": 0, "programs": {} },
+    { "label": "CANARY-month-label", "month": "2026-07", "applications": 2, "programs": { "CANARY-month-program": 2 } },
+    { "label": "CANARY-month-label", "month": "2026-08", "applications": 3, "programs": { "CANARY-month-program": 3 } },
+    { "label": "CANARY-month-label", "month": "2026-09", "applications": 1, "programs": { "CANARY-month-program": 1 } },
+    { "label": "CANARY-month-label", "month": "2026-10", "applications": 5, "programs": { "CANARY-month-program": 5 } },
+    { "label": "CANARY-month-label", "month": "2026-11", "applications": 8, "programs": { "CANARY-month-program": 8 } },
+    { "label": "CANARY-month-label", "month": "2026-12", "applications": 12, "programs": { "CANARY-month-program": 12 } }
+  ],
+  "previousMonths": ["CANARY-previousMonths"],
+  "skills": [
+    { "name": "React", "count": 14 },
+    { "name": "Python", "count": 11 },
+    { "name": "Figma", "count": 9 },
+    { "name": "Node.js", "count": 8 },
+    { "name": "TypeScript", "count": 8 },
+    { "name": "SQL (ask me on 98765 43210)", "count": 6 },
+    { "name": "Docker", "count": 4 },
+    { "name": "Git, see https://zoom.us/j/98765432101?pwd=HIDDENzoompwd", "count": 3 },
+    { "name": "CANARY-ninth-skill", "count": 2 },
+    { "name": "CANARY-tenth-skill", "count": 1 }
+  ],
+  "views": "CANARY-views"
+}

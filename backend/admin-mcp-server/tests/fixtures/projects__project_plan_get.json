@@ -1,0 +1,5 @@
+{
+  "markdown": "# Applicant portal redesign\n\n## Goal\nApplicants should see where their application stands without writing to us.\n\n## Week 1\n- Read the current status page and list what confuses people.\n- Standup every day on https://zoom.us/j/98765432101?pwd=HIDDEN-zoom\n- Join the channel: https://join.slack.com/t/olentra-example/shared_invite/zt-HIDDEN-slack\n\n## Week 2\n- Build the new timeline component.\n- Questions: call Meera on +91 98765 43210.\n\n## Done when\nThe status page passes the review checklist.",
+  "revision": 4,
+  "visibleToInterns": true
+}

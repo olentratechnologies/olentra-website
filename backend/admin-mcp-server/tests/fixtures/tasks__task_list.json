@@ -1,0 +1,289 @@
+{
+  "items": [
+    {
+      "id": "TASK-22222222-3333-4444-8555-000000000001",
+      "projectId": "PRJ-11111111-2222-4333-8444-000000000001",
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "title": "Build the login page",
+      "description": "CANARY-description: the whole brief of the task, up to 5,000 characters. HIDDEN-task-brief",
+      "dueOn": "2026-12-20",
+      "required": true,
+      "links": [
+        {
+          "id": "LNK-CANARY-link-id-1",
+          "kind": "repository",
+          "label": "Portal repository",
+          "url": "https://github.com/olentra-example/portal",
+          "note": "CANARY-link-note",
+          "visibleToInterns": true
+        },
+        {
+          "id": "LNK-CANARY-link-id-2",
+          "kind": "board",
+          "label": "Sprint board",
+          "url": "https://CANARY-staff-only-board.example.com/b/1",
+          "note": "CANARY-staff-only-note",
+          "visibleToInterns": false
+        }
+      ],
+      "status": "Todo",
+      "createdOn": "2026-12-01T05:00:00.000Z",
+      "submissionVersion": 0,
+      "reminderAfterDays": 1,
+      "reminderDueAt": "CANARY-reminderDueAt",
+      "reminderVersion": "CANARY-reminderVersion",
+      "teamTaskId": "TEAMTASK-CANARY-teamTaskId",
+      "teamId": "TEAM-CANARY-teamId",
+      "teamTitle": "CANARY-teamTitle",
+      "teamDueOn": "CANARY-teamDueOn",
+      "application": {
+        "id": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+        "name": "Asha Verma",
+        "email": "asha.verma@example.com",
+        "program": "CANARY-program",
+        "programId": "CANARY-programId",
+        "college": "CANARY-college",
+        "schedule": "CANARY-schedule",
+        "status": "CANARY-application-status",
+        "initials": "CANARY-initials",
+        "avatarColor": "CANARY-avatarColor",
+        "appliedOn": "CANARY-appliedOn",
+        "accountId": "ACC-CANARY-accountId"
+      },
+      "project": {
+        "id": "PRJ-11111111-2222-4333-8444-000000000001",
+        "name": "Applicant portal redesign",
+        "status": "In progress"
+      }
+    },
+    {
+      "id": "TASK-22222222-3333-4444-8555-000000000002",
+      "projectId": "PRJ-11111111-2222-4333-8444-000000000001",
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "title": "Write API tests (pair on https://zoom.us/j/98765432101?pwd=HIDDEN-zoom)",
+      "description": "CANARY-description",
+      "dueOn": "2026-12-28",
+      "required": false,
+      "links": [],
+      "status": "In progress",
+      "createdOn": "2026-12-10T05:00:00.000Z",
+      "startedOn": "2026-12-18T04:10:00.000Z",
+      "lastWorkedOn": "CANARY-lastWorkedOn",
+      "submissionVersion": 0,
+      "reminderAfterDays": null,
+      "reminderDueAt": null,
+      "reminderVersion": "CANARY-reminderVersion",
+      "application": {
+        "id": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+        "name": "Asha Verma",
+        "email": "asha.verma@example.com",
+        "program": "CANARY-program",
+        "programId": "CANARY-programId",
+        "college": "CANARY-college",
+        "schedule": "CANARY-schedule",
+        "status": "CANARY-application-status",
+        "initials": "CANARY-initials",
+        "avatarColor": "CANARY-avatarColor",
+        "appliedOn": "CANARY-appliedOn",
+        "accountId": "ACC-CANARY-accountId"
+      },
+      "project": {
+        "id": "PRJ-11111111-2222-4333-8444-000000000001",
+        "name": "Applicant portal redesign",
+        "status": "In progress"
+      }
+    },
+    {
+      "id": "TASK-22222222-3333-4444-8555-000000000003",
+      "projectId": "PRJ-11111111-2222-4333-8444-000000000001",
+      "applicationId": "OL-1c2d3e4f-5678-4012-b456-789012345678",
+      "title": "Fix the review comments",
+      "description": "CANARY-description",
+      "dueOn": "2026-12-10",
+      "required": true,
+      "links": [],
+      "status": "Changes requested",
+      "createdOn": "2026-11-28T05:00:00.000Z",
+      "startedOn": "2026-12-02T06:00:00.000Z",
+      "lastWorkedOn": "CANARY-lastWorkedOn",
+      "submittedOn": "2026-12-11T09:30:00.000Z",
+      "submittedLate": true,
+      "reviewedOn": "2026-12-12T11:00:00.000Z",
+      "submissionVersion": 2,
+      "reminderAfterDays": 2,
+      "reminderDueAt": "CANARY-reminderDueAt",
+      "reminderVersion": "CANARY-reminderVersion",
+      "reminderQueued": true,
+      "application": {
+        "id": "OL-1c2d3e4f-5678-4012-b456-789012345678",
+        "name": "Rohan Mehta (call 98765 43210)",
+        "email": "rohan.mehta@example.com",
+        "program": "CANARY-program",
+        "programId": "CANARY-programId",
+        "college": "CANARY-college",
+        "schedule": "CANARY-schedule",
+        "status": "CANARY-application-status",
+        "initials": "CANARY-initials",
+        "avatarColor": "CANARY-avatarColor",
+        "appliedOn": "CANARY-appliedOn",
+        "accountId": "ACC-CANARY-accountId"
+      },
+      "project": {
+        "id": "PRJ-11111111-2222-4333-8444-000000000001",
+        "name": "Applicant portal redesign",
+        "status": "In progress"
+      }
+    },
+    {
+      "id": "TASK-22222222-3333-4444-8555-000000000004",
+      "projectId": "PRJ-11111111-2222-4333-8444-000000000002",
+      "applicationId": "OL-2d3e4f50-6789-4123-8567-890123456789",
+      "title": "Design the dashboard cards",
+      "description": "CANARY-description",
+      "dueOn": "2026-12-22",
+      "required": true,
+      "links": [
+        {
+          "id": "LNK-CANARY-link-id-3",
+          "kind": "design",
+          "label": "Card designs",
+          "url": "https://www.figma.com/file/CANARY-figma-file/cards",
+          "note": "CANARY-link-note",
+          "visibleToInterns": true
+        }
+      ],
+      "status": "Under review",
+      "createdOn": "2026-12-08T05:00:00.000Z",
+      "startedOn": "2026-12-09T05:00:00.000Z",
+      "lastWorkedOn": "CANARY-lastWorkedOn",
+      "submittedOn": "2026-12-21T10:15:00.000Z",
+      "submittedLate": false,
+      "submissionVersion": 1,
+      "reminderAfterDays": null,
+      "reminderDueAt": null,
+      "reminderVersion": "CANARY-reminderVersion",
+      "submission": {
+        "url": "https://CANARY-newest-hand-in.example.com/work",
+        "links": [
+          {
+            "label": "CANARY-label",
+            "url": "https://CANARY-extra.example.com"
+          }
+        ],
+        "attachmentId": "FILE-CANARY-attachmentId",
+        "hasAttachment": true
+      },
+      "application": {
+        "id": "OL-2d3e4f50-6789-4123-8567-890123456789",
+        "name": "Zoya Khan",
+        "email": "zoya.khan@example.com",
+        "program": "CANARY-program",
+        "programId": "CANARY-programId",
+        "college": "CANARY-college",
+        "schedule": "CANARY-schedule",
+        "status": "CANARY-application-status",
+        "initials": "CANARY-initials",
+        "avatarColor": "CANARY-avatarColor",
+        "appliedOn": "CANARY-appliedOn",
+        "accountId": "ACC-CANARY-accountId"
+      },
+      "project": {
+        "id": "PRJ-11111111-2222-4333-8444-000000000002",
+        "name": "Landing page (chat https://join.slack.com/t/olentra-example/shared_invite/zt-HIDDEN-slack)",
+        "status": "In review"
+      }
+    },
+    {
+      "id": "TASK-22222222-3333-4444-8555-000000000005",
+      "kind": "project",
+      "projectId": "PRJ-11111111-2222-4333-8444-000000000002",
+      "applicationId": "OL-3e4f5061-7890-4234-9678-901234567890",
+      "title": "Submit project: Landing page",
+      "description": "",
+      "dueOn": "2026-12-18",
+      "required": true,
+      "links": [],
+      "status": "Todo",
+      "createdOn": "2026-12-05T05:00:00.000Z",
+      "submissionVersion": 0,
+      "extendedDueOn": "CANARY-extendedDueOn",
+      "reminderAfterDays": null,
+      "reminderDueAt": null,
+      "application": {
+        "id": "OL-3e4f5061-7890-4234-9678-901234567890",
+        "name": "Kabir Das",
+        "email": "kabir.das@example.com",
+        "program": "CANARY-program",
+        "programId": "CANARY-programId",
+        "college": "CANARY-college",
+        "schedule": "CANARY-schedule",
+        "status": "CANARY-application-status",
+        "initials": "CANARY-initials",
+        "avatarColor": "CANARY-avatarColor",
+        "appliedOn": "CANARY-appliedOn",
+        "accountId": "ACC-CANARY-accountId"
+      },
+      "project": {
+        "id": "PRJ-11111111-2222-4333-8444-000000000002",
+        "name": "Landing page (chat https://join.slack.com/t/olentra-example/shared_invite/zt-HIDDEN-slack)",
+        "status": "In review"
+      }
+    },
+    {
+      "id": "TASK-22222222-3333-4444-8555-000000000006",
+      "projectId": "PRJ-11111111-2222-4333-8444-000000000001",
+      "applicationId": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+      "title": "Set up CI",
+      "description": "CANARY-description",
+      "dueOn": "2026-12-05",
+      "required": false,
+      "links": [],
+      "status": "Approved",
+      "createdOn": "2026-11-25T05:00:00.000Z",
+      "startedOn": "2026-11-26T05:00:00.000Z",
+      "lastWorkedOn": "CANARY-lastWorkedOn",
+      "submittedOn": "2026-12-04T12:00:00.000Z",
+      "submittedLate": false,
+      "reviewedOn": "2026-12-05T08:00:00.000Z",
+      "submissionVersion": 2,
+      "reminderAfterDays": null,
+      "reminderDueAt": null,
+      "reminderVersion": "CANARY-reminderVersion",
+      "application": {
+        "id": "OL-0b1e2f3a-4567-4901-a345-678901234567",
+        "name": "Asha Verma",
+        "email": "asha.verma@example.com",
+        "program": "CANARY-program",
+        "programId": "CANARY-programId",
+        "college": "CANARY-college",
+        "schedule": "CANARY-schedule",
+        "status": "CANARY-application-status",
+        "initials": "CANARY-initials",
+        "avatarColor": "CANARY-avatarColor",
+        "appliedOn": "CANARY-appliedOn",
+        "accountId": "ACC-CANARY-accountId"
+      },
+      "project": {
+        "id": "PRJ-11111111-2222-4333-8444-000000000001",
+        "name": "Applicant portal redesign",
+        "status": "In progress"
+      }
+    }
+  ],
+  "total": 6,
+  "page": 1,
+  "pageSize": 25,
+  "counts": {
+    "statuses": {
+      "Todo": 2,
+      "In progress": 1,
+      "Changes requested": 1,
+      "Under review": 1,
+      "Approved": 1
+    },
+    "programs": {
+      "CANARY-programId": 6
+    }
+  },
+  "batches": []
+}
