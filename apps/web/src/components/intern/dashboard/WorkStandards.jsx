@@ -221,9 +221,9 @@ export function WarningPolicySettings({ commands, notify }) {
   const [draft, setDraft] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  useEffect(() => { if (current) setDraft({ mode: current.mode, inactiveDays: current.inactiveDays, weekends: current.weekends, overdueGraceDays: current.overdueGraceDays, missedMeetings: current.missedMeetings, autoPause: current.autoPause, rules: { ...current.rules }, supportEmail: current.supportEmail }); }, [current]);
+  useEffect(() => { if (current) setDraft({ mode: current.mode, inactiveDays: current.inactiveDays, weekends: current.weekends, overdueGraceDays: current.overdueGraceDays, missedMeetings: current.missedMeetings, autoPause: current.autoPause, headsUp: current.headsUp, rules: { ...current.rules }, supportEmail: current.supportEmail }); }, [current]);
   const canEdit = Boolean(current?.canEdit);
-  const changed = draft && current && JSON.stringify(draft) !== JSON.stringify({ mode: current.mode, inactiveDays: current.inactiveDays, weekends: current.weekends, overdueGraceDays: current.overdueGraceDays, missedMeetings: current.missedMeetings, autoPause: current.autoPause, rules: current.rules, supportEmail: current.supportEmail });
+  const changed = draft && current && JSON.stringify(draft) !== JSON.stringify({ mode: current.mode, inactiveDays: current.inactiveDays, weekends: current.weekends, overdueGraceDays: current.overdueGraceDays, missedMeetings: current.missedMeetings, autoPause: current.autoPause, headsUp: current.headsUp, rules: current.rules, supportEmail: current.supportEmail });
   const set = (patch) => { setDraft((value) => ({ ...value, ...patch })); setError(""); };
   async function save(event) {
     event.preventDefault();
@@ -275,6 +275,7 @@ export function WarningPolicySettings({ commands, notify }) {
           <div className={settings.switches}>
             {switchRow("Count weekends", "Off: only Monday to Friday count as working days.", draft.weekends, (value) => set({ weekends: value }))}
             {switchRow("Pause automatically after the final warning", "Off: the next lapse asks staff to decide, and nothing is sent until someone pauses the internship.", draft.autoPause, (value) => set({ autoPause: value }))}
+            {switchRow("Email interns the working day before", "At 4 PM, interns whom the next check would warn or pause get one email and a portal notification saying what to do today.", draft.headsUp, (value) => set({ headsUp: value }))}
           </div>
           <h3 className={styles.rulesHeading}>What counts as a lapse</h3>
           <div className={settings.switches}>

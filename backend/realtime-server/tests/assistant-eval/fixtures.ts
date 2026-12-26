@@ -75,7 +75,17 @@ export async function execute(method: string, params: Record<string, any>, actor
   // Changes never run in the evaluation: it checks what the assistant proposes, not the portal.
   if (/\.(submit|start|create|update|acknowledge|send|markRead|complete|accept|decline|withdraw|resendMine|join|ask)$/.test(method)) throw new Error(`The evaluation must not run ${method}.`);
   if (!isIntern) throw new DomainError("FORBIDDEN", "Sign in with your intern account.");
-  if (method === "warnings.mine") return { policy: { inactiveDays: 3, updateBy: "22:00 IST", levels: ["Warning 1", "Warning 2", "Final warning", "Internship paused"] }, standing: { level: 1, label: "1 warning" }, warnings: [{ id: "W-E1", kind: "warning", level: 1, label: "Warning 1", reasons: [{ code: "no-update", label: "No daily update", detail: "Mon 30 Nov" }], note: "", issuedAt: "2026-12-01", acknowledgedAt: null }] };
+  if (method === "warnings.mine") return { policy: { inactiveDays: 3, updateBy: "22:00 IST", levels: ["Warning 1", "Warning 2", "Final warning", "Internship suspended"] }, standing: { level: 1, label: "1 warning" }, warnings: [{ id: "W-E1", kind: "warning", level: 1, label: "Warning 1", reasons: [{ code: "no-update", label: "No daily update", detail: "Mon 30 Nov" }], note: "", issuedAt: "2026-12-01", acknowledgedAt: null }] };
+  if (method === "performance.mine") {
+    const step = (label: string, on: string) => ({ label, on, reasons: [{ label: "No work recorded", detail: "No task started, work submitted, daily update or check-in since 8 Dec." }] });
+    return {
+      available: true, today: "2026-12-09", status: "Active", supportEmail: "intern.support@olentratechnologies.com", standing: { level: 1, label: "1 warning" }, score: { value: 82, parts: [] }, delivery: { due: 3, percentOnTime: 100 },
+      outlook: {
+        policy: { autoPause: true }, forecast: { nextCheckAt: "2026-12-10T04:30:00.000Z", countsFrom: null, steps: [step("Second warning", "2026-12-11"), step("Final warning", "2026-12-15"), step("Suspended", "2026-12-17")], endsOn: "2026-12-17", until: "2026-12-17" },
+        rules: [{ label: "No work recorded", state: "upcoming", on: "2026-12-11", tasks: [] }], actions: [{ id: "update", task: null, helps: true, steps: [step("Second warning", "2026-12-14"), step("Final warning", "2026-12-16"), step("Suspended", "2026-12-18")] }],
+      },
+    };
+  }
   if (method === "worklog.mine") return { today: "2026-12-09", current: null, recent: [{ day: "2026-12-08", hours: 6, summary: "Repository setup and CI." }, { day: "2026-12-07", hours: 5, summary: "Shortlist review." }] };
   if (method === "project.plan.get") { if (params.projectId !== "PRJ-EVAL-1") throw new DomainError("NOT_FOUND", "Project unavailable."); return { markdown: planMarkdown, revision: 3 }; }
   if (method === "handbook.mine") return { pending: 1, locked: true, handbooks };

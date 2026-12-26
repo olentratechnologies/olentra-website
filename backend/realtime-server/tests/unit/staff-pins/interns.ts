@@ -12,7 +12,7 @@ export const pins: Pins = {
     resume_internship: "approve people key | warnings.resume warnings.history | application_id! note! clear_warnings",
     set_intern_leave: "approve people key | warnings.excuse | application_id! until! reason!",
     end_intern_leave: "approve people key | warnings.excuse | application_id!",
-    change_warning_policy: "typed refuse key | warnings.policy.save warnings.policy.get | mode inactive_days count_weekends overdue_grace_days missed_meetings auto_pause rules support_email",
+    change_warning_policy: "typed refuse key | warnings.policy.save warnings.policy.get | mode inactive_days count_weekends overdue_grace_days missed_meetings auto_pause day_before_email rules support_email",
     reply_to_checkin: "approve people key | checkin.reply | application_id! checkin_id! reply!",
     create_project: "approve scoped key | project.create | name! description! role_id! due_on! batch application_ids hand_in hand_in_required plan plan_staff_only links",
     update_project: "approve people key | project.update | project_id! name description role_id due_on batch status progress hand_in hand_in_required",

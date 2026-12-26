@@ -54,7 +54,7 @@ export const INTERN_LOOKUPS: Record<string, MoreLookup> = {
   },
   warning_policy: {
     method: "warnings.policy.get", page: "Settings", title: "The warning policy", description: "How the daily work check warns and pauses interns: its mode, limits, rules and next run.", words: "settings automatic rules", test: CONTENT,
-    keep: ["mode", "inactiveDays", "weekends", "overdueGraceDays", "missedMeetings", "autoPause", ...under("rules", "notStarted", "noActivity", "overdue", "changesPending", "checkins", "meetings"), "supportEmail", "enforcedSince", "nextRunAt", "canEdit"],
+    keep: ["mode", "inactiveDays", "weekends", "overdueGraceDays", "missedMeetings", "autoPause", "headsUp", ...under("rules", "notStarted", "noActivity", "overdue", "changesPending", "checkins", "meetings"), "supportEmail", "enforcedSince", "nextRunAt", "canEdit"],
   },
   checkins: {
     method: "checkin.list", page: "Interns", title: "An intern's weekly check-ins", description: "One intern's last 12 weekly check-ins with their ids: what they did, what blocks them, and whether someone replied.", words: "weekly update mood blockers", params: { applicationId: id }, required: ["applicationId"], test: testPerson("applicationId"),

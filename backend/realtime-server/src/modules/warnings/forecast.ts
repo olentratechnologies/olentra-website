@@ -99,6 +99,30 @@ export function forecastStanding(start: InternFacts, policy: WarningPolicy, now:
   return { state: today.state, countsFrom: today.checkableOn ?? (today.state === "not-started" ? start.startOn ?? null : null), nextCheckAt, openTasks: today.openTasks, steps, endsOn, until };
 }
 
+/** What an intern can still do about each reason, in their words. */
+function whatToDo(reasons: Lapse[], now: Date, { supportEmail, inactiveDays }: WarningPolicy): string[] {
+  const names = (reason: Lapse) => { const tasks = reason.tasks ?? []; return tasks.slice(0, 2).map(task => `“${task.title}”`).join(" and ") + (tasks.length > 2 ? ` and ${tasks.length - 2} more` : ""); };
+  const say: Record<RuleId, (reason: Lapse) => string> = {
+    notStarted: reason => `Start ${names(reason)} in your portal.`,
+    // With one day allowed, yesterday's work is already too old at the check: only work that morning counts.
+    noActivity: () => inactiveDays > 1 ? "Post today's update, start a task or hand in work." : `Post an update or hand in work on the morning of the check, before ${RUN_HOUR_IST}:00 AM India time.`,
+    overdue: reason => `Hand in ${names(reason)}.`,
+    changesPending: reason => `Make the changes your mentor asked for on ${names(reason)}, then hand it in again.`,
+    checkins: reason => reason.week === isoWeek(now) ? "Send this week's check-in by Sunday." : `Last week's check-in can't be sent any more. If something kept you from it, write to ${supportEmail} today.`,
+    meetings: () => `Missed stand-ups can't be undone. If something kept you from them, write to ${supportEmail} today.`,
+  };
+  return reasons.map(reason => say[reason.code](reason));
+}
+
+export type HeadsUp = { on: string; at: string; kind: ForecastStep["kind"]; level: number | null; reasons: Lapse[]; todo: string[] };
+/** The step the very next check would take, on a later day, for an intern who can still act today. */
+export function headsUpFor(facts: InternFacts, policy: WarningPolicy, now: Date, options: { lastRunDay?: string | null; endOn?: string | null } = {}): HeadsUp | null {
+  if (facts.excusedUntil && facts.excusedUntil >= istDate(now)) return null;
+  const { steps, nextCheckAt } = forecastStanding(facts, policy, now, options), step = steps[0];
+  if (!step || step.at !== nextCheckAt || step.on <= istDate(now)) return null;
+  return { on: step.on, at: step.at, kind: step.kind, level: step.level, reasons: step.reasons, todo: whatToDo(step.reasons, now, policy) };
+}
+
 const only = (policy: WarningPolicy, code: RuleId): WarningPolicy => ({ ...policy, rules: Object.fromEntries(RULE_IDS.map(id => [id, id === code])) as Record<RuleId, boolean> });
 const dueDate = (task: TaskFact) => (typeof task.dueOn === "string" && /^\d{4}-\d{2}-\d{2}$/.test(task.dueOn) ? task.dueOn : null);
 const brief = (task: { id: string; title: string; projectId: string }) => ({ id: task.id, title: task.title, projectId: task.projectId });

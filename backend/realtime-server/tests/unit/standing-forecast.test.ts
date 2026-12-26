@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { DEFAULT_POLICY, addDays, istDate, type InternFacts, type WarningPolicy } from "../../src/modules/warnings/policy";
-import { HORIZON_CHECKS, checkTimes, forecastStanding, outlookByRule, previewActions } from "../../src/modules/warnings/forecast";
+import { HORIZON_CHECKS, checkTimes, forecastStanding, headsUpFor, outlookByRule, previewActions } from "../../src/modules/warnings/forecast";
 import { createWarnings } from "../../src/modules/warnings/warnings.service";
 import { isoWeek } from "../../src/modules/checkins/weeks";
 import { memoryDb } from "./memory-db";
@@ -47,6 +47,19 @@ test("today's check still counts while it hasn't run", () => {
   expect(first(at("2030-01-10", "03:00"), null)).toEqual(["2030-01-10T04:30:00.000Z", "2030-01-11T04:30:00.000Z"]);
   expect(first(at("2030-01-10", "06:00"), "2030-01-09")).toEqual(["2030-01-10T06:00:00.000Z", "2030-01-11T04:30:00.000Z"]);
   expect(first(at("2030-01-11", "06:00"), "2030-01-11")[0]).toBe("2030-01-14T04:30:00.000Z"); // Friday → Monday
+});
+
+test("the day-before advice is about what still helps", () => {
+  const evening = at("2030-01-10", "12:00"), run = { lastRunDay: "2030-01-10" }, told = (over: Partial<InternFacts>, policy = on) => headsUpFor(facts(over), policy, evening, run);
+  const working = { tasks: [task({ status: "In progress" })], lastActivityAt: "2030-01-09T06:00:00Z" };
+  expect(told(working)).toMatchObject({ on: "2030-01-11", kind: "warning", level: 1, todo: ["Post today's update, start a task or hand in work."] });
+  // One day allowed: work done today doesn't last until tomorrow's check, so it isn't promised to.
+  const strict = { ...on, inactiveDays: 1 };
+  expect(told({ ...working, lastActivityAt: "2030-01-10T06:00:00Z" }, strict)!.todo).toEqual(["Post an update or hand in work on the morning of the check, before 10:00 AM India time."]);
+  expect(told({ ...working, lastActivityAt: "2030-01-10T06:00:00Z" })).toBeNull();
+  // What can't be undone is said plainly.
+  expect(told({ absences: ["2030-01-09", "2030-01-10"], lastWarningAt: "2030-01-08T04:30:00Z", level: 1 })).toMatchObject({ level: 2, todo: [expect.stringContaining("can't be undone")] });
+  expect(told({ excusedUntil: "2030-01-10", ...working })).toBeNull();
 });
 
 test("each rule has its own date, and says how close it is", () => {

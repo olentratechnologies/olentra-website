@@ -23,6 +23,8 @@ export type WarningPolicy = {
   missedMeetings: number;
   /** After the final warning, the next lapse pauses the internship. Off: staff are asked to decide. */
   autoPause: boolean;
+  /** Email interns the working day before a warning or a pause, while they can still act. */
+  headsUp: boolean;
   rules: Record<RuleId, boolean>;
   supportEmail: string;
   /** When the policy was last switched on. Lapses before it never count. */
@@ -30,10 +32,12 @@ export type WarningPolicy = {
 };
 
 export const RUN_HOUR_IST = 10;
+/** The day-before heads-up goes out between these hours (IST), late enough that today's work counts. */
+export const HEADS_UP_HOURS_IST = [16, 21] as const;
 export const MAX_WARNINGS = 3;
 export const SUPPORT_EMAIL = "intern.support@olentratechnologies.com";
 export const DEFAULT_POLICY: WarningPolicy = {
-  mode: "off", inactiveDays: 2, weekends: false, overdueGraceDays: 1, missedMeetings: 2, autoPause: true,
+  mode: "off", inactiveDays: 2, weekends: false, overdueGraceDays: 1, missedMeetings: 2, autoPause: true, headsUp: true,
   rules: { notStarted: true, noActivity: true, overdue: true, changesPending: true, checkins: true, meetings: true },
   supportEmail: SUPPORT_EMAIL, enforcedSince: null,
 };
@@ -69,6 +73,7 @@ export function normalizePolicy(row: Record<string, any> | null | undefined): Wa
     overdueGraceDays: int(row?.overdueGraceDays, DEFAULT_POLICY.overdueGraceDays, 0, 7),
     missedMeetings: int(row?.missedMeetings, DEFAULT_POLICY.missedMeetings, 1, 10),
     autoPause: row?.autoPause !== false,
+    headsUp: row?.headsUp !== false,
     rules,
     supportEmail: email && validEmail(email) ? email : SUPPORT_EMAIL,
     enforcedSince: typeof row?.enforcedSince === "string" ? row.enforcedSince : null,
@@ -96,7 +101,7 @@ export function validatePolicyInput(input: Record<string, any>, current: Warning
   if (mode !== "off" && !RULE_IDS.some(id => rules[id])) fail("Turn on at least one rule, or switch warnings off.");
   const supportEmail = typeof input.supportEmail === "string" ? input.supportEmail.trim() : current.supportEmail;
   if (!validEmail(supportEmail)) fail("Enter the support email interns should write to.");
-  for (const name of ["weekends", "autoPause"]) if (input[name] !== undefined && typeof input[name] !== "boolean") fail("Choose on or off.");
+  for (const name of ["weekends", "autoPause", "headsUp"]) if (input[name] !== undefined && typeof input[name] !== "boolean") fail("Choose on or off.");
   return {
     mode,
     inactiveDays: ranged("inactiveDays", "Days without work", 1, 10),
@@ -104,6 +109,7 @@ export function validatePolicyInput(input: Record<string, any>, current: Warning
     overdueGraceDays: ranged("overdueGraceDays", "Days after a due date", 0, 7),
     missedMeetings: ranged("missedMeetings", "Missed meetings", 1, 10),
     autoPause: input.autoPause ?? current.autoPause,
+    headsUp: input.headsUp ?? current.headsUp,
     rules,
     supportEmail,
   };

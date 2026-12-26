@@ -53,6 +53,7 @@ const reasonField: EditableField = { name: "reason", label: "Reason (optional)",
 const HELP_PAGES = new Map([
   ["/intern/portal", "Dashboard"], ["/intern/portal/application", "My Application"],
   ["/intern/portal/onboarding", "Onboarding"], ["/intern/portal/projects", "My Projects"],
+  ["/intern/portal/performance", "Performance"],
   ["/intern/portal/team", "My Team"], ["/intern/portal/attendance", "Attendance"],
   ["/intern/portal/submissions", "Submissions"], ["/intern/portal/certificates", "Certificates & Documents"],
   ["/intern/portal/profile", "My Profile"], ["/intern/portal/handbook", "Handbook"],

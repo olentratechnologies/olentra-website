@@ -26,6 +26,12 @@ rule engine, `warnings.service.ts` the commands and the daily check). Portal:
 - **Recovery time.** After each warning, nothing new counts for the same number
   of working days (2 by default). An intern who ignores everything is warned on
   day 2, 4 and 6 and paused on day 8.
+- **The day before.** From 16:00 IST on a working day, an intern whom the next
+  check would warn or suspend gets one email ("Act today to avoid …") and a portal
+  notification: what to do today, and what the check finds if nothing changes. It
+  is worked out again just before the email goes and dropped if they have acted.
+  Nobody on leave, no test accounts, and nothing in Preview. Switch: Settings →
+  Warnings → *Email interns the working day before* (on by default).
 - **"Pause automatically" off.** The lapse after a final warning flags the
   intern as *Decide: pause?* for staff instead, and nothing is sent until
   someone pauses the internship.
@@ -39,6 +45,9 @@ rule engine, `warnings.service.ts` the commands and the daily check). Portal:
 
 Checked every working day at 10:00 IST. Each rule can be switched off in
 Settings; "N" is *working days without work* (2 by default, 1–10).
+
+Use 2 or more. With N = 1, an intern who worked yesterday evening is already a
+lapse at 10:00 the next morning, so even daily work brings warnings.
 
 | Rule | A lapse when |
 | --- | --- |
@@ -94,8 +103,8 @@ last 21 updates in the intern's *Warnings & standing*.
   always have it. Only admins change the policy.
 - **Audit.** Every warning, withdrawal, pause, resume, leave and policy change is
   in *Staff & Roles → Activity* (filter *Warnings & pauses*).
-- **Emails.** The five emails are editable in Settings → Templates (*First
-  warning*, *Second warning*, *Final warning*, *Internship paused*, *Internship
+- **Emails.** The six emails are editable in Settings → Templates (*Act today to
+  avoid a warning*, *First warning*, *Second warning*, *Final warning*, *Internship paused*, *Internship
   resumed*). The reasons and next step are added below the text automatically.
 - **Test accounts** are left out of the daily check. To try the flow, use Test
   mode, open a test account's *Warnings & standing* and use *Warn* or *Issue now*.

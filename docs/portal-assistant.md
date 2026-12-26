@@ -68,6 +68,7 @@ It can also prepare changes for them: a daily update, a check-in, handing in wor
 | `get_my_checkins` | `checkin.list` | | ✓ |
 | `get_my_daily_updates` | `worklog.mine` | | ✓ |
 | `get_my_warnings` | `warnings.mine` | | ✓ |
+| `get_my_performance` | `performance.mine` (the Performance page: coming warning dates, what moves them, numbers and score) | | ✓ |
 | `get_my_attendance` | `attendance.mine` | | ✓ |
 | `get_my_feedback_status` | `feedback.mine` | | ✓ |
 | `get_my_story` | `story.mine` | | ✓ |

@@ -12,7 +12,7 @@ const POLICY_TERMS_EMAILS = new Set<string>(["offer", "instant-offer", "direct-e
 const originOf = (url: string | undefined) => { try { return url ? new URL(url).origin : undefined; } catch { return undefined; } };
 
 type SendResult = { ok: boolean; delivered: boolean; id?: string; error?: string };
-type ApplicantStatus = "instant-offer" | "direct-enrolled" | "offer-terms-confirmed" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "public-assignment-sent" | "public-assignment-reminder" | "public-assignment-not-opened" | "public-assignment-halfway" | "public-assignment-last-hour" | "public-assignment-start-nudge" | "public-assignment-extended" | "public-assignment-second-chance" | "public-assignment-received" | "handbook-published" | "handbook-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate" | "slack-invite" | "warning-first" | "warning-second" | "warning-final" | "internship-paused" | "internship-resumed" | "project-assigned" | "batch-welcome" | "batch-welcome-moved";
+type ApplicantStatus = "instant-offer" | "direct-enrolled" | "offer-terms-confirmed" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "public-assignment-sent" | "public-assignment-reminder" | "public-assignment-not-opened" | "public-assignment-halfway" | "public-assignment-last-hour" | "public-assignment-start-nudge" | "public-assignment-extended" | "public-assignment-second-chance" | "public-assignment-received" | "handbook-published" | "handbook-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate" | "slack-invite" | "warning-first" | "warning-second" | "warning-final" | "warning-upcoming" | "internship-paused" | "internship-resumed" | "project-assigned" | "batch-welcome" | "batch-welcome-moved";
 
 interface ApplicantStatusEmailOptions {
   to: string;
@@ -27,7 +27,7 @@ interface ApplicantStatusEmailOptions {
   handbook?: { title: string; version: string; updated?: boolean; changeNote?: string };
   pdfAttachment?: { filename: string; content: string | Buffer; contentType: string };
   slack?: { inviteUrl: string; expiresOn: string };
-  warning?: { level: number; label: string; reasons: string[]; nextStep: string; note: string; cleared: boolean; supportEmail: string; inactiveDays: number };
+  warning?: { level: number; label: string; reasons: string[]; nextStep: string; note: string; cleared: boolean; supportEmail: string; inactiveDays: number; on?: string; todo?: string[] };
   project?: { id: string; name: string; startOn: string; dueOn: string; tasks: { title: string; dueOn: string }[] };
   welcome?: { batch: string; title: string; startsAt: string; minutes: number; meetingUrl: string; note: string; uid: string; sequence?: number; previousStartsAt?: string; test?: { to: string; name: string } };
 }
@@ -171,6 +171,10 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
   function shortDay(value: unknown) {
     return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }) : "soon";
   }
+  /** "Monday 28 December", for the day a warning is expected. Empty when there's no date. */
+  function dayName(value: unknown) {
+    return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).replace(",", "") : "";
+  }
   const OFFER_HELP_EMAILS = new Set<string>(["offer", "instant-offer", "offer-manual-reminder", "offer-extended", "offer-reminder"]);
   const LEGACY_LATER_START = "Would you like to start on a later date? Email us at intern.support@olentratechnologies.com with the date you’d like to join, and we’ll let you know whether we can adjust your schedule. You can also write to us at the same address with any other questions about your offer.";
   function renderAutomated(id: AutomatedEmailId, options: Record<string, any>, template: EmailTemplate = emailDefinition(id)) {
@@ -196,6 +200,8 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
       handbookVersion: String(options.handbook?.version || "1"),
       slackLinkExpiry: displayDate(options.slack?.expiresOn) === "To be confirmed in your offer" ? "the date shown in your candidate portal" : displayDate(options.slack?.expiresOn),
       supportEmail: String(options.warning?.supportEmail || "intern.support@olentratechnologies.com"),
+      nextStep: String(options.warning?.nextStep || "a warning"),
+      stepDate: dayName(options.warning?.on) || "the next working day",
       projectName: String(options.project?.name || "your new project"),
       taskCount: projectTaskCount(options.project),
       projectStart: projectDay(options.project?.startOn, "today"),
@@ -228,7 +234,12 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
       if(options.handbook.updated&&options.handbook.changeNote)details.push(`What changed: ${options.handbook.changeNote}`);
     }
     // Warnings, pauses and resumes list what happened and what comes next.
-    if((id.startsWith("warning-") || id.startsWith("internship-")) && options.warning) {
+    if(id==="warning-upcoming" && options.warning) {
+      const {todo=[],reasons,on}=options.warning;
+      if(todo.length)details.push("What to do today:",...todo.map((line: string)=>`• ${line}`));
+      if(reasons.length)details.push(`What the check on ${dayName(on)||"the next working day"} at 10:00 AM (India time) finds if nothing changes:`,...reasons.map((reason: string)=>`• ${reason}`));
+    }
+    else if((id.startsWith("warning-") || id.startsWith("internship-")) && options.warning) {
       const warning=options.warning;
       if(id.startsWith("warning-"))details.push(`${warning.label} (${warning.level} of 3)`);
       if(warning.reasons.length)details.push(...warning.reasons.map((reason: string)=>`• ${reason}`));
@@ -346,7 +357,7 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
     if (id === "offer-extended") buttons.push({ label: "Review & accept my offer", url: options.portalUrl });
     if (id.startsWith("public-assignment-") && id !== "public-assignment-received") buttons.push({ label: "Open the assignment", url: options.portalUrl });
     if (id === "onboarding-reminder") buttons.push({ label: "Complete my onboarding", url: options.portalUrl });
-    if (id.startsWith("warning-") || id.startsWith("internship-")) buttons.push({ label: "Open my portal", url: options.portalUrl });
+    if (id.startsWith("warning-") || id.startsWith("internship-")) buttons.push({ label: id === "warning-upcoming" ? "See my dates" : "Open my portal", url: options.portalUrl });
     if (id === "project-assigned") buttons.push({ label: "Open the project", url: options.portalUrl });
     if (id === "handbook-published" || id === "handbook-reminder") buttons.push({ label: "Read the handbook", url: options.portalUrl });
     // An outside link: the workspace’s Slack invitation (checked again just before sending).

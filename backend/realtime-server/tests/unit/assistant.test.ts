@@ -109,6 +109,7 @@ async function setup({ mode = "on", model, test: testAccount = false, settings =
 test("the policy is default-deny, versioned, and separates candidates from interns", () => {
   expect(decide(AGENT, "get_my_warnings", "intern").effect).toBe("allow");
   expect(decide(AGENT, "get_my_warnings", "candidate").effect).toBe("deny");
+  expect([decide(AGENT, "get_my_performance", "intern").effect, decide(AGENT, "get_my_performance", "candidate").effect]).toEqual(["allow", "deny"]);
   expect(decide(AGENT, "delete_everything", "intern")).toMatchObject({ effect: "deny", ruleId: "default.deny" });
   expect(decide({ id: "someone-else", version: "1" }, "get_my_application", "intern").effect).toBe("deny");
   expect(POLICY_VERSION).toMatch(/^[0-9a-f]{12}$/);

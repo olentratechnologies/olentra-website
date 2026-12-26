@@ -12,7 +12,7 @@ import type { Stage } from "./context";
  *   confirm  the person approves and types a word to confirm (offers, withdrawals)
  *   deny     never
  */
-export const AGENT = { id: "olentra-assistant", version: "1.3.0" } as const;
+export const AGENT = { id: "olentra-assistant", version: "1.4.0" } as const;
 export type Agent = { id: string; version: string };
 export type Effect = "allow" | "approve" | "confirm" | "deny";
 export type PolicyRule = { id: string; tool: string; stages: Stage[]; effect: Effect; why: string };
@@ -31,6 +31,7 @@ export const POLICY_RULES: readonly PolicyRule[] = Object.freeze([
   { id: "read.checkins", tool: "get_my_checkins", stages: INTERN, effect: "allow", why: "Their own check-ins." },
   { id: "read.worklog", tool: "get_my_daily_updates", stages: INTERN, effect: "allow", why: "Their own daily updates." },
   { id: "read.warnings", tool: "get_my_warnings", stages: INTERN, effect: "allow", why: "Their own standing and warnings." },
+  { id: "read.performance", tool: "get_my_performance", stages: INTERN, effect: "allow", why: "Their own Performance page: coming warning dates, numbers and score." },
   { id: "read.attendance", tool: "get_my_attendance", stages: INTERN, effect: "allow", why: "Their own meetings and attendance." },
   { id: "read.feedback", tool: "get_my_feedback_status", stages: INTERN, effect: "allow", why: "Whether they can give end-of-internship feedback." },
   { id: "read.story", tool: "get_my_story", stages: INTERN, effect: "allow", why: "Their own success story." },

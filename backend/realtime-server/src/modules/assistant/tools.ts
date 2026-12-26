@@ -1,5 +1,6 @@
 import type { Principal } from "../../shared/principal";
 import { compactRows, clip, condenseSnapshot } from "./context";
+import { istDate } from "../warnings/policy";
 import { ACTION_TOOLS } from "./actions";
 
 /**
@@ -75,6 +76,9 @@ const handbookSummary = (row: any) => ({
   parts: Math.max(1, Math.ceil(String(row.body || "").length / HANDBOOK_PART)),
 });
 
+/** The Performance page's actions (modules/warnings/forecast.ts), named for the model. */
+const ACTIONS_IN_WORDS: Record<string, string> = { update: "post a daily update", checkin: "send this week's check-in", start: "start the task", submit: "hand in the task", all: "do all of these today" };
+
 export const READ_TOOLS: ReadTool[] = [
   {
     kind: "read", name: "refresh_my_overview", title: "Refresh my portal overview", version: "1",
@@ -116,6 +120,24 @@ export const READ_TOOLS: ReadTool[] = [
     description: "The person's work-standards standing, the rules that apply, and any warnings they have received.",
     inputSchema: noInput, annotations: READ, method: "warnings.mine",
     toParams: () => ({}), shape: result => ({ policy: result?.policy ?? null, standing: result?.standing ?? null, warnings: compactRows(result?.warnings ?? [], 30) }),
+  },
+  {
+    kind: "read", name: "get_my_performance", title: "My performance and warning dates", version: "1",
+    description: "The person's Performance page: the date each coming warning and a suspension would come if they do no more work, what each action today would change, how close each rule is, and their numbers and score. Use it for any question about when they could be warned or suspended, how to avoid it, or how they are doing. The dates assume nothing changes, a missed stand-up can bring them forward, and the score never leads to a warning.",
+    inputSchema: noInput, annotations: READ, method: "performance.mine",
+    toParams: () => ({}),
+    shape: result => {
+      const outlook = result?.outlook ?? null, step = (row: any) => ({ step: row.label, on: row.on });
+      return {
+        status: result?.status === "Paused" ? "Suspended" : result?.status ?? null, today: result?.today ?? null, standing: result?.standing ?? null,
+        // No outlook: warnings are off, or the internship isn't running, so there are no dates to give.
+        ifNothingChanges: outlook ? { nextCheckOn: outlook.forecast.nextCheckAt ? istDate(outlook.forecast.nextCheckAt) : null, checksRunAt: "10:00 AM India time on working days", nothingCountsBefore: outlook.forecast.countsFrom, steps: outlook.forecast.steps.map((row: any) => ({ ...step(row), because: row.reasons.map((reason: any) => clip(`${reason.label}: ${reason.detail}`, 300)) })), suspendedOn: outlook.policy?.autoPause === false ? null : outlook.forecast.endsOn, teamDecidesOn: outlook.policy?.autoPause === false ? outlook.forecast.endsOn : null, lookedUntil: outlook.forecast.until } : null,
+        rules: outlook ? outlook.rules.map((row: any) => ({ rule: row.label, state: row.state, on: row.on, tasks: (row.tasks ?? []).slice(0, 5).map((task: any) => clip(task.title, 140)), ...(row.limit ? { missed: row.missed, limit: row.limit } : {}), ...(row.sent === undefined ? {} : { thisWeekSent: row.sent, lastWeekMissed: row.tooLate }) })) : null,
+        ifTheyActToday: outlook ? outlook.actions.map((row: any) => ({ action: ACTIONS_IN_WORDS[row.id] ?? row.id, task: row.task ? clip(row.task.title, 140) : null, helps: row.helps, steps: row.steps.map(step) })) : null,
+        score: result?.score ?? null, delivery: result?.delivery ?? null, quality: result?.quality ?? null, attendance: result?.attendance ?? null, consistency: result?.consistency ?? null, work: result?.work ?? null, reviews: result?.reviews ?? null,
+        supportEmail: result?.supportEmail ?? null,
+      };
+    },
   },
   {
     kind: "read", name: "get_my_attendance", title: "My meetings and attendance", version: "1",

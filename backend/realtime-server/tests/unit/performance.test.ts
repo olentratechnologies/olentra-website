@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { daysOff, performanceOf, SCORE_WEIGHTS, type PerformanceInput } from "../../src/modules/performance/metrics";
 import { createPerformance } from "../../src/modules/performance/performance.service";
+import { READ_TOOLS } from "../../src/modules/assistant/tools";
 import { createWarnings } from "../../src/modules/warnings/warnings.service";
 import type { Principal } from "../../src/shared/principal";
 import { memoryDb } from "./memory-db";
@@ -130,4 +131,22 @@ test("with warnings in Preview or Off the numbers show without any dates; withou
   expect(await mine("OL-9")).toEqual({ available: false });
   db.rows("interns").get("INT-OL-1").status = "Paused";
   expect(await mine()).toMatchObject({ available: true, status: "Paused", outlook: null });
+});
+
+test("the portal assistant gives the same dates as the page, in words it can repeat", async () => {
+  const tool = READ_TOOLS.find(row => row.name === "get_my_performance")!, { db, mine } = await world(), page = await mine();
+  const shape = (result: any) => tool.shape(result, {});
+  const said: any = shape(page);
+  expect(tool.toParams({}, intern("OL-1"))).toEqual({});
+  expect(said.ifNothingChanges).toMatchObject({ nextCheckOn: "2030-01-24", nothingCountsBefore: "2030-01-24", suspendedOn: page.outlook.forecast.endsOn, teamDecidesOn: null });
+  expect(said.ifNothingChanges.steps.map((row: any) => [row.step, row.on])).toEqual(page.outlook.forecast.steps.map((row: any) => [row.label, row.on]));
+  expect(said.ifTheyActToday.map((row: any) => row.action)).toContain("start the task");
+  expect(said.score.value).toBe(page.score.value);
+  // The team decides about a suspension: no date is promised.
+  db.rows("settings").get("warnings").autoPause = false;
+  expect(shape(await mine())).toMatchObject({ ifNothingChanges: { suspendedOn: null, teamDecidesOn: expect.any(String) } });
+  // Warnings off, suspended, or no internship: no dates, and nothing breaks.
+  db.rows("interns").get("INT-OL-1").status = "Paused";
+  expect(shape(await mine())).toMatchObject({ status: "Suspended", ifNothingChanges: null, rules: null, ifTheyActToday: null });
+  expect(shape({ available: false })).toMatchObject({ status: null, ifNothingChanges: null, score: null });
 });

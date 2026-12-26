@@ -10,11 +10,11 @@ import { auditDecision } from "../audit/decision-audit";
 import { isoWeek } from "../checkins/weeks";
 import { createTestDirectory, dataScope, type TestDirectory } from "../../shared/test-scope";
 import {
-  LEVEL_LABELS, MAX_WARNINGS, RULE_LABELS, RUN_HOUR_IST,
+  HEADS_UP_HOURS_IST, LEVEL_LABELS, MAX_WARNINGS, RULE_LABELS, RUN_HOUR_IST,
   addDays, evaluateIntern, istDate, istHour, isWorkingDay, nextRunAt, normalizePolicy, validatePolicyInput,
   type Evaluation, type InternFacts, type Lapse, type WarningPolicy,
 } from "./policy";
-import { standingOutlook, type StandingOutlook } from "./forecast";
+import { headsUpFor, standingOutlook, type StandingOutlook } from "./forecast";
 
 type Row = Document & { _id: string };
 type Tx = <T>(key: string, actor: Principal | null, input: unknown, fn: (session: ClientSession) => Promise<T>) => Promise<T>;
@@ -22,8 +22,8 @@ type Tx = <T>(key: string, actor: Principal | null, input: unknown, fn: (session
 type Enqueue = (payload: Record<string, string>, session?: ClientSession) => Promise<unknown>;
 /** Queues a plain staff email (the outbox's "notice" type). */
 type Notice = (payload: { to: string; subject: string; intro: string; items: string; ctaLabel: string; ctaPath: string }) => Promise<unknown>;
-export type WarningEmailStatus = "warning-first" | "warning-second" | "warning-final" | "internship-paused" | "internship-resumed";
-export const WARNING_EMAILS: WarningEmailStatus[] = ["warning-first", "warning-second", "warning-final", "internship-paused", "internship-resumed"];
+export type WarningEmailStatus = "warning-first" | "warning-second" | "warning-final" | "internship-paused" | "internship-resumed" | "warning-upcoming";
+export const WARNING_EMAILS: WarningEmailStatus[] = ["warning-first", "warning-second", "warning-final", "internship-paused", "internship-resumed", "warning-upcoming"];
 const LEVEL_EMAIL: Record<number, WarningEmailStatus> = { 1: "warning-first", 2: "warning-second", 3: "warning-final" };
 /** Lapses the next step would follow from, by level, in the intern's words. */
 const NEXT_STEP: Record<number, string> = {
@@ -37,6 +37,8 @@ const newId = (prefix: string) => `${prefix}-${randomUUID()}`;
 const validCivil = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
 const validUrl = (value: string) => { try { return ["http:", "https:"].includes(new URL(value).protocol) && value.length <= 2000; } catch { return false; } };
 const latest = (...values: unknown[]) => values.filter((v): v is string => typeof v === "string" && Number.isFinite(Date.parse(v))).sort().at(-1) ?? null;
+/** What comes next, as the day-before email names it: "Act today to avoid …". */
+const STEP_NAME: Record<string, string> = { 1: "a first warning", 2: "a second warning", 3: "a final warning", pause: "suspension", recommend: "a review of your internship" };
 const levelName = (level: number) => LEVEL_LABELS[level] || "Warning";
 /** Interns read "suspended" where staff read "paused" (the stored status is still Paused). */
 const internWords = (label: string) => label.replace(/^Paused\b/, "Suspended").replace(/\bpaused\b/g, "suspended");
@@ -45,6 +47,7 @@ const internWords = (label: string) => label.replace(/^Paused\b/, "Suspended").r
  * Intern work standards: a daily check (10:00 IST, working days) finds interns whose work has
  * stalled, warns them up to three times, then pauses the internship. Staff can preview who is
  * due, warn by hand, withdraw a warning, excuse someone on leave, pause and resume.
+ * The working day before a step, the intern is told while they can still act.
  * Interns post a daily work update (the "report"), see their standing and acknowledge warnings.
  * See docs/intern-warnings.md.
  */
@@ -236,6 +239,45 @@ export function createWarnings({ collection, transact, enqueue, notice, tests = 
     }
   }
 
+  // ---- The day before ---------------------------------------------------------------------
+  /** One active intern's coming step, if the very next check would take it (forecast.ts). */
+  const headsUpOf = (row: Row, facts: InternFacts, policy: Awaited<ReturnType<typeof readPolicy>>, at: Date) =>
+    headsUpFor(facts, policy, at, { lastRunDay: policy.lastRun?.day ?? null, endOn: typeof row.endOn === "string" ? row.endOn : null });
+  /**
+   * On working days from 16:00 IST: tells interns whom the next check would warn or suspend, while they
+   * can still act. One email and one notification per intern and expected step, however often this runs.
+   */
+  async function remind(at = now()) {
+    const policy = await readPolicy(), day = istDate(at), hour = istHour(at);
+    if (policy.mode !== "on" || !policy.headsUp) return { skipped: "off" as const };
+    if (!isWorkingDay(day, policy.weekends) || hour < HEADS_UP_HOURS_IST[0] || hour >= HEADS_UP_HOURS_IST[1]) return { skipped: "not-due" as const };
+    if ((await settings.findOne({ _id: "warnings" }, { projection: { lastHeadsUp: 1 } }))?.lastHeadsUp?.day === day) return { skipped: "done" as const };
+    const rows = await activeInterns({ scope: "real" }), facts = await loadFacts(rows);
+    let told = 0, failed = 0;
+    for (const row of rows) {
+      const applicationId = String(row.applicationId), coming = headsUpOf(row, facts.get(applicationId)!, policy, at);
+      if (!coming) continue;
+      const step = coming.kind === "warning" ? String(coming.level) : coming.kind;
+      // The request ID names the intern and the step, so running again after a failure never tells anyone twice.
+      const key = createHash("sha256").update(`warning-upcoming:${applicationId}:${coming.on}:${step}`).digest("hex");
+      try {
+        await transact(key, null, { applicationId, on: coming.on, step }, async session => {
+          await enqueue({ applicationId, status: "warning-upcoming", stepOn: coming.on, step }, session);
+          await notifications.insertOne({ _id: newId("NTF"), recipientRole: "intern", applicationId, title: `Act today to avoid ${STEP_NAME[step]}`, body: coming.todo.join(" ").slice(0, 200), href: "/intern/portal/performance", createdOn: at.toISOString() }, { session });
+          await events.insertOne({ _id: newId("EVT"), type: "warning.upcoming", applicationIds: [applicationId], createdAt: new Date() }, { session });
+          return { applicationId, on: coming.on };
+        });
+        told++;
+      } catch (error) {
+        if (!(error instanceof DomainError)) throw error;
+        failed++;
+      }
+    }
+    // Anyone who failed is tried again at the next pass.
+    if (!failed) await settings.updateOne({ _id: "warnings" }, { $set: { lastHeadsUp: { day, at: now().toISOString(), told } } });
+    return { checked: rows.length, told, failed };
+  }
+
   // ---- Shapes -----------------------------------------------------------------------------
   const shapeRow = (row: Row, forIntern: boolean) => ({
     id: row._id, kind: row.kind, level: row.level ?? null, label: row.kind === "warning" ? levelName(Number(row.level)) : row.kind === "pause" ? (forIntern ? "Internship suspended" : "Internship paused") : row.kind === "resume" ? "Internship resumed" : row.kind === "excuse" ? (row.until ? "Leave recorded" : "Leave cleared") : "Pause recommended",
@@ -255,7 +297,7 @@ export function createWarnings({ collection, transact, enqueue, notice, tests = 
     const { pauseRecommendedAt: _recommended, excusedReason: _reason, ...standing } = shapeStanding(row);
     return { standing, history: rows.filter(item => item.kind !== "pause-recommended" && item.kind !== "excuse").map(item => shapeRow(item, true)) };
   };
-  const policyForIntern = (policy: WarningPolicy) => ({ mode: policy.mode, inactiveDays: policy.inactiveDays, weekends: policy.weekends, overdueGraceDays: policy.overdueGraceDays, missedMeetings: policy.missedMeetings, rules: policy.rules, supportEmail: policy.supportEmail, autoPause: policy.autoPause });
+  const policyForIntern = (policy: WarningPolicy) => ({ mode: policy.mode, inactiveDays: policy.inactiveDays, weekends: policy.weekends, overdueGraceDays: policy.overdueGraceDays, missedMeetings: policy.missedMeetings, rules: policy.rules, supportEmail: policy.supportEmail, autoPause: policy.autoPause, headsUp: policy.headsUp });
 
   // ---- Commands ---------------------------------------------------------------------------
   const company = (actor: Principal | null): Principal => { if (actor?.role !== "company") throw new DomainError("FORBIDDEN", "Company access is required."); return actor; };
@@ -284,7 +326,7 @@ export function createWarnings({ collection, transact, enqueue, notice, tests = 
       const enforcedSince = next.mode === "on" ? (current.mode === "on" ? current.enforcedSince || at() : at()) : current.enforcedSince;
       return transact(key, actor, { method, params }, async session => {
         await settings.updateOne({ _id: "warnings" }, { $set: { ...next, enforcedSince, updatedAt: at(), updatedBy: { id: staff.id, name: staff.name } } }, { session, upsert: true });
-        await auditDecision(audit, session, staff, "warnings.policy", "warnings", { mode: next.mode, previousMode: current.mode, inactiveDays: next.inactiveDays, weekends: next.weekends, overdueGraceDays: next.overdueGraceDays, missedMeetings: next.missedMeetings, autoPause: next.autoPause, rules: next.rules });
+        await auditDecision(audit, session, staff, "warnings.policy", "warnings", { mode: next.mode, previousMode: current.mode, inactiveDays: next.inactiveDays, weekends: next.weekends, overdueGraceDays: next.overdueGraceDays, missedMeetings: next.missedMeetings, autoPause: next.autoPause, headsUp: next.headsUp, rules: next.rules });
         await events.insertOne({ _id: newId("EVT"), type: "warnings.policy", applicationIds: [], createdAt: new Date() }, { session });
         const saved = await readPolicy();
         return { ...saved, nextRunAt: saved.mode === "off" ? null : nextRunAt(now(), saved.weekends, saved.lastRun?.day), canEdit: true };
@@ -486,7 +528,18 @@ export function createWarnings({ collection, transact, enqueue, notice, tests = 
   }
 
   /** Checked just before a warning email goes out: what it says, or null to drop it. */
-  async function deliveryCheck(applicationId: string, status: string, warningId: string) {
+  async function deliveryCheck(applicationId: string, status: string, warningId: string, upcoming: { on: string; step: string } | null = null) {
+    // The day before: worked out again, so it's dropped if they acted meanwhile or the day has come.
+    if (status === "warning-upcoming") {
+      const [row, policy] = await Promise.all([interns.findOne({ applicationId, status: "Active" }), readPolicy()]);
+      if (!row || !upcoming || policy.mode !== "on" || !policy.headsUp) return null;
+      const coming = headsUpOf(row, (await loadFacts([row])).get(applicationId)!, policy, now());
+      if (!coming || coming.on !== upcoming.on || (coming.kind === "warning" ? String(coming.level) : coming.kind) !== upcoming.step) return null;
+      return {
+        level: coming.level ?? MAX_WARNINGS, label: "", reasons: coming.reasons.map(reason => `${reason.label}: ${reason.detail}`), nextStep: STEP_NAME[upcoming.step]!,
+        note: "", cleared: false, supportEmail: policy.supportEmail, inactiveDays: policy.inactiveDays, on: coming.on, todo: coming.todo,
+      };
+    }
     if (!WARNING_EMAILS.includes(status as WarningEmailStatus) || !warningId) return null;
     const [row, internRow, policy] = await Promise.all([warnings.findOne({ _id: warningId, applicationId }), interns.findOne({ applicationId }, { projection: { status: 1 } }), readPolicy()]);
     if (!row || row.status !== "active") return null;
@@ -503,6 +556,6 @@ export function createWarnings({ collection, transact, enqueue, notice, tests = 
     };
   }
 
-  return { initialize, supports: (method: string) => methods.has(method), execute, run, deliveryCheck, readPolicy, outlookFor, shapeForIntern };
+  return { initialize, supports: (method: string) => methods.has(method), execute, run, remind, deliveryCheck, readPolicy, outlookFor, shapeForIntern };
 }
 export type Warnings = ReturnType<typeof createWarnings>;

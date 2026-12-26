@@ -41,6 +41,8 @@ export function createTemplates({ collection, transact }: { collection: (name: s
             portalUrl: "https://example.test/intern/portal/projects/PRJ-SAMPLE",
             project: { id: "PRJ-SAMPLE", name: "AI resume screener", startOn: "2030-01-24", dueOn: "2030-02-14", tasks: [{ title: "Research resume parsers", dueOn: "2030-01-29" }, { title: "Build the scoring API", dueOn: "2030-02-07" }, { title: "Demo and write-up", dueOn: "2030-02-14" }] },
           } : {}),
+          // The day-before email shows a sample coming warning.
+          ...(definition.id === "warning-upcoming" ? { portalUrl: "https://example.test/intern/portal/performance", warning: { level: 1, label: "", nextStep: "a first warning", on: "2030-01-24", reasons: ["No work reported: No task started, work submitted, daily update or check-in since 21 Jan, while 2 tasks wait for you."], todo: ["Post today's update, start a task or hand in work."], note: "", cleared: false, supportEmail: "intern.support@olentratechnologies.com", inactiveDays: 2 } } : {}),
           // A batch's welcome shows a sample first session.
           ...(definition.id.startsWith("batch-welcome") ? { welcome: { batch: "Batch 2", title: "Batch 2 Orientation Session", startsAt: "2030-01-18T12:30:00.000Z", minutes: 60, meetingUrl: "https://example.test/j/personal-link", note: "", uid: "sample", sequence: definition.id === "batch-welcome-moved" ? 1 : 0, ...(definition.id === "batch-welcome-moved" ? { previousStartsAt: "2030-01-17T12:30:00.000Z" } : {}) } } : {}),
           // A public assignment's emails show a sample assignment and link.

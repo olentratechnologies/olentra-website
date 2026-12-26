@@ -41,6 +41,15 @@ real daily check day by day on 400 generated interns and compares every date.
 Interns read **suspended** where staff read **paused**. The stored status is
 `Paused` for both.
 
+## The day before
+
+The same forecast sends the "Act today to avoid …" email and notification at 16:00
+IST on the working day before a step ([intern-warnings.md](intern-warnings.md)). On
+the page itself the date turns amber, and the portal home shows a strip.
+
+The portal assistant answers "When would I be suspended?" with the same dates
+(`get_my_performance`).
+
 ## The score
 
 0 to 100, from four parts. It never leads to a warning or a suspension, and the

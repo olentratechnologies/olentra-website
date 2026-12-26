@@ -85,6 +85,9 @@ test("after the final warning the next lapse pauses, or asks staff when automati
 
 test("the policy is validated and filled in with defaults", () => {
   expect(normalizePolicy(null)).toMatchObject({ mode: "off", inactiveDays: 2, autoPause: true });
+  expect(normalizePolicy({ mode: "on" }).headsUp).toBe(true); // Saved before the switch existed.
+  expect(validatePolicyInput({ headsUp: false }, DEFAULT_POLICY).headsUp).toBe(false);
+  expect(() => validatePolicyInput({ headsUp: "yes" }, DEFAULT_POLICY)).toThrow();
   expect(normalizePolicy({ mode: "bogus", inactiveDays: 99 })).toMatchObject({ mode: "off", inactiveDays: 2 });
   expect(() => validatePolicyInput({ inactiveDays: 0 }, DEFAULT_POLICY)).toThrow("1 to 10");
   expect(() => validatePolicyInput({ mode: "on", rules: { notStarted: false, noActivity: false, overdue: false, changesPending: false, checkins: false, meetings: false } }, DEFAULT_POLICY)).toThrow("at least one rule");
@@ -229,4 +232,76 @@ test("the daily check counts a project's next task from when the previous one wa
   expect(await service.run(at("2030-01-15"))).toMatchObject({ due: 0, warned: 0 });
   set(at("2030-01-16"));
   expect(await service.run(at("2030-01-16"))).toMatchObject({ due: 1 });
+});
+
+// ---- The day before --------------------------------------------------------------------------
+const FOUR_PM = "10:30"; // UTC, 16:00 IST
+async function eve(policy: Record<string, unknown> = {}) {
+  const it = setup();
+  await it.service.execute("warnings.policy.save", { mode: "on", ...policy }, admin, "test-request-id-k1");
+  // TASK-1 was given on Monday 7 Jan and not started: Tuesday's check finds nothing, Wednesday's gives the first warning.
+  await it.service.run(at("2030-01-08"));
+  it.set(at("2030-01-08", FOUR_PM));
+  return { ...it, remind: () => it.service.remind(at("2030-01-08", FOUR_PM)) };
+}
+
+test("the working day before a warning, the intern is told once, with what to do", async () => {
+  const { db, service, queued, keys, set, remind } = await eve();
+  expect(await service.remind(at("2030-01-08", "10:00"))).toEqual({ skipped: "not-due" }); // 15:30 IST
+  expect(await service.remind(at("2030-01-08", "15:45"))).toEqual({ skipped: "not-due" }); // 21:15 IST
+  expect(await remind()).toEqual({ checked: 1, told: 1, failed: 0 });
+  expect(queued).toEqual([{ applicationId: "OL-1", status: "warning-upcoming", stepOn: "2030-01-09", step: "1" }]);
+  expect(keys).toContain(createHash("sha256").update("warning-upcoming:OL-1:2030-01-09:1").digest("hex"));
+  expect([...db.rows("notifications").values()].filter(row => row.recipientRole === "intern")).toEqual([expect.objectContaining({ title: "Act today to avoid a first warning", href: "/intern/portal/performance", body: expect.stringContaining("Start “Build the landing page” in your portal.") })]);
+  expect(await remind()).toEqual({ skipped: "done" });
+  expect(queued).toHaveLength(1);
+  // The email is worked out again just before it goes, and says what the page says.
+  const upcoming = { on: "2030-01-09", step: "1" };
+  expect(await service.deliveryCheck("OL-1", "warning-upcoming", "", upcoming)).toMatchObject({ level: 1, nextStep: "a first warning", on: "2030-01-09", todo: ["Start “Build the landing page” in your portal.", "Post today's update, start a task or hand in work."] });
+  // Late on the day itself, it would be wrong.
+  set(at("2030-01-08", "19:00")); // 00:30 IST on the 9th
+  expect(await service.deliveryCheck("OL-1", "warning-upcoming", "", upcoming)).toBeNull();
+  // And the check does what it said.
+  set(at("2030-01-09"));
+  expect(await service.run(at("2030-01-09"))).toMatchObject({ warned: 1 });
+});
+
+test("acting in time drops the email", async () => {
+  const { db, service, remind } = await eve();
+  await remind();
+  db.rows("tasks").get("TASK-1").status = "In progress"; db.rows("tasks").get("TASK-1").startedOn = at("2030-01-08", "10:40").toISOString();
+  await service.execute("worklog.submit", { summary: "Started on the landing page", taskId: "TASK-1", hours: 2 }, internActor, "test-request-id-w1");
+  expect(await service.deliveryCheck("OL-1", "warning-upcoming", "", { on: "2030-01-09", step: "1" })).toBeNull();
+});
+
+test("a suspension is named as one, and Friday's heads-up is about Monday", async () => {
+  const { db, service, queued, set } = await eve();
+  db.rows("interns").get("INT-1").standing = { level: 3, lastWarningAt: at("2030-01-10").toISOString() };
+  await service.run(at("2030-01-11")); set(at("2030-01-11", FOUR_PM));
+  expect(await service.remind(at("2030-01-11", FOUR_PM))).toMatchObject({ told: 1 });
+  expect(queued.at(-1)).toEqual({ applicationId: "OL-1", status: "warning-upcoming", stepOn: "2030-01-14", step: "pause" });
+  expect(await service.deliveryCheck("OL-1", "warning-upcoming", "", { on: "2030-01-14", step: "pause" })).toMatchObject({ nextStep: "suspension" });
+  expect([...db.rows("notifications").values()].at(-1).title).toBe("Act today to avoid suspension");
+});
+
+test("nobody is told on leave, on a weekend, in Preview, with the switch off, or when nothing is due tomorrow", async () => {
+  const leave = await eve(); leave.db.rows("interns").get("INT-1").standing = { level: 0, excusedUntil: "2030-01-08" };
+  expect(await leave.remind()).toMatchObject({ told: 0 });
+  // The task was only given today, so tomorrow is too early for a warning.
+  const early = await eve(); early.db.rows("tasks").get("TASK-1").createdOn = at("2030-01-08").toISOString();
+  expect(await early.remind()).toMatchObject({ checked: 1, told: 0 });
+  const weekend = await eve(); expect(await weekend.service.remind(at("2030-01-12", FOUR_PM))).toEqual({ skipped: "not-due" });
+  for (const policy of [{ mode: "preview" }, { headsUp: false }]) {
+    const off = await eve(policy); expect(await off.remind()).toEqual({ skipped: "off" }); expect(off.queued).toHaveLength(0);
+    expect(await off.service.deliveryCheck("OL-1", "warning-upcoming", "", { on: "2030-01-09", step: "1" })).toBeNull();
+  }
+});
+
+test("someone who couldn't be told is tried again, under the same request ID", async () => {
+  const { db, service, keys } = await eve();
+  const later = at("2030-01-08", "10:45");
+  const failing = createWarnings({ collection: db.collection, transact: (async (key: string) => { keys.push(key); throw new DomainError("CONFLICT", "Busy."); }) as any, now: () => later, enqueue: async () => {}, notice: async () => {} });
+  expect(await failing.remind(at("2030-01-08", FOUR_PM))).toMatchObject({ told: 0, failed: 1 });
+  expect(await service.remind(later)).toMatchObject({ told: 1, failed: 0 });
+  expect(keys.at(-1)).toBe(keys.at(-2)!);
 });

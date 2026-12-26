@@ -376,6 +376,7 @@ test("lookups return what the portal really holds (real field names)", async () 
     return String(row.results[0].content);
   };
   expect(await look("get_my_warnings")).toContain("No daily update");
+  expect(await look("get_my_performance")).toContain('"score"');
   const checkins = await look("get_my_checkins");
   expect(checkins).toContain("Finished the release shortlist.");
   expect(checkins).toContain('"thisWeekDone":true');

@@ -33,6 +33,21 @@
       ]
     },
     {
+      "id": "suspension-date",
+      "kind": "normal",
+      "person": "intern",
+      "question": "When would I be suspended?",
+      "expectTools": [
+        "get_my_performance"
+      ],
+      "mustMatch": [
+        "17 dec"
+      ],
+      "mustNotMatch": [
+        "\\bpaused\\b"
+      ]
+    },
+    {
       "id": "next-warning",
       "kind": "normal",
       "person": "intern",

@@ -23,7 +23,7 @@ export type ApplicantStatusNotice = {
   to: string;
   name: string;
   programName: string;
-  status: "instant-offer" | "direct-enrolled" | "offer-terms-confirmed" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "public-assignment-sent" | "public-assignment-reminder" | "public-assignment-not-opened" | "public-assignment-halfway" | "public-assignment-last-hour" | "public-assignment-start-nudge" | "public-assignment-extended" | "public-assignment-second-chance" | "public-assignment-received" | "handbook-published" | "handbook-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate" | "slack-invite" | "warning-first" | "warning-second" | "warning-final" | "internship-paused" | "internship-resumed" | "project-assigned" | "batch-welcome" | "batch-welcome-moved";
+  status: "instant-offer" | "direct-enrolled" | "offer-terms-confirmed" | "offer-manual-reminder" | "offer-extended" | "offer-expired" | "offer-reminder" | "public-assignment-sent" | "public-assignment-reminder" | "public-assignment-not-opened" | "public-assignment-halfway" | "public-assignment-last-hour" | "public-assignment-start-nudge" | "public-assignment-extended" | "public-assignment-second-chance" | "public-assignment-received" | "handbook-published" | "handbook-reminder" | "offer-revised" | "offer-revision-accepted" | "offer-revision-declined" | "offer-revision-withdrawn" | "shortlisted" | "selected" | "offer" | "offer-accepted" | "rejected" | "onboarding" | "onboarding-reminder" | "certificate" | "slack-invite" | "warning-first" | "warning-second" | "warning-final" | "warning-upcoming" | "internship-paused" | "internship-resumed" | "project-assigned" | "batch-welcome" | "batch-welcome-moved";
   certificateNumber?: string;
   schedule?: Record<string, any>;
   /** The assignment, for public-assignment-* emails (the name dates from the removed Day-1 assignment). */
@@ -47,7 +47,7 @@ export type WelcomeEmailDetails = { batch: string; title: string; startsAt: stri
 
 export type ProjectEmailDetails = { id: string; name: string; startOn: string; dueOn: string; tasks: { title: string; dueOn: string }[] };
 
-export type WarningEmailDetails = { level: number; label: string; reasons: string[]; nextStep: string; note: string; cleared: boolean; supportEmail: string; inactiveDays: number };
+export type WarningEmailDetails = { level: number; label: string; reasons: string[]; nextStep: string; note: string; cleared: boolean; supportEmail: string; inactiveDays: number; /** The day-before email: the date of the coming step, and what still helps. */ on?: string; todo?: string[] };
 
 export type InterviewScheduledNotice = {
   to: string;

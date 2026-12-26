@@ -72,7 +72,7 @@ export default function StandingHero({ data }) {
       )}
       {view.ladder && data.outlook && (
         <p className={styles.small}>
-          These dates assume nothing changes from today. A missed stand-up can bring them forward, and the team can also warn or suspend someone directly. Unwell or away? Tell your mentor or write to <a href={`mailto:${data.supportEmail}`}>{data.supportEmail}</a>.
+          These dates assume nothing changes from today.{data.outlook.policy.headsUp ? " We also email you the working day before." : ""} A missed stand-up can bring them forward, and the team can also warn or suspend someone directly. Unwell or away? Tell your mentor or write to <a href={`mailto:${data.supportEmail}`}>{data.supportEmail}</a>.
           <SrOnly> Your score never decides any of these dates.</SrOnly>
         </p>
       )}

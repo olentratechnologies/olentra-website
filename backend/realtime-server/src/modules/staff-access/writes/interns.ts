@@ -218,17 +218,17 @@ const PEOPLE_CHANGES: Record<string, ChangeRule> = {
     words: "automatic warnings settings rules switch on off auto pause standards", methods: ["warnings.policy.save", "warnings.policy.get"],
     params: {
       mode: oneOf(["off", "preview", "on"]), inactive_days: { type: "int", min: 1, max: 10, about: "Working days without work before a lapse." }, count_weekends: bool(), overdue_grace_days: { type: "int", min: 0, max: 7, about: "Days late before a task is overdue." },
-      missed_meetings: { type: "int", min: 1, max: 10, about: "Missed stand-ups that count as a lapse." }, auto_pause: bool("Pause by itself after the final warning."),
+      missed_meetings: { type: "int", min: 1, max: 10, about: "Missed stand-ups that count as a lapse." }, auto_pause: bool("Pause by itself after the final warning."), day_before_email: bool("Email interns the working day before a warning or a pause."),
       rules: { type: "object", fields: Object.fromEntries(Object.keys(RULES).map(name => [name, bool()])), about: "Which lapses count." }, support_email: { type: "email", about: "Where interns are told to write." },
     },
     async plan(input, ctx) {
       const current = normalizePolicy(await ctx.read("warnings.policy.get")), sent: Row = {};
-      for (const [from, to] of [["mode", "mode"], ["inactive_days", "inactiveDays"], ["count_weekends", "weekends"], ["overdue_grace_days", "overdueGraceDays"], ["missed_meetings", "missedMeetings"], ["auto_pause", "autoPause"], ["support_email", "supportEmail"]] as const) if (input[from] !== undefined) sent[to] = input[from];
+      for (const [from, to] of [["mode", "mode"], ["inactive_days", "inactiveDays"], ["count_weekends", "weekends"], ["overdue_grace_days", "overdueGraceDays"], ["missed_meetings", "missedMeetings"], ["auto_pause", "autoPause"], ["day_before_email", "headsUp"], ["support_email", "supportEmail"]] as const) if (input[from] !== undefined) sent[to] = input[from];
       if (input.rules) sent.rules = Object.fromEntries(Object.entries(input.rules).map(([name, on]) => [RULES[name as keyof typeof RULES][0], on]));
       const next = validatePolicyInput(sent, current), onOff = (value: boolean) => value ? "On" : "Off";
       const rows: [string, string, string][] = [
         ["Warnings", MODES[current.mode]!, MODES[next.mode]!], ["Working days before a lapse", String(current.inactiveDays), String(next.inactiveDays)], ["Weekends count", onOff(current.weekends), onOff(next.weekends)], ["Days late before overdue", String(current.overdueGraceDays), String(next.overdueGraceDays)],
-        ["Missed stand-ups that count", String(current.missedMeetings), String(next.missedMeetings)], ["Pause after the final warning", onOff(current.autoPause), onOff(next.autoPause)],
+        ["Missed stand-ups that count", String(current.missedMeetings), String(next.missedMeetings)], ["Pause after the final warning", onOff(current.autoPause), onOff(next.autoPause)], ["Email interns the working day before", onOff(current.headsUp), onOff(next.headsUp)],
         ...Object.values(RULES).map(([rule, label]) => [label, onOff(current.rules[rule]), onOff(next.rules[rule])] as [string, string, string]), ["Support email", current.supportEmail, next.supportEmail],
       ];
       const changes = rows.filter(([, before, after]) => before !== after);
