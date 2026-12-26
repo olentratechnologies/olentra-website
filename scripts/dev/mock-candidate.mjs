@@ -9,6 +9,8 @@
 // Shapes follow the real service (command-dispatcher intern.snapshot `my`, and each *.mine method).
 // Writes change this in-memory copy only; nothing is sent anywhere.
 
+import { mockPerformance } from "./mock-performance.mjs";
+
 export const CANDIDATE_STAGES = ["applied", "offer", "onboarding", "review", "active", "completed"];
 
 const DAY = 86_400_000;
@@ -134,7 +136,7 @@ function freshState(stage, role) {
 }
 
 export function createCandidateMock({ roles = () => [] } = {}) {
-  let state = null;
+  let state = null, situation = "";
   const role = () => roles()[0];
   const ensure = (stage) => { if (!state || state.stage !== stage) state = freshState(stage, role()); return state; };
   const s = () => state;
@@ -168,6 +170,7 @@ export function createCandidateMock({ roles = () => [] } = {}) {
     "checkin.submit": (params) => { const item = { id: `CHK-${Date.now()}`, applicationId: APP_ID, week: isoWeek(), done: String(params.done || ""), blockers: String(params.blockers || ""), mood: Number(params.mood) || 3, submittedOn: iso(), reply: "", repliedBy: "", repliedOn: null }; s().checkins = [item, ...s().checkins.filter((entry) => entry.week !== item.week)]; return item; },
     "warnings.mine": () => (s().intern ? { policy: { mode: "on", inactiveDays: 3, weekends: false, overdueGraceDays: 2, missedMeetings: 3, rules: { notStarted: true, noActivity: true, overdue: true, changesPending: true, checkins: true, meetings: true }, supportEmail: "intern.support@example.com", autoPause: false },
       standing: { status: s().intern.status, level: 0, lastWarningAt: null, pausedAt: null, pausedReason: "", resumedAt: null, excusedUntil: null, excusedReason: "", pauseRecommendedAt: null }, warnings: [] } : { policy: null, standing: { status: null, level: 0 }, warnings: [] }),
+    "performance.mine": () => (s().intern ? mockPerformance("performance.mine", { situation: situation || "good", state: s(), account: ACCOUNT }) : { available: false }),
     "warnings.acknowledge": (params) => ({ id: params.id, acknowledgedAt: iso(), response: params.response || "" }),
     "worklog.mine": () => ({ today: civil(0), current: s().worklogs.find((log) => log.day === civil(0)) || null, recent: s().worklogs.slice(0, 14) }),
     "worklog.submit": (params) => { const task = s().tasks.find((item) => item.id === params.taskId); const log = { id: `WLG-${APP_ID}-${civil(0)}`, day: civil(0), summary: String(params.summary || ""), link: String(params.link || ""), hours: params.hours == null ? null : Number(params.hours), taskId: task?.id || null, taskTitle: task?.title || "", createdAt: iso(), updatedAt: iso() }; s().worklogs = [log, ...s().worklogs.filter((entry) => entry.day !== log.day)]; return log; },
@@ -229,10 +232,12 @@ export function createCandidateMock({ roles = () => [] } = {}) {
       return true;
     },
     lockHandbook: (stage, on) => { const h = ensure(stage).handbook; if (h) Object.assign(h, on ? { acknowledged: false, needsAck: true, locks: true, status: "Needs acknowledging" } : { acknowledged: true, needsAck: false, locks: false, status: "Acknowledged" }); },
+    /** Preview only: which situation the Performance page and the warnings show (see mock-performance.mjs). */
+    perform: (stage, value) => { situation = value; const it = ensure(stage).intern; if (it && stage === "active") it.status = value === "suspended" ? "Paused" : "Active"; },
     pause: (stage, on) => { const it = ensure(stage).intern; if (it) it.status = on ? "Paused" : "Active"; },
     supports: (method) => Object.hasOwn(methods, method),
     isWrite: (method) => WRITES.test(method),
-    execute: (stage, method, params) => { ensure(stage); return methods[method](params || {}); },
+    execute: (stage, method, params) => { ensure(stage); return method === "warnings.mine" && situation && s().intern ? mockPerformance(method, { situation, state: s(), account: ACCOUNT }) : methods[method](params || {}); },
     snapshot: (stage, base) => {
       const st = ensure(stage);
       const app = structuredClone(st.application);

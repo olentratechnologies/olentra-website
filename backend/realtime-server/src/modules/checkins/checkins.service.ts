@@ -38,7 +38,7 @@ export function createCheckins({ collection, transact, now = () => new Date() }:
       if (!Number.isInteger(mood) || mood < 1 || mood > 5) throw new DomainError("INVALID_REQUEST", "Choose how the week felt, from 1 to 5.");
       return transact(key, actor, { method, params }, async session => {
         const intern = await interns.findOne({ applicationId }, { session, projection: { status: 1 } });
-        if (intern?.status === "Paused") throw new DomainError("CONFLICT", "Your internship is paused. Contact support to resume it.");
+        if (intern?.status === "Paused") throw new DomainError("CONFLICT", "Your internship is suspended. Contact support to discuss coming back.");
         if (intern?.status !== "Active") throw new DomainError("CONFLICT", "Check-ins open once your internship starts.");
         const week = isoWeek(now()), at = now().toISOString();
         await checkins.updateOne({ applicationId, week }, { $set: { done, blockers, mood, submittedOn: at }, $setOnInsert: { _id: `CHK-${randomUUID()}`, applicationId, week } }, { session, upsert: true });

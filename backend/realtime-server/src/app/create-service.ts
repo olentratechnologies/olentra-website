@@ -217,6 +217,8 @@ export function createRealtimeServer(options: RealtimeServerOptions = {}) {
         // A public assignment's personal link (a new token for every email; the page sends it back in a POST body).
         if (notice.status.startsWith("public-assignment-")) portalUrl = notice.assignmentToken ? `${siteOrigin}/careers/intern/assignment?token=${encodeURIComponent(notice.assignmentToken)}` : `${siteOrigin}/careers/intern`;
         if (notice.status.startsWith("handbook-")) portalUrl = `${siteOrigin}/intern/portal/handbook`;
+        // Where the coming dates are, and what moves them.
+        if (notice.status.startsWith("warning-") || notice.status.startsWith("internship-")) portalUrl = `${siteOrigin}/intern/portal/performance`;
         if (notice.status === "project-assigned") portalUrl = notice.project ? `${siteOrigin}/intern/portal/projects/${encodeURIComponent(notice.project.id)}` : `${siteOrigin}/intern/portal/projects`;
         if (["selected", "direct-enrolled", "instant-offer"].includes(notice.status)) {
           // The application this notice is about, not just any application with this email.

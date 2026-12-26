@@ -23,6 +23,7 @@ import { DailyUpdate, useWorkStandards } from "./WorkStandards";
 import { SlackPortalCard } from "./SlackConnection";
 import { useHandbookStatus } from "./HandbookStatus";
 import { TodayMeetingCard } from "./PortalAttendance";
+import { PerformanceCard, PerformanceNudge } from "./performance/PerformanceCard";
 import badgeStyles from "./badges.module.css";
 import styles from "./home.module.css";
 
@@ -37,10 +38,12 @@ export default function PortalDashboard() {
   const joined = my.application?.status === "Joined";
   const active = joined && my.intern?.status === "Active";
   const completed = my.intern?.status === "Completed";
+  const suspended = joined && my.intern?.status === "Paused";
   const canViewWork = active || (joined && completed);
   const worklog = useInternQuery("worklog.mine", {}, { enabled: active && Boolean(standards.policy) });
   const checkins = useInternQuery("checkin.list", { applicationId: my.application?.id }, { enabled: active && Boolean(my.application?.id) });
   const attendance = useInternQuery("attendance.mine", {}, { enabled: canViewWork });
+  const performance = useInternQuery("performance.mine", {}, { enabled: ["Active", "Paused", "Completed"].includes(my.intern?.status) });
   if (!ready) return <Loading />;
 
   const now = Date.now();
@@ -69,7 +72,7 @@ export default function PortalDashboard() {
               {my.intern?.mentorName ? <> · Mentor <strong>{my.intern.mentorName}</strong></> : null}
             </p>
             <div className={styles.heroMeta}>
-              {my.application && <StatusPill status={completed ? "Completed" : active ? "Active" : my.application.status} />}
+              {suspended ? <Pill tone="danger">Suspended</Pill> : my.application && <StatusPill status={completed ? "Completed" : active ? "Active" : my.application.status} />}
               {progress && progress.phase === "running" && <Pill tone="blue" dot={false}>Day {progress.elapsedDays} of {progress.totalDays}</Pill>}
               {progress && progress.phase === "upcoming" && <Pill tone="purple" dot={false}>Starts {displayDate(progress.startOn)}</Pill>}
             </div>
@@ -101,6 +104,7 @@ export default function PortalDashboard() {
           <Notice><div><strong>Internship offer revision {Date.parse(my.offer.pendingRevision.expiresOn) <= now ? "deadline passed" : "awaiting your decision"}</strong><p>Your accepted offer remains in effect. Review the proposed changes in My application.</p></div><Link href="/intern/portal/application#schedule-revision">Review revised offer <ArrowRight size={14} /></Link></Notice>
         )}
 
+        <PerformanceNudge data={performance.data} />
         <TodayMeetingCard />
 
         <div className={styles.kpis}>
@@ -114,7 +118,7 @@ export default function PortalDashboard() {
             <Widget id="next-steps" title="Next steps" icon={Sparkles} tone="purple" stagger={1}
               actions={steps.length > 0 && <span className={styles.count}>{steps.length}</span>}
               status={steps.length ? "ready" : "empty"}
-              empty={<EmptyState icon={CheckCircle2} tone="green" title="You’re all caught up">{canViewWork ? "New tasks and feedback will show up here." : "We’ll let you know as soon as there’s something to do."}</EmptyState>}>
+              empty={suspended ? <EmptyState icon={CircleAlert} tone="danger" title="Your internship is suspended">Contact support to discuss coming back. Performance shows what led to it.</EmptyState> : <EmptyState icon={CheckCircle2} tone="green" title="You’re all caught up">{canViewWork ? "New tasks and feedback will show up here." : "We’ll let you know as soon as there’s something to do."}</EmptyState>}>
               <ol className={styles.steps}>
                 {steps.map((step) => {
                   const Icon = STEP_ICON[step.tone] || ListTodo;
@@ -186,6 +190,7 @@ export default function PortalDashboard() {
           </div>
 
           <aside className={styles.sideCol} aria-label="At a glance">
+            <PerformanceCard data={performance.data} />
             {interview && (
               <Widget id="interview" title="Your interview" icon={Video} tone="blue">
                 <p className={styles.bigDate}>{new Date(interview.scheduledAt).toLocaleString(undefined, { weekday: "long", day: "numeric", month: "long", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" })} IST</p>

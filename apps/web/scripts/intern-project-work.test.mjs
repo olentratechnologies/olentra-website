@@ -28,7 +28,7 @@ test("the intern gets one action, or the reason there isn't one", () => {
   assert.equal(can("Approved").reason, "");
   assert.match(can("Todo", { handbookLocked: true }).reason, /acknowledge the handbook/);
   assert.equal(can("Todo", { handbookLocked: true }).href, "/intern/portal/handbook");
-  assert.match(can("Todo", { intern: { status: "Paused" } }).reason, /paused/);
+  assert.match(can("Todo", { intern: { status: "Paused" } }).reason, /suspended/);
   assert.match(can("Todo", { intern: { status: "Completed" } }).reason, /complete/);
   assert.match(can("Todo", { intern: null }).reason, /once your internship is active/);
   assert.equal(projectWorkAction().can, null);

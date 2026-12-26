@@ -68,7 +68,7 @@ test("a value is checked, copied and never passed on as it came", () => {
 
 /** Only a candidate or intern may do these, about themselves. */
 const CANDIDATE_ONLY = `application.submit application.withdraw offer.accept offer.decline offer.confirmPolicy offer.revision.accept offer.revision.decline activity.mine onboarding.save onboarding.submit onboarding.document profile.update
-  submission.create task.start resource.complete checkin.submit feedback.submit feedback.mine story.submit story.withdraw story.mine handbook.acknowledge handbook.mine handbook.read warnings.acknowledge warnings.mine worklog.submit worklog.mine
+  submission.create task.start resource.complete checkin.submit feedback.submit feedback.mine story.submit story.withdraw story.mine handbook.acknowledge handbook.mine handbook.read warnings.acknowledge warnings.mine performance.mine worklog.submit worklog.mine
   activity.notice.acknowledge activity.notice.get attendance.mine github.disconnect github.resendMine projectRequest.ask projectRequest.mine publicAssignment.start publicAssignment.submit publicAssignment.view invite.check preview.read
   assistant.approve assistant.cancel assistant.delete assistant.feedback assistant.forget assistant.help assistant.history assistant.list assistant.open assistant.reject assistant.send assistant.speak assistant.status assistant.voicePreview`.split(/\s+/);
 /** The assistant itself, the plumbing of open dashboard pages, Zoom's callbacks, two reads another lookup already answers (insights.staff, assistant.stats), one email's sample page (its text is in the automated_emails lookup), and activity.add, the line the dashboard writes after a reviewer's note. */

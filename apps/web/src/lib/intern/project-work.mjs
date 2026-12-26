@@ -38,7 +38,7 @@ const SUPPORT = "intern.support@olentratechnologies.com";
 export function projectWorkAction({ task, application, intern, handbookLocked = false } = {}) {
   if (!task) return { can: null, label: "", reason: "" };
   if (task.status === "Approved") return { can: null, label: "", reason: "" };
-  if (intern?.status === "Paused") return { can: null, label: "", reason: `Your internship is paused, so you can’t submit work now. Write to ${SUPPORT}.` };
+  if (intern?.status === "Paused") return { can: null, label: "", reason: `Your internship is suspended, so you can’t submit work now. Write to ${SUPPORT}.` };
   if (intern?.status === "Completed") return { can: null, label: "", reason: "Your internship is complete, so submissions are closed." };
   if (application?.status !== "Joined" || intern?.status !== "Active") return { can: null, label: "", reason: "You can submit once your internship is active." };
   if (handbookLocked) return { can: null, label: "", reason: "Read and acknowledge the handbook to submit your work.", href: "/intern/portal/handbook", cta: "Open handbook" };

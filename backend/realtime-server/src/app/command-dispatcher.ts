@@ -85,6 +85,7 @@ import { AI_APPLICATION_FIELDS, createAiReviews, isRecommendation } from "../mod
 import { createResources } from "../modules/resources/resources.service";
 import { createCheckins } from "../modules/checkins/checkins.service";
 import { createWarnings, WARNING_EMAILS } from "../modules/warnings/warnings.service";
+import { createPerformance } from "../modules/performance/performance.service";
 import { createFeedback } from "../modules/feedback/feedback.service";
 import { DEFAULT_RUBRIC, createReviews, type Criterion } from "../modules/reviews/reviews.service";
 import { HAS_VIDEO_BACKFILL, applicationSort, hasVideoLink, videoFilter } from "../modules/applications/video-filter";
@@ -137,7 +138,7 @@ const alreadyApplied = (role = "") => new DomainError("ALREADY_APPLIED", role ? 
  * Each one only reads: writes (handbook.read, attendance.join, *.acknowledge, …) are never listed.
  */
 export const PORTAL_PREVIEW_READS = new Set([
-  "intern.snapshot", "intern.public", "worklog.mine", "warnings.mine", "handbook.mine", "checkin.list", "story.mine", "feedback.mine",
+  "intern.snapshot", "intern.public", "worklog.mine", "warnings.mine", "handbook.mine", "checkin.list", "story.mine", "feedback.mine", "performance.mine",
   "activity.notice.get", "activity.mine", "attendance.mine", "projectRequest.mine", "offer.versions", "notification.list", "message.list",
 ]);
 const publicAccount = (row: Row): Principal => ({ id: row._id, role: row.role, name: row.name, email: row.email, applicationId: row.applicationId ?? null, ...(row.role === "intern" ? { applicationIds: accountApplicationIds(row) } : {}), sessionVersion: row.sessionVersion ?? 1 });
@@ -597,6 +598,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
   const checkins = createCheckins({ collection, transact });
   // Work standards: daily lapse check, warnings, pauses and daily updates (docs/intern-warnings.md).
   const warnings = createWarnings({ collection, transact, tests, enqueue: (payload, session) => outbox.enqueue("applicantStatus", payload, session), notice: payload => outbox.enqueue("notice", payload) });
+  // The portal's Performance page: the coming warning dates and the intern's own numbers (docs/intern-performance.md).
+  const performance = createPerformance({ collection, warnings });
   const feedback = createFeedback({ collection, transact });
   const staffManagement = createStaffManagement({ collection, transact, client, enqueueInvite: (payload, session) => outbox.enqueue("staffInvite", payload, session) });
   const internshipRoles = createPrograms({ collection, transact, media, publicSettings: async () => (await anonymousData()).settings, onChange: () => { cachedPublicData = null; } });
@@ -1324,6 +1327,7 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     if (resources.supports(method)) return resources.execute(method, params, actor, key);
     if (checkins.supports(method)) return checkins.execute(method, params, actor, key);
     if (warnings.supports(method)) return warnings.execute(method, params, actor, key);
+    if (performance.supports(method)) return performance.execute(method, params, actor);
     if (feedback.supports(method)) return feedback.execute(method, params, actor, key);
     if (method === "certificate.verify") {
       // Public check for a shared certificate link. Numbers are random UUIDs, so they can't be enumerated.

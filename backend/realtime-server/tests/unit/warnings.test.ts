@@ -167,8 +167,8 @@ test("warnings climb to a final warning, then the internship pauses; staff can r
   expect(await service.run(at("2030-01-17"))).toMatchObject({ paused: 1 });
   expect(intern().status).toBe("Paused");
   expect(queued.at(-1).status).toBe("internship-paused");
-  expect(await service.deliveryCheck("OL-1", "internship-paused", queued.at(-1).warningId)).toMatchObject({ label: "Internship paused" });
-  await expect(service.execute("worklog.submit", { summary: "Worked on the landing page layout" }, internActor, "test-request-id-w0")).rejects.toThrow("paused");
+  expect(await service.deliveryCheck("OL-1", "internship-paused", queued.at(-1).warningId)).toMatchObject({ label: "Internship suspended" });
+  await expect(service.execute("worklog.submit", { summary: "Worked on the landing page layout" }, internActor, "test-request-id-w0")).rejects.toThrow("suspended");
 
   await service.execute("warnings.resume", { applicationId: "OL-1", note: "Spoke with Asha; back on track." }, admin, "test-request-id-r1");
   expect(intern()).toMatchObject({ status: "Active", standing: { level: 3 } });

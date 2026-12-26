@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertOctagon, AlertTriangle, CalendarClock, CheckCircle2, ClipboardList, Mail, PauseCircle, ShieldCheck } from "lucide-react";
+import Link from "next/link";
+import { AlertOctagon, AlertTriangle, ArrowRight, CalendarClock, CheckCircle2, ClipboardList, Mail, PauseCircle, ShieldCheck } from "lucide-react";
 import { useInternship } from "@/components/intern/InternshipProvider";
 import { useInternQuery } from "@/components/intern/useInternQuery";
 import { Button, Panel } from "./PortalUI";
@@ -43,27 +44,29 @@ export function PolicyRules({ policy }) {
 }
 
 /**
- * Across the top of every portal page: a paused internship, or a warning the intern hasn't
+ * Across the top of every portal page: a suspended internship, or a warning the intern hasn't
  * acknowledged yet (with an optional reply to the team). Acknowledged warnings stay on the dashboard.
+ * The Performance page opens with the suspension itself, so the banner leaves that out there.
  */
-export function StandingBanner({ standards }) {
+export function StandingBanner({ standards, onPerformance = false }) {
   const { commands, notify } = useInternship();
   const [response, setResponse] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const { policy, standing, pending, paused, query } = standards;
   const support = policy?.supportEmail || "intern.support@olentratechnologies.com";
+  if (paused && onPerformance) return null;
   if (paused) {
     const pause = standards.warnings.find((item) => item.kind === "pause" && item.status === "active");
     return (
       <div className={styles.banner} data-tone="danger" role="alert">
         <PauseCircle size={22} aria-hidden="true" />
         <div>
-          <strong>Your internship is paused</strong>
-          <p>{standing?.pausedReason ? `Reason: ${standing.pausedReason}. ` : ""}While it’s paused you can’t start tasks, submit work or post updates, and your repository access is suspended. Please contact support to discuss resuming it.</p>
+          <strong>Your internship is suspended</strong>
+          <p>{standing?.pausedReason ? `Reason: ${standing.pausedReason}. ` : ""}While it’s suspended you can’t start tasks, submit work or post updates, and your repository access is off. Please contact support to discuss coming back.</p>
           {pause && !pause.acknowledgedAt && <div className={styles.ackRow}><AckForm item={pause} /></div>}
         </div>
-        <a className={styles.bannerAction} href={`mailto:${support}?subject=${encodeURIComponent("My paused internship")}`}><Mail size={15} /> Contact support</a>
+        <a className={styles.bannerAction} href={`mailto:${support}?subject=${encodeURIComponent("My suspended internship")}`}><Mail size={15} /> Contact support</a>
       </div>
     );
   }
@@ -89,7 +92,8 @@ export function StandingBanner({ standards }) {
         <ul className={styles.reasons}>
           {item.reasons.map((reason, index) => <li key={index}><b>{reason.label}:</b> {reason.detail}</li>)}
         </ul>
-        <p>{final ? "This is your final warning. One more lapse and your internship will be paused." : `Get back on track today. ${item.level === 1 ? "A second lapse leads to a second warning." : "A further lapse leads to a final warning."}`} Need help? Write to <a href={`mailto:${support}`}>{support}</a>.</p>
+        <p>{final ? "This is your final warning. One more lapse and your internship will be suspended." : `Get back on track today. ${item.level === 1 ? "A second lapse leads to a second warning." : "A further lapse leads to a final warning."}`} Need help? Write to <a href={`mailto:${support}`}>{support}</a>.</p>
+        {!onPerformance && <p><Link className={styles.datesLink} href="/intern/portal/performance">See what comes next, and when <ArrowRight size={14} aria-hidden="true" /></Link></p>}
         <form className={styles.ack} onSubmit={acknowledge}>
           <label>
             <span>Anything the team should know? (optional)</span>
@@ -187,7 +191,7 @@ export function DailyUpdate({ standards }) {
         <details className={styles.policy}>
           <summary><ShieldCheck size={14} aria-hidden="true" /> How work standards work</summary>
           <PolicyRules policy={policy} />
-          <p>If your work stalls, you get a first warning, then a second, then a final warning by email and here in your portal. {policy.autoPause ? "After the final warning, the next lapse pauses your internship." : "After the final warning, the internship team decides whether to pause your internship."} On leave or unwell? Tell your mentor or write to <a href={`mailto:${policy.supportEmail}`}>{policy.supportEmail}</a> before it counts.</p>
+          <p>If your work stalls, you get a first warning, then a second, then a final warning by email and here in your portal. {policy.autoPause ? "After the final warning, the next lapse suspends your internship." : "After the final warning, the internship team decides whether to suspend your internship."} On leave or unwell? Tell your mentor or write to <a href={`mailto:${policy.supportEmail}`}>{policy.supportEmail}</a> before it counts.</p>
         </details>
       )}
     </Panel>

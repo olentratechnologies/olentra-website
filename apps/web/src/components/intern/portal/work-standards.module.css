@@ -43,6 +43,12 @@
   color: inherit;
   font-weight: 600;
 }
+.banner .datesLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ad-link, #1d4ed8);
+}
 .bannerAction {
   display: inline-flex;
   flex: none;

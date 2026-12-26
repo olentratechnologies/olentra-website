@@ -19,6 +19,7 @@ import {
   ChevronDown,
   ClipboardCheck,
   FileClock,
+  Gauge,
   House,
   LogOut,
   Eye,
@@ -93,6 +94,7 @@ const navigation = [
     label: "My Projects",
     icon: BriefcaseBusiness,
   },
+  { href: "/intern/portal/performance", label: "Performance", icon: Gauge, performance: true },
   { href: "/intern/portal/team", label: "My Team", icon: UsersRound },
   { href: "/intern/portal/attendance", label: "Attendance", icon: CalendarCheck, attendance: true },
   { href: "/intern/portal/submissions", label: "Submissions", icon: FileClock },
@@ -140,6 +142,8 @@ export default function PortalShell({ children }) {
   // The Attendance link shows once the intern is expected at a meeting (or has attendance history).
   const attendancePeek = useInternQuery("attendance.mine", { peek: true }, { enabled: account?.role === "intern" });
   const hasAttendance = Boolean(attendancePeek.data?.hasAttendance);
+  // The Performance link shows once there is an internship to report on.
+  const hasPerformance = ["Active", "Paused", "Completed"].includes(my?.intern?.status);
   // The Handbook link shows once one is aimed at this intern, flagged until they acknowledge it.
   const handbook = useHandbookStatus();
   const hasHandbook = handbook.handbooks.length > 0;
@@ -299,7 +303,7 @@ export default function PortalShell({ children }) {
         </button>
         <p className={styles.workspaceLabel}>YOUR INTERNSHIP</p>
         <nav>
-          {navigation.filter((item) => (!item.handbook || hasHandbook) && (!item.attendance || hasAttendance)).map(({ href, label, icon: Icon, handbook: isHandbook }) => (
+          {navigation.filter((item) => (!item.handbook || hasHandbook) && (!item.attendance || hasAttendance) && (!item.performance || hasPerformance)).map(({ href, label, icon: Icon, handbook: isHandbook }) => (
             <Link
               key={href}
               href={href}
@@ -461,7 +465,7 @@ export default function PortalShell({ children }) {
           {pendingPathname || contentState ? <WorkspaceLoading pathname={pendingPathname || pathname} state={pendingPathname ? "loading" : contentState} onRetry={retryWorkspace} /> : (
             <>
               {/* The dashboard has its own "Start here" card; the handbook page is where it leads. */}
-              <StandingBanner standards={standards} />
+              <StandingBanner standards={standards} onPerformance={pathname === "/intern/portal/performance"} />
               {!["/intern/portal", "/intern/portal/handbook"].includes(visiblePathname) && <HandbookBanner status={handbook} onOpen={navigate} />}
               {children}
             </>

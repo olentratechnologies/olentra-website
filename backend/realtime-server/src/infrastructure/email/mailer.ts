@@ -234,8 +234,8 @@ export function createInternshipMailer(deliveryToken = EMAIL_DELIVERY_TOKEN, del
       if(warning.reasons.length)details.push(...warning.reasons.map((reason: string)=>`• ${reason}`));
       else if(warning.note)details.push(id==="internship-resumed"?`Note from the team: ${warning.note}`:`Reason: ${warning.note}`);
       if(id.startsWith("warning-"))details.push(`What to do now: open your portal today, start or move your tasks forward, and post a daily update. Keep making progress at least every ${warning.inactiveDays} working ${warning.inactiveDays===1?"day":"days"}.`,warning.nextStep);
-      if(id==="internship-paused")details.push("While your internship is paused you can't start tasks, submit work or post updates, and your repository access is suspended.",`To discuss resuming, write to ${warning.supportEmail}.`);
-      if(id==="internship-resumed")details.push(warning.cleared?"Your earlier warnings were cleared.":"Your earlier warnings still stand: one more lapse pauses your internship again.");
+      if(id==="internship-paused")details.push("While your internship is suspended you can't start tasks, submit work or post updates, and your repository access is off.",`To discuss coming back, write to ${warning.supportEmail}.`);
+      if(id==="internship-resumed")details.push(warning.cleared?"Your earlier warnings were cleared.":"Your earlier warnings still stand. Performance in your portal shows what comes next, and when.");
     }
     // A new project: its dates and every task with its due date.
     if(id==="project-assigned" && options.project) {

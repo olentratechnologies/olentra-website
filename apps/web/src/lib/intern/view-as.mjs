@@ -9,7 +9,7 @@ export const VIEW_ONLY_MESSAGE = "View only: nothing was changed.";
 
 /** Keep in step with PORTAL_PREVIEW_READS in backend/realtime-server/src/app/command-dispatcher.ts. */
 export const VIEW_AS_READS = new Set([
-  "intern.snapshot", "intern.public", "worklog.mine", "warnings.mine", "handbook.mine", "checkin.list", "story.mine", "feedback.mine",
+  "intern.snapshot", "intern.public", "worklog.mine", "warnings.mine", "handbook.mine", "checkin.list", "story.mine", "feedback.mine", "performance.mine",
   "activity.notice.get", "activity.mine", "attendance.mine", "projectRequest.mine", "offer.versions", "notification.list", "message.list",
 ]);
 

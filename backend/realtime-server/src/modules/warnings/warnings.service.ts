@@ -14,6 +14,7 @@ import {
   addDays, evaluateIntern, istDate, istHour, isWorkingDay, nextRunAt, normalizePolicy, validatePolicyInput,
   type Evaluation, type InternFacts, type Lapse, type WarningPolicy,
 } from "./policy";
+import { standingOutlook, type StandingOutlook } from "./forecast";
 
 type Row = Document & { _id: string };
 type Tx = <T>(key: string, actor: Principal | null, input: unknown, fn: (session: ClientSession) => Promise<T>) => Promise<T>;
@@ -28,7 +29,7 @@ const LEVEL_EMAIL: Record<number, WarningEmailStatus> = { 1: "warning-first", 2:
 const NEXT_STEP: Record<number, string> = {
   1: "If it happens again, you will receive a second warning.",
   2: "If it happens again, you will receive a final warning.",
-  3: "This is your final warning. If it happens again, your internship will be paused.",
+  3: "This is your final warning. If it happens again, your internship will be suspended.",
 };
 
 const text = (value: unknown, max: number) => (typeof value === "string" ? value.trim().slice(0, max) : "");
@@ -37,6 +38,8 @@ const validCivil = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && new D
 const validUrl = (value: string) => { try { return ["http:", "https:"].includes(new URL(value).protocol) && value.length <= 2000; } catch { return false; } };
 const latest = (...values: unknown[]) => values.filter((v): v is string => typeof v === "string" && Number.isFinite(Date.parse(v))).sort().at(-1) ?? null;
 const levelName = (level: number) => LEVEL_LABELS[level] || "Warning";
+/** Interns read "suspended" where staff read "paused" (the stored status is still Paused). */
+const internWords = (label: string) => label.replace(/^Paused\b/, "Suspended").replace(/\bpaused\b/g, "suspended");
 
 /**
  * Intern work standards: a daily check (10:00 IST, working days) finds interns whose work has
@@ -142,7 +145,7 @@ export function createWarnings({ collection, transact, enqueue, notice, tests = 
     const level = await warnings.countDocuments({ applicationId, kind: "warning", status: "active" }, opts);
     const by = actor?.role === "company" ? { id: actor.id, name: actor.name } : null;
     const staffNotice = async (title: string, body: string) => notifications.insertOne({ _id: newId("NTF"), recipientRole: "company", applicationId, title, body, href: `/intern/dashboard/interns?schedule=all&standing=${encodeURIComponent(applicationId)}`, createdOn: at }, opts);
-    const internNotice = async (title: string, body: string) => notifications.insertOne({ _id: newId("NTF"), recipientRole: "intern", applicationId, title, body, href: "/intern/portal", createdOn: at }, opts);
+    const internNotice = async (title: string, body: string) => notifications.insertOne({ _id: newId("NTF"), recipientRole: "intern", applicationId, title, body, href: "/intern/portal/performance", createdOn: at }, opts);
     const row: Row = { _id: newId("WRN"), applicationId, internId: intern._id, source: plan.source, reasons: plan.reasons, ...(plan.note ? { note: plan.note } : {}), issuedAt: at, day: istDate(at), issuedBy: by, status: "active" };
     // The level is counted again here, so a warning withdrawn meanwhile is respected.
     const action = plan.action === "pause" && plan.source === "manual" ? "pause" : level < MAX_WARNINGS ? "warning" : policy.autoPause ? "pause" : "recommend";
@@ -167,7 +170,7 @@ export function createWarnings({ collection, transact, enqueue, notice, tests = 
       await warnings.insertOne(row, opts);
       await interns.updateOne({ _id: intern._id, status: "Active" }, { $set: { status: "Paused", "standing.pausedAt": at, "standing.pausedReason": plan.note || plan.reasons.map(reason => reason.label).join(" · "), "standing.pausedBy": by }, $unset: { "standing.pauseRecommendedAt": "" }, $inc: { revision: 1 } }, opts);
       await enqueue({ applicationId, status: "internship-paused", warningId: row._id }, session);
-      await internNotice("Your internship is paused", `Contact ${policy.supportEmail} to discuss your internship.`);
+      await internNotice("Your internship is suspended", `Contact ${policy.supportEmail} to discuss your internship.`);
       await staffNotice(`${name}: internship paused`, (plan.note || plan.reasons.map(reason => reason.label).join(" · ")).slice(0, 200));
       result = { action: "pause", id: row._id };
     }
@@ -235,8 +238,8 @@ export function createWarnings({ collection, transact, enqueue, notice, tests = 
 
   // ---- Shapes -----------------------------------------------------------------------------
   const shapeRow = (row: Row, forIntern: boolean) => ({
-    id: row._id, kind: row.kind, level: row.level ?? null, label: row.kind === "warning" ? levelName(Number(row.level)) : row.kind === "pause" ? "Internship paused" : row.kind === "resume" ? "Internship resumed" : row.kind === "excuse" ? (row.until ? "Leave recorded" : "Leave cleared") : "Pause recommended",
-    reasons: (row.reasons || []).map((reason: Lapse) => ({ code: reason.code, label: reason.label, detail: reason.detail })),
+    id: row._id, kind: row.kind, level: row.level ?? null, label: row.kind === "warning" ? levelName(Number(row.level)) : row.kind === "pause" ? (forIntern ? "Internship suspended" : "Internship paused") : row.kind === "resume" ? "Internship resumed" : row.kind === "excuse" ? (row.until ? "Leave recorded" : "Leave cleared") : "Pause recommended",
+    reasons: (row.reasons || []).map((reason: Lapse) => ({ code: reason.code, label: forIntern ? internWords(reason.label) : reason.label, detail: reason.detail })),
     note: row.note || "", source: row.source, issuedAt: row.issuedAt, status: row.status, until: row.until ?? null,
     issuedBy: forIntern ? (row.issuedBy ? "Olentra internship team" : "Automatic check") : row.issuedBy?.name || "Automatic check",
     withdrawnAt: row.withdrawnAt ?? null, withdrawReason: row.withdrawReason || "", ...(forIntern ? {} : { withdrawnBy: row.withdrawnBy?.name || "" }),
@@ -247,6 +250,11 @@ export function createWarnings({ collection, transact, enqueue, notice, tests = 
     return { status: intern?.status ?? null, level: Number(standing.level) || 0, lastWarningAt: standing.lastWarningAt ?? null, pausedAt: standing.pausedAt ?? null, pausedReason: standing.pausedReason || "", resumedAt: standing.resumedAt ?? null, excusedUntil: standing.excusedUntil ?? null, excusedReason: standing.excusedReason || "", pauseRecommendedAt: standing.pauseRecommendedAt ?? null };
   };
   const shapeLog = (row: Row) => ({ id: row._id, day: row.day, summary: row.summary, link: row.link || "", hours: row.hours ?? null, taskId: row.taskId || null, taskTitle: row.taskTitle || "", createdAt: row.createdAt, updatedAt: row.updatedAt });
+  /** What an intern may see: never that a suspension was only recommended to staff, nor staff's note about their leave. */
+  const shapeForIntern = (row: Row | null, rows: Row[]) => {
+    const { pauseRecommendedAt: _recommended, excusedReason: _reason, ...standing } = shapeStanding(row);
+    return { standing, history: rows.filter(item => item.kind !== "pause-recommended" && item.kind !== "excuse").map(item => shapeRow(item, true)) };
+  };
   const policyForIntern = (policy: WarningPolicy) => ({ mode: policy.mode, inactiveDays: policy.inactiveDays, weekends: policy.weekends, overdueGraceDays: policy.overdueGraceDays, missedMeetings: policy.missedMeetings, rules: policy.rules, supportEmail: policy.supportEmail, autoPause: policy.autoPause });
 
   // ---- Commands ---------------------------------------------------------------------------
@@ -386,7 +394,7 @@ export function createWarnings({ collection, transact, enqueue, notice, tests = 
         const resume: Row = { _id: newId("WRN"), applicationId, internId: row._id, kind: "resume", source: "manual", note, cleared: clear, reasons: [], issuedAt: stamp, day: istDate(stamp), issuedBy: { id: staff.id, name: staff.name }, status: "active" };
         await warnings.insertOne(resume, { session });
         await enqueue({ applicationId, status: "internship-resumed", warningId: resume._id }, session);
-        await notifications.insertOne({ _id: newId("NTF"), recipientRole: "intern", applicationId, title: "Your internship has resumed", body: clear ? "Your earlier warnings were cleared. Welcome back." : "Your earlier warnings still stand: one more lapse pauses the internship again.", href: "/intern/portal", createdOn: stamp }, { session });
+        await notifications.insertOne({ _id: newId("NTF"), recipientRole: "intern", applicationId, title: "Your internship has resumed", body: clear ? "Your earlier warnings were cleared. Welcome back." : "Your earlier warnings still stand. Performance shows what comes next, and when.", href: "/intern/portal/performance", createdOn: stamp }, { session });
         await events.insertOne({ _id: newId("EVT"), type: "warning.resumed", applicationIds: [applicationId], createdAt: new Date() }, { session });
         await auditDecision(audit, session, staff, "warnings.resumed", applicationId, { note, clear });
         return { applicationId, level, status: "Active" };
@@ -413,9 +421,9 @@ export function createWarnings({ collection, transact, enqueue, notice, tests = 
     if (method === "warnings.mine") {
       const applicationId = intern(actor);
       const [policy, row, rows] = await Promise.all([readPolicy(), interns.findOne({ applicationId }), warnings.find({ applicationId }).sort({ issuedAt: -1 }).limit(30).toArray()]);
-      const visible = rows.filter(item => item.kind !== "pause-recommended" && item.kind !== "excuse");
+      const { standing, history } = shapeForIntern(row, rows);
       // Interns see the policy (and the daily update card) only once warnings are on; Preview is staff-only.
-      return { policy: policy.mode === "on" ? policyForIntern(policy) : null, standing: shapeStanding(row), warnings: visible.map(item => shapeRow(item, true)) };
+      return { policy: policy.mode === "on" ? policyForIntern(policy) : null, standing, warnings: history };
     }
     if (method === "warnings.acknowledge") {
       const applicationId = intern(actor), id = text(params.id, 120), response = text(params.response, 1000);
@@ -438,7 +446,7 @@ export function createWarnings({ collection, transact, enqueue, notice, tests = 
       if (hours !== null && (!Number.isFinite(hours) || hours < 0.5 || hours > 16)) throw new DomainError("INVALID_REQUEST", "Hours must be between 0.5 and 16.");
       return transact(key, actor, { method, summary, link, taskId, hours }, async session => {
         const row = await interns.findOne({ applicationId }, { session, projection: { status: 1 } });
-        if (row?.status === "Paused") throw new DomainError("CONFLICT", "Your internship is paused. Contact support to resume it.");
+        if (row?.status === "Paused") throw new DomainError("CONFLICT", "Your internship is suspended. Contact support to discuss coming back.");
         if (row?.status !== "Active") throw new DomainError("CONFLICT", "Daily updates open once your internship starts.");
         const task = taskId ? await tasks.findOne({ _id: taskId, applicationId }, { session, projection: { title: 1 } }) : null;
         if (taskId && !task) throw new DomainError("FORBIDDEN", "Choose one of your own tasks.");
@@ -466,6 +474,17 @@ export function createWarnings({ collection, transact, enqueue, notice, tests = 
     return { items: rows.map(shapeLog) };
   }
 
+  /**
+   * An intern's coming warnings and what would move them (forecast.ts). Null while warnings aren't On
+   * (Preview is staff-only) and for anyone who isn't active.
+   */
+  async function outlookFor(row: Row, updatedToday = false): Promise<(StandingOutlook & { policy: ReturnType<typeof policyForIntern> }) | null> {
+    const policy = await readPolicy();
+    if (policy.mode !== "on" || row.status !== "Active") return null;
+    const facts = (await loadFacts([row])).get(String(row.applicationId))!;
+    return { policy: policyForIntern(policy), ...standingOutlook(facts, policy, now(), { lastRunDay: policy.lastRun?.day ?? null, endOn: typeof row.endOn === "string" ? row.endOn : null, updatedToday }) };
+  }
+
   /** Checked just before a warning email goes out: what it says, or null to drop it. */
   async function deliveryCheck(applicationId: string, status: string, warningId: string) {
     if (!WARNING_EMAILS.includes(status as WarningEmailStatus) || !warningId) return null;
@@ -476,14 +495,14 @@ export function createWarnings({ collection, transact, enqueue, notice, tests = 
     if (status.startsWith("warning-") && internRow?.status !== "Active") return null;
     const level = Number(row.level) || 0;
     return {
-      level, label: row.kind === "warning" ? levelName(level) : row.kind === "pause" ? "Internship paused" : "Internship resumed",
-      reasons: (row.reasons || []).map((reason: Lapse) => `${reason.label}: ${reason.detail}`),
+      level, label: row.kind === "warning" ? levelName(level) : row.kind === "pause" ? "Internship suspended" : "Internship resumed",
+      reasons: (row.reasons || []).map((reason: Lapse) => `${internWords(reason.label)}: ${reason.detail}`),
       nextStep: row.kind === "warning" ? NEXT_STEP[level] || "" : "",
       note: String(row.note || ""), cleared: row.cleared === true,
       supportEmail: policy.supportEmail, inactiveDays: policy.inactiveDays,
     };
   }
 
-  return { initialize, supports: (method: string) => methods.has(method), execute, run, deliveryCheck, readPolicy };
+  return { initialize, supports: (method: string) => methods.has(method), execute, run, deliveryCheck, readPolicy, outlookFor, shapeForIntern };
 }
 export type Warnings = ReturnType<typeof createWarnings>;

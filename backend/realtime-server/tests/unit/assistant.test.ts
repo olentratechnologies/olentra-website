@@ -578,9 +578,9 @@ test("a card can be declined, and one nobody decides on expires", async () => {
 test("a portal refusal is final; an unknown result can be retried without acting twice", async () => {
   const env = await setup({ model: proposeUpdate() });
   const { card } = await proposeAs(env, intern, "Submit my daily update");
-  env.failures["worklog.submit"] = new DomainError("CONFLICT", "Your internship is paused. Contact support to resume it.");
+  env.failures["worklog.submit"] = new DomainError("CONFLICT", "Your internship is suspended. Contact support to discuss coming back.");
   const refused = await env.assistant.execute("assistant.approve", { actionId: card.id }, intern);
-  expect(refused.action).toMatchObject({ status: "failed", error: "Your internship is paused. Contact support to resume it." });
+  expect(refused.action).toMatchObject({ status: "failed", error: "Your internship is suspended. Contact support to discuss coming back." });
   expect((await env.c("assistant_messages").find({ role: "note" }).toArray())[0].text).toContain("the portal refused it");
 
   const env2 = await setup({ model: proposeUpdate() });

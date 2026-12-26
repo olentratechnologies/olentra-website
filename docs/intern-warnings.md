@@ -3,7 +3,11 @@
 Interns are expected to keep their work moving every working day. When an intern's
 work stalls, the portal warns them three times, then formally pauses the
 internship. Staff see everyone's standing on **Dashboard → Interns** and set the
-policy in **Settings → Warnings**.
+policy in **Settings → Warnings**. Interns see the coming dates, and what moves
+them, on their own **Performance** page ([intern-performance.md](intern-performance.md)).
+
+Interns read "suspended" wherever staff read "paused". It is the same status
+(`Paused`).
 
 Code: `backend/realtime-server/src/modules/warnings/` (`policy.ts` is the pure
 rule engine, `warnings.service.ts` the commands and the daily check). Portal:
@@ -16,8 +20,8 @@ rule engine, `warnings.service.ts` the commands and the daily check). Portal:
 | --- | --- | --- | --- |
 | First warning | 1st lapse | Email "First warning", a red/amber banner across every portal page, a notification | Notification; daily summary email (admins, and the intern's mentor) |
 | Second warning | A lapse after the recovery time | Email "Second warning", banner | Same |
-| Final warning | A third lapse | Email "Final warning: your internship will be paused", banner | Same |
-| Paused | A lapse after the final warning | Email "Internship paused", a "Your internship is paused · Contact support" banner | Same |
+| Final warning | A third lapse | Email "Final warning: your internship will be suspended", banner | Same |
+| Paused | A lapse after the final warning | Email "Your internship has been suspended", a "Your internship is suspended · Contact support" banner | Same |
 
 - **Recovery time.** After each warning, nothing new counts for the same number
   of working days (2 by default). An intern who ignores everything is warned on
