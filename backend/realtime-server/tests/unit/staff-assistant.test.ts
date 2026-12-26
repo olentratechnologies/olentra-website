@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import { memoryDb } from "./memory-db";
 import type { ModelAdapter, ModelRequest, ModelResult } from "../../src/modules/assistant/model-adapter";
 import { adminMcpUrl, createMcpClient, type AdminMcp, type McpAnswer, type McpTool } from "../../src/modules/staff-assistant/mcp-client";
-import { INSTRUCTIONS, suggestionsFor, TOOLS } from "../../src/modules/staff-assistant/prompt";
+import { CHANGE_INSTRUCTIONS, INSTRUCTIONS, suggestionsFor, TOOLS } from "../../src/modules/staff-assistant/prompt";
+import { MORE_LOOKUPS } from "../../src/modules/staff-access/more-lookups";
 import { createSessionKeys } from "../../src/modules/staff-assistant/session-keys";
 import { createStaffAssistant, normalizeStaffSettings } from "../../src/modules/staff-assistant/staff-assistant.service";
 import { DomainError } from "../../src/shared/errors";
@@ -189,6 +190,14 @@ test("session keys expire, and starter questions fit the role", () => {
   expect(suggestionsFor({ admin: true, can: () => true })).toHaveLength(4);
   expect(suggestionsFor({ admin: false, can: name => name === "interns.read" })).toEqual(["Which interns have no project?"]);
   expect(INSTRUCTIONS).toContain("read-only");
+});
+
+// It once answered "I can't see who is online right now" although the lookup was there: it never searched.
+test("the assistant is told every further lookup, and to search before it says it can't", () => {
+  for (const text of [INSTRUCTIONS, CHANGE_INSTRUCTIONS]) {
+    for (const [name, entry] of Object.entries(MORE_LOOKUPS)) expect(text).toContain(`\n${name}: ${entry.title}`);
+    expect(text).toContain("Never say that you can't see or do something");
+  }
 });
 
 test("the MCP client only talks to this machine, and never repeats what a failure said", async () => {
