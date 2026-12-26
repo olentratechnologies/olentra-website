@@ -27,6 +27,10 @@ export type Sample = {
   card?: string[];
   /** Runs it in a Test-mode chat. */
   test?: boolean;
+  /** The file the person picks on the card. */
+  file?: { id: string; accessToken: string };
+  /** What only the person got back: a link or a download. Without it, there must be none. */
+  given?: (given: any) => void;
 };
 
 export async function createWorld(area: string, options: DomainOptions = {}) {
@@ -59,12 +63,12 @@ export async function createWorld(area: string, options: DomainOptions = {}) {
   await c("staff_assistant_conversations").insertOne({ _id: "CHAT-1", accountId: admin.id } as any);
   const key = (scope: "real" | "test" = "real", turnId = randomUUID()): SessionKey => ({ id: "K", accountId: admin.id, label: "", scope, readOnly: false, expiresAt: null, change: { conversationId: "CHAT-1", turnId, model: "test", promptHash: "test", keepUntil: new Date("2099-01-01") } }) as any;
   /** Prepares one action and approves its card, typing the phrase when it asks for one. */
-  async function make(action: string, params: Record<string, unknown>, scope: "real" | "test" = "real") {
+  async function make(action: string, params: Record<string, unknown>, scope: "real" | "test" = "real", file?: Sample["file"]) {
     const turnId = randomUUID(), prepared = await changes.prepare(key(scope, turnId), { action, params });
     const [card] = await changes.cards({ turnId });
     if (prepared.status !== "waiting_for_approval") return { prepared, card: card!, done: card! };
-    const { action: done } = await changes.approve(admin, { actionId: card!.id, version: card!.version, typedText: card!.confirmPhrase });
-    return { prepared, card: card!, done };
+    const { action: done, handOver } = await changes.approve(admin, { actionId: card!.id, version: card!.version, typedText: card!.confirmPhrase, ...(file ? { file } : {}) });
+    return { prepared, card: card!, done, handOver };
   }
   const api = createStaffApi({ account: domain.account, execute: domain.execute, collection: c });
   const lookUp = async (lookup: string, params: Record<string, unknown> = {}, scope: "real" | "test" = "real") => (await api.lookup(key(scope), { lookup, params })).data as any;
@@ -95,12 +99,15 @@ export async function checkSamples(w: World, samples: Sample[]) {
     if (!rule) { say("is not in the table"); continue; }
     try {
       const params = await sample.input(w), mails = await w.c("outbox").countDocuments({}), before = rule.level === "now" ? await w.dump() : null;
-      const { prepared, card, done } = await w.make(sample.action, params, sample.test ? "test" : "real");
+      const { prepared, card, done, handOver } = await w.make(sample.action, params, sample.test ? "test" : "real", sample.file);
       if ((prepared.status === "waiting_for_approval") === (rule.level === "now")) say(`${rule.level} but prepare said ${prepared.status}`);
       if (done.status !== "executed") { say(`ended ${done.status}: ${done.error ?? done.notice}`); continue; }
       const shown = JSON.stringify(card.preview) + done.outcome;
       if (/undefined|\bNaN\b|\[object|\bnull\b/.test(shown)) say(`an unfilled value: ${shown}`);
       for (const text of sample.card ?? []) if (!JSON.stringify(card.preview).includes(text)) say(`the card doesn't show "${text}": ${JSON.stringify(card.preview)}`);
+      if (Boolean(handOver) !== Boolean(sample.given)) say(handOver ? "hands something over that no sample checks" : "handed nothing over");
+      sample.given?.(handOver);
+      if (handOver) { const saved = JSON.stringify(await w.c("staff_assistant_actions").find({}).toArray()), secret = "link" in handOver ? handOver.link.url : JSON.stringify(handOver.download.rows[0] ?? "nothing to look for"); if (saved.includes(secret) || shown.includes(secret)) say("keeps what it handed over"); }
       const queued = await w.c("outbox").countDocuments({}) - mails;
       if (queued !== (sample.emails ?? 0)) say(`${queued} emails queued, not ${sample.emails ?? 0}`);
       if (before) for (const name of changed(before, await w.dump())) if (HEARD.test(name)) say(`runs at once but wrote to ${name}`);

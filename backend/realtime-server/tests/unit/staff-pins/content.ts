@@ -9,6 +9,7 @@ export const pins: Pins = {
     email_group: "typed people key | customEmail.send | batch role_id schedule statuses! subject! message!",
     email_application_invites: "approve refuse key | customEmail.send | people! role_id valid_days!",
     create_application_invite: "approve refuse key | invite.create | email! name valid_days!",
+    renew_invite_link: "approve refuse never | invite.reissue | invite_id!",
     revoke_application_invite: "approve refuse key | invite.revoke | invite_id!",
     retry_failed_emails: "approve refuse key | email.retry email.log | to all_failed",
     save_message_template: "approve refuse key | template.save template.list | template_id name subject message",

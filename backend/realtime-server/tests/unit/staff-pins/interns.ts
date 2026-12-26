@@ -52,10 +52,13 @@ export const pins: Pins = {
     delete_team_announcement: "approve people key | team.announcement.delete | team_id! announcement_id!",
     save_team_milestone: "approve people key | team.milestone.save | team_id! milestone_id title due_on status project_id owner_application_id clear_project clear_owner",
     delete_team_milestone: "approve people key | team.milestone.delete | team_id! milestone_id!",
+    download_teams: "approve scoped never | team.export | batch status",
+    download_activity: "approve scoped never | activity.export | what! from to batch role_id application_id",
     change_team_defaults: "now refuse key | team.settings.save team.settings | size leftover",
   },
   atOnce: [["change_team_defaults", "Only what Build teams starts with: staff only, no team changes, and the answer says what it was before."]],
   lookups: {
+    online_now: "activity.live force | batch schedule", intern_timeline: "activity.timeline person applicationId | applicationId! limit before",
     mentors: "staff.mentors content | ", project_links: "project.list record id project | id!", link_history: "project.link.history record projectId project | projectId! linkId!", team_updates: "team.get record id team | id!",
     team_defaults: "team.settings content | ", team_plan: "team.plan force | batch! program size leftover mix seed prefix", warnings: "warnings.history person applicationId | applicationId!", warning_policy: "warnings.policy.get content | ",
     checkins: "checkin.list person applicationId | applicationId!", skill_profile: "intern.skillProfile person applicationId | applicationId!", exit_feedback: "feedback.summary refuse | ",

@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useRef, useState } from "react";
-import { Check, CircleAlert, CircleX, Clock, ExternalLink, RotateCcw, ShieldCheck, TriangleAlert } from "lucide-react";
+import { Check, CircleAlert, CircleX, Clock, Copy, ExternalLink, RotateCcw, ShieldCheck, TriangleAlert } from "lucide-react";
 import { approvalFields, messageTime } from "@/lib/intern/assistant-ui.mjs";
 import { ActivityDots } from "./AssistantLoader";
 import styles from "./action-card.module.css";
@@ -37,12 +37,31 @@ function ActionResult({ action, link, working, disabled, onRetry }) {
           {working ? <ActivityDots /> : <RotateCcw size={15} aria-hidden="true" />} Try again
         </button>
       )}
-      {showLink && (
+      {showLink && link.copy && <CopyLink url={link.url} />}
+      {showLink && !link.copy && (
         <a className={styles.link} href={link.url} target="_blank" rel="noopener noreferrer">
           <ExternalLink size={16} aria-hidden="true" /> {link.label}
         </a>
       )}
     </>
+  );
+}
+
+/** A link to share: shown once, never saved in the chat. */
+function CopyLink({ url }) {
+  const [copied, setCopied] = useState(false);
+  const field = useRef(null);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(url); setCopied(true); }
+    catch { field.current?.select(); }
+  };
+  return (
+    <div className={styles.edit}>
+      <input ref={field} type="text" dir="ltr" readOnly value={url} aria-label="Private link" onFocus={event => event.target.select()} />
+      <button type="button" className={styles.secondary} onClick={copy}>
+        {copied ? <Check size={15} aria-hidden="true" /> : <Copy size={15} aria-hidden="true" />} {copied ? "Copied" : "Copy link"}
+      </button>
+    </div>
   );
 }
 
@@ -67,12 +86,13 @@ export default function ActionCard({ action, link, onApprove, onReject, disabled
   const editable = action.editable || [];
   const [values, setValues] = useState(() => Object.fromEntries(editable.map(field => [field.name, field.value ?? ""])));
   const [typed, setTyped] = useState("");
+  const [file, setFile] = useState(null);
   const [working, setWorking] = useState("");
   const [error, setError] = useState("");
   const inFlight = useRef(false);
   const proposed = action.status === "proposed";
   const serious = proposed && Boolean(action.confirmPhrase);
-  const ready = !serious || typed.trim().toLowerCase() === action.confirmPhrase.toLowerCase();
+  const ready = (!serious || typed.trim().toLowerCase() === action.confirmPhrase.toLowerCase()) && (!action.file || Boolean(file));
   const blocked = disabled || Boolean(working);
   const title = action.preview?.title || action.title;
   const expiry = proposed && action.decideBy ? messageTime(action.decideBy) : null;
@@ -99,7 +119,7 @@ export default function ActionCard({ action, link, onApprove, onReject, disabled
     const edits = Object.fromEntries(editable
       .filter(field => String(values[field.name] ?? "") !== String(field.value ?? ""))
       .map(field => [field.name, values[field.name]]));
-    void run("approve", () => onApprove(action, { typedText: serious ? typed : undefined, edits }));
+    void run("approve", () => onApprove(action, { typedText: serious ? typed : undefined, edits, ...(action.file ? { file } : {}) }));
   };
 
   return (
@@ -134,6 +154,13 @@ export default function ActionCard({ action, link, onApprove, onReject, disabled
           <span>Type <strong className={styles.phrase}>{action.confirmPhrase}</strong> to confirm</span>
           <input type="text" dir="ltr" autoComplete="off" autoCorrect="off" spellCheck={false} required
             value={typed} onChange={event => setTyped(event.target.value)} disabled={Boolean(working)} />
+        </label>
+      )}
+      {proposed && action.file && (
+        <label className={styles.edit}>
+          <span>{action.file.label}</span>
+          <input type="file" accept={action.file.accept} required disabled={Boolean(working)}
+            onChange={event => setFile(event.target.files?.[0] || null)} />
         </label>
       )}
       {error && <p className={styles.error} role="alert">{error}</p>}

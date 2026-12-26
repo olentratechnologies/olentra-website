@@ -6,11 +6,22 @@ const person = ["id", "name", "college", "program", "batch"];
 /**
  * Further lookups about interns, projects, tasks, teams, warnings and check-ins.
  *
- * Left out: activity.live and activity.timeline write an audit line when opened
- * (modules/activity/activity.service.ts, auditView), and activity.feed can show one intern without
- * writing one, so its applicationId isn't offered.
+ * activity.live and activity.timeline write a line in the staff log when opened, as in the dashboard
+ * (modules/activity/activity.service.ts, auditView). activity.feed can show one intern without
+ * writing one, so its applicationId isn't offered: intern_timeline is for that.
  */
 export const INTERN_LOOKUPS: Record<string, MoreLookup> = {
+  online_now: {
+    method: "activity.live", page: "Live activity", title: "Who is online now", words: "live present active idle portal watching today", test: FORCE,
+    description: "The interns in the portal right now, whether each is active or idle, since when and on which page, with today's totals and the latest events. That you looked is recorded in the activity log.", params: { batch, schedule },
+    keep: ["at", ...under("counts", "present", "online", "idle", "activeInterns", "offline"), ...under("online.*", "applicationId", "name", "program", "batch", "schedule", "status", "connected", "onlineSince", "statusSince", "page.label", "lastSeenAt"), ...under("today", "interns", "onlineMs", "activeMs", "idleMs", "sessions", "pageViews", "actions"), ...under("recent.*", "at", "applicationId", "name", "kind", "label")],
+  },
+  intern_timeline: {
+    method: "activity.timeline", page: "Live activity", title: "One intern's activity", words: "timeline history sessions time spent portal last seen", test: testPerson("applicationId"),
+    description: "What one intern did in the portal: time and visits per day for the last weeks, their latest sessions, and events, newest first. next is the value of before for older ones. That you looked is recorded in the activity log.",
+    params: { applicationId: { type: "id" }, limit: { type: "int", min: 1, max: 100 }, before: { type: "text", max: 120 } }, required: ["applicationId"],
+    keep: [...under("events.*", "at", "kind", "label", "durationMs"), "next", "retentionDays", ...under("live", "status", "onlineSince", "page.label"), ...under("days.*", "day", "onlineMs", "activeMs", "idleMs", "sessions", "pageViews", "actions"), ...under("sessions.*", "startedAt", "endedAt", "activeMs", "idleMs", "pageViews", "actions")],
+  },
   mentors: { method: "staff.mentors", page: "Interns", title: "Mentors", description: "The staff who can be an intern's or a team's mentor, by name (admins only).", words: "mentor staff", test: CONTENT, keep: ["*.name"] },
   // A staff-only link says that it is there, never its address or note.
   project_links: {

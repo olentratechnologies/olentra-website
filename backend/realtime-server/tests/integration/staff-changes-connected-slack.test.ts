@@ -150,11 +150,12 @@ test("the Slack lookups show what they keep, never the invite link, and change n
     { lookup: "slack_access_rules", shows: () => ["Real rule", "software-engineer"], hides: () => ["Trial rule"] }, { lookup: "slack_access_rules", test: true, shows: () => ["Trial rule"], hides: () => ["Real rule"] },
     { lookup: "slack_channels", shows: () => ["C0ENG", "S0ENG"] }, { lookup: "slack_unmatched_members", shows: () => ["Val Visitor", "Gita Sen"] }, { lookup: "slack_messages", shows: () => ["Demo day is Friday.", "Thank you, {firstName}."] },
     { lookup: "slack_message_status", params: world => ({ id: world.bag.message }), shows: () => ["Farah Ali"] },
+    { lookup: "slack_people", shows: () => ["Farah Ali"], hides: () => [LINK] }, { lookup: "slack_people", test: true, hides: () => ["Farah Ali"] },
   ], { "slack_overview workspaceSwitch.from.name": "read below, once the workspace changes", "slack_overview workspaceSwitch.to.name": "same", "slack_overview workspaceSwitch.linked": "same" })).toEqual([]);
   await expect(w.lookUp("slack_access", { applicationId: id("Farah Ali") }, "test")).rejects.toMatchObject({ code: "TEST_SCOPE" });
 }, 60_000);
 
 test("moving to another workspace clears the old one, and nothing is asked of it", async () => {
   expect(await checkSamples(w, samples.slice(-1))).toEqual([]);
-  expect(Object.keys(CONNECTED_LOOKUPS).filter(name => name.startsWith("slack_")).length).toBe(8);
+  expect(Object.keys(CONNECTED_LOOKUPS).filter(name => name.startsWith("slack_")).length).toBe(9);
 }, 60_000);

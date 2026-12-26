@@ -20,7 +20,7 @@ function world() {
     app("test1", "Joined", { test: true, testSubmittedBy: "admin" }), app("test2", "Applied", { test: true, testSubmittedBy: "admin", schedule: "part_time" }),
     app("test3", "Selected", { test: true, testSubmittedBy: "admin" }),
   ]);
-  store.seed("test_offers", ["real1", "real2", "test1"].map(id => ({ _id: `O-${id}`, applicationId: id, status: "Accepted", startOn: "2026-11-27", endOn: "2026-12-26" })));
+  store.seed("test_offers", ["real1", "real2", "test1"].map(id => ({ _id: `O-${id}`, applicationId: id, status: "Accepted", startOn: "2026-11-27", endOn: "2099-12-26" })));
   store.seed("test_interns", ["real1", "test1"].map(id => ({ _id: `I-${id}`, applicationId: id, status: "Active", batch: "Batch 1" })));
   store.seed("test_accounts", [
     { _id: "admin", role: "company", staffRole: "admin", sessionVersion: 1, email: "admin@example.test", name: "Admin" },

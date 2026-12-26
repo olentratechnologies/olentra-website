@@ -5,6 +5,7 @@ import { invalid } from "../param-check";
 import type { ChangeRule } from "../write-rules";
 import { applicationId, bool, id, missing, oneOf, plural, prose, refuse, str, text, who } from "./helpers";
 import { day, internFor, mentorNamed, mentorOrClear, needActive, onDay, toPeople, theirStandup, today, told, turns, type Row } from "./interns-common";
+import { EXPORT_CHANGES } from "./exports";
 import { LINK_CHANGES } from "./interns-links";
 import { PROJECT_CHANGES } from "./interns-projects";
 import { TASK_CHANGES } from "./interns-tasks";
@@ -265,4 +266,4 @@ function effect(next: Omit<WarningPolicy, "enforcedSince">, switched: boolean) {
   return `${switched ? "From the next working day" : "Every working day"} at 10:00 IST, interns whose work stalls are emailed a formal warning. After a final warning ${next.autoPause ? "the next lapse pauses their internship by itself" : "staff decide about a pause"}.${switched ? " Lapses before today don't count." : ""}`;
 }
 
-export const INTERN_CHANGES: Record<string, ChangeRule> = { ...PEOPLE_CHANGES, ...PROJECT_CHANGES, ...LINK_CHANGES, ...TASK_CHANGES, ...TEAM_CHANGES };
+export const INTERN_CHANGES: Record<string, ChangeRule> = { ...PEOPLE_CHANGES, ...PROJECT_CHANGES, ...LINK_CHANGES, ...TASK_CHANGES, ...TEAM_CHANGES, ...EXPORT_CHANGES };

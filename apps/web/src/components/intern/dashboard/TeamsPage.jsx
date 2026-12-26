@@ -21,6 +21,7 @@ import {
   Avatar as KitAvatar, Button as KitButton, EmptyState as KitEmptyState, ErrorState, IconButton, KitProvider, Meter, Pager, Pill, SearchField, Segmented, Skeleton,
   Widget, cx, kitStyles, useHotkeys,
 } from "./kit";
+import { teamsCsv } from "@/lib/intern/assistant-downloads.mjs";
 import common from "./pages.module.css";
 import base from "./workspace-page.module.css";
 import styles from "./teams.module.css";
@@ -490,7 +491,8 @@ export default function TeamsPage() {
     if (!result.ok) { notify(result.error); return; }
     const rows = result.data.rows;
     if (!rows.length) { notify("There are no teams to download."); return; }
-    exportCsv(`olentra-teams-${new Date().toISOString().slice(0, 10)}.csv`, ["Team", "Batch", "Program", "Status", "Member", "Email", "College", "GitHub", "Team lead", "Mentor", "Projects"], rows.map(row => [row.team, row.batch, row.program, row.status, row.member, row.email, row.college, row.github, row.lead, row.mentor, row.projects]));
+    const table = teamsCsv(rows);
+    exportCsv(`olentra-teams-${new Date().toISOString().slice(0, 10)}.csv`, table.headers, table.rows);
   }
 
   return <KitProvider>

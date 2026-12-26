@@ -68,7 +68,16 @@ export type PlanContext = {
   /** A portal read as this person, with Test mode applied. */
   read: (method: string, params?: Record<string, any>) => Promise<any>;
 };
-export type RunContext = { actor: Principal; key: string; /** A second try, after a first one whose result is unknown. */ again?: boolean; execute: (method: string, params: Record<string, any>, key: string) => Promise<any> };
+/** A file the person picked on the card and their browser uploaded. The assistant sees neither the file nor these values. */
+export type CardFile = { id: string; accessToken: string };
+/**
+ * What only the person gets, in the answer to their own Approve: a private link, or the rows of a
+ * download. It is never saved with the card, never logged and never sent to the assistant.
+ */
+export type HandOver =
+  | { link: { url: string; label: string } }
+  | { download: { kind: "teams" | "activity_summary" | "activity_events"; name: string; rows: Record<string, unknown>[] } };
+export type RunContext = { /** Set when the rule asks for one. */ file?: CardFile;  actor: Principal; key: string; /** A second try, after a first one whose result is unknown. */ again?: boolean; execute: (method: string, params: Record<string, any>, key: string) => Promise<any> };
 
 export type ChangeRule = {
   /** The dashboard page it is done on. */
@@ -95,6 +104,11 @@ export type ChangeRule = {
   plan(input: Record<string, any>, ctx: PlanContext): Promise<Plan>;
   /** For an action that needs more than one command. The default runs `methods[0]` once. */
   run?(plan: Pick<Plan, "params" | "detail">, ctx: RunContext): Promise<any>;
+  /** The card has a file picker, and can't be approved without a file. Only with `repeat: "never"`: the file is not kept for another try. */
+  file?: { label: string; accept: string };
+  /** The word on the button, when Approve says too little. */
+  approveLabel?: string;
+  handOver?(result: any, plan: Pick<Plan, "params" | "detail">): HandOver;
   /** What happened, in a sentence, for the card and the assistant. No links or secrets. */
   outcome(result: any, plan: Pick<Plan, "params" | "detail">): string;
 };

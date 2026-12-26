@@ -2,9 +2,9 @@ import { CONTENT, FORCE, REFUSE, testPerson, testRecord, under, type MoreLookup 
 
 /**
  * Meetings, Slack, GitHub, and the project library with its assignments and requests. Every handler
- * answers from what the portal has stored for the params listed. Left out because they ask the
- * other service themselves: slack.list (after ten minutes), github.accounts, github.repositories,
- * attendance.standup.preview.
+ * answers from what the portal has stored for the params listed, except these, which ask the other
+ * service: the github.* ones (the lists are kept for a minute) and slack.list (after ten minutes).
+ * They only read there. Left out: attendance.standup.preview.
  */
 const page = { type: "int", min: 1, max: 1000 } as const, days = { type: "enumList", values: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], max: 7 } as const, time = { type: "text", max: 5 } as const;
 const participant = (list: string) => under(`${list}.*`, "names", "email", "connections", "firstJoinAt", "lastLeaveAt", "minutes", "suggestions.*.applicationId", "suggestions.*.name");
@@ -93,6 +93,33 @@ export const CONNECTED_LOOKUPS: Record<string, MoreLookup> = {
     description: "One message sent on Slack from the portal: who got it, who didn't and why. id comes from slack_messages or from the answer when it was sent.",
     words: "delivered failed recipients", params: { id: { type: "id" } }, required: ["id"], test: REFUSE,
     keep: ["id", "kind", "text", "channel", "status", "error", "createdOn", "createdByName", "doneOn", ...under("counts", "sent", "failed", "pending", "skipped"), ...under("recipients.*", "applicationId", "name", "status", "reason", "error")],
+  },
+
+  slack_people: {
+    method: "slack.list", page: "Slack", title: "Interns and their Slack accounts",
+    description: "Every intern who should be or is in Slack: whether they are in, invited, not in yet, or should be removed, their Slack name and how it was matched. For everyone else in the workspace use slack_unmatched_members.",
+    words: "members all list who joined missing invited", params: { status: { type: "enum", values: ["in_slack", "invited", "not_in_slack", "should_deactivate", "kept", "deactivated"] }, batch: { type: "text", max: 80 }, search: { type: "text", max: 120 }, page, pageSize: { type: "int", min: 1, max: 100 } }, test: FORCE,
+    keep: ["total", "page", "counts.*", "enabled", "syncedAt", "syncError", ...under("items.*", "applicationId", "name", "email", "program", "scheduleId", "batch", "startOn", "internStatus", "eligible", "status", "slack.name", "slack.email", "slack.linkedBy", "slack.linkedOn", "slack.deactivated", "invite.sentAt", "invite.count", "invite.auto")],
+  },
+
+  // ---- GitHub ----
+  github_accounts: {
+    method: "github.accounts", page: "Projects → Repositories", title: "GitHub accounts",
+    description: "The GitHub accounts and organizations the portal knows: whether it uses them, whether its GitHub app is installed there and on all repositories. New repositories can be created in an organization only.",
+    words: "organization installed app company", test: REFUSE,
+    keep: ["canChange", ...under("accounts.*", "login", "type", "installed", "repositorySelection", "suspended", "enabled", "appOwner", "rolesSupported")],
+  },
+  github_repositories: {
+    method: "github.repositories", page: "Projects → Repositories", title: "GitHub repositories",
+    description: "Every repository in the GitHub accounts the portal uses, newest activity first: its owner/name, description, and whether it is private or archived.",
+    words: "repos list browse code", test: REFUSE,
+    keep: [...under("repositories.*", "fullName", "description", "private", "archived", "ownerType", "updatedAt"), ...under("accounts.*", "login", "type", "repositorySelection")],
+  },
+  github_repository: {
+    method: "github.repository.get", page: "Projects → Repositories", title: "One GitHub repository",
+    description: "One repository as it is on GitHub now: its settings, who has access and at which level, invitations not accepted yet, and which projects link to it. repository is owner/name, or just the name.",
+    words: "repo collaborators access people members settings", params: { repository: { type: "text", max: 200 } }, required: ["repository"], test: REFUSE,
+    keep: [...under("repository", "fullName", "description", "homepage", "private", "archived", "issues", "wiki", "defaultBranch", "ownerType", "createdAt", "updatedAt", "createdByPortal"), ...under("people.*", "login", "role", "direct"), ...under("invites.*", "login", "role", "sentAt", "expired"), ...under("projects.*", "id", "name")],
   },
 
   // ---- Project library ----

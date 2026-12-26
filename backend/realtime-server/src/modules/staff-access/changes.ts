@@ -11,7 +11,7 @@ import { MORE_LOOKUPS, type MoreLookup } from "./more-lookups";
 import { invalid, isPlainObject, own, quoted } from "./param-check";
 import type { StaffKey, StaffKeyScope } from "./staff-keys";
 import { createTestWall } from "./test-wall";
-import { checkFields, fieldsSchema, type ChangeLevel, type ChangeRule, type Plan, type PlanContext } from "./write-rules";
+import { checkFields, fieldsSchema, type CardFile, type ChangeLevel, type ChangeRule, type HandOver, type Plan, type PlanContext } from "./write-rules";
 import { DASHBOARD_ONLY, STAFF_CHANGES, type DashboardOnly } from "./write-table";
 
 /**
@@ -43,7 +43,7 @@ export type StaffAction = ActionRecord & {
   people: string[]; notice?: string | null;
 };
 export type PublicAction = {
-  id: string; turnId: string; tool: string; title: string; effect: "approve" | "confirm"; status: ActionStatus; preview: unknown; confirmPhrase: string | null; approveLabel: null;
+  id: string; turnId: string; tool: string; title: string; effect: "approve" | "confirm"; status: ActionStatus; preview: unknown; confirmPhrase: string | null; approveLabel: string | null; /** The card asks the person for a file. */ file: { label: string; accept: string } | null;
   /** What the card says, as a fingerprint. Approve sends it back, so nobody approves a card they were not shown. */
   version: string;
   editable: []; decideBy: string; outcome: string | null; error: string | null; canRetry: boolean; notice: string | null; at: string;
@@ -202,7 +202,7 @@ export function createStaffChanges({ account, execute, collection, settings, now
   const canRunAgain = (action: ActionRecord, at: Date) => rules.get(action.tool)?.repeat === "key" && !!action.decidedAt && at.getTime() - +new Date(action.decidedAt) < CHANGE_LIMITS.retryWindowMs && (!action.runUntil || new Date(action.runUntil) <= at);
   function publicAction(action: StaffAction): PublicAction {
     return {
-      id: action._id, turnId: action.turnId, tool: action.tool, title: action.title, effect: action.effect, status: action.status, preview: action.preview, confirmPhrase: action.phrase, approveLabel: null, version: action.facts, editable: [],
+      id: action._id, turnId: action.turnId, tool: action.tool, title: action.title, effect: action.effect, status: action.status, preview: action.preview, confirmPhrase: action.phrase, approveLabel: rules.get(action.tool)?.approveLabel ?? null, file: rules.get(action.tool)?.file ?? null, version: action.facts, editable: [],
       decideBy: new Date(action.decideBy).toISOString(), outcome: action.outcome ?? null, error: action.error ?? null, notice: action.status === "proposed" ? action.notice ?? null : null,
       canRetry: action.status === "approved" && canRunAgain(action, now()), at: new Date(action.proposedAt).toISOString(),
     };
@@ -255,8 +255,11 @@ export function createStaffChanges({ account, execute, collection, settings, now
 
   // ---- Running ----
 
+  /** Goes around the record: the file the person picked, and what only they get back. Neither is saved. */
+  type Side = { file?: CardFile; handOver?: HandOver };
+
   /** proposed → approved → run, once. */
-  async function start(actor: Principal, action: StaffAction, plan: Plan, dailyChanges: number): Promise<StaffAction> {
+  async function start(actor: Principal, action: StaffAction, plan: Plan, dailyChanges: number, side: Side = {}): Promise<StaffAction> {
     const at = now();
     await countChange(actor, at, dailyChanges);
     const fields = cardFields(plan);
@@ -269,18 +272,19 @@ export function createStaffChanges({ account, execute, collection, settings, now
       throw new DomainError("CONFLICT", "This card can't be approved any more. Ask the assistant again.");
     }
     await actions.updateOne({ _id: action._id }, { $set: { context: fields.context } });
-    return run(actor, { ...approved, context: fields.context });
+    return run(actor, { ...approved, context: fields.context }, false, side);
   }
 
-  async function run(actor: Principal, action: StaffAction, again = false): Promise<StaffAction> {
+  async function run(actor: Principal, action: StaffAction, again = false, side: Side = {}): Promise<StaffAction> {
     const rule = rules.get(action.tool)!, plan = { params: action.params, detail: action.context }, id = action._id;
     // The record itself can be gone afterwards: erasing an applicant also erases this card.
     const latest = async (change: Partial<StaffAction>) => (await store.get(id, mine(actor)) as StaffAction | null) ?? { ...action, ...change };
     try {
       const result = rule.run
-        ? await rule.run(plan, { actor, key: id, again, execute: (method, params, key) => execute(method, params, actor, key) })
+        ? await rule.run(plan, { actor, key: id, again, ...(side.file ? { file: side.file } : {}), execute: (method, params, key) => execute(method, params, actor, key) })
         : await execute(rule.methods[0], action.params, actor, id);
       const outcome = rule.outcome(result, plan);
+      if (rule.handOver) side.handOver = rule.handOver(result, plan);
       await store.markExecuted(id, outcome, now());
       // It took longer than the lease and was given up on, but it did work.
       await actions.updateOne({ _id: id, status: "failed", error: TIMED_OUT }, { $set: { status: "executed", outcome, executedAt: now(), error: null } });
@@ -309,7 +313,7 @@ export function createStaffChanges({ account, execute, collection, settings, now
   const actionId = (params: Record<string, any>) => typeof params.actionId === "string" ? params.actionId.slice(0, 80) : "";
 
   /** The person approves a card. `finished` is true when this call ran it, so the chat gets one note. */
-  async function approve(actor: Principal, params: Record<string, any>): Promise<{ action: PublicAction; record: StaffAction; finished: boolean }> {
+  async function approve(actor: Principal, params: Record<string, any>): Promise<{ action: PublicAction; record: StaffAction; finished: boolean; handOver?: HandOver }> {
     const at = now(), action = await store.get(actionId(params), mine(actor)) as StaffAction | null;
     if (!action || !await chatExists(action.conversationId)) throw gone();
     const answer = (row: StaffAction, finished = false) => ({ action: publicAction(row), record: row, finished });
@@ -338,7 +342,8 @@ export function createStaffChanges({ account, execute, collection, settings, now
           return answer(await store.get(action._id, mine(actor)) as StaffAction ?? action);
         }
       }
-      return answer(await run(actor, action, true), true);
+      const side: Side = {}, done = await run(actor, action, true, side);
+      return { ...answer(done, true), ...(done.status === "executed" && side.handOver ? { handOver: side.handOver } : {}) };
     }
     // Another tab may still show the card as it was before it was updated.
     if (params.version !== action.facts) {
@@ -352,8 +357,14 @@ export function createStaffChanges({ account, execute, collection, settings, now
       return answer(await store.get(action._id, mine(actor)) as StaffAction ?? action);
     }
     if (action.level === "typed" && String(params.typedText ?? "").trim().toLowerCase() !== action.phrase!.toLowerCase()) throw new DomainError("INVALID_REQUEST", `Type ${action.phrase} to confirm.`);
-    const done = await start(actor, action, plan, limits.dailyChanges);
-    return answer(done, done.status !== "approved");
+    const side: Side = {};
+    if (rules.get(action.tool)!.file) {
+      const file = params.file, part = (value: unknown) => typeof value === "string" && /^[A-Za-z0-9_-]{1,200}$/.test(value);
+      if (!isPlainObject(file) || !part(file.id) || !part(file.accessToken)) throw new DomainError("INVALID_REQUEST", "Choose the file on the card first.");
+      side.file = { id: file.id as string, accessToken: file.accessToken as string };
+    }
+    const done = await start(actor, action, plan, limits.dailyChanges, side);
+    return { ...answer(done, done.status !== "approved"), ...(done.status === "executed" && side.handOver ? { handOver: side.handOver } : {}) };
   }
 
   async function reject(actor: Principal, params: Record<string, any>): Promise<{ action: PublicAction; record: StaffAction; finished: boolean }> {

@@ -137,7 +137,7 @@ const LAST: Sample[] = [
 
 test("every change does what its card says, and queues the emails the card promises", async () => {
   expect(await checkSamples(w, samples)).toEqual([]);
-  expect(Object.keys(INTERN_CHANGES).filter(name => ![...samples, ...LAST].some(sample => sample.action === name))).toEqual([]);
+  expect(Object.keys(INTERN_CHANGES).filter(name => !name.startsWith("download_") && ![...samples, ...LAST].some(sample => sample.action === name))).toEqual([]);
 }, 90_000);
 
 test("the further lookups show what they keep, nothing private, and change nothing", async () => {
@@ -156,6 +156,7 @@ test("the further lookups show what they keep, nothing private, and change nothi
     { _id: "ACE-2", kind: "offline", label: "Went offline", reason: "closed", durationMs: 60_000, occurredAt: new Date(), applicationId: id("Tess Trial"), accountId: `ACC-${id("Tess Trial")}`, name: "Tess Trial", programId: "software-engineer", test: true },
   ] as any);
   await w.c("activity_days").insertOne({ _id: `${id("Meera Nair")}:${day}`, day, applicationId: id("Meera Nair"), accountId: `ACC-${id("Meera Nair")}`, name: "Meera Nair", programId: "software-engineer", onlineMs: 3_600_000, activeMs: 1_800_000, sessions: 1, actions: 4, lastSeenAt: new Date() } as any);
+  await w.c("activity_sessions").insertOne({ _id: "ACS-1", applicationId: id("Meera Nair"), startedAt: new Date(Date.now() - 3_600_000), endedAt: new Date(), activeMs: 1_800_000, idleMs: 0, pageViews: 3, actions: 4 } as any);
   await w.c("ai_reviews").insertOne({ _id: id("Meera Nair"), status: "done", completedAt: new Date(), outcome: { score: 81, recommendation: "strong", result: { scores: {}, summary: "Solid React work.", strengths: ["Testing"], concerns: ["Looks like Dev Rao's"], education: [{ institution: "Example College" }] } } } as any);
   await w.c("applicant_assignments").insertOne({ _id: "ASG-1", applicationId: id("Meera Nair"), title: "Todo app", sentAt: "2026-10-01T00:00:00.000Z", criteria: [{ id: "code", label: "Code" }], deliverables: [{ id: "repo", label: "Repo", type: "url" }], submission: { submittedAt: "2026-10-02T00:00:00.000Z", repo: "https://example.com/private-repo" }, review: { decision: "Qualified", total: 8, max: 10, scores: { code: 4 }, reviewedAt: "2026-10-03T00:00:00.000Z" } } as any);
   await w.c("assignment_ai_reviews").insertOne({ _id: "ASG-1", status: "done", outcome: { score: 74, readiness: "ready", result: { summary: "Works.", strengths: ["Clear"] }, copyOf: { percent: 12 } } } as any);
@@ -178,12 +179,32 @@ test("the further lookups show what they keep, nothing private, and change nothi
     { lookup: "portal_activity", shows: () => ["Opened Dashboard"], hides: () => ["Tess Trial"] },
     { lookup: "portal_activity", test: true, shows: () => ["Went offline"], hides: () => ["Meera Nair"] },
     { lookup: "portal_activity_totals", shows: () => ["3600000", "Kabir Shah"], hides: () => ["Tim Trial"] },
-  ])).toEqual([]);
+    { lookup: "online_now", params: () => ({ batch: "Batch 1" }), shows: () => ["Opened Dashboard"], hides: () => ["Tess Trial"] },
+    { lookup: "online_now", test: true, hides: () => ["Meera Nair"] },
+    { lookup: "intern_timeline", params: () => ({ applicationId: mira, limit: 1 }), shows: () => ["Opened Dashboard", "3600000"] },
+    { lookup: "intern_timeline", params: () => ({ applicationId: id("Tess Trial") }), test: true, shows: () => ["Went offline"] },
+  ], ONLINE)).toEqual([]);
   await w.c("tasks").deleteOne({ _id: "TASK-late2" } as any);
-  expect(Object.keys(INTERN_LOOKUPS)).toHaveLength(13);
-  for (const [lookup, params] of [["project_links", { id: w.bag.project }], ["link_history", { projectId: w.bag.project, linkId: repo }], ["team_updates", { id: w.bag.team }], ["warnings", { applicationId: mira }], ["checkins", { applicationId: mira }], ["skill_profile", { applicationId: mira }], ["exit_feedback", {}]] as const) {
+  expect(Object.keys(INTERN_LOOKUPS)).toHaveLength(15);
+  for (const [lookup, params] of [["project_links", { id: w.bag.project }], ["link_history", { projectId: w.bag.project, linkId: repo }], ["team_updates", { id: w.bag.team }], ["warnings", { applicationId: mira }], ["checkins", { applicationId: mira }], ["intern_timeline", { applicationId: mira }], ["skill_profile", { applicationId: mira }], ["exit_feedback", {}]] as const) {
     expect(`${lookup}: ${await w.lookUp(lookup, params, "test").then(() => "shown", error => error.code)}`).toBe(`${lookup}: TEST_SCOPE`);
   }
+}, 60_000);
+
+/** Nobody is connected on the practice portal; tests/integration/activity.test.ts covers who is online. */
+const ONLINE = Object.fromEntries([...["applicationId", "name", "program", "batch", "schedule", "status", "connected", "onlineSince", "statusSince", "page.label", "lastSeenAt"].map(path => `online_now online.*.${path}`), ...["status", "onlineSince", "page.label"].map(path => `intern_timeline live.${path}`)].map(path => [path, "nobody is online here"]));
+
+test("downloads hold the chat's own side, go to the person only, and are written down", async () => {
+  const rows = (given: any) => JSON.stringify(given.download.rows), day = new Date().toISOString().slice(0, 10);
+  expect(await checkSamples(w, [
+    { action: "download_teams", input: () => ({ batch: "Batch 1" }), card: ["Active, Batch 1", "Your browser only"], given: given => { expect(given.download.kind).toBe("teams"); expect(rows(given)).toContain("@example.com"); expect(rows(given)).not.toContain("Trial"); } },
+    { action: "download_teams", test: true, input: () => ({}), given: given => expect(rows(given)).not.toContain("Meera Nair") },
+    { action: "download_activity", input: () => ({ what: "log", application_id: id("Meera Nair") }), card: ["Meera Nair"], given: given => { expect(given.download.kind).toBe("activity_events"); expect(rows(given)).toContain("Opened Dashboard"); } },
+    { action: "download_activity", input: () => ({ what: "summary", to: day }), card: ["Every role, every batch"], given: given => { expect(given.download).toMatchObject({ kind: "activity_summary" }); expect(rows(given)).not.toContain("Trial"); } },
+    { action: "download_activity", test: true, input: () => ({ what: "log" }), given: given => { expect(rows(given)).toContain("Tess Trial"); expect(rows(given)).not.toContain("Meera Nair"); } },
+  ])).toEqual([]);
+  expect(await w.c("staff_audit").countDocuments({ action: "activity.exported" } as any)).toBe(3);
+  await expect(w.changes.prepare(w.key(), { action: "download_activity", params: { what: "log", from: "2024-01-01", to: "2026-01-01" } })).rejects.toThrow("at most 366 days");
 }, 60_000);
 
 /** Every action with ids of the side `real` says. */
@@ -200,13 +221,14 @@ const attempts = (real: boolean): [string, Record<string, unknown>][] => {
     ["create_team", { name: "X", batch: "Batch 1", application_ids: [other] }], ["create_teams", { batch: "Batch 1", teams: [{ name: "X", application_ids: [other] }] }], ["rename_team", { team_id: tm, name: "X" }], ["set_team_lead", { team_id: tm, application_id: one }], ["add_people_to_team", { team_id: tm, application_ids: [other] }], ["move_person_to_team", { application_id: one, to_team_id: tm }],
     ["remove_person_from_team", { application_id: one }], ["assign_project_to_team", { team_id: tm, project_id: prj }], ["take_team_off_project", { team_id: tm, project_id: prj }], ["set_team_mentor", { team_id: tm, mentor: "Mira" }], ["archive_team", { team_id: tm }], ["restore_team", { team_id: tm }],
     ["save_team_announcement", { team_id: tm, title: "X", message: "x" }], ["delete_team_announcement", { team_id: tm, announcement_id: w.bag.news }], ["save_team_milestone", { team_id: tm, title: "X", due_on: DUE }], ["delete_team_milestone", { team_id: tm, milestone_id: w.bag.goal }],
-    ["change_warning_policy", { mode: "off" }], ["change_team_defaults", { size: 9 }],
+    ["change_warning_policy", { mode: "off" }], ["change_team_defaults", { size: 9 }], ["download_activity", { what: "log", application_id: one }],
   ];
 };
 test("Test mode reaches no real record, and a real chat no test one", async () => {
   await w.domain.execute("task.create", { projectId: w.bag.testProject, applicationId: id("Tess Trial"), title: "Trial task", description: "x", dueOn: DUE, testMode: true }, w.admin, "task-for-the-wall-test");
   w.bag.testTask = await taskFor("Tess Trial", "Trial task");
-  expect(attempts(true).map(([action]) => action).sort()).toEqual(Object.keys(INTERN_CHANGES).sort());
+  // The teams file names nobody: the test above reads what is in it.
+  expect([...attempts(true).map(([action]) => action), "download_teams"].sort()).toEqual(Object.keys(INTERN_CHANGES).sort());
   const before = await w.dump(), wrong: string[] = [];
   for (const real of [true, false]) for (const [action, params] of attempts(real)) {
     if (!real && ["change_warning_policy", "change_team_defaults"].includes(action)) continue;

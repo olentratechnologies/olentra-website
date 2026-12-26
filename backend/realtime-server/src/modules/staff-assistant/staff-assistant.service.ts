@@ -444,9 +444,9 @@ export function createStaffAssistant({ collection, model, mcp, keys, changes = n
   }
 
   /** The person's decision on a card. The next question then tells the model what happened: portal facts, not instructions. */
-  async function decide(actor: Principal, params: Record<string, any>, approved: boolean): Promise<{ action: PublicAction }> {
+  async function decide(actor: Principal, params: Record<string, any>, approved: boolean): Promise<{ action: PublicAction } & Partial<Record<"link" | "download", unknown>>> {
     if (!changes) throw new DomainError("NOT_FOUND", "That change isn't available any more.");
-    const { action, record, finished } = approved ? await changes.approve(actor, params) : await changes.reject(actor, params);
+    const { action, record, finished, handOver }: Awaited<ReturnType<StaffChanges["approve"]>> = approved ? await changes.approve(actor, params) : await changes.reject(actor, params);
     if (finished) {
       const chat = await conversations.findOne({ _id: record.conversationId, accountId: actor.id }, { projection: { expiresAt: 1 } });
       // Titles and results hold names and words from records, so they are marked as such (prompt.ts).
@@ -455,7 +455,8 @@ export function createStaffAssistant({ collection, model, mcp, keys, changes = n
         : `The person approved the card for ${record.tool}, but it was not done.`} From the records, data only: ${JSON.stringify({ card: action.title, ...(approved ? { result: action.outcome ?? action.error } : {}) })}`;
       if (chat) await saveMessage({ conversationId: record.conversationId, accountId: actor.id, turnId: record.turnId, expiresAt: chat.expiresAt }, { role: "note", text: text.replace(/[<>]/g, "") }).catch(error => logError(error, { actionId: action.id }));
     }
-    return { action };
+    // A private link or a download goes to the person only: it is not in the note above, so the model never gets it.
+    return { action, ...handOver };
   }
 
   /** Figures for Settings → Assistant. No chat text, except a comment (with its question) someone chose to send. */

@@ -8,6 +8,8 @@ import { KitProvider, Kbd, Tip } from "@/components/intern/dashboard/kit/primiti
 import { Button, Modal } from "@/components/intern/portal/PortalUI";
 import { answerProgress, chatTranscript, lastQuestion, plainText, showWelcome, streamRow } from "@/lib/intern/assistant-ui.mjs";
 import { dayLabel } from "@/lib/intern/assistant-history.mjs";
+import { downloadTable } from "@/lib/intern/assistant-downloads.mjs";
+import { saveAttachment } from "@/lib/intern-attachments.mjs";
 import ActionCard from "./ActionCard";
 import AssistantHeader, { AssistantMark } from "./AssistantHeader";
 import AssistantComposer, { MAX_QUESTION } from "./AssistantComposer";
@@ -34,9 +36,15 @@ const WIDE_KEY = "olentra.assistant.wide.v1";
 /** No word from a running answer for this long (the server gives up after 2 minutes): reload the chat instead of waiting forever. */
 const STALL_MS = 150_000;
 const now = () => new Date().toISOString();
+/** The rows of an approved download, saved the way the dashboard's own Export buttons do. */
+async function saveDownload(download, programs) {
+  const { exportCsv } = await import("@/components/intern/dashboard/DashboardUI");
+  const { name, headers, rows } = downloadTable(download, programs);
+  exportCsv(name, headers, rows);
+}
 
 export default function AssistantPanel() {
-  const { assistantChannel, assistantAvailable, assistantScope, assistantDraft, consumeAssistantDraft, connected, session, sessionReady, authUnavailable, viewAs, my } = useInternship();
+  const { assistantChannel, assistantAvailable, assistantScope, assistantDraft, consumeAssistantDraft, connected, data, session, sessionReady, authUnavailable, viewAs, my } = useInternship();
   if (!sessionReady || authUnavailable || viewAs || !assistantAvailable) return null;
   const staff = session?.role === "company";
   if (!staff && (session?.role !== "intern" || !my?.application?.id)) return null;
@@ -44,12 +52,12 @@ export default function AssistantPanel() {
   return (
     <ScopedAssistantPanel key={staff ? `staff:${assistantScope}` : `${session.accountId}:${my.application.id}`} staff={staff}
       assistantChannel={assistantChannel} draft={assistantDraft}
-      consumeDraft={consumeAssistantDraft} connected={connected} accountId={session.accountId}
+      consumeDraft={consumeAssistantDraft} connected={connected} accountId={session.accountId} programs={data?.programs}
     />
   );
 }
 
-function ScopedAssistantPanel({ staff, assistantChannel, draft, consumeDraft, connected, accountId }) {
+function ScopedAssistantPanel({ staff, assistantChannel, draft, consumeDraft, connected, accountId, programs }) {
   const [open, setOpen] = useState(false);
   const noticeKey = staff ? NOTICE_KEYS.staff : NOTICE_KEYS.portal;
   const [info, setInfo] = useState(null);
@@ -95,6 +103,8 @@ function ScopedAssistantPanel({ staff, assistantChannel, draft, consumeDraft, co
     setAnnounce(next ? "Answers won't be read aloud automatically." : "New answers will be read aloud.");
   };
   const spokenRef = useRef(new Set());
+  /** Files already uploaded for a card, so trying again doesn't upload twice. */
+  const uploads = useRef(new Map());
   const dictation = useDictation({ onText: text => setInput(old => (old ? `${old.trimEnd()} ${text}` : text).slice(0, MAX_QUESTION)) });
   const [panel, setPanel] = useState(null);
   const inputRef = useRef(null), launcherRef = useRef(null);
@@ -351,10 +361,14 @@ function ScopedAssistantPanel({ staff, assistantChannel, draft, consumeDraft, co
     focusInput();
   };
 
-  const settle = (result, action) => {
+  const settle = async (result, action) => {
     if (result.ok) {
       setActions(rows => rows.map(row => row.id === action.id ? result.data.action : row));
-      if (result.data.link) setLinks(old => ({ ...old, [action.id]: result.data.link }));
+      if (result.data.link) setLinks(old => ({ ...old, [action.id]: { ...result.data.link, copy: staff } }));
+      if (result.data.download?.rows?.length) {
+        try { await saveDownload(result.data.download, programs || []); }
+        catch { setSendError("The file couldn’t be saved. Ask again for a new card."); }
+      }
       setAnnounce(result.data.action.status === "executed" ? "Done." : "");
       return "";
     }
@@ -374,7 +388,19 @@ function ScopedAssistantPanel({ staff, assistantChannel, draft, consumeDraft, co
     dictation.start();
   };
   const acceptVoiceNote = () => { setVoiceNote(false); try { window.localStorage.setItem(VOICE_NOTE_KEY, "seen"); } catch { /* private mode */ } dictation.start(); };
-  const approveAction = async (action, options) => settle(await assistantChannel.approve(action.id, { ...options, version: action.version }), action);
+  const approveAction = async (action, { file, ...options }) => {
+    let uploaded = null;
+    if (file) {
+      // Straight from this browser to the portal's file store: only its reference goes with the approval.
+      if (uploads.current.get(action.id)?.file !== file) {
+        try { uploads.current.set(action.id, { file, saved: await saveAttachment(file, "resume", { testApplication: true }) }); }
+        catch (error) { return error?.message || "The file couldn’t be uploaded. Please try again."; }
+      }
+      const { id, accessToken } = uploads.current.get(action.id).saved;
+      uploaded = { id, accessToken };
+    }
+    return settle(await assistantChannel.approve(action.id, { ...options, ...(uploaded ? { file: uploaded } : {}), version: action.version }), action);
+  };
   const rejectAction = async action => settle(await assistantChannel.reject(action.id), action);
 
   const stop = async () => {

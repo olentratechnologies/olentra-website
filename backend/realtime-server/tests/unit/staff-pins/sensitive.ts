@@ -15,6 +15,7 @@ export const pins: Pins = {
     set_activity_history_days: "typed refuse never | activity.settings.save | days!",
     change_portal_assistant_settings: "approve refuse never | assistantSettings.save | available_to candidates interns monthly_budget_usd questions_per_day voice_input",
     link_agent_key: "approve refuse never | agentKey.setConnection | key_id! connection_id",
+    submit_test_application: "approve scoped never | application.submitTest | name! email! role_id! schedule! linkedin github video_url",
     delete_test_account: "typed people never | testAccount.delete | application_id!",
     erase_applicant: "typed refuse never | applicant.erase | application_id!",
   },

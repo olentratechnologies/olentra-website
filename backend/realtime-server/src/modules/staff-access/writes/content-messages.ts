@@ -169,19 +169,37 @@ export const MESSAGE_CHANGES: Record<string, ChangeRule> = {
   // The link itself is only ever shown on the dashboard page, so this makes the invite and says where to get it.
   create_application_invite: {
     page: EMAILS, title: "Create an invite link without an email", level: "approve", test: "refuse", repeat: "key",
-    description: "Creates a personal invite to apply for someone, without emailing them. The link is copied on the Custom email page, never shown here. To email the link use email_application_invites.",
+    description: "Creates a personal invite to apply for someone, without emailing them. The person gets the link on the card once they approve; you never see it. To email the link use email_application_invites.",
     words: "application link share whatsapp", methods: ["invite.create"],
     params: { email: { type: "email", about: "The only address the link will work for." }, name: text(120), valid_days: validDays }, required: ["email", "valid_days"],
     async plan(input, ctx) {
       const inviteDays = daysOf(input.valid_days);
       if (await ctx.collection("applications").findOne({ email: input.email }, { projection: { _id: 1 } })) refuse(`${input.email} has already applied.`);
-      if (await ctx.collection("applicant_invites").findOne({ email: input.email, usedAt: { $exists: false }, revokedAt: { $exists: false }, expiresAt: { $gt: ctx.now } }, { projection: { _id: 1 } })) refuse(`${input.email} already has an active invite. Its link can be renewed with "New link" on the Custom email page.`);
+      if (await ctx.collection("applicant_invites").findOne({ email: input.email, usedAt: { $exists: false }, revokedAt: { $exists: false }, expiresAt: { $gt: ctx.now } }, { projection: { _id: 1 } })) refuse(`${input.email} already has an active invite. renew_invite_link gives it a new link.`);
       return {
         params: { email: input.email, name: input.name ?? "", inviteDays }, title: `Create an invite for ${input.name || input.email}`,
-        fields: [{ label: "For", value: input.name ? `${input.name} (${input.email})` : input.email }, { label: "Link works for", value: `${inviteDays} days, once, only for that address` }, { label: "Emails", value: "None. You copy the link on the Custom email page and share it yourself." }],
+        fields: [{ label: "For", value: input.name ? `${input.name} (${input.email})` : input.email }, { label: "Link works for", value: `${inviteDays} days, once, only for that address` }, { label: "Emails", value: "None. The link appears on this card once you approve, for you to share yourself." }],
       };
     },
-    outcome: (_result, plan) => `The invite for ${plan.params.email} was created and nobody was emailed. To get the link, open Custom email, find it in the invites and press "New link".`,
+    handOver: result => ({ link: { url: result.url, label: "Invite link" } }),
+    outcome: (_result, plan) => `The invite for ${plan.params.email} was created and nobody was emailed. The link is shown once, on this card.`,
+  },
+
+  renew_invite_link: {
+    page: EMAILS, title: "Get a new invite link", level: "approve", test: "refuse", repeat: "never", approveLabel: "Get the link",
+    description: "Makes a new link for an invite that is still active, for the person to copy and share. The old link stops working. They get it on the card once they approve; you never see it. Nobody is emailed.",
+    words: "reissue copy resend invite link lost share", methods: ["invite.reissue"], params: { invite_id: id("The invite's id, from the lookup application_invites.") }, required: ["invite_id"],
+    async plan(input, ctx) {
+      const row = await ctx.collection("applicant_invites").findOne({ _id: input.invite_id }) ?? missing("There is no such invite. Look it up in application_invites.");
+      const status = inviteStatus(row, ctx.now.getTime());
+      if (status === "used" || status === "revoked" || status === "expired") refuse(`This invite ${status === "used" ? "was already used to apply" : status === "revoked" ? "was revoked" : "has expired"}, so it can't get a new link.${status === "used" ? "" : " create_invite_link makes a new invite."}`);
+      return {
+        params: { id: row._id }, detail: { email: row.email }, title: `New invite link for ${row.name || row.email}`,
+        fields: [{ label: "Invite", value: row.name ? `${row.name} (${row.email})` : row.email }, { label: "Works until", value: when(row.expiresAt) }, { label: "What happens", value: "You get a new link on this card. Any link sent before stops working" }, { label: "Emails", value: "None. You share the link yourself." }],
+      };
+    },
+    handOver: result => ({ link: { url: result.url, label: "Invite link" } }),
+    outcome: (_result, plan) => `The invite for ${plan.detail?.email} has a new link, shown once on this card. The old one no longer works.`,
   },
 
   revoke_application_invite: {

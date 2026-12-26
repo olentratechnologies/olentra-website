@@ -2,6 +2,7 @@ import { PERMISSION_NEEDS } from "../../staff/staff.service";
 import { expiredApplicationIds, FINAL_STATUSES } from "../../privacy/erase";
 import { durationLabel, parseDuration } from "../../programs/schedule.mjs";
 import { DEFAULT_RUBRIC } from "../../reviews/reviews.service";
+import { invalid } from "../param-check";
 import type { CardField, ChangeRule, PlanContext } from "../write-rules";
 import { applicationId, applicationsFor, bool, id, listOf, missing, oneOf, peopleOf, plural, refuse, str, text, who } from "./helpers";
 
@@ -14,7 +15,8 @@ import { applicationId, applicationsFor, bool, id, listOf, missing, oneOf, peopl
  * agentKey.setConnection (modules/agent-access/agent-keys.ts), testAccount.delete
  * (modules/test-accounts/test-accounts.ts) and applicant.erase (app/command-dispatcher.ts).
  *
- * Left out: staff.create and staff.resetPassword (passwords), application.submitTest (needs a resume file).
+ * Left out: staff.create and staff.resetPassword (passwords). application.submitTest takes the resume the
+ * person picks on the card.
  */
 const STAFF_PAGE = "Staff & Roles", SETTINGS = "Settings";
 type Staff = { id: string; name: string; email: string; staffRole: string | null; disabled: boolean; invite: { expiresAt: string } | null };
@@ -298,6 +300,31 @@ export const SENSITIVE_CHANGES: Record<string, ChangeRule> = {
       return { params: { id: key.id, connectionId: input.connection_id ?? "" }, title: `${input.connection_id ? "Link" : "Unlink"} the agent key "${key.label}"`, fields: [{ label: "Program", value: `${await label(key.connectionId)} → ${await label(input.connection_id)}` }], detail: { label: key.label } };
     },
     outcome: (_result, plan) => `The key "${plan.detail?.label}" was updated.`,
+  },
+
+  // ---- Test accounts ----
+  submit_test_application: {
+    page: "Test Accounts", title: "Submit a test application", level: "approve", test: "scoped", repeat: "never", approveLabel: "Submit", file: { label: "Resume (PDF, DOC or DOCX, up to 5 MB)", accept: ".pdf,.doc,.docx" },
+    description: "Applies to a role with a made-up person, to try the portal out. It is marked as a test everywhere. Works only in Test mode. The person picks the resume file on the card. The usual emails really go to the address given.",
+    words: "create test account apply practice trial candidate upload resume", methods: ["application.submitTest"],
+    params: { name: text(120), email: { type: "email", about: "An address the person can open, or one ending in .test." }, role_id: id("role_id, from get_roles_and_setup."), schedule: oneOf(["full_time", "part_time"]), linkedin: { type: "url" }, github: { type: "url", about: "GitHub, or what the role asks for instead." }, video_url: { type: "url" } }, required: ["name", "email", "role_id", "schedule"],
+    async plan(input, ctx) {
+      if (ctx.scope !== "test") refuse("Test applications are made in Test mode. Turn on Test mode at the top of the dashboard, and ask again there.");
+      const role = await ctx.collection("programs").findOne({ _id: input.role_id });
+      if (!role || role.status === "archived") return missing(`There is no open role ${input.role_id}. Use a role_id from get_roles_and_setup.`);
+      if (input.name.length < 2) throw invalid("Give the full name.");
+      if (await ctx.collection("applications").findOne({ email: input.email, programId: input.role_id }, { projection: { _id: 1 } })) refuse(`${input.email} has already applied for ${str(role.name)}.`);
+      const page = await ctx.collection("program_content").findOne({ _id: input.role_id }), form = page?.published?.form ?? page?.draft?.form ?? {};
+      if ((form.linkedin ?? "required") === "required" && !input.linkedin) throw invalid("This role needs a LinkedIn address: ask for \"linkedin\", such as https://www.linkedin.com/in/test-person.");
+      if (form.github === "required" && !input.github) throw invalid(`This role needs ${str(form.githubLabel) || "a GitHub or portfolio link"}: ask for "github".`);
+      if (form.videoUrl === "required" && !input.video_url) throw invalid("This role needs an intro video link: ask for \"video_url\".");
+      return {
+        params: { name: input.name, email: input.email, programId: input.role_id, schedule: input.schedule, ...(input.linkedin ? { linkedin: input.linkedin } : {}), ...(input.github ? { github: input.github } : {}), ...(input.video_url ? { videoUrl: input.video_url } : {}), testMode: true }, detail: { name: input.name }, title: `Submit a test application for ${input.name}`,
+        fields: [{ label: "Person", value: `${input.name} (${input.email})` }, { label: "Role", value: `${str(role.name)}, ${input.schedule === "full_time" ? "full-time" : "part-time"}` }, ...(input.linkedin ? [{ label: "LinkedIn", value: input.linkedin }] : []), ...(input.github ? [{ label: "GitHub or portfolio", value: input.github }] : []), ...(input.video_url ? [{ label: "Video", value: input.video_url }] : []), { label: "Emails", value: `The usual confirmation, and the role's assignment if it goes out when people apply. Both are really sent to ${input.email}` }],
+      };
+    },
+    run: (plan, ctx) => ctx.execute("application.submitTest", { ...plan.params, resumeAttachmentId: ctx.file!.id, resumeAccessToken: ctx.file!.accessToken }, ctx.key),
+    outcome: (result, plan) => `The test application for ${plan.detail?.name} was submitted.${result.applicationId ? ` Its application id is ${result.applicationId}.` : ""}`,
   },
 
   // ---- Erasing ----

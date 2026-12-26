@@ -8,7 +8,8 @@ import type { ParamSpec, RecordKind, TestRule, ValueRule } from "../read-table";
  * It goes through every step of the staff API (staff-api.ts): the person's own role, the Test-mode
  * wall, the never-fields. On top of that nothing leaves but the fields `keep` names, so a field a
  * module adds later stays in until someone decides about it here. Before adding one, read the
- * handler end to end: it must write nothing and call no outside service for the params listed.
+ * handler end to end: it must change nothing for the params listed. Looking at live activity is itself
+ * written to the staff log, as it is in the dashboard. The few that ask GitHub or Slack say so.
  *
  * Never kept: account, file and image ids, IP addresses, phone and location, meeting, invite, host
  * and sign-in links, resume text, keys and secrets. An id the assistant needs for a change (a

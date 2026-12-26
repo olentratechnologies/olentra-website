@@ -2,7 +2,7 @@ import { formatDeadline } from "../../programs/offer-policy.mjs";
 import { civilToday, displayDate } from "../../programs/schedule.mjs";
 import { invalid } from "../param-check";
 import type { ChangeRule } from "../write-rules";
-import { applicationId, applicationIds, applicationsFor, id, missing, names, oneOf, peopleOf, plural, prose, refuse, str, tally, testMode, who } from "./helpers";
+import { applicationId, applicationIds, applicationsFor, bool, id, missing, names, oneOf, peopleOf, plural, prose, refuse, str, tally, testMode, text, who } from "./helpers";
 import { ONBOARDING_CHANGES } from "./offers-onboarding";
 import { QUIDLO_CHANGES } from "./offers-quidlo";
 import { OFFER_SEND_CHANGES } from "./offers-send";
@@ -11,7 +11,7 @@ import { emailsRightAway } from "./offers-shared";
 /**
  * Changes to interviews, offers, onboarding, certificates, Quidlo and success stories. Offers, onboarding
  * and Quidlo have files of their own. Handlers read end to end for the rest: interview.schedule, .cancel
- * and certificate.generate (modules/lifecycle/lifecycle.service.ts), story.review (modules/stories/stories.service.ts).
+ * and certificate.generate (modules/lifecycle/lifecycle.service.ts), story.review and .setPhoto (modules/stories/stories.service.ts).
  */
 const STORY_STATE: Record<string, string> = { Pending: "Waiting for review", Approved: "On the careers page", Rejected: "Not approved" };
 
@@ -107,6 +107,33 @@ const OTHER_CHANGES: Record<string, ChangeRule> = {
       };
     },
     outcome: result => result.status === "Approved" ? "The story is on the careers page." : "The story isn't on the careers page.",
+  },
+  set_story_photo: {
+    page: "Certificates", title: "Set the photo of a success story", level: "approve", test: "people", repeat: "key",
+    description: "Puts a photo from the media library on an intern's success story, or takes it off. Only a photo of a person whose consent is recorded there can be used. A new photo is uploaded to the media library first, in Settings.",
+    words: "picture image portrait testimonial careers", methods: ["story.setPhoto"], params: { story_id: id("From the lookup \"success_stories\"."), photo: text(200, "Whose photo it is, or words from its description in the media library."), remove: bool() }, required: ["story_id"],
+    async plan(input, ctx) {
+      const story = await ctx.collection("stories").findOne({ _id: input.story_id });
+      if (!story) return missing("That story was not found. The intern may have withdrawn it.");
+      if (Boolean(input.photo) === (input.remove === true)) throw invalid("Give either \"photo\" or \"remove\": true.");
+      const people = peopleOf(await applicationsFor(ctx, [String(story.applicationId)])), live = story.status === "Approved", nameOf = (row: Record<string, any>) => `${str(row.consent?.subjectName)}: ${str(row.alt)}${str(row.caption) ? ` (${str(row.caption)})` : ""}`;
+      const library: Record<string, any>[] = await ctx.collection("media").find({ kind: "person", deletedAt: { $exists: false } }).toArray(), usable = library.filter(row => str(row.consent?.subjectName)), before = library.find(row => row._id === story.photoId);
+      let photo: Record<string, any> | null = null;
+      if (input.remove) { if (!story.photoId) refuse("That story has no photo."); }
+      else {
+        const wanted = input.photo.toLowerCase(), exact = usable.filter(row => str(row.consent.subjectName).toLowerCase() === wanted || nameOf(row).toLowerCase() === wanted), found = exact.length ? exact : usable.filter(row => nameOf(row).toLowerCase().includes(wanted));
+        if (!found.length) missing(`The media library has no photo of a person, with their consent recorded, that matches "${input.photo}".`);
+        if (found.length > 1) refuse(`Say which photo: ${found.slice(0, 10).map(nameOf).join("; ")}.`);
+        photo = found[0]!;
+        if (photo._id === story.photoId) refuse("That photo is on the story already.");
+      }
+      return {
+        params: { id: story._id, photoId: photo?._id ?? null }, people, title: `${photo ? "Set" : "Take off"} the photo of ${str(story.displayName)}'s story`,
+        fields: [who(people), { label: "Story", value: `${str(story.displayName)}, ${STORY_STATE[story.status] ?? str(story.status)}` }, { label: "Now", value: before ? nameOf(before) : story.photoId ? "A photo" : "No photo" }, { label: "Becomes", value: photo ? nameOf(photo) : "No photo" }, ...(photo ? [{ label: "Consent", value: `From ${str(photo.consent.subjectName)}${str(photo.consent.method) ? `, ${str(photo.consent.method)}` : ""}` }] : []), { label: "Emails", value: "None" }],
+        ...(live ? { note: photo ? "The story is on the careers page, so the photo becomes public right away." : "The story is on the careers page, so the change shows right away." } : {}),
+      };
+    },
+    outcome: result => result.photoId ? "The photo is on the story." : "The story has no photo now.",
   },
 };
 

@@ -5,6 +5,7 @@ export const pins: Pins = {
     schedule_interview: "approve people key | interview.schedule | application_id! starts_at! meeting_url",
     cancel_interview: "approve people key | interview.cancel | application_id! reason",
     issue_certificates: "approve people key | certificate.generate | application_ids!",
+    set_story_photo: "approve people key | story.setPhoto | story_id! photo remove",
     review_success_story: "approve people key | story.review story.list | story_id! decision!",
     send_offer: "approve people key | offer.send offer.preview | application_id! kind! start_on stipend open_for_days message duration duration_reason policy_profile",
     send_offers_to_many: "typed people key | offer.send offer.preview | application_ids! kind! start_on stipend open_for_days message",

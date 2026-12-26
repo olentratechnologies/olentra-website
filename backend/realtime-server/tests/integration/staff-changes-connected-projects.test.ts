@@ -177,7 +177,7 @@ test("the project lookups show what they keep, no secrets, and change nothing", 
     { lookup: "project_request", params: () => ({ id: w.bag.request }), hides }, { lookup: "project_request_setup", shows: () => ["Languages"], hides },
   ];
   expect(await checkLookups(w, lookups)).toEqual([]);
-  const elsewhere = /^(meeting_|slack_|standup_time_check$|free_standup_times$)/;
+  const elsewhere = /^(meeting_|slack_|github_(accounts|repositories|repository)$|standup_time_check$|free_standup_times$)/;
   expect(Object.keys(CONNECTED_LOOKUPS).filter(name => !elsewhere.test(name) && !lookups.some(sample => sample.lookup === name))).toEqual([]);
 }, 60_000);
 

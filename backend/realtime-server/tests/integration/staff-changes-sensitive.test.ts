@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { SENSITIVE_LOOKUPS } from "../../src/modules/staff-access/lookups/sensitive";
 import { SENSITIVE_CHANGES } from "../../src/modules/staff-access/writes/sensitive";
@@ -43,6 +44,9 @@ const samples: Sample[] = [
   { action: "change_portal_assistant_settings", input: () => ({ available_to: "test", candidates: false, questions_per_day: 7 }), card: ["Test accounts only", "On → Off"], after: async () => expect((await w.domain.execute("assistantSettings.get", {}, w.admin)).settings).toMatchObject({ mode: "test", stages: { candidate: false, intern: true }, dailyLimit: 7 }) },
   { action: "link_agent_key", input: () => ({ key_id: "AGK-1", connection_id: "PRC-1" }), card: ["None → Engineers"], after: async () => expect(((await w.c("agent_keys").findOne({ _id: "AGK-1" } as any)) as any).connectionId).toBe("PRC-1") },
   { action: "link_agent_key", input: () => ({ key_id: "AGK-1" }), card: ["Engineers → None"] },
+  { action: "submit_test_application", test: true, emails: 2, file: { id: "FILE-resume", accessToken: "resume-token" }, card: ["Pat Practice (pat@example.test)", "part-time", "really sent to pat@example.test"],
+    input: async () => { await w.c("files").insertOne({ _id: "FILE-resume", kind: "resume", status: "ready", accessTokenHash: createHash("sha256").update("resume-token").digest("hex") } as any); return { name: "Pat Practice", email: "pat@example.test", role_id: "software-engineer", schedule: "part_time", linkedin: "https://www.linkedin.com/in/pat-practice" }; },
+    after: async (_w, outcome) => { const made = await w.c("applications").findOne({ email: "pat@example.test" } as any) as any; expect(made.test).toBe(true); expect(outcome).toContain(made._id); expect(JSON.stringify(await w.c("staff_assistant_actions").find({}).toArray())).not.toContain("resume-token"); } },
   { action: "delete_test_account", input: () => ({ application_id: id("tester") }), test: true, card: ["Tess Trial (tess.trial@example.com)"], after: async () => expect(await w.c("applications").findOne({ _id: id("tester") } as any)).toBeNull() },
 ];
 
@@ -85,7 +89,8 @@ test("Test mode changes no staff, settings or real person", async () => {
     ["change_program_settings", { taking_applications: false }], ["change_notification_settings", { weekly_digest: true }], ["set_scoring_criteria", { criteria: [{ label: "A", weight: 1 }] }], ["set_onboarding_documents", { documents: [] }], ["set_applicant_data_deletion", { days: 30 }], ["set_activity_history_days", { days: 7 }],
     ["change_portal_assistant_settings", { available_to: "off" }], ["link_agent_key", { key_id: "AGK-1", connection_id: "PRC-1" }], ["delete_test_account", { application_id: id("stays") }], ["erase_applicant", { application_id: id("stays") }],
   ];
-  expect(attempts.map(([action]) => action).sort()).toEqual(Object.keys(SENSITIVE_CHANGES).sort());
+  // Test applications are made in Test mode only.
+  expect([...attempts.map(([action]) => action), "submit_test_application"].sort()).toEqual(Object.keys(SENSITIVE_CHANGES).sort());
   for (const [action, params] of attempts) await w.changes.prepare(w.key("test"), { action, params }).then(() => through.push(action), error => { if (error.code !== "TEST_SCOPE") through.push(`${action} ${error.code}: ${error.message}`); });
   expect(through).toEqual([]);
   expect(changed(before, await w.dump())).toEqual([]);
@@ -105,6 +110,7 @@ test("a request that makes no sense is refused before there is a card", async ()
   expect(await refused("change_program_settings", { deadline: "2020-01-01T00:00:00Z" })).toMatch(/in the future/);
   expect(await refused("set_applicant_data_deletion", {})).toMatch(/number of days/);
   expect(await refused("erase_applicant", { application_id: id("active") })).toMatch(/still running/);
+  expect(await refused("submit_test_application", { name: "Pat", email: "p@example.test", role_id: "software-engineer", schedule: "part_time" })).toMatch(/Turn on Test mode/);
   expect(await refused("delete_test_account", { application_id: id("stays") })).toMatch(/real application|Test/);
 });
 

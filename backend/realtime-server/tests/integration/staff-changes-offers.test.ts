@@ -112,6 +112,8 @@ const samples: Sample[] = [
   // ---- Certificates and stories ----
   { action: "issue_certificates", emails: 1, input: () => ({ application_ids: ids("Jaya Iyer") }), card: ["Jaya Iyer, Software Engineer Intern", displayDate(today)], after: async () => expect(await one("certificates", "Jaya Iyer")).toMatchObject({ recipient: "Jaya Iyer", status: "Issued", issuedOn: today }) },
   { action: "review_success_story", input: async () => { w.bag.story = (await w.domain.execute("story.submit", { quote: "I learned to ship real work with a kind team.", consent: true }, self("Jaya Iyer"), key())).id; return { story_id: w.bag.story, decision: "Approved" }; }, card: ["I learned to ship real work with a kind team.", "Jaya I.", "careers page is public"], after: async () => expect((await one("stories", "Jaya Iyer")).status).toBe("Approved") },
+  { action: "set_story_photo", input: async () => { await w.c("media").insertMany([{ _id: "MED-00000000-0000-4000-8000-000000000001", kind: "person", alt: "Jaya at her desk", caption: "", consent: { subjectName: "Jaya Iyer", method: "email" } }, { _id: "MED-00000000-0000-4000-8000-000000000002", kind: "person", alt: "Somebody", consent: { subjectName: "" } }] as any); return { story_id: w.bag.story, photo: "jaya iyer" }; }, card: ["Jaya at her desk", "becomes public right away"], after: async () => expect((await one("stories", "Jaya Iyer")).photoId).toBe("MED-00000000-0000-4000-8000-000000000001") },
+  { action: "set_story_photo", input: () => ({ story_id: w.bag.story, remove: true }), card: ["Take off the photo"], after: async () => expect((await one("stories", "Jaya Iyer")).photoId ?? null).toBeNull() },
   { action: "review_success_story", input: () => ({ story_id: w.bag.story, decision: "Rejected" }), card: ["On the careers page"], after: async () => expect((await one("stories", "Jaya Iyer")).status).toBe("Rejected") },
 
   // ---- Quidlo ----
@@ -177,7 +179,7 @@ test("Test mode reaches no real person, and a real chat no test account", async 
     ["remind_about_offer", { application_id: real }], ["set_offer_deadline", { application_id: real, respond_by: day(12) }], ["extend_offers", { application_ids: two }], ["tell_offer_expired", { application_ids: two }], ["revise_offer", { application_id: real, reason: "x" }], ["withdraw_offer_revision", { application_id: real }],
     ["approve_onboarding", { application_id: id("Sana Mir") }], ["approve_onboarding_for_many", { application_ids: ids("Sana Mir", "Paul Roy") }], ["review_onboarding_document", { application_id: id("Sana Mir"), document: "ID proof", decision: "Approved" }],
     ["remind_about_onboarding", { application_id: id("Sana Mir") }], ["remind_everyone_about_onboarding", { application_ids: ids("Sana Mir") }], ["remind_everyone_about_onboarding", {}],
-    ["issue_certificates", { application_ids: ids("Jaya Iyer") }], ["review_success_story", { story_id: w.bag.story, decision: "Approved" }],
+    ["issue_certificates", { application_ids: ids("Jaya Iyer") }], ["review_success_story", { story_id: w.bag.story, decision: "Approved" }], ["set_story_photo", { story_id: w.bag.story, remove: true }],
     ["invite_to_quidlo", { application_ids: ids("Vik Jain") }], ["resend_quidlo_invitation", { application_id: id("Vik Jain") }], ["remove_from_quidlo", { application_id: id("Vik Jain") }], ["sync_quidlo", {}],
   ];
   expect(Object.keys(OFFER_CHANGES).filter(name => !attempts.some(([action]) => action === name))).toEqual([]);

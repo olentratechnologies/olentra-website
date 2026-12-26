@@ -11,6 +11,10 @@ import { GithubError, parseGithubRepo, type GithubApp, type GithubInstallation }
 import { civilToday } from "../programs/schedule.mjs";
 import { DEFAULT_ROLE, effectiveAccess, roleOf, roleRank } from "./repository-roles.mjs";
 import { grantKey } from "./team-revocations";
+import { githubLogin } from "./github-login";
+import { createRepositoryManager } from "./repositories";
+
+export { githubLogin } from "./github-login";
 
 type Row = Record<string, any>;
 /** GitHub repository invitations expire after seven days; send a fresh one after that. */
@@ -24,18 +28,6 @@ export const ROLE_ENFORCE_MS = 24 * 3600_000;
 /** A repository the app can't see is looked for in the other accounts at most this often. */
 export const MOVE_CHECK_MS = 30 * 60_000;
 const STATE_TTL_MS = 10 * 60_000;
-/** A GitHub username: letters, digits and single hyphens, not at either end, at most 39 characters. */
-const GITHUB_LOGIN = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
-
-/** "svg-Adnan", "@svg-Adnan" or "https://github.com/svg-Adnan" → "svg-Adnan"; "" when it isn't a username. */
-export function githubLogin(value: unknown) {
-  let text = typeof value === "string" ? value.trim() : "";
-  const url = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([^/?#]+)\/?(?:[?#].*)?$/i.exec(text);
-  if (url) text = url[1]!;
-  text = text.replace(/^@/, "");
-  return GITHUB_LOGIN.test(text) ? text : "";
-}
-
 type Desired = { key: string; owner: string; repo: string; applicationId: string; login: string; githubUserId: number; role: string };
 type Logger = { warn: (message: string, fields?: Record<string, unknown>) => void; error: (message: string, fields?: Record<string, unknown>) => void };
 /** Why someone who used to have access shouldn't any more. Deliberate ones are a staff decision about this intern. */
@@ -61,7 +53,8 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
   const grants = collection("github_grants"), states = collection("github_states"), notifications = collection("notifications"), audit = collection("staff_audit");
   /** Which GitHub accounts the dashboard uses, as chosen by an admin: { _id: lower-case login, enabled }. */
   const accountChoices = collection("github_accounts");
-  const methods = new Set(["github.connectUrl", "github.connect", "github.disconnect", "github.resend", "github.resendMine", "github.repositories", "github.adopt", "github.accounts", "github.setAccount", "github.linkAccount", "github.unlinkAccount", "github.checkLink"]);
+  const methods = new Set(["github.connectUrl", "github.connect", "github.disconnect", "github.resend", "github.resendMine", "github.repositories", "github.adopt", "github.accounts", "github.setAccount", "github.linkAccount", "github.unlinkAccount", "github.checkLink",
+    "github.repository.get", "github.repository.create", "github.repository.update", "github.repository.setVisibility", "github.repository.setArchived", "github.repository.delete", "github.repository.addPerson", "github.repository.removePerson"]);
   let repositoryCache: { at: number; items: unknown[]; accounts: unknown[] } | null = null;
   /** Repositories recently looked for in the other accounts and not found there: key → retry after. */
   const notMoved = new Map<string, number>();
@@ -125,6 +118,12 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
   }
   const installUrlOf = (app: GithubApp) => `https://github.com/apps/${app.config.slug}/installations/new`;
 
+  const repositoryManager = github ? createRepositoryManager({
+    collection, app: github, record, logger, now,
+    enabledAccounts: async () => (await enabledAccounts(github)).enabled,
+    changed: () => { github.resetCache(); repositoryCache = null; notMoved.clear(); },
+  }) : null;
+
   /** What the sync records for one repository link: whether the dashboard manages it, and who owns it. */
   async function linkState(app: GithubApp, owner: string, repo: string): Promise<Row> {
     const { enabled } = await enabledAccounts(app);
@@ -167,6 +166,7 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
   }
 
   async function execute(method: string, p: Record<string, any>, actor: Principal | null) {
+    if (method.startsWith("github.repository.")) { requireGithubForStaff(); return repositoryManager!.execute(method, p, actor); }
     if (method === "github.connectUrl") {
       const applicationId = requireIntern(actor), app = requireGithub();
       const state = randomBytes(24).toString("base64url");

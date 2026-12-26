@@ -3,7 +3,7 @@ import { DEFAULT_ROLE, invitationPermission, roleFromGithub } from "./repository
 
 /**
  * Minimal GitHub App client. The app only needs the repository "Administration"
- * permission (to add and remove collaborators); it never reads code.
+ * permission (to create and manage repositories and their collaborators); it never reads code.
  */
 export type GithubConfig = {
   appId: string;
@@ -67,8 +67,10 @@ export function createGithubApp(config: GithubConfig, fetcher: GithubFetch = fet
     return response;
   }
   async function failure(response: Response, action: string): Promise<never> {
-    const body = await response.json().catch(() => ({})) as { message?: string };
-    throw new GithubError(`${action} failed (${response.status}${body.message ? `: ${body.message}` : ""})`, response.status);
+    const body = await response.json().catch(() => ({})) as { message?: string; errors?: { message?: string }[] };
+    // "Repository creation failed." alone says nothing; the reason is in the list.
+    const reasons = Array.isArray(body.errors) ? body.errors.map(item => item?.message).filter(item => typeof item === "string").join(" ") : "";
+    throw new GithubError(`${action} failed (${response.status}${body.message ? `: ${body.message}` : ""}${reasons ? ` ${reasons}` : ""})`, response.status);
   }
 
   /** The installation that covers this repository, or null when the app isn't installed there. */
@@ -142,9 +144,62 @@ export function createGithubApp(config: GithubConfig, fetcher: GithubFetch = fet
     return items;
   }
 
+  const patience = () => AbortSignal.timeout(20_000);
+  const detailsOf = (body: any): GithubRepositoryDetails => ({
+    id: Number(body.id), fullName: String(body.full_name), name: String(body.name), url: String(body.html_url), description: typeof body.description === "string" ? body.description : "", homepage: typeof body.homepage === "string" ? body.homepage : "",
+    private: body.private !== false, archived: body.archived === true, issues: body.has_issues === true, wiki: body.has_wiki === true, defaultBranch: String(body.default_branch || ""), ownerType: body.owner?.type === "Organization" ? "Organization" : "User",
+    createdAt: body.created_at || null, updatedAt: body.pushed_at || body.updated_at || null,
+  });
+
   return {
     config,
     owner,
+    // ---- Repositories themselves (repositories.ts) ----
+    /** Always private. GitHub lets an app create repositories in an organization only, never in a personal account. */
+    async createRepository(account: string, input: { name: string; description: string; readme: boolean }) {
+      const place = (await listInstallations()).find(item => item.key === account.toLowerCase() && !item.suspended);
+      if (!place) throw new GithubError(`The portal's GitHub app isn't installed on ${account}.`, 409);
+      if (place.type !== "Organization") throw new GithubError(`${place.login} is a personal account. GitHub lets the portal create repositories in an organization only.`, 409);
+      const response = await call(`/orgs/${place.login}/repos`, await installationToken(place.id), { method: "POST", signal: patience(), body: JSON.stringify({ name: input.name, description: input.description, private: true, auto_init: input.readme }) });
+      if (!response.ok) return failure(response, "Creating the repository");
+      return detailsOf(await response.json());
+    },
+    /** Everything the dashboard shows about one repository, read now; null when there is none. */
+    async readRepository(owner: string, repo: string) {
+      const response = await call(`/repos/${owner}/${repo}`, await repoToken(owner, repo), { signal: patience() });
+      if (response.status === 404) return null;
+      if (!response.ok) return failure(response, "Reading the repository");
+      return detailsOf(await response.json());
+    },
+    async updateRepository(owner: string, repo: string, patch: Record<string, unknown>) {
+      const response = await call(`/repos/${owner}/${repo}`, await repoToken(owner, repo), { method: "PATCH", signal: patience(), body: JSON.stringify(patch) });
+      if (!response.ok) return failure(response, "Changing the repository");
+      return detailsOf(await response.json());
+    },
+    async deleteRepository(owner: string, repo: string) {
+      const response = await call(`/repos/${owner}/${repo}`, await repoToken(owner, repo), { method: "DELETE", signal: patience() });
+      if (response.status !== 204) await failure(response, "Deleting the repository");
+    },
+    /** Who can use a repository, and invitations not accepted yet. `direct`: added to this repository, not through the organization. */
+    async repositoryPeople(owner: string, repo: string) {
+      const token = await repoToken(owner, repo);
+      const list = async (path: string) => {
+        const rows: any[] = [];
+        for (let page = 1; page <= 5; page++) {
+          const response = await call(`/repos/${owner}/${repo}/${path}per_page=100&page=${page}`, token, { signal: patience() });
+          if (!response.ok) await failure(response, "Reading who has access");
+          const part = await response.json() as any[];
+          rows.push(...part);
+          if (part.length < 100) break;
+        }
+        return rows;
+      };
+      const [all, direct, invites] = await Promise.all([list("collaborators?affiliation=all&"), list("collaborators?affiliation=direct&"), list("invitations?")]), added = new Set(direct.map(row => String(row.login).toLowerCase()));
+      return {
+        people: all.map(row => ({ login: String(row.login), role: roleFromGithub(row.role_name), direct: added.has(String(row.login).toLowerCase()) })),
+        invites: invites.filter(row => row.invitee?.login).map(row => ({ id: Number(row.id), login: String(row.invitee.login), role: roleFromGithub(row.permissions), sentAt: row.created_at || null, expired: row.expired === true })),
+      };
+    },
     defaultAccounts,
     installations: listInstallations,
     /**
@@ -294,6 +349,7 @@ export function createGithubApp(config: GithubConfig, fetcher: GithubFetch = fet
 }
 
 export type GithubRepository = { fullName: string; name: string; owner: string; ownerType: "Organization" | "User"; url: string; private: boolean; archived: boolean; description: string; updatedAt: string | null };
+export type GithubRepositoryDetails = { id: number; fullName: string; name: string; url: string; description: string; homepage: string; private: boolean; archived: boolean; issues: boolean; wiki: boolean; defaultBranch: string; ownerType: "Organization" | "User"; createdAt: string | null; updatedAt: string | null };
 /** One account (a user or an organization) the app is installed on. `key` is the lower-case login. */
 export type GithubInstallation = { id: number; login: string; key: string; type: "Organization" | "User"; repositorySelection: "all" | "selected"; suspended: boolean; settingsUrl: string };
 export type GithubApp = ReturnType<typeof createGithubApp>;
