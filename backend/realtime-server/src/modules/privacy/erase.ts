@@ -3,24 +3,24 @@ import { accountApplicationIds } from "../../shared/account-applications";
 import { DomainError } from "../../shared/errors";
 import { careersMediaRefs } from "../programs/careers-content.mjs";
 import { roleMediaRefs } from "../programs/role-content.mjs";
+import { groupKey } from "../attendance/attendance-identity";
 
 type Row = Record<string, any> & { _id: any };
 
 /**
  * Permanently removes one applicant: their application, account, sign-in data,
- * internship records, portal activity, messages, uploads and queued emails. Projects are kept
- * but no longer list them. Database rows go in one transaction; stored file
+ * internship records, attendance, AI reviews, handbook progress, portal activity, messages,
+ * uploads and queued emails. Projects and teams are kept but no longer list them. Only the staff
+ * log (`staff_audit`) stays, as the record of what staff did. Rows about access the portal gave
+ * (`github_grants`, `slack_grants`) stay until the next sync has used them to take that access away.
+ * Zoom and Quidlo are the caller's job, before this. Database rows go in one transaction; stored file
  * bytes are deleted after it commits. A photo of them that only their success
  * story used is deleted too (its bytes are purged by the media service, see
  * `purgePending`). Returns how many rows each area lost.
  */
 export async function eraseApplicant({ db, client, prefix, applicationId, beforeCommit, testAccount = false }: {
   db: Db; client: MongoClient; prefix: string; applicationId: string;
-  /**
-   * A test account: may be erased while Active, and its handbook progress, team places, Quidlo
-   * record, attendance, AI review and old Day-1 assignment go too. (GitHub access rows stay, so the
-   * GitHub sync removes repository access as usual.)
-   */
+  /** A test account: may be erased while Active. */
   testAccount?: boolean;
   /** Runs inside the transaction (used to write the audit row). */
   beforeCommit?: (session: ClientSession, application: Row) => Promise<void>;
@@ -95,10 +95,33 @@ export async function eraseApplicant({ db, client, prefix, applicationId, before
       // OCI bytes are deleted by the durable cleanup worker after commit.
       await c("files").updateMany({ _id: { $in: uploads.filter(row => row.storage === "oci").map(row => row._id) } }, { $set: { status: "deleting" }, $unset: { applicationId: "", ownerApplicationId: "", accessTokenHash: "", name: "", type: "", size: "" } }, opts);
       await wipe("files", { _id: { $in: uploads.filter(row => row.storage !== "oci").map(row => row._id) } });
-      // Emails queued to the address go too, unless the person still has another application (then only this one's).
-      // Nor when the address of a test account is also on a real application.
-      const shared = testAccount && email ? await c("applications").findOne({ email, test: { $ne: true } }, { ...opts, projection: { _id: 1 } }) : null;
-      await wipe("outbox", { $or: [{ "payload.applicationId": applicationId }, ...(email && !keptAccounts.length && !shared ? [{ "payload.to": email }] : [])] });
+      // What is found by address alone goes too, unless the person still has another application
+      // (then only this one's), or a test account's address is also on a real one.
+      const shared = email ? await c("applications").findOne({ email, test: { $ne: true } }, { ...opts, projection: { _id: 1 } }) : null;
+      const onlyHere = email && !keptAccounts.length && !shared ? email : "";
+      await wipe("outbox", { $or: [{ "payload.applicationId": applicationId }, ...(onlyHere ? [{ "payload.to": onlyHere }] : [])] });
+      await wipe("applicant_invites", { $or: [{ applicationId }, ...(onlyHere ? [{ email: onlyHere }] : [])] });
+      if (onlyHere) {
+        removed.emailCampaigns = (await c("custom_email_campaigns").updateMany({ "recipients.email": onlyHere }, { $pull: { recipients: { email: onlyHere } } } as any, opts)).modifiedCount;
+        await wipe("slack_events", { "member.email": onlyHere });
+      }
+      // Their connections to meetings: found by their registration, their Zoom account, their address,
+      // or an admin's decision that a connection was theirs. This comes before the registrations go.
+      const registrations = await c("attendance_registrations").find({ applicationId }, { ...opts, projection: { registrantId: 1, knownParticipantIds: 1 } }).toArray();
+      const registrantIds = registrations.map(row => String(row.registrantId || "")).filter(Boolean);
+      const zoomIds = onlyHere ? registrations.flatMap(row => (row.knownParticipantIds || []).map(String)) : [];
+      const decided = await c("attendance_resolutions").find({ applicationId }, { ...opts, projection: { sessionId: 1, groupKey: 1 } }).toArray();
+      const groups = new Set(decided.map(row => `${row.sessionId} ${row.groupKey}`));
+      const connections = decided.length ? await c("attendance_intervals").find({ sessionId: { $in: [...new Set(decided.map(row => row.sessionId))] } }, opts).toArray() : [];
+      await wipe("attendance_intervals", { $or: [
+        { _id: { $in: connections.filter(row => groups.has(`${row.sessionId} ${groupKey(row)}`)).map(row => row._id) } },
+        { registrantId: { $in: registrantIds } }, { participantUserId: { $in: zoomIds } }, ...(onlyHere ? [{ email: onlyHere }] : []),
+      ] });
+      const zoomPerson = "payload.object.participant";
+      await wipe("zoom_webhook_events", { $or: [
+        { [`${zoomPerson}.registrant_id`]: { $in: registrantIds } }, { [`${zoomPerson}.participant_user_id`]: { $in: zoomIds } }, { [`${zoomPerson}.id`]: { $in: zoomIds } },
+        ...(onlyHere ? [{ [`${zoomPerson}.email`]: onlyHere }] : []),
+      ] });
       await wipe("events", { applicationIds: applicationId });
       // What their standup calendar invites were last sent as (name and email).
       await wipe("standup_invites", { applicationId });
@@ -119,12 +142,22 @@ export async function eraseApplicant({ db, client, prefix, applicationId, before
         { $or: [{ applicationIds: applicationId }, { "approval.final.applicationIds": applicationId }, { "approval.members": applicationId }] },
         { $pull: { applicationIds: applicationId, "approval.final.applicationIds": applicationId, "approval.members": applicationId } } as any, opts,
       )).modifiedCount;
-      if (testAccount) {
-        for (const name of ["handbook_progress", "handbook_acknowledgements", "attendance_registrations", "attendance_records"]) await wipe(name, { applicationId });
-        for (const name of ["quidlo_invites", "team_memberships"]) await wipe(name, { _id: applicationId });
-        await wipe("ai_reviews", { $or: [{ _id: applicationId }, { applicationId }] });
-        removed.teams = (await c("teams").updateMany({ members: applicationId }, { $pull: { members: applicationId } } as any, opts)).modifiedCount;
+      for (const name of ["handbook_progress", "handbook_acknowledgements", "attendance_registrations", "attendance_records", "attendance_resolutions", "batch_welcome_recipients", "assignment_ai_reviews"]) await wipe(name, { applicationId });
+      for (const name of ["quidlo_invites", "team_memberships", "project_request_idle"]) await wipe(name, { _id: applicationId });
+      await wipe("ai_reviews", { $or: [{ _id: applicationId }, { applicationId }] });
+      // Another applicant's review can say their hand-in matched this person's.
+      const matched = await c("assignment_ai_reviews").find({ "outcome.copyOf.applicationId": applicationId }, { ...opts, projection: { "outcome.copyOf": 1, "outcome.result.concerns": 1 } }).toArray();
+      for (const row of matched) {
+        const name = String(row.outcome.copyOf.name || ""), concerns = row.outcome.result?.concerns;
+        await c("assignment_ai_reviews").updateOne({ _id: row._id }, { $set: {
+          "outcome.copyOf.applicationId": "", "outcome.copyOf.name": "another applicant",
+          ...(Array.isArray(concerns) && name ? { "outcome.result.concerns": concerns.map(text => String(text).replaceAll(name, "another applicant")) } : {}),
+        } }, opts);
       }
+      removed.batchMoves = (await c("batch_moves").updateMany({ "items.applicationId": applicationId }, { $pull: { items: { applicationId } } } as any, opts)).modifiedCount;
+      removed.teams = (await c("teams").updateMany({ members: applicationId }, { $pull: { members: applicationId } } as any, opts)).modifiedCount;
+      await c("teams").updateMany({ leadId: applicationId }, { $set: { leadId: null } }, opts);
+      await c("teams").updateMany({ "milestones.ownerId": applicationId }, { $set: { "milestones.$[theirs].ownerId": null } }, { ...opts, arrayFilters: [{ "theirs.ownerId": applicationId }] });
       await beforeCommit?.(session, application);
     });
   } finally {

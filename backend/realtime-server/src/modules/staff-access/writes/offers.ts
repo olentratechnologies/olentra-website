@@ -110,7 +110,7 @@ const OTHER_CHANGES: Record<string, ChangeRule> = {
   },
   set_story_photo: {
     page: "Certificates", title: "Set the photo of a success story", level: "approve", test: "people", repeat: "key",
-    description: "Puts a photo from the media library on an intern's success story, or takes it off. Only a photo of a person whose consent is recorded there can be used. A new photo is uploaded to the media library first, in Settings.",
+    description: "Puts a photo from the media library on an intern's success story, or takes it off. Only a photo of a person whose consent is recorded there can be used. A new photo is added first with add_image.",
     words: "picture image portrait testimonial careers", methods: ["story.setPhoto"], params: { story_id: id("From the lookup \"success_stories\"."), photo: text(200, "Whose photo it is, or words from its description in the media library."), remove: bool() }, required: ["story_id"],
     async plan(input, ctx) {
       const story = await ctx.collection("stories").findOne({ _id: input.story_id });

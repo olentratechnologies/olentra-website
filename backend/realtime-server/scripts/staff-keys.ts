@@ -1,6 +1,7 @@
 /**
- * Staff keys: one per staff member and tool, for the read-only staff API (/staff/v1) that the
- * admin MCP server calls on their behalf.
+ * Staff keys: one per staff member and tool, for the staff API (/staff/v1) that the admin MCP
+ * server calls on their behalf. A key only looks things up, unless it is made with --prepare-changes:
+ * then the tool can also prepare changes, and each one waits until that person approves it in the dashboard.
  *
  *   bun run staff-keys -- list [--email you@company.com]
  *   bun run staff-keys -- create --email you@company.com --label "Your Name · Claude Code" --scope test --days 7 --out ~/.olentra/staff-key --yes
@@ -26,7 +27,7 @@ const [command = "", ...rest] = process.argv.slice(2);
 const usage = [
   "Usage:",
   "  bun run staff-keys -- list [--email E]",
-  `  bun run staff-keys -- create --email E --label L --scope real|test [--days N] [--out FILE] --yes   (N is 1 to ${STAFF_KEY_LIMITS.maxDays}, ${STAFF_KEY_LIMITS.defaultDays} when left out)`,
+  `  bun run staff-keys -- create --email E --label L --scope real|test [--days N] [--prepare-changes] [--out FILE] --yes   (N is 1 to ${STAFF_KEY_LIMITS.maxDays}, ${STAFF_KEY_LIMITS.defaultDays} when left out)`,
   "  bun run staff-keys -- revoke --id STK-… --yes",
   "Without --yes, create and revoke only show what they would do.",
 ].join("\n");
@@ -41,7 +42,7 @@ function fail(message: string): never {
 
 // Stricter than the other scripts: this one writes a credential, so a mistyped flag (--day 7) or an
 // unquoted label must stop the run instead of being skipped and leaving a default in its place.
-const allowed: Record<string, string[]> = { list: ["email"], create: ["email", "label", "scope", "days", "out", "yes"], revoke: ["id", "yes"] };
+const allowed: Record<string, string[]> = { list: ["email"], create: ["email", "label", "scope", "days", "prepare-changes", "out", "yes"], revoke: ["id", "yes"] };
 if (!Object.hasOwn(allowed, command)) fail(usage);
 const flags = new Map<string, string | true>();
 for (let index = 0; index < rest.length; index++) {
@@ -50,8 +51,8 @@ for (let index = 0; index < rest.length; index++) {
   const name = item.slice(2), next = rest[index + 1];
   if (!allowed[command]!.includes(name)) fail(`"${command}" has no flag --${name}.\n${usage}`);
   if (flags.has(name)) fail(`--${name} is given twice.`);
-  // --yes takes no value, so "--yes no" is stopped as stray text instead of counting as a yes.
-  if (name !== "yes" && next !== undefined && !next.startsWith("--")) { flags.set(name, next); index++; }
+  // These take no value, so "--yes no" is stopped as stray text instead of counting as a yes.
+  if (name !== "yes" && name !== "prepare-changes" && next !== undefined && !next.startsWith("--")) { flags.set(name, next); index++; }
   else flags.set(name, true);
 }
 const option = (name: string) => typeof flags.get(name) === "string" ? String(flags.get(name)) : "";
@@ -82,6 +83,7 @@ if (!uri) fail("Set INTERNSHIP_MONGODB_URI in backend/realtime-server/.env (or t
 
 const when = (date: Date | null) => date ? `${date.toISOString().slice(0, 16).replace("T", " ")} UTC` : "never";
 const scopeNote = (value: StaffKeyScope) => value === "test" ? "test (Test mode accounts only)" : "real (live records)";
+const rightsNote = (readOnly: boolean) => readOnly ? "looks things up only" : "looks things up, and prepares changes that the person approves in the dashboard";
 const exists = (file: string) => { try { lstatSync(file); return true; } catch { return false; } };
 
 /** Claims the key's file before the key exists, so a key is never created that can't be handed over. */
@@ -119,6 +121,7 @@ try {
     say(`Key: ${key.id} "${key.label}", ending …${key.tokenHint}`);
     say(`Staff member: ${key.accountName || "(account not found)"}, role ${key.staffRole ?? "none"}`);
     say(`Scope: ${scopeNote(key.scope)}`);
+    say(`Rights: ${rightsNote(key.readOnly)}`);
     say(`Status: ${key.status}; created ${when(key.createdAt)}; expires ${when(key.expiresAt)}; last used ${when(key.lastUsedAt)}${key.revokedAt ? `; revoked ${when(key.revokedAt)}` : ""}`);
   };
 
@@ -126,7 +129,7 @@ try {
     const listed = await keys.operator.list(flags.has("email") ? { email } : {});
     say(`${listed.length} staff key(s)${flags.has("email") ? ` for ${email}` : ""}, newest first${listed.length === STAFF_KEY_LIMITS.listMax ? ` (only the newest ${STAFF_KEY_LIMITS.listMax} are shown)` : ""}:`);
     for (const key of listed) {
-      console.info(`  ${key.id}  ${key.status.padEnd(7)}  ${key.scope.padEnd(4)}  …${key.tokenHint}  ${key.accountName || "(account not found)"} (${key.staffRole ?? "no role"})  "${key.label}"`);
+      console.info(`  ${key.id}  ${key.status.padEnd(7)}  ${key.scope.padEnd(4)}  …${key.tokenHint}  ${key.accountName || "(account not found)"} (${key.staffRole ?? "no role"})  "${key.label}"${key.readOnly ? "" : "  prepares changes"}`);
       console.info(`      created ${when(key.createdAt)}  ·  expires ${when(key.expiresAt)}  ·  last used ${when(key.lastUsedAt)}${key.revokedAt ? `  ·  revoked ${when(key.revokedAt)}` : ""}`);
     }
   }
@@ -140,6 +143,7 @@ try {
     say(`Staff member: ${account.name || "(no name)"} <${email}>`);
     say(`Role: ${role}`);
     say(`Scope: ${scopeNote(scope as StaffKeyScope)}`);
+    say(`Rights: ${rightsNote(!flags.has("prepare-changes"))}`);
     say(`Label: "${label}"`);
     say(`Expires: ${when(new Date(Date.now() + days * 86_400_000))}, ${days} day(s) from now`);
     if (outFile && exists(outFile)) throw new Error(`${outFile} already exists. Choose another --out path, or remove that file first.`);
@@ -148,7 +152,7 @@ try {
     else {
       const file = outFile ? reserveKeyFile(outFile) : null;
       let created: Awaited<ReturnType<typeof keys.operator.issue>>;
-      try { created = await keys.operator.issue({ email, label, scope: scope as StaffKeyScope, expiresInDays: days }); }
+      try { created = await keys.operator.issue({ email, label, scope: scope as StaffKeyScope, expiresInDays: days, prepareChanges: flags.has("prepare-changes") }); }
       catch (error) { file?.discard(); throw error; }
       const { key, secret } = created;
       say(`Created ${key.id} for ${key.accountName || email}: scope ${key.scope}, expires ${when(key.expiresAt)}, ending …${key.tokenHint}.`);

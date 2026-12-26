@@ -44,8 +44,11 @@ You ask, the assistant prepares, you approve:
 - **Your role decides**, when the card is made and again when it runs. Losing access in between cancels it.
 - **Test mode** changes test accounts only, never settings or anything shared.
 - **Files and links stay on the card.** A test application's card has a file picker for the resume: the browser uploads it and sends only its reference with Approve. A download (teams, activity) or a private invite link comes back in the answer to your own Approve, and is shown once. The AI never gets the file, the rows or the link, and they are not saved with the chat.
+- **Pictures**: `add_image` puts one in the media library. The person picks it on the card; their browser resizes it and uploads it, and the assistant never sees it. It stays private until a published role, page or story uses it.
+- **Other AI tools**: a key made with `--prepare-changes` ([admin-mcp-server.md](admin-mcp-server.md)) can prepare changes too. They wait in a chat of their own, and the panel says so in whatever chat is open.
+- **GitHub templates and main branches**: a repository can be marked as a template and new ones started from it. That needs the portal's GitHub app to have the repository permission Contents: read-only. A main branch can be protected (pull requests only, a number of approvals). GitHub offers that for private repositories on a paid plan only, and rules set on GitHub that the portal can't put back are never replaced.
 - **GitHub repositories** (admins only): create, rename, describe, archive, restore, make public or private, delete, and give or take one person's access. A new one is always private and is made in the organization, because GitHub lets the portal's app create none in a personal account. Making one public or deleting it asks you to type its full name. Only a repository the portal created, with no project linked to it, can be deleted. Access that comes from a project is changed on the project's link. A GitHub change is never tried twice by itself. Code: `backend/realtime-server/src/modules/github/repositories.ts`.
-- **In the dashboard only:** passwords, secret keys, sign-in, host and meeting links, connecting GitHub, uploads to the media library, and this assistant's own settings. The assistant says so and names the page.
+- **In the dashboard only:** passwords, secret keys, sign-in, host and meeting links, connecting GitHub, attaching documents (text can be pasted instead), and this assistant's own settings. The assistant says so and names the page.
 - Each change is in Staff & Roles → Activity under your name: once as the change itself, and once as made, declined or refused through the assistant.
 
 Every action is one entry in `backend/realtime-server/src/modules/staff-access/writes/`. An admin passes every permission check in the portal, so this list is what limits the AI. `tests/unit/staff-write-table.test.ts` pins it, and fails when the portal has a command that is neither a lookup, a change, nor left out for a stated reason.
@@ -54,7 +57,7 @@ Every action is one entry in `backend/realtime-server/src/modules/staff-access/w
 
 When it is on, the records it looks up to answer a question are sent to Anthropic, including applicants' names and emails. "Test accounts only" sends none of a real person's.
 
-Chats belong to the person who asked; other staff can't open them. They are deleted after the days set in Settings (30 by default), and people can delete their own. Each saved message notes which application ids and email addresses it holds, so **erasing an applicant deletes every staff chat that looked them up**. A chat that only mentions a name someone typed, with no lookup, stays until it expires.
+Chats belong to the person who asked; other staff can't open them. They are deleted after the days set in Settings (30 by default), and people can delete their own. Each saved message notes which application ids and email addresses it holds, so **erasing an applicant deletes every staff chat that looked them up**. Erasing leaves only the staff log. A chat that only mentions a name someone typed, with no lookup, stays until it expires.
 
 ## Settings
 

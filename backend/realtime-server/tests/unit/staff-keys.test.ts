@@ -11,7 +11,7 @@ const READS = new Set(["find", "findOne", "countDocuments"]);
 
 // The shapes shared with the staff API and its routes. A change to either fails the type check.
 type Same<A, B> = [A] extends [B] ? [B] extends [A] ? true : false : false;
-const staffKeyShape: Same<StaffKey, { id: string; accountId: string; label: string; scope: StaffKeyScope; readOnly: true; expiresAt: Date | null; tokenHint: string }> = true;
+const staffKeyShape: Same<StaffKey, { id: string; accountId: string; label: string; scope: StaffKeyScope; readOnly: boolean; expiresAt: Date | null; tokenHint: string }> = true;
 const publicKeyShape: Same<PublicStaffKey, StaffKey & { accountName: string; staffRole: string | null; createdBy: string; createdAt: Date; lastUsedAt: Date | null; revokedAt: Date | null; status: "active" | "revoked" | "expired" }> = true;
 void staffKeyShape; void publicKeyShape;
 
@@ -179,6 +179,16 @@ test("creating a key writes two indexes, the key and one audit row, and nothing 
   expect(w.rows("staff_audit")).toHaveLength(1);
   // Everything else it did was a read: the account, its role and the person's existing keys.
   expect([...new Set(w.calls.filter(call => READS.has(call.method)).map(call => call.collection))].sort()).toEqual(["accounts", "staff_keys", "staff_roles"]);
+});
+
+test("a key prepares changes only when the operator said so, and an older row without a clear answer stays read-only", async () => {
+  const w = world();
+  const { key, secret } = await issue(w, { prepareChanges: true });
+  expect(key.readOnly).toBe(false);
+  expect((await w.keys.resolve(secret))!.readOnly).toBe(false);
+  expect(w.rows("staff_audit")[0]!.detail).toMatchObject({ readOnly: false });
+  const plain = await issue(w, { prepareChanges: "yes" as any });
+  expect((await w.keys.resolve(plain.secret))!.readOnly).toBe(true);
 });
 
 test("a key resolves to its staff member; a malformed value, an agent key and an unknown key do not", async () => {
@@ -587,7 +597,7 @@ test("revoking a key is one update and one audit row, and is safe to repeat", as
   const revoked = await w.keys.operator.revoke({ id: ` ${key.id} ` });
   expect(revoked).toEqual({ ...key, revokedAt: new Date(START + 2 * DAY), status: "revoked" });
   expect(JSON.stringify(revoked)).not.toContain(digest(secret));
-  expect(w.trail).toEqual(["transaction starts", "staff_keys.updateOne in transaction", "staff_audit.insertOne in transaction", "transaction commits"]);
+  expect(w.trail).toEqual(["transaction starts", "staff_keys.updateOne in transaction", "staff_assistant_actions.deleteMany in transaction", "staff_audit.insertOne in transaction", "transaction commits"]);
   expect(w.sessions()).toEqual({ started: 1, ended: 1 });
   expect(w.rows("staff_keys")[0]).toMatchObject({ _id: key.id, revokedAt: new Date(START + 2 * DAY), revokedBy: OPERATOR, tokenHash: digest(secret) });
   expect(w.rows("staff_audit").map(row => row.action)).toEqual(["staff.keyCreated", "staff.keyRevoked"]);

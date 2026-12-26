@@ -499,7 +499,10 @@ export function createStaffAssistant({ collection, model, mcp, keys, changes = n
       return method === "staffAssistant.stats" ? stats() : saveSettings(me, params);
     }
     switch (method) {
-      case "staffAssistant.status": return { available: !(await availability(me, await readSettings())) };
+      case "staffAssistant.status": {
+        const settings = await readSettings(), available = !(await availability(me, settings));
+        return { available, fromTools: available && changes ? await changes.waitingFromTools(me.id, scopeOf(me, params, settings)) : [] };
+      }
       case "staffAssistant.open": return open(me, params);
       case "staffAssistant.send":
         if (!push) throw new DomainError("INVALID_REQUEST", "Open the assistant in the dashboard to ask a question.");

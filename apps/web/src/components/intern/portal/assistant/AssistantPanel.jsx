@@ -10,6 +10,7 @@ import { answerProgress, chatTranscript, lastQuestion, plainText, showWelcome, s
 import { dayLabel } from "@/lib/intern/assistant-history.mjs";
 import { downloadTable } from "@/lib/intern/assistant-downloads.mjs";
 import { saveAttachment } from "@/lib/intern-attachments.mjs";
+import { makeVariants, uploadMedia } from "@/lib/intern/media-upload.mjs";
 import ActionCard from "./ActionCard";
 import AssistantHeader, { AssistantMark } from "./AssistantHeader";
 import AssistantComposer, { MAX_QUESTION } from "./AssistantComposer";
@@ -35,6 +36,8 @@ const VOICE_NOTE_KEY = "olentra.assistant.voiceNote.v1";
 const WIDE_KEY = "olentra.assistant.wide.v1";
 /** No word from a running answer for this long (the server gives up after 2 minutes): reload the chat instead of waiting forever. */
 const STALL_MS = 150_000;
+/** How often staff are told of changes another AI tool prepared. */
+const TOOL_CHECK_MS = 30_000;
 const now = () => new Date().toISOString();
 /** The rows of an approved download, saved the way the dashboard's own Export buttons do. */
 async function saveDownload(download, programs) {
@@ -262,6 +265,29 @@ function ScopedAssistantPanel({ staff, assistantChannel, draft, consumeDraft, co
     }
   }, [open, connected, load, helpCardId, noticeKey, speech.stop, dictation.stop, focusInput]);
 
+  // Changes another AI tool prepared for this person wait in chats of their own. Staff only.
+  const [fromTools, setFromTools] = useState([]);
+  useEffect(() => {
+    if (!staff || !connected) return undefined;
+    let live = true;
+    const check = async () => {
+      if (document.visibilityState !== "visible") return;
+      const result = await assistantChannel.status();
+      if (live && result.ok) setFromTools(result.data?.fromTools || []);
+    };
+    void check();
+    const timer = setInterval(check, TOOL_CHECK_MS);
+    document.addEventListener("visibilitychange", check);
+    return () => { live = false; clearInterval(timer); document.removeEventListener("visibilitychange", check); };
+  }, [staff, connected, open, actions, assistantChannel]);
+  const waitingHere = fromTools.find(tool => tool.conversationId === info?.conversationId)?.count ?? 0;
+  const shownHere = actions.filter(action => action.from && action.status === "proposed").length;
+  // A new card for the chat on the screen.
+  useEffect(() => {
+    if (open && waitingHere > shownHere && !busyRef.current && !loadRef.current) void load(false, infoRef.current?.conversationId, { background: true });
+  }, [open, waitingHere, shownHere, load]);
+  const waitingElsewhere = fromTools.filter(tool => tool.conversationId !== info?.conversationId);
+
   // Alt+A opens the assistant (or moves to the question box when it's open).
   useEffect(() => {
     if (about || confirmDelete || replacement) return undefined;
@@ -393,11 +419,13 @@ function ScopedAssistantPanel({ staff, assistantChannel, draft, consumeDraft, co
     if (file) {
       // Straight from this browser to the portal's file store: only its reference goes with the approval.
       if (uploads.current.get(action.id)?.file !== file) {
-        try { uploads.current.set(action.id, { file, saved: await saveAttachment(file, "resume", { testApplication: true }) }); }
+        // A picture goes to the media library: resized here, and private until the card's change runs.
+        const save = async () => action.file.kind === "image" ? uploadMedia({ variants: (await makeVariants(file)).variants, alt: "Just added from the assistant" }) : saveAttachment(file, "resume", { testApplication: true });
+        try { uploads.current.set(action.id, { file, saved: await save() }); }
         catch (error) { return error?.message || "The file couldn’t be uploaded. Please try again."; }
       }
       const { id, accessToken } = uploads.current.get(action.id).saved;
-      uploaded = { id, accessToken };
+      uploaded = { id, ...(accessToken ? { accessToken } : {}) };
     }
     return settle(await assistantChannel.approve(action.id, { ...options, ...(uploaded ? { file: uploaded } : {}), version: action.version }), action);
   };
@@ -526,11 +554,11 @@ function ScopedAssistantPanel({ staff, assistantChannel, draft, consumeDraft, co
           <Tip content={<>Ask Olentra <Kbd>Alt</Kbd> <Kbd>A</Kbd></>}>
             <Dialog.Trigger asChild>
               <button ref={launcherRef} type="button" className={styles.launcher} aria-keyshortcuts="Alt+A"
-                aria-label={unread ? "Ask Olentra (answer ready)" : busy || waiting ? "Ask Olentra (answering)" : "Ask Olentra"}
+                aria-label={fromTools.length ? "Ask Olentra (changes wait for your approval)" : unread ? "Ask Olentra (answer ready)" : busy || waiting ? "Ask Olentra (answering)" : "Ask Olentra"}
                 data-olentra-assistant="launcher">
                 <span className={styles.logo}><AssistantMark size={22} /></span>
                 Ask Olentra
-                {unread ? <span className={styles.unreadDot} aria-hidden="true" /> : (busy || waiting) && <ActivityDots />}
+                {unread || fromTools.length > 0 ? <span className={styles.unreadDot} aria-hidden="true" /> : (busy || waiting) && <ActivityDots />}
               </button>
             </Dialog.Trigger>
           </Tip>
@@ -558,6 +586,12 @@ function ScopedAssistantPanel({ staff, assistantChannel, draft, consumeDraft, co
               />
             ) : (
               <>
+                {waitingElsewhere.map(tool => (
+                  <div key={tool.conversationId} className={styles.fromTool} role="status">
+                    <p>{tool.count === 1 ? "1 change" : `${tool.count} changes`} from <strong dir="auto">{tool.from}</strong> {tool.count === 1 ? "waits" : "wait"} for your approval.</p>
+                    <button type="button" disabled={blocked} onClick={() => openChat({ id: tool.conversationId })}>Review</button>
+                  </div>
+                ))}
                 <div className={styles.bodyWrap}>
                   <div className={styles.body} ref={listRef} onScroll={onScroll}
                     role={welcome || loading ? "region" : "log"} aria-live="off"

@@ -330,6 +330,29 @@ export const PAGE_CHANGES: Record<string, ChangeRule> = {
     outcome: (_row, plan) => `Revision ${plan.params.revision} is in the draft. Publish it to put it on the website.`,
   },
 
+  add_image: {
+    page: "Internship roles", title: "Add an image to the library", level: "approve", test: "refuse", repeat: "never",
+    description: "Adds a picture to the website's image library. The person picks it on the card; you never see it, so ask what it shows. It stays private until something published uses it: afterwards put it on a role with edit_role_page (cover_image_id), or on a story with set_story_photo.",
+    words: "upload media photo picture new file logo", methods: ["media.update", "media.list"], file: { label: "The picture (JPEG, PNG or WebP, at least 320 pixels wide)", accept: "image/jpeg,image/png,image/webp", kind: "image" }, approveLabel: "Upload",
+    params: { description: text(200, "What the image shows, for people using screen readers."), caption: text(200), shows_a_person: bool("Whether a person can be recognised in it. Ask."), person_name: text(120, "Who is in the photo."), consent_given_by: oneOf(CONSENT_METHODS, "How that person agreed. Only what the staff member says."), consent_notes: text(300) }, required: ["description", "shows_a_person"],
+    async plan(input, ctx) {
+      const library = await ctx.read("media.list"), person = input.shows_a_person as boolean;
+      if (!library.storage) refuse("Image storage isn't available right now.");
+      if (library.items.length >= library.max) refuse(`The library is full (${library.max} images). Delete one that isn't used first.`);
+      if (person && (!input.person_name || !input.consent_given_by)) throw invalid("For a photo of a person, ask who it shows (person_name) and how they agreed (consent_given_by).");
+      if (!person && (input.person_name || input.consent_given_by || input.consent_notes)) throw invalid("Consent is only recorded for a photo of a person. Set shows_a_person to true.");
+      const consent = person ? { subjectName: input.person_name, method: input.consent_given_by, notes: input.consent_notes ?? "" } : null;
+      return {
+        params: { alt: input.description, caption: input.caption ?? "", kind: person ? "person" : "image", ...(consent ? { consent } : {}) }, title: `Add the image "${input.description}"`,
+        fields: [{ label: "Description", value: input.description }, ...(input.caption ? [{ label: "Caption", value: input.caption }] : []), { label: "Shows a person", value: consent ? `${consent.subjectName}. Consent: ${consent.method}${consent.notes ? ` (${consent.notes})` : ""}` : "No" }, { label: "Who sees it", value: "Staff only, until a role, story or page that uses it is published" }],
+        note: "Your browser makes smaller copies and removes hidden details such as the location before it is sent.",
+      };
+    },
+    // The browser has put the picture in the library, private and with a stand-in description. This says what it is.
+    run: (plan, ctx) => ctx.execute("media.update", { ...plan.params, id: ctx.file!.id }, ctx.key),
+    outcome: (row: { id: string; alt: string }) => `The image "${row.alt}" is in the library. Its id is ${row.id}.`,
+  },
+
   edit_image_details: {
     page: "Internship roles", title: "Change an image's description", level: "approve", test: "refuse", repeat: "key",
     description: "Changes an image's description, caption or consent record in the image library. Only the parts you send change. If the image is on the website, visitors get the new words at once.",

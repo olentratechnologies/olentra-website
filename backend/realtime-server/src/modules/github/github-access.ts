@@ -54,7 +54,7 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
   /** Which GitHub accounts the dashboard uses, as chosen by an admin: { _id: lower-case login, enabled }. */
   const accountChoices = collection("github_accounts");
   const methods = new Set(["github.connectUrl", "github.connect", "github.disconnect", "github.resend", "github.resendMine", "github.repositories", "github.adopt", "github.accounts", "github.setAccount", "github.linkAccount", "github.unlinkAccount", "github.checkLink",
-    "github.repository.get", "github.repository.create", "github.repository.update", "github.repository.setVisibility", "github.repository.setArchived", "github.repository.delete", "github.repository.addPerson", "github.repository.removePerson"]);
+    "github.repository.get", "github.repository.create", "github.repository.update", "github.repository.setVisibility", "github.repository.setArchived", "github.repository.delete", "github.repository.addPerson", "github.repository.removePerson", "github.repository.setProtection"]);
   let repositoryCache: { at: number; items: unknown[]; accounts: unknown[] } | null = null;
   /** Repositories recently looked for in the other accounts and not found there: key → retry after. */
   const notMoved = new Map<string, number>();
@@ -109,7 +109,7 @@ export function createGithubAccess({ collection, github, now = Date.now, logger 
       byDefault: defaults.has(key) ? (key === appOwner ? "owner" : fromEnv.has(key) ? "env" : null) : null,
       chosen: choice.has(key) ? choice.get(key)! : null,
     });
-    const rows: Row[] = installs.map(item => ({ login: item.login, key: item.key, type: item.type, installed: true, installationId: item.id, repositorySelection: item.repositorySelection, suspended: item.suspended, settingsUrl: item.settingsUrl, rolesSupported: item.type === "Organization", ...describe(item.key) }));
+    const rows: Row[] = installs.map(item => ({ login: item.login, key: item.key, type: item.type, installed: true, installationId: item.id, repositorySelection: item.repositorySelection, suspended: item.suspended, settingsUrl: item.settingsUrl, rolesSupported: item.type === "Organization", readsCode: item.readsCode === true, ...describe(item.key) }));
     for (const key of new Set([...enabled, ...defaults])) {
       if (!installs.some(item => item.key === key)) rows.push({ login: key, key, type: null, installed: false, installationId: null, repositorySelection: null, suspended: false, settingsUrl: null, rolesSupported: null, ...describe(key) });
     }

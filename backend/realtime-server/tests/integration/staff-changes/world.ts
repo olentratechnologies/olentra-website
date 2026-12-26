@@ -28,7 +28,7 @@ export type Sample = {
   /** Runs it in a Test-mode chat. */
   test?: boolean;
   /** The file the person picks on the card. */
-  file?: { id: string; accessToken: string };
+  file?: { id: string; accessToken?: string };
   /** What only the person got back: a link or a download. Without it, there must be none. */
   given?: (given: any) => void;
 };

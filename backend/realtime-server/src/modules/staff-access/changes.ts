@@ -11,26 +11,31 @@ import { MORE_LOOKUPS, type MoreLookup } from "./more-lookups";
 import { invalid, isPlainObject, own, quoted } from "./param-check";
 import type { StaffKey, StaffKeyScope } from "./staff-keys";
 import { createTestWall } from "./test-wall";
+import { isMediaId } from "../media/media.service";
 import { checkFields, fieldsSchema, type CardFile, type ChangeLevel, type ChangeRule, type HandOver, type Plan, type PlanContext } from "./write-rules";
 import { DASHBOARD_ONLY, STAFF_CHANGES, type DashboardOnly } from "./write-table";
 
 /**
  * Changes the staff assistant prepares and a person approves (docs/staff-assistant.md).
  *
- *   find, prepare    reached through the staff API, with a key the assistant made for one answer
+ *   find, prepare    reached through the staff API, with a key the assistant made for one answer, or
+ *                    with a key an operator made for another AI tool that may prepare changes
  *   approve, reject  reached only over the person's own signed-in dashboard connection
  *
  * The staff API's routes are handed `find` and `prepare` and nothing else, so nothing an AI model or
  * a key can send approves a change. On approval the plan is made again from today's records. If the
  * card would now say something else, the card is updated and the person has to approve again.
+ *
+ * Another AI tool's cards wait in a chat of their own in the person's assistant, one per key. Nothing
+ * it asks for runs at once, not even what the assistant's own answers may do: nobody is watching it.
  */
 
 /** What a key made for one answer may prepare changes for. A key without it can only look things up. */
 export type ChangeGrant = { conversationId: string; turnId: string; model: string; promptHash: string; keepUntil: Date };
 export type SessionKey = StaffKey & { change?: ChangeGrant };
 
-export type ChangeSettings = { mode: "off" | "test" | "on"; who: "admins" | "staff"; changes: "off" | "test" | "on"; dailyChanges: number };
-export const CHANGE_LIMITS = { nowPerQuestion: 10, cardsPerQuestion: 5, found: 6, decideWithinMs: 30 * 60_000, runLeaseMs: 2 * 60_000, retryWindowMs: 60 * 60_000 } as const;
+export type ChangeSettings = { mode: "off" | "test" | "on"; who: "admins" | "staff"; changes: "off" | "test" | "on"; dailyChanges: number; retentionDays?: number };
+export const CHANGE_LIMITS = { nowPerQuestion: 10, cardsPerQuestion: 5, waitingPerTool: 10, decideToolWithinMs: 24 * 60 * 60_000, found: 6, decideWithinMs: 30 * 60_000, runLeaseMs: 2 * 60_000, retryWindowMs: 60 * 60_000 } as const;
 const AGENT = { id: "olentra-staff-assistant", version: "2.0.0" } as const;
 /** Refusals that mean "not now": the card stays approved, with Try again. */
 const TEMPORARY = new Set(["SERVICE_UNAVAILABLE", "RATE_LIMITED"]);
@@ -41,11 +46,15 @@ export type StaffAction = ActionRecord & {
   scope: StaffKeyScope; level: ChangeLevel; staffRole: string; input: Record<string, unknown>; phrase: string | null; facts: string;
   /** Ids and addresses of everyone on the card, so erasing an applicant finds it (privacy/erase.ts). */
   people: string[]; notice?: string | null;
+  /** The operator-made key of another AI tool that prepared it. */
+  from?: { keyId: string; label: string };
 };
 export type PublicAction = {
   id: string; turnId: string; tool: string; title: string; effect: "approve" | "confirm"; status: ActionStatus; preview: unknown; confirmPhrase: string | null; approveLabel: string | null; /** The card asks the person for a file. */ file: { label: string; accept: string } | null;
   /** What the card says, as a fingerprint. Approve sends it back, so nobody approves a card they were not shown. */
   version: string;
+  /** The other AI tool that prepared it; null when it was this assistant. */
+  from: string | null;
   editable: []; decideBy: string; outcome: string | null; error: string | null; canRetry: boolean; notice: string | null; at: string;
 };
 export type FoundActions = {
@@ -107,9 +116,13 @@ export function createStaffChanges({ account, execute, collection, settings, now
     if (key.scope !== "real" && !isAdmin(actor)) throw new DomainError("FORBIDDEN", "Test mode is for admins only.");
     return actor;
   }
-  function grantOf(key: SessionKey): ChangeGrant {
-    if (!key.change) throw new DomainError("FORBIDDEN", "This key can only look things up. Changes are made from the assistant in the dashboard, or in the dashboard itself.");
-    return key.change;
+  const mayPrepare = (key: SessionKey) => Boolean(key.change) || !key.readOnly;
+  const mustPrepare = (key: SessionKey) => { if (!mayPrepare(key)) throw new DomainError("FORBIDDEN", "This key can only look things up. Changes are made from the assistant in the dashboard, or in the dashboard itself."); };
+  /** Where another tool's cards wait: a chat of its own, made again if the person deleted it. */
+  async function toolGrant(key: SessionKey, retentionDays = 30): Promise<ChangeGrant> {
+    const at = now(), conversationId = `SASC-tool-${key.id}`, keepUntil = new Date(at.getTime() + retentionDays * 86_400_000);
+    await conversations.updateOne({ _id: conversationId }, { $set: { updatedAt: at, expiresAt: keepUntil, title: `From ${key.label}` }, $setOnInsert: { accountId: key.accountId, scope: key.scope, seq: 0, createdAt: at, tool: true } }, { upsert: true });
+    return { conversationId, turnId: makeId("SAST"), model: "another AI tool", promptHash: "", keepUntil };
   }
 
   // ---- Finding an action ----
@@ -119,7 +132,7 @@ export function createStaffChanges({ account, execute, collection, settings, now
     const query = own(request, "query");
     if (typeof query !== "string" || !query.trim() || query.length > 200) throw invalid("\"query\" must say what should be done, in at most 200 characters.");
     const actor = await signedIn(key);
-    const off = key.change ? await changesOpen(actor, key.scope).then(() => null, error => { if (error instanceof DomainError) return error.message; throw error; }) : "This key can only look things up.";
+    const off = mayPrepare(key) ? await changesOpen(actor, key.scope).then(() => null, error => { if (error instanceof DomainError) return error.message; throw error; }) : "This key can only look things up.";
     const mine = off ? [] : [...rules].filter(([, rule]) => allowed(rule.methods[0], actor) && (key.scope === "real" || rule.test !== "refuse"));
     const wanted = [...new Set(wordsOf(query))].filter(word => !COMMON.has(word));
     const score = (strong: string, weak: string) => {
@@ -141,7 +154,7 @@ export function createStaffChanges({ account, execute, collection, settings, now
     return {
       ...(off ? { changes_off: off } : {}),
       lookups: wantedLookups.map(([name, entry]) => ({ lookup: name, page: entry.page, title: entry.title, description: entry.description, params: fieldsSchema(entry.params ?? {}, entry.required) })),
-      actions: found.map(([name, rule]) => ({ action: name, page: rule.page, title: rule.title, description: rule.description, confirmation: CONFIRMATION[rule.level], params: fieldsSchema(rule.params, rule.required) })),
+      actions: found.map(([name, rule]) => ({ action: name, page: rule.page, title: rule.title, description: rule.description, confirmation: CONFIRMATION[!key.change && rule.level === "now" ? "approve" : rule.level], params: fieldsSchema(rule.params, rule.required) })),
       only_in_dashboard: elsewhere.map(({ title, page, why }) => ({ title, page, why })),
       ...(Object.keys(byPage).length ? { all_actions: byPage } : {}),
     };
@@ -202,7 +215,7 @@ export function createStaffChanges({ account, execute, collection, settings, now
   const canRunAgain = (action: ActionRecord, at: Date) => rules.get(action.tool)?.repeat === "key" && !!action.decidedAt && at.getTime() - +new Date(action.decidedAt) < CHANGE_LIMITS.retryWindowMs && (!action.runUntil || new Date(action.runUntil) <= at);
   function publicAction(action: StaffAction): PublicAction {
     return {
-      id: action._id, turnId: action.turnId, tool: action.tool, title: action.title, effect: action.effect, status: action.status, preview: action.preview, confirmPhrase: action.phrase, approveLabel: rules.get(action.tool)?.approveLabel ?? null, file: rules.get(action.tool)?.file ?? null, version: action.facts, editable: [],
+      id: action._id, turnId: action.turnId, tool: action.tool, title: action.title, effect: action.effect, status: action.status, preview: action.preview, confirmPhrase: action.phrase, approveLabel: rules.get(action.tool)?.approveLabel ?? null, file: rules.get(action.tool)?.file ?? null, version: action.facts, from: action.from?.label ?? null, editable: [],
       decideBy: new Date(action.decideBy).toISOString(), outcome: action.outcome ?? null, error: action.error ?? null, notice: action.status === "proposed" ? action.notice ?? null : null,
       canRetry: action.status === "approved" && canRunAgain(action, now()), at: new Date(action.proposedAt).toISOString(),
     };
@@ -217,7 +230,7 @@ export function createStaffChanges({ account, execute, collection, settings, now
   /** One line in Staff & Roles → Activity. The command writes its own line too; this one says it came through the assistant. No names: they would outlive an erased applicant. */
   async function record(actor: Principal, action: StaffAction, result: "done" | "refused" | "unconfirmed" | "declined") {
     const rule = rules.get(action.tool), ids = action.people.filter(entry => !entry.includes("@"));
-    await auditEvent(collection("staff_audit"), actor, "staffAssistant.change", ids.length === 1 ? ids[0]! : action.tool, { change: rule?.title ?? action.tool, result, asked: action.level, people: ids.length, ...(action.scope === "test" ? { test: true } : {}) }, now())
+    await auditEvent(collection("staff_audit"), actor, "staffAssistant.change", ids.length === 1 ? ids[0]! : action.tool, { change: rule?.title ?? action.tool, result, asked: action.level, people: ids.length, ...(action.from ? { from: action.from.label } : {}), ...(action.scope === "test" ? { test: true } : {}) }, now())
       .catch(error => logError(error, { actionId: action._id }));
   }
 
@@ -225,30 +238,32 @@ export function createStaffChanges({ account, execute, collection, settings, now
 
   /** `stillValid`: the key may have been taken back (Stop, sign-out) while the plan was made. Then nothing is left behind and nothing runs. */
   async function prepare(key: SessionKey, request: unknown, stillValid: () => Promise<boolean> = async () => true): Promise<Prepared> {
-    const grant = grantOf(key);
+    mustPrepare(key);
     if (!isPlainObject(request) || Reflect.ownKeys(request).some(name => name !== "action" && name !== "params")) throw invalid("Send { \"action\": \"…\", \"params\": { … } }.");
     const name = own(request, "action");
     if (typeof name !== "string") throw invalid("Name the action in \"action\". Search for one with find_portal_actions.");
     const actor = await signedIn(key), limits = await changesOpen(actor, key.scope);
     const listed = rules.get(name), input = listed ? checkFields(name, listed.params, listed.required, own(request, "params")) : {};
     const { rule, plan } = await makePlan(name, input, actor, key.scope);
-    const at = now(), earlier = await actions.find({ turnId: grant.turnId }).toArray() as StaffAction[];
+    const tool = !key.change, grant = key.change ?? await toolGrant(key, limits.retentionDays), level: ChangeLevel = tool && rule.level === "now" ? "approve" : rule.level;
+    const at = now(), earlier = await actions.find(tool ? { conversationId: grant.conversationId, status: "proposed", decideBy: { $gt: at } } : { turnId: grant.turnId }).toArray() as StaffAction[];
     const fields = cardFields(plan);
     // The model sometimes asks for the same thing twice.
     const same = (await actions.find({ conversationId: grant.conversationId, tool: name, facts: fields.facts, status: "proposed" }).toArray() as StaffAction[]).find(row => new Date(row.decideBy) > at);
-    if (same) return { status: "waiting_for_approval", title: same.title, summary: "This card is already in the chat, waiting for the person to press Approve." };
-    const atOnce = rule.level === "now", most = atOnce ? CHANGE_LIMITS.nowPerQuestion : CHANGE_LIMITS.cardsPerQuestion;
-    if (earlier.filter(row => (row.level === "now") === atOnce).length >= most) throw new DomainError("CONFLICT", atOnce ? `At most ${most} changes run for one question. Tell the person what is done and what is left.` : `At most ${most} cards are made for one question. Let the person decide on these first. One card can cover many people.`);
+    if (same) return { status: "waiting_for_approval", title: same.title, summary: "This card is already waiting for the person to press Approve in the dashboard's assistant." };
+    if (tool && earlier.length >= CHANGE_LIMITS.waitingPerTool) throw new DomainError("CONFLICT", `${earlier.length} cards from this key are waiting already. Let the person decide on them in the dashboard's assistant first.`);
+    const atOnce = level === "now", most = atOnce ? CHANGE_LIMITS.nowPerQuestion : CHANGE_LIMITS.cardsPerQuestion;
+    if (!tool && earlier.filter(row => (row.level === "now") === atOnce).length >= most) throw new DomainError("CONFLICT", atOnce ? `At most ${most} changes run for one question. Tell the person what is done and what is left.` : `At most ${most} cards are made for one question. Let the person decide on these first. One card can cover many people.`);
     const action: StaffAction = {
       _id: makeId("SCHG"), conversationId: grant.conversationId, turnId: grant.turnId, accountId: actor.id, applicationId: null, sessionVersion: Number(actor.sessionVersion || 0), staffRole: actor.staffRole!, test: key.scope === "test", scope: key.scope, stage: "staff",
-      agent: { ...AGENT }, model: grant.model, promptHash: grant.promptHash, policyVersion: AGENT.version, ruleId: name, effect: rule.level === "typed" ? "confirm" : "approve", level: rule.level, tool: name, toolVersion: AGENT.version, method: rule.methods[0],
-      input, ...fields, status: "proposed", edited: false, confirmed: false, attempts: 0, proposedAt: at, decideBy: new Date(at.getTime() + CHANGE_LIMITS.decideWithinMs), keepUntil: grant.keepUntil, month: monthKey(at),
+      agent: { ...AGENT }, model: grant.model, promptHash: grant.promptHash, policyVersion: AGENT.version, ruleId: name, effect: level === "typed" ? "confirm" : "approve", level, tool: name, toolVersion: AGENT.version, method: rule.methods[0],
+      input, ...fields, status: "proposed", edited: false, confirmed: false, attempts: 0, proposedAt: at, decideBy: new Date(at.getTime() + (tool ? CHANGE_LIMITS.decideToolWithinMs : CHANGE_LIMITS.decideWithinMs)), keepUntil: grant.keepUntil, month: monthKey(at), ...(tool ? { from: { keyId: key.id, label: key.label } } : {}),
     };
     await store.propose(action);
     // The chat was deleted meanwhile: nothing is left behind, and nothing runs.
     if (!await chatExists(grant.conversationId)) { await actions.deleteMany({ _id: action._id }); throw new DomainError("CONFLICT", "This chat was deleted."); }
     if (!await stillValid()) { await actions.deleteMany({ _id: action._id, status: "proposed" }); throw new DomainError("UNAUTHENTICATED", "This question was stopped, so nothing was changed."); }
-    if (!atOnce) return { status: "waiting_for_approval", title: action.title, summary: `Nothing has changed yet. A card in the chat shows the details, and it happens only when the person presses Approve${rule.level === "typed" ? " and types the confirmation" : ""}.` };
+    if (!atOnce) return { status: "waiting_for_approval", title: action.title, summary: `Nothing has changed yet. A card in ${tool ? "the dashboard's assistant" : "the chat"} shows the details, and it happens only when the person presses Approve${level === "typed" ? " and types the confirmation" : ""}.` };
     const done = await start(actor, action, plan, limits.dailyChanges).catch(async error => { await actions.updateOne({ _id: action._id, status: "proposed" }, { $set: { status: "failed", error: error instanceof DomainError ? error.message : "This couldn't be done.", executedAt: now() } }); throw error; });
     return done.status === "executed" ? { status: "done", title: done.title, summary: done.outcome ?? "Done." } : { status: "failed", title: done.title, summary: done.error ?? "We couldn't confirm this went through. The person can check it in the dashboard." };
   }
@@ -358,10 +373,11 @@ export function createStaffChanges({ account, execute, collection, settings, now
     }
     if (action.level === "typed" && String(params.typedText ?? "").trim().toLowerCase() !== action.phrase!.toLowerCase()) throw new DomainError("INVALID_REQUEST", `Type ${action.phrase} to confirm.`);
     const side: Side = {};
-    if (rules.get(action.tool)!.file) {
-      const file = params.file, part = (value: unknown) => typeof value === "string" && /^[A-Za-z0-9_-]{1,200}$/.test(value);
-      if (!isPlainObject(file) || !part(file.id) || !part(file.accessToken)) throw new DomainError("INVALID_REQUEST", "Choose the file on the card first.");
-      side.file = { id: file.id as string, accessToken: file.accessToken as string };
+    const wanted = rules.get(action.tool)!.file;
+    if (wanted) {
+      const file = params.file, image = wanted.kind === "image", part = (value: unknown) => typeof value === "string" && /^[A-Za-z0-9_-]{1,200}$/.test(value);
+      if (!isPlainObject(file) || !(image ? isMediaId(file.id) : part(file.id) && part(file.accessToken))) throw new DomainError("INVALID_REQUEST", "Choose the file on the card first.");
+      side.file = { id: file.id as string, ...(image ? {} : { accessToken: file.accessToken as string }) };
     }
     const done = await start(actor, action, plan, limits.dailyChanges, side);
     return { ...answer(done, done.status !== "approved"), ...(done.status === "executed" && side.handOver ? { handOver: side.handOver } : {}) };
@@ -381,6 +397,12 @@ export function createStaffChanges({ account, execute, collection, settings, now
     async cards(where: { turnId: string } | { conversationId: string }): Promise<PublicAction[]> {
       await store.expire(now());
       return (await actions.find(where).toArray() as StaffAction[]).sort((a, b) => +new Date(a.proposedAt) - +new Date(b.proposedAt)).map(publicAction);
+    },
+    /** Cards of other AI tools that wait for this person, one line per tool. */
+    async waitingFromTools(accountId: string, scope: StaffKeyScope): Promise<{ conversationId: string; from: string; count: number }[]> {
+      const rows = await actions.find({ accountId, scope, status: "proposed", from: { $exists: true }, decideBy: { $gt: now() } }, { projection: { conversationId: 1, from: 1 } }).limit(500).toArray() as StaffAction[], by = new Map<string, { conversationId: string; from: string; count: number }>();
+      for (const row of rows) { const line = by.get(row.conversationId) ?? { conversationId: row.conversationId, from: row.from!.label, count: 0 }; line.count++; by.set(row.conversationId, line); }
+      return [...by.values()];
     },
     /** The person deleted their chats: cards that never ran go, and what ran keeps no details. */
     async forget(accountId: string, conversationId?: string) { await store.dropUnexecuted(accountId, conversationId); await store.redactRetained(accountId, conversationId); await actions.updateMany({ accountId, ...(conversationId ? { conversationId } : {}) }, { $set: { input: {}, people: [], phrase: null, outcome: null, error: null, title: "Change through the assistant" } }); },

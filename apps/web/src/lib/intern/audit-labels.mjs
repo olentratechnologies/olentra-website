@@ -258,7 +258,9 @@ const LABELS = {
   "github.revoked": (detail) => `Removed access for ${who(detail)}${REVOKE_REASONS[detail?.reason] ? `: ${REVOKE_REASONS[detail.reason]}` : ""}`,
   "github.adopted": () => "Took over access that was added by hand on GitHub",
   "github.repositoryMoved": (detail) => `Followed the repository’s move from ${detail?.from || "?"} to ${detail?.to || "?"}`,
-  "github.repositoryCreated": () => "Created this private repository",
+  "github.repositoryCreated": (detail) => detail?.template ? `Created this private repository from ${detail.template}` : "Created this private repository",
+  "github.repositoryProtected": (detail) => `Protected the branch ${detail?.branch || "main"}`,
+  "github.repositoryUnprotected": (detail) => `Stopped protecting the branch ${detail?.branch || "main"}`,
   "github.repositoryChanged": (detail) => detail?.from ? `Renamed the repository from ${detail.from}` : "Changed the repository’s details",
   "github.repositoryVisibility": (detail) => `Made the repository ${detail?.to === "public" ? "public" : "private"}`,
   "github.repositoryArchived": () => "Archived the repository (read-only)",
@@ -311,7 +313,7 @@ const LABELS = {
   "skill.restored": () => "Restored a skill",
   // The staff assistant (docs/staff-assistant.md).
   "staffAssistant.settings.saved": (detail) => detail?.mode === "off" ? "Turned off the dashboard assistant" : `Set the dashboard assistant to ${detail?.mode === "test" ? "Test mode only" : "on"} for ${detail?.who === "staff" ? "all staff" : "admins"} (budget US$${detail?.monthlyBudgetUsd ?? "?"} a month, ${detail?.dailyLimit ?? "?"} questions a day)${detail?.changes ? `, changes ${{ off: "off", test: "for test accounts only", on: "on" }[detail.changes] ?? "off"}` : ""}`,
-  "staffAssistant.change": (detail) => `${{ done: "Made a change through the assistant", refused: "A change through the assistant was refused by the portal", unconfirmed: "A change through the assistant could not be confirmed", declined: "Declined a change the assistant prepared" }[detail?.result] ?? "Change through the assistant"}: ${detail?.change ?? "unknown"}${detail?.people > 1 ? ` (${detail.people} people)` : ""}${detail?.asked && detail.asked !== "now" && detail.result !== "declined" ? ", approved on a card" : ""}${detail?.test ? " (Test mode)" : ""}`,
+  "staffAssistant.change": (detail) => `${{ done: "Made a change through the assistant", refused: "A change through the assistant was refused by the portal", unconfirmed: "A change through the assistant could not be confirmed", declined: "Declined a change the assistant prepared" }[detail?.result] ?? "Change through the assistant"}: ${detail?.change ?? "unknown"}${detail?.people > 1 ? ` (${detail.people} people)` : ""}${detail?.asked && detail.asked !== "now" && detail.result !== "declined" ? ", approved on a card" : ""}${detail?.from ? `, prepared by ${detail.from}` : ""}${detail?.test ? " (Test mode)" : ""}`,
   // The portal assistant (docs/portal-assistant.md).
   "assistant.settings.saved": (detail) => detail?.mode === "off" ? "Turned off the portal assistant" : `Set the portal assistant to ${detail?.mode === "test" ? "test accounts only" : "on"} (budget US$${detail?.monthlyBudgetUsd ?? "?"} a month, ${detail?.dailyLimit ?? "?"} questions a day)`,
 };

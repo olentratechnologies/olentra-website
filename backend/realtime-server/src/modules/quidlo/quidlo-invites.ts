@@ -280,7 +280,8 @@ export function createQuidloInvites({ collection, quidlo, now = Date.now, logger
     // Drop them from the saved list now, so the page doesn't wait for the next sync.
     const snapshot = await readSnapshot();
     await state.updateOne({ _id: "users" }, { $set: { users: snapshot.users.filter(entry => entry.id !== item.quidloUserId) } });
-    await record(actor, "quidlo.remove", item, { wasStatus: item.status });
+    // Erasing someone must not write their address into the staff log on the way out.
+    await record(actor, "quidlo.remove", params.erasing === true ? { ...item, email: "" } : item, { wasStatus: item.status });
     return { removed: true, applicationId: item.applicationId };
   }
 

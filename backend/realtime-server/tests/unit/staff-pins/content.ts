@@ -32,6 +32,7 @@ export const pins: Pins = {
     publish_careers_page: "approve refuse key | program.careers.publish program.careers.get | what_changed",
     discard_careers_changes: "approve refuse key | program.careers.discardDraft program.careers.get | ",
     restore_careers_page: "approve refuse key | program.careers.restore program.careers.get | revision!",
+    add_image: "approve refuse never | media.update media.list | description! caption shows_a_person! person_name consent_given_by consent_notes",
     edit_image_details: "approve refuse key | media.update media.list | image_id! description caption shows_a_person person_name consent_given_by consent_notes",
     delete_image: "typed refuse key | media.delete media.list | image_id!",
     create_role: "approve refuse key | program.create program.list | name! web_address copy_from_role_id",

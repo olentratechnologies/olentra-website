@@ -9,8 +9,8 @@ import type { StaffKeyScope } from "../staff-access/staff-keys";
  * when the answer ends. The staff API then applies that person's current role to every read, exactly
  * as it does for a key an operator created. Nothing is written to the database.
  *
- * Only a key made here can prepare a change, and only with a grant that names the chat and the question
- * the card belongs to. No key can approve one: that takes the person's own dashboard connection.
+ * A key made here prepares a change only with a grant that names the chat and the question the card
+ * belongs to. (An operator can also make a key for another AI tool that prepares them: changes.ts.) No key can approve one: that takes the person's own dashboard connection.
  */
 export function createSessionKeys({ now = () => Date.now(), lifetimeMs = 3 * 60_000 }: { now?: () => number; lifetimeMs?: number } = {}) {
   const keys = new Map<string, SessionKey>();

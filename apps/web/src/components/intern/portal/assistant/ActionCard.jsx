@@ -2,6 +2,7 @@
 
 import { Fragment, useRef, useState } from "react";
 import { Check, CircleAlert, CircleX, Clock, Copy, ExternalLink, RotateCcw, ShieldCheck, TriangleAlert } from "lucide-react";
+import { dayLabel } from "@/lib/intern/assistant-history.mjs";
 import { approvalFields, messageTime } from "@/lib/intern/assistant-ui.mjs";
 import { ActivityDots } from "./AssistantLoader";
 import styles from "./action-card.module.css";
@@ -96,6 +97,8 @@ export default function ActionCard({ action, link, onApprove, onReject, disabled
   const blocked = disabled || Boolean(working);
   const title = action.preview?.title || action.title;
   const expiry = proposed && action.decideBy ? messageTime(action.decideBy) : null;
+  // A card from another AI tool lasts a day, so the time alone could be read as today's.
+  const expiryDay = expiry ? dayLabel(expiry.iso) : "";
   const Icon = serious ? TriangleAlert : ShieldCheck;
   const fields = approvalFields(action);
 
@@ -130,6 +133,7 @@ export default function ActionCard({ action, link, onApprove, onReject, disabled
         <strong dir="auto">{title}</strong>
       </div>
 
+      {action.from && <p className={styles.note}>Prepared by another AI tool, with the key <strong dir="auto">{action.from}</strong>.</p>}
       {proposed && action.tool === "update_my_profile" && editable.length > 0 && (
         <p className={styles.note}>This comparison shows the original proposal. Your edits below will be used when you approve.</p>
       )}
@@ -170,7 +174,7 @@ export default function ActionCard({ action, link, onApprove, onReject, disabled
           {expiry && (
             <p className={styles.expiry}>
               <Clock size={14} aria-hidden="true" />
-              <span>Card expires at <time dir="ltr" dateTime={expiry.iso} title={expiry.full} aria-label={expiry.full}>{expiry.short} IST</time></span>
+              <span>Card expires at <time dir="ltr" dateTime={expiry.iso} title={expiry.full} aria-label={expiry.full}>{expiryDay === "Today" ? "" : `${expiryDay}, `}{expiry.short} IST</time></span>
             </p>
           )}
           <div className={styles.actions}>

@@ -126,7 +126,7 @@ fn key(who: &WhoAmI, scrub: Scrub) -> Key<'_> {
             .as_deref()
             .map(|label| scrub.text_cut(label, NAME_CHARS)),
         scope: &who.key_scope,
-        // Every key an operator makes is read-only.
+        // False for the dashboard's assistant, and for a key an operator let prepare changes.
         read_only: who.read_only,
         expires_at: who.key_expires_at.as_deref(),
         expires_in_days: who

@@ -50,7 +50,7 @@ pub const SERVER_TITLE: &str = "Olentra Admin";
 const INSTRUCTIONS: &str = "Lookups for Olentra internship staff. Every call runs with \
     the staff member's own role and permissions, taken from the staff key that the client sends. \
     Every tool only reads, except prepare_change, which prepares a change for the person to \
-    approve in the dashboard and works only in the dashboard's own assistant. Results are JSON text; a failed call is a tool error that starts \
+    approve in the dashboard's assistant, and which a read-only key can't use. Results are JSON text; a failed call is a tool error that starts \
     with a code, for example 'FORBIDDEN: ...'. This server withholds some things from every text \
     it returns and writes a mark where they stood: '[link removed]' for a meeting, invite or \
     signed link (with the site's name when it was a link to a file or video), '[access detail \

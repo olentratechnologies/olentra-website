@@ -107,7 +107,7 @@ export const CONNECTED_LOOKUPS: Record<string, MoreLookup> = {
     method: "github.accounts", page: "Projects → Repositories", title: "GitHub accounts",
     description: "The GitHub accounts and organizations the portal knows: whether it uses them, whether its GitHub app is installed there and on all repositories. New repositories can be created in an organization only.",
     words: "organization installed app company", test: REFUSE,
-    keep: ["canChange", ...under("accounts.*", "login", "type", "installed", "repositorySelection", "suspended", "enabled", "appOwner", "rolesSupported")],
+    keep: ["canChange", ...under("accounts.*", "login", "type", "installed", "repositorySelection", "suspended", "enabled", "appOwner", "rolesSupported", "readsCode")],
   },
   github_repositories: {
     method: "github.repositories", page: "Projects → Repositories", title: "GitHub repositories",
@@ -117,9 +117,9 @@ export const CONNECTED_LOOKUPS: Record<string, MoreLookup> = {
   },
   github_repository: {
     method: "github.repository.get", page: "Projects → Repositories", title: "One GitHub repository",
-    description: "One repository as it is on GitHub now: its settings, who has access and at which level, invitations not accepted yet, and which projects link to it. repository is owner/name, or just the name.",
+    description: "One repository as it is on GitHub now: its settings, how its main branch is protected, who has access and at which level, invitations not accepted yet, and which projects link to it. repository is owner/name, or just the name.",
     words: "repo collaborators access people members settings", params: { repository: { type: "text", max: 200 } }, required: ["repository"], test: REFUSE,
-    keep: [...under("repository", "fullName", "description", "homepage", "private", "archived", "issues", "wiki", "defaultBranch", "ownerType", "createdAt", "updatedAt", "createdByPortal"), ...under("people.*", "login", "role", "direct"), ...under("invites.*", "login", "role", "sentAt", "expired"), ...under("projects.*", "id", "name")],
+    keep: [...under("repository", "fullName", "description", "homepage", "private", "archived", "template", "issues", "wiki", "defaultBranch", "ownerType", "createdAt", "updatedAt", "createdByPortal"), ...under("protection", "state", "approvals", "admins", "custom", "why"), ...under("people.*", "login", "role", "direct"), ...under("invites.*", "login", "role", "sentAt", "expired"), ...under("projects.*", "id", "name")],
   },
 
   // ---- Project library ----

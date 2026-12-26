@@ -135,6 +135,7 @@ export function createGithubApp(config: GithubConfig, fetcher: GithubFetch = fet
           type,
           repositorySelection: item.repository_selection === "selected" ? "selected" : "all",
           suspended: Boolean(item.suspended_at),
+          readsCode: item.permissions?.contents === "read" || item.permissions?.contents === "write",
           settingsUrl: type === "Organization" ? `https://github.com/organizations/${login}/settings/installations/${item.id}` : `https://github.com/settings/installations/${item.id}`,
         });
       }
@@ -147,7 +148,7 @@ export function createGithubApp(config: GithubConfig, fetcher: GithubFetch = fet
   const patience = () => AbortSignal.timeout(20_000);
   const detailsOf = (body: any): GithubRepositoryDetails => ({
     id: Number(body.id), fullName: String(body.full_name), name: String(body.name), url: String(body.html_url), description: typeof body.description === "string" ? body.description : "", homepage: typeof body.homepage === "string" ? body.homepage : "",
-    private: body.private !== false, archived: body.archived === true, issues: body.has_issues === true, wiki: body.has_wiki === true, defaultBranch: String(body.default_branch || ""), ownerType: body.owner?.type === "Organization" ? "Organization" : "User",
+    private: body.private !== false, archived: body.archived === true, template: body.is_template === true, issues: body.has_issues === true, wiki: body.has_wiki === true, defaultBranch: String(body.default_branch || ""), ownerType: body.owner?.type === "Organization" ? "Organization" : "User",
     createdAt: body.created_at || null, updatedAt: body.pushed_at || body.updated_at || null,
   });
 
@@ -163,6 +164,36 @@ export function createGithubApp(config: GithubConfig, fetcher: GithubFetch = fet
       const response = await call(`/orgs/${place.login}/repos`, await installationToken(place.id), { method: "POST", signal: patience(), body: JSON.stringify({ name: input.name, description: input.description, private: true, auto_init: input.readme }) });
       if (!response.ok) return failure(response, "Creating the repository");
       return detailsOf(await response.json());
+    },
+    /** A new private repository with a copy of a template's files (its main branch, without its history). */
+    async createFromTemplate(account: string, template: { owner: string; repo: string }, input: { name: string; description: string }) {
+      const place = (await listInstallations()).find(item => item.key === account.toLowerCase() && !item.suspended);
+      if (!place) throw new GithubError(`The portal's GitHub app isn't installed on ${account}.`, 409);
+      const response = await call(`/repos/${template.owner}/${template.repo}/generate`, await installationToken(place.id), { method: "POST", signal: patience(), body: JSON.stringify({ owner: place.login, name: input.name, description: input.description, include_all_branches: false, private: true }) });
+      if (!response.ok) return failure(response, "Creating the repository");
+      return detailsOf(await response.json());
+    },
+    async branchProtection(owner: string, repo: string, branch: string): Promise<BranchProtection> {
+      const response = await call(`/repos/${owner}/${repo}/branches/${encodeURIComponent(branch)}/protection`, await repoToken(owner, repo), { signal: patience() });
+      if (response.status === 404) return /branch not found/i.test(String((await response.json().catch(() => ({})) as { message?: string }).message)) ? { state: "unavailable", why: `It has no ${branch} branch yet.` } : { state: "off" };
+      // GitHub offers it for private repositories on a paid plan only.
+      if (response.status === 403) { const { message = "" } = await response.json().catch(() => ({})) as { message?: string }; return { state: "unavailable", why: /upgrade|plan/i.test(message) ? "GitHub offers branch protection for private repositories on a paid plan only. On the Free plan it works for public ones." : `GitHub refused: ${message}` }; }
+      if (!response.ok) return failure(response, "Reading the branch rules");
+      const body = await response.json() as any, reviews = body.required_pull_request_reviews;
+      return {
+        state: "on", approvals: Number(reviews?.required_approving_review_count) || 0, admins: body.enforce_admins?.enabled === true,
+        custom: Boolean(!reviews || body.required_status_checks || body.restrictions || reviews.dismissal_restrictions || reviews.bypass_pull_request_allowances || reviews.dismiss_stale_reviews || reviews.require_code_owner_reviews || reviews.require_last_push_approval
+          || body.required_signatures?.enabled || body.required_linear_history?.enabled || body.required_conversation_resolution?.enabled || body.lock_branch?.enabled || body.block_creations?.enabled || body.allow_force_pushes?.enabled || body.allow_deletions?.enabled),
+      };
+    },
+    /** Changes reach the branch through pull requests only, and nobody can delete it or rewrite its history. Replaces the rules it has. */
+    async protectBranch(owner: string, repo: string, branch: string, rules: { approvals: number; admins: boolean }) {
+      const response = await call(`/repos/${owner}/${repo}/branches/${encodeURIComponent(branch)}/protection`, await repoToken(owner, repo), { method: "PUT", signal: patience(), body: JSON.stringify({ required_status_checks: null, enforce_admins: rules.admins, required_pull_request_reviews: { required_approving_review_count: rules.approvals }, restrictions: null, allow_force_pushes: false, allow_deletions: false }) });
+      if (!response.ok) await failure(response, "Protecting the branch");
+    },
+    async unprotectBranch(owner: string, repo: string, branch: string) {
+      const response = await call(`/repos/${owner}/${repo}/branches/${encodeURIComponent(branch)}/protection`, await repoToken(owner, repo), { method: "DELETE", signal: patience() });
+      if (response.status !== 204) await failure(response, "Removing the branch rules");
     },
     /** Everything the dashboard shows about one repository, read now; null when there is none. */
     async readRepository(owner: string, repo: string) {
@@ -349,7 +380,9 @@ export function createGithubApp(config: GithubConfig, fetcher: GithubFetch = fet
 }
 
 export type GithubRepository = { fullName: string; name: string; owner: string; ownerType: "Organization" | "User"; url: string; private: boolean; archived: boolean; description: string; updatedAt: string | null };
-export type GithubRepositoryDetails = { id: number; fullName: string; name: string; url: string; description: string; homepage: string; private: boolean; archived: boolean; issues: boolean; wiki: boolean; defaultBranch: string; ownerType: "Organization" | "User"; createdAt: string | null; updatedAt: string | null };
+export type GithubRepositoryDetails = { id: number; fullName: string; name: string; url: string; description: string; homepage: string; private: boolean; archived: boolean; template: boolean; issues: boolean; wiki: boolean; defaultBranch: string; ownerType: "Organization" | "User"; createdAt: string | null; updatedAt: string | null };
 /** One account (a user or an organization) the app is installed on. `key` is the lower-case login. */
-export type GithubInstallation = { id: number; login: string; key: string; type: "Organization" | "User"; repositorySelection: "all" | "selected"; suspended: boolean; settingsUrl: string };
+export type GithubInstallation = { id: number; login: string; key: string; type: "Organization" | "User"; repositorySelection: "all" | "selected"; suspended: boolean; settingsUrl: string; /** May the app read code there? Copying a template needs it. */ readsCode?: boolean };
+/** The rules on a repository's main branch. `unavailable`: GitHub doesn't offer them for it, and says why. `custom`: rules the portal doesn't know how to keep. */
+export type BranchProtection = { state: "on"; approvals: number; admins: boolean; custom: boolean } | { state: "off" } | { state: "unavailable"; why: string };
 export type GithubApp = ReturnType<typeof createGithubApp>;

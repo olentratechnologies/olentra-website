@@ -236,7 +236,11 @@ The original Software Engineer Intern content is seeded once from
   role. Its link can't be used for another role.
 - **Erasure.** Erasing an application removes the account only with its last
   application. Otherwise the application is taken off the account, and queued
-  emails go only for that application.
+  emails go only for that application. Everything recorded about the person
+  goes, including attendance, AI reviews, handbook progress and team places,
+  and they are taken off Zoom meetings and out of Quidlo first. Only the staff
+  log stays. GitHub and Slack access records go once the next sync has used
+  them to take the access away.
 - **Rolling back below this change:** after anyone has applied for two roles,
   older code can't recreate the unique `email_1` index, and the service won't
   start. Drop that index line, or remove the second applications, before

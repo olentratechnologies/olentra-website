@@ -79,6 +79,56 @@ test("erasing an applicant removes their data everywhere and audits it without p
   expect(JSON.stringify(audit)).not.toContain(email);
 });
 
+test("erasing leaves only the staff log: attendance, AI reviews, handbooks, teams, invites and meetings go, and nobody else's do", async () => {
+  const { applicationId, email } = await applicant("Rejected"), other = await applicant("Joined"), c = (name: string) => domain.collection(name) as any;
+  const rows = (name: string, ...items: Record<string, unknown>[]) => c(name).insertMany(items);
+  for (const name of ["handbook_progress", "handbook_acknowledgements", "attendance_records", "batch_welcome_recipients"]) await rows(name, { _id: `mine-${name}`, applicationId }, { _id: `keep-${name}`, applicationId: other.applicationId });
+  for (const name of ["quidlo_invites", "team_memberships", "project_request_idle"]) await rows(name, { _id: applicationId }, { _id: other.applicationId });
+  await rows("ai_reviews", { _id: applicationId }, { _id: other.applicationId });
+  await rows("attendance_registrations", { _id: "reg-mine", seriesId: "S1", applicationId, registrantId: "R1", knownParticipantIds: ["Z1"] }, { _id: "reg-keep", seriesId: "S1", applicationId: other.applicationId, registrantId: "R2" });
+  // Someone an admin said was this person, known in that meeting only by a name.
+  await rows("attendance_resolutions", { _id: "res-mine", sessionId: "D1", groupKey: "name:privacy phone", applicationId }, { _id: "res-keep", sessionId: "D1", groupKey: "name:someone", applicationId: other.applicationId });
+  const seen = (id: string, extra: Record<string, unknown>) => ({ _id: id, sessionId: "D1", registrantId: "", participantUserId: "", email: "", name: "", connectionKey: id, ...extra });
+  await rows("attendance_intervals", seen("i1", { registrantId: "R1" }), seen("i2", { participantUserId: "Z1" }), seen("i3", { email }), seen("i4", { name: "Privacy  Phone" }), seen("keep-1", { registrantId: "R2" }), seen("keep-2", { name: "Privacy Phone", sessionId: "D2" }), seen("keep-3", { name: "Someone" }));
+  const event = (id: string, participant: Record<string, unknown>) => ({ _id: id, receivedAt: new Date(), payload: { object: { participant } } });
+  await rows("zoom_webhook_events", event("e1", { registrant_id: "R1" }), event("e2", { id: "Z1" }), event("e3", { email }), event("keep-e", { registrant_id: "R2", id: "" }));
+  await rows("assignment_ai_reviews", { _id: "ar-mine", applicationId }, { _id: "ar-keep", applicationId: other.applicationId, outcome: { copyOf: { applicationId, name: "Privacy Person", percent: 80 }, result: { concerns: ["80% of the source files are identical to Privacy Person's hand-in.", "No tests"] } } });
+  await rows("teams", { _id: "T1", name: "One", members: [applicationId, other.applicationId], leadId: applicationId, milestones: [{ id: "M1", ownerId: applicationId }, { id: "M2", ownerId: other.applicationId }] });
+  await rows("batch_moves", { _id: "BM1", items: [{ applicationId }, { applicationId: other.applicationId }] });
+  await rows("custom_email_campaigns", { _id: "CE1", recipients: [{ email }, { email: other.email }] });
+  await rows("applicant_invites", { _id: "INV-mine", email }, { _id: "INV-keep", email: other.email });
+
+  await domain.execute("applicant.erase", { applicationId, confirmEmail: email }, admin, key());
+  for (const { name } of await connection.db.listCollections({}, { nameOnly: true }).toArray()) {
+    if (!name.startsWith(prefix) || name.endsWith("staff_audit")) continue;
+    const text = JSON.stringify(await connection.db.collection(name).find({}).toArray());
+    expect([name, text.includes(applicationId) || text.includes(email)]).toEqual([name, false]);
+  }
+  const ids = async (name: string) => (await c(name).find({}).toArray()).map((row: any) => row._id).sort();
+  expect(await ids("attendance_intervals")).toEqual(["keep-1", "keep-2", "keep-3"]);
+  expect(await ids("zoom_webhook_events")).toEqual(["keep-e"]);
+  expect(await ids("attendance_resolutions")).toEqual(["res-keep"]);
+  for (const name of ["handbook_progress", "handbook_acknowledgements", "attendance_records", "batch_welcome_recipients"]) expect(await ids(name)).toEqual([`keep-${name}`]);
+  for (const name of ["quidlo_invites", "team_memberships", "project_request_idle", "ai_reviews"]) expect(await ids(name)).toEqual([other.applicationId]);
+  expect(await c("teams").findOne({ _id: "T1" })).toMatchObject({ members: [other.applicationId], leadId: null, milestones: [{ id: "M1", ownerId: null }, { id: "M2", ownerId: other.applicationId }] });
+  const review = await c("assignment_ai_reviews").findOne({ _id: "ar-keep" });
+  expect(review.outcome.copyOf).toEqual({ applicationId: "", name: "another applicant", percent: 80 });
+  expect(review.outcome.result.concerns).toEqual(["80% of the source files are identical to another applicant's hand-in.", "No tests"]);
+  expect((await c("batch_moves").findOne({ _id: "BM1" })).items).toEqual([{ applicationId: other.applicationId }]);
+  expect((await c("custom_email_campaigns").findOne({ _id: "CE1" })).recipients).toEqual([{ email: other.email }]);
+}, 30_000);
+
+test("erasing one of someone's applications leaves what is found only by their address", async () => {
+  const first = await applicant("Rejected"), second = `OL-${randomUUID()}`, c = (name: string) => domain.collection(name) as any;
+  await c("applications").insertOne({ _id: second, name: "Privacy Person", email: first.email, programId: "sales", program: "Sales", status: "Applied", appliedOn: "2026-01-01", history: [], notes: [], version: 1 });
+  await c("applicant_invites").insertOne({ _id: "INV-both", email: first.email });
+  await c("attendance_intervals").insertOne({ _id: "both", sessionId: "D9", email: first.email, registrantId: "", participantUserId: "" });
+  await domain.execute("applicant.erase", { applicationId: first.applicationId, confirmEmail: first.email }, admin, key());
+  expect(await c("applicant_invites").countDocuments({ _id: "INV-both" })).toBe(1);
+  expect(await c("attendance_intervals").countDocuments({ _id: "both" })).toBe(1);
+  expect(await c("applications").countDocuments({ _id: second })).toBe(1);
+});
+
 test("an active intern can't be erased", async () => {
   const { applicationId, email } = await applicant("Joined");
   await domain.collection("interns").insertOne({ _id: `INT-${randomUUID()}`, applicationId, status: "Active" });

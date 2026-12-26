@@ -50,6 +50,26 @@ test("a repository is read, changed and deleted by name, and who has access is t
   await expect(app.deleteRepository("olentra", "gone")).rejects.toMatchObject({ status: 404 });
 });
 
+test("a repository from a template is private, in the organization, and copies the main branch only", async () => {
+  const { app, requests } = client({ "POST /repos/olentra/starter/generate": { status: 201, body: { ...repo, is_template: false } }, "POST /repos/olentra/locked/generate": { status: 403, body: { message: "Resource not accessible by integration" } } });
+  expect(await app.createFromTemplate("olentra", { owner: "olentra", repo: "starter" }, { name: "app", description: "Hi" })).toMatchObject({ fullName: "olentra/app", private: true, template: false });
+  expect(requests).toEqual([{ what: "POST /repos/olentra/starter/generate", body: { owner: "Olentra", name: "app", description: "Hi", include_all_branches: false, private: true } }]);
+  await expect(app.createFromTemplate("olentra", { owner: "olentra", repo: "locked" }, { name: "app", description: "" })).rejects.toMatchObject({ status: 403 });
+});
+
+test("branch rules are read, set and removed, and rules the portal can't keep are noticed", async () => {
+  const path = "/repos/olentra/app/branches/main/protection", reviews = { required_approving_review_count: 2, dismiss_stale_reviews: false, require_code_owner_reviews: false };
+  const read = (status: number, body: unknown) => client({ [`GET ${path}`]: { status, body } }).app.branchProtection("olentra", "app", "main");
+  expect(await read(200, { enforce_admins: { enabled: true }, required_pull_request_reviews: reviews, allow_force_pushes: { enabled: false } })).toEqual({ state: "on", approvals: 2, admins: true, custom: false });
+  for (const extra of [{ required_status_checks: { contexts: ["test"] } }, { restrictions: { users: [] } }, { required_linear_history: { enabled: true } }, { required_pull_request_reviews: undefined }]) expect(await read(200, { required_pull_request_reviews: reviews, ...extra })).toMatchObject({ state: "on", custom: true });
+  expect(await read(404, { message: "Branch not protected" })).toEqual({ state: "off" });
+  expect(await read(404, { message: "Branch not found" })).toMatchObject({ state: "unavailable", why: expect.stringContaining("no main branch") });
+  expect(await read(403, { message: "Upgrade to GitHub Pro or make this repository public to enable this feature." })).toMatchObject({ state: "unavailable", why: expect.stringContaining("paid plan") });
+  const { app, requests } = client({ [`PUT ${path}`]: { body: {} }, [`DELETE ${path}`]: { status: 204 } });
+  await app.protectBranch("olentra", "app", "main", { approvals: 1, admins: false }); await app.unprotectBranch("olentra", "app", "main");
+  expect(requests).toEqual([{ what: `PUT ${path}`, body: { required_status_checks: null, enforce_admins: false, required_pull_request_reviews: { required_approving_review_count: 1 }, restrictions: null, allow_force_pushes: false, allow_deletions: false } }, { what: `DELETE ${path}`, body: null }]);
+});
+
 test("names GitHub would change without asking are refused", () => {
   for (const name of ["my app", "", "..", "x.git", "a/b", "é", "a".repeat(101)]) expect(repositoryNameProblem(name)).toBeTruthy();
   for (const name of ["habit-tracker", "Site_2", ".github"]) expect(repositoryNameProblem(name)).toBeNull();

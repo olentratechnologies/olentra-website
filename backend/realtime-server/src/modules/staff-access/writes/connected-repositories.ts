@@ -2,6 +2,7 @@ import { DomainError } from "../../../shared/errors";
 import { repositoryNameProblem } from "../../github/repositories";
 import { invalid } from "../param-check";
 import type { ChangeRule, PlanContext } from "../write-rules";
+import { int } from "./content-shared";
 import { bool, id, oneOf, refuse, str, text } from "./helpers";
 import { ACCESS_LEVELS, GITHUB, levelOf, onProject, projectOf, projectRecord, roleKey, turns, usersText, wholeProject, type Row } from "./interns-common";
 
@@ -14,13 +15,19 @@ import { ACCESS_LEVELS, GITHUB, levelOf, onProject, projectOf, projectRecord, ro
 const PAGE = "Projects → Repositories", MAX_LINKS = 20;
 const repository = text(200, "owner/name, or just the name, from the github_repositories lookup."), description = text(350, "One line."), homepage = { type: "url", about: "The website shown beside the repository." } as const;
 const username = text(60, "Their GitHub username, as the person gave it.");
-type Seen = { repository: Row; people: Row[]; invites: Row[]; projects: { id: string; name: string }[] };
+type Seen = { repository: Row; protection: Row; people: Row[]; invites: Row[]; projects: { id: string; name: string }[] };
 const see = (ctx: PlanContext, name: string): Promise<Seen> => ctx.read("github.repository.get", { repository: name });
 const at = (repo: Row) => ({ repository: repo.fullName, repositoryId: repo.id });
 const named = (repo: Row) => ({ label: "Repository", value: `${repo.fullName} (${repo.private ? "private" : "public"}${repo.archived ? ", archived" : ""})` });
 const usedBy = (seen: Seen) => ({ label: "Projects that link to it", value: seen.projects.map(project => project.name).join(", ") || "None" });
 const access = (seen: Seen) => ({ label: `People with access (${seen.people.length})`, value: seen.people.slice(0, 20).map(person => `@${person.login} (${levelOf(person.role)})`).join(", ") + (seen.people.length > 20 ? ` and ${seen.people.length - 20} more` : "") || "Nobody" });
 const open = (repo: Row) => { if (repo.archived) refuse(`${repo.fullName} is archived, so it is read-only. restore_repository opens it again.`); };
+const rulesOf = (rules: Row) => rules.state === "on" ? `Pull requests only, ${rules.approvals ? `with ${rules.approvals} approval${rules.approvals === 1 ? "" : "s"}` : "no approval needed"}. ${rules.admins ? "Admins too" : "Admins can go around it"}. No deleting it or rewriting its history` : "Not protected: anyone with Write access can push to it";
+const protectable = ({ repository: repo, protection: rules }: Seen) => {
+  open(repo);
+  if (rules.state === "unavailable") refuse(`${repo.fullName} can't be protected. ${rules.why}`);
+  if (rules.custom) refuse(`${repo.defaultBranch} in ${repo.fullName} has rules set on GitHub that the portal can't keep. Change them on GitHub.`);
+};
 const onOff = (value: boolean) => value ? "On" : "Off";
 const plain = (value: string) => value.replace(/^@/, "").replace(/^(https?:\/\/)?(www\.)?github\.com\//i, "").replace(/\/$/, "");
 
@@ -31,6 +38,7 @@ export const REPOSITORY_CHANGES: Record<string, ChangeRule> = {
     words: "new repo github code make add project", methods: ["github.repository.create", "github.accounts", "project.link.save"],
     params: {
       name: text(100, "Letters, numbers, dots, hyphens and underscores, such as habit-tracker."), description, account: text(60, "Which organization. Only needed when the portal uses several."), readme: bool("Start it with a README, so it can be cloned right away. Default true."),
+      template: text(200, "A repository marked as a template, as owner/name. The new one starts with a copy of its files."),
       project_id: id("project_id, from the projects lookup, to link it to that project."), access_level: oneOf(ACCESS_LEVELS, "What the project's interns get. Default Write. Only with project_id."),
     },
     required: ["name"],
@@ -45,12 +53,16 @@ export const REPOSITORY_CHANGES: Record<string, ChangeRule> = {
       if (chosen.length > 1) refuse(`Say which organization: ${chosen.map(row => row.login).join(", ")}.`);
       const account = chosen[0]!, full = `${account.login}/${input.name}`;
       if (await see(ctx, full).then(() => true, error => { if (error instanceof DomainError && error.code === "NOT_FOUND") return false; throw error; })) refuse(`${full} exists already.`);
+      if (input.template && input.readme !== undefined) throw invalid("A repository made from a template starts with the template's files, so leave \"readme\" out.");
+      const template = input.template ? (await see(ctx, input.template)).repository : null;
+      if (template && !template.template) refuse(`${template.fullName} isn't a template yet. change_repository can mark it as one.`);
+      if (template && !account.readsCode) refuse(`The portal's GitHub app may not read code in ${account.login}, which copying a template needs. On GitHub, open the app's settings, set the repository permission "Contents" to read-only, and approve it for the organization.`);
       const project = input.project_id ? wholeProject(await projectOf(ctx, input.project_id)) : null, role = roleKey(input.access_level ?? "Write");
       if (project && (project.row.links ?? []).length >= MAX_LINKS) refuse(`${project.name} already has ${MAX_LINKS} links, which is the most it can hold.`);
       return {
-        params: { account: account.login, name: input.name, description: input.description ?? "", readme: input.readme !== false }, ...(project ? projectRecord(project) : {}), detail: { full, ...(project ? { projectId: project.id, project: project.name, role } : {}) }, title: `Create the repository ${full}`,
+        params: { account: account.login, name: input.name, description: input.description ?? "", ...(template ? { template: template.fullName, templateId: template.id } : { readme: input.readme !== false }) }, ...(project ? projectRecord(project) : {}), detail: { full, ...(project ? { projectId: project.id, project: project.name, role } : {}) }, title: `Create the repository ${full}`,
         fields: [
-          { label: "Repository", value: full }, { label: "Description", value: input.description || "None" }, { label: "Who can see it", value: "Private: only people given access, and the organization's owners" }, { label: "Starts with", value: input.readme === false ? "Nothing in it" : "A README" },
+          { label: "Repository", value: full }, { label: "Description", value: input.description || "None" }, { label: "Who can see it", value: "Private: only people given access, and the organization's owners" }, { label: "Starts with", value: template ? `A copy of ${template.fullName}'s files` : input.readme === false ? "Nothing in it" : "A README" },
           ...(project ? [onProject(project), { label: "Who gets access", value: usersText({ visibleToInterns: true }, project.team) }, { label: "Access level", value: levelOf(role) }, GITHUB] : [{ label: "Who gets access", value: "Nobody yet. Link it to a project, or add people one by one" }]),
           { label: "Emails", value: project?.team.length ? "None from the portal. GitHub emails an invite to interns who connected their account" : "None" },
         ],
@@ -67,9 +79,9 @@ export const REPOSITORY_CHANGES: Record<string, ChangeRule> = {
   },
   change_repository: {
     page: PAGE, title: "Change a repository's details", level: "approve", test: "refuse", repeat: "never",
-    description: "Renames a GitHub repository, or changes its description, website, or whether it has issues and a wiki. Only what is given changes. Nobody's access changes.",
-    words: "rename repo github settings issues wiki", methods: ["github.repository.update", "github.repository.get"],
-    params: { repository, name: text(100, "The new name."), description, clear_description: bool(), homepage, clear_homepage: bool(), issues: bool(), wiki: bool() }, required: ["repository"],
+    description: "Renames a GitHub repository, or changes its description, website, whether it has issues and a wiki, or whether new repositories can be started from it as a template. Only what is given changes. Nobody's access changes.",
+    words: "rename repo github settings issues wiki template", methods: ["github.repository.update", "github.repository.get"],
+    params: { repository, name: text(100, "The new name."), description, clear_description: bool(), homepage, clear_homepage: bool(), issues: bool(), wiki: bool(), template: bool("Whether new repositories can be started from it.") }, required: ["repository"],
     async plan(input, ctx) {
       const seen = await see(ctx, input.repository), repo = seen.repository, patch: Row = {}, changes: { label: string; value: string }[] = [];
       open(repo);
@@ -80,6 +92,7 @@ export const REPOSITORY_CHANGES: Record<string, ChangeRule> = {
       set("homepage", "Website", repo.homepage, input.clear_homepage ? "" : input.homepage);
       set("issues", "Issues", repo.issues, input.issues, onOff);
       set("wiki", "Wiki", repo.wiki, input.wiki, onOff);
+      set("template", "Template for new repositories", repo.template, input.template, onOff);
       if (!changes.length) refuse(`Nothing would change on ${repo.fullName}.`);
       return { params: { ...at(repo), ...patch }, title: `Change ${repo.fullName}`, fields: [named(repo), ...changes, usedBy(seen), { label: "Emails", value: "None" }], ...(patch.name ? { note: "GitHub sends the old address on to the new one, but anything set up with the old name, such as a deployment, may need the new one." } : {}) };
     },
@@ -96,6 +109,31 @@ export const REPOSITORY_CHANGES: Record<string, ChangeRule> = {
       return { params: { ...at(repo), private: hide }, phrase: repo.fullName, title: `Make ${repo.fullName} ${input.visibility}`, fields: [named(repo), turns("Who can see it", hide ? "Anyone on the internet" : "Only people with access", hide ? "Only people with access" : "Anyone on the internet"), usedBy(seen)], note: hide ? "Copies people already made stay where they are." : "Everything ever saved in it becomes public, including old versions. Check that it holds no passwords or keys: once public, they can't be taken back." };
     },
     outcome: result => `${result.repository.fullName} is ${result.repository.private ? "private" : "public"}.`,
+  },
+  protect_main_branch: {
+    page: PAGE, title: "Protect a repository's main branch", level: "approve", test: "refuse", repeat: "never",
+    description: "Protects a GitHub repository's main branch: changes reach it only through pull requests, with as many approvals as you say, and nobody can delete it or rewrite its history. Also changes those two settings. GitHub offers it for private repositories on a paid plan only.",
+    words: "github repo branch protection rules pull request review approvals force push lock", methods: ["github.repository.setProtection", "github.repository.get"],
+    params: { repository, approvals: int(0, 6, "How many people must approve a pull request. Default 1, or what it has now."), include_admins: bool("Whether admins of the repository have to follow it too. Default false, or what it has now.") }, required: ["repository"],
+    async plan(input, ctx) {
+      const seen = await see(ctx, input.repository), repo = seen.repository, now = seen.protection, approvals = input.approvals ?? (now.state === "on" ? now.approvals : 1), admins = input.include_admins ?? (now.state === "on" && now.admins);
+      protectable(seen);
+      if (now.state === "on" && now.approvals === approvals && now.admins === admins) refuse(`${repo.defaultBranch} in ${repo.fullName} is protected that way already.`);
+      return { params: { ...at(repo), on: true, approvals, admins }, title: `Protect ${repo.defaultBranch} in ${repo.fullName}`, fields: [named(repo), { label: "Branch", value: repo.defaultBranch }, { label: "Now", value: rulesOf(now) }, { label: "Becomes", value: rulesOf({ state: "on", approvals, admins }) }, usedBy(seen), { label: "Emails", value: "None" }], note: "People who push straight to this branch today will have to open a pull request instead." };
+    },
+    outcome: result => `${result.branch} in ${result.repository.fullName} is protected.`,
+  },
+  unprotect_main_branch: {
+    page: PAGE, title: "Stop protecting a repository's main branch", level: "approve", test: "refuse", repeat: "never",
+    description: "Takes the protection off a GitHub repository's main branch, so people with Write access can push straight to it, rewrite its history or delete it.",
+    words: "github repo branch protection rules remove unlock", methods: ["github.repository.setProtection", "github.repository.get"], params: { repository }, required: ["repository"],
+    async plan(input, ctx) {
+      const seen = await see(ctx, input.repository), repo = seen.repository;
+      protectable(seen);
+      if (seen.protection.state === "off") refuse(`${repo.defaultBranch} in ${repo.fullName} isn't protected.`);
+      return { params: { ...at(repo), on: false }, title: `Stop protecting ${repo.defaultBranch} in ${repo.fullName}`, fields: [named(repo), { label: "Branch", value: repo.defaultBranch }, { label: "Now", value: rulesOf(seen.protection) }, { label: "Becomes", value: rulesOf({ state: "off" }) }, access(seen), { label: "Emails", value: "None" }] };
+    },
+    outcome: result => `${result.branch} in ${result.repository.fullName} is no longer protected.`,
   },
   archive_repository: {
     page: PAGE, title: "Archive a repository", level: "approve", test: "refuse", repeat: "never",

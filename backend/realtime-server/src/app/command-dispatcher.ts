@@ -630,18 +630,34 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       return { subject, html, text };
     },
   });
+  /** Takes someone out of Quidlo before they are erased. Returns what staff still have to do there by hand, or null. */
+  async function removeFromQuidlo(applicationId: string, actor: Principal) {
+    try { await quidloInvites.execute("quidlo.remove", { applicationId, erasing: true }, actor); return null; }
+    catch (error) {
+      // Not in Quidlo (never invited, or Quidlo isn't connected): nothing to remove.
+      if (error instanceof DomainError && (error.code === "NOT_FOUND" || error.code === "CONFLICT" || /isn't connected/.test(error.message))) return null;
+      return `Quidlo: ${(error as Error).message} Remove them in Quidlo by hand.`;
+    }
+  }
+  /** Erases a real person: Zoom and Quidlo first, so nothing there is left pointing at someone the portal no longer knows. */
+  async function erasePerson(applicationId: string, actor: Principal, detail?: Record<string, unknown>) {
+    // Checked here too, not only in the transaction: a refused erase must not take anyone out of their meetings.
+    if (await collection("interns").findOne({ applicationId, status: { $in: ["Active", "Paused"] } }, { projection: { _id: 1 } })) throw new DomainError("CONFLICT", "End this internship before erasing the applicant's data.");
+    const row = await applications.findOne({ _id: applicationId }, { projection: { email: 1 } });
+    const notes = await attendance.removeIntern(applicationId);
+    // Quidlo knows people by address, and someone with another application may still need it.
+    const elsewhere = row?.email && await applications.findOne({ email: row.email, _id: { $ne: applicationId }, test: { $ne: true } }, { projection: { _id: 1 } });
+    const quidloNote = elsewhere ? null : await removeFromQuidlo(applicationId, actor);
+    if (quidloNote) notes.push(quidloNote);
+    const removed = await eraseApplicant({ db, client, prefix, applicationId, beforeCommit: session => auditDecision(collection("staff_audit"), session, actor, "applicant.erased", applicationId, detail) });
+    if (removed.media) void media.purgePending().catch(() => undefined);
+    return { removed, notes };
+  }
   const testAccounts = createTestAccounts({
     collection, transact, tests,
     portalLink: async (email, applicationId) => (activeHooks?.portalSignInLink ? activeHooks.portalSignInLink(email, applicationId) : null),
     removeAttendance: applicationId => attendance.removeIntern(applicationId),
-    removeQuidlo: async (applicationId, actor) => {
-      try { await quidloInvites.execute("quidlo.remove", { applicationId }, actor); return null; }
-      catch (error) {
-        // Not in Quidlo (never invited, or Quidlo isn't connected): nothing to remove.
-        if (error instanceof DomainError && (error.code === "NOT_FOUND" || error.code === "CONFLICT" || /isn't connected/.test(error.message))) return null;
-        return `Quidlo: ${(error as Error).message} Remove them in Quidlo by hand.`;
-      }
-    },
+    removeQuidlo: removeFromQuidlo,
     erase: async (applicationId, beforeCommit) => {
       const removed = await eraseApplicant({ db, client, prefix, applicationId, testAccount: true, beforeCommit });
       if (removed.media) void media.purgePending().catch(() => undefined);
@@ -1108,11 +1124,10 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
       const application = await applications.findOne({ _id: applicationId }, { projection: { email: 1 } });
       if (!application) throw new DomainError("NOT_FOUND", "Application not found.");
       if (!confirmEmail || confirmEmail !== emailOf(application.email)) throw new DomainError("INVALID_REQUEST", "Type the applicant's email address to confirm.");
-      const removed = await eraseApplicant({ db, client, prefix, applicationId, beforeCommit: (session) => auditDecision(collection("staff_audit"), session, actor, "applicant.erased", applicationId) });
-      if (removed.media) void media.purgePending().catch(() => undefined);
+      const { removed, notes } = await erasePerson(applicationId, actor!);
       invalidatePublicData(); communications.invalidateAnalytics();
       await events.insertOne({ _id: id("EVT"), type: "application.updated", applicationIds: [], createdAt: new Date() });
-      return { erased: true, removed };
+      return { erased: true, removed, notes };
     }
     if (method === "email.log") {
       // Admins only: every email the system has sent or failed to send, newest first.
@@ -1400,8 +1415,8 @@ export function createInternshipDomain({ db, client, prefix = "intern_", intakeO
     let erased = 0;
     for (const applicationId of await expiredApplicationIds(applications as any, days, Date.now(), limit)) {
       try {
-        const removed = await eraseApplicant({ db, client, prefix, applicationId, beforeCommit: session => auditDecision(collection("staff_audit"), session, system, "applicant.erased", applicationId, { reason: "retention", days }) });
-        if (removed.media) void media.purgePending().catch(() => undefined);
+        const { notes } = await erasePerson(applicationId, system, { reason: "retention", days });
+        if (notes.length) logger?.warn("Someone the retention policy erased is still in another service", { applicationId, notes });
         erased++;
       } catch (error) {
         if (!(error instanceof DomainError)) throw error; // e.g. it changed since the query; try again next run

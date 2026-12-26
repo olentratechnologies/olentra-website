@@ -3,7 +3,7 @@ import type { InternshipRow } from "../../infrastructure/database/collections";
 import { DomainError } from "../../shared/errors";
 import type { Principal } from "../../shared/principal";
 import { can, isAdmin } from "../access/policy";
-import { GithubError, parseGithubRepo, type GithubApp, type GithubRepositoryDetails } from "./github-app";
+import { GithubError, parseGithubRepo, type BranchProtection, type GithubApp, type GithubRepositoryDetails } from "./github-app";
 import { githubLogin } from "./github-login";
 import { isRole } from "./repository-roles.mjs";
 
@@ -25,6 +25,7 @@ export function repositoryNameProblem(name: string) {
  * - Every change names the repository by GitHub's own id as well, so a repository that was renamed or
  *   replaced since the person looked at it is never changed by mistake.
  * - Only a repository the portal created can be deleted, and not while a project links to it.
+ * - Rules on a main branch that the portal can't put back (status checks, who may push) are never replaced.
  * - Access the project sync manages (github_grants) is never changed here: the two would fight.
  */
 export function createRepositoryManager({ collection, app, enabledAccounts, record, changed, logger, now = Date.now }: {
@@ -43,6 +44,7 @@ export function createRepositoryManager({ collection, app, enabledAccounts, reco
   function explain(error: unknown, what: string, unsure = false): never {
     if (error instanceof DomainError) throw error;
     if (error instanceof GithubError && error.status === 404) throw new DomainError("NOT_FOUND", `${what} didn't work: GitHub can't find it, or the portal's GitHub app can't reach it.`);
+    if (error instanceof GithubError && error.status === 403 && /not accessible by integration/i.test(error.message)) throw new DomainError("CONFLICT", `${what} didn't work: the portal's GitHub app isn't allowed to do it. Add the permission in the app's settings on GitHub, and approve it for the organization.`);
     if (error instanceof GithubError && error.status >= 400 && error.status < 500) throw new DomainError("CONFLICT", `GitHub refused. ${error.message}`);
     logger.warn("A GitHub repository request failed", { what, error: String(error) });
     throw new DomainError("SERVICE_UNAVAILABLE", unsure ? `GitHub didn't answer, so ${what.toLowerCase()} may or may not have worked. Check GitHub before you try again.` : "GitHub couldn't be reached. Try again in a minute.");
@@ -92,7 +94,8 @@ export function createRepositoryManager({ collection, app, enabledAccounts, reco
       const { details, owner, repo } = await open(p);
       let people: Awaited<ReturnType<GithubApp["repositoryPeople"]>>;
       try { people = await app.repositoryPeople(owner, repo); } catch (error) { return explain(error, "Reading who has access"); }
-      return { repository: { ...details, createdByPortal: !!await created.findOne({ _id: String(details.id) }) }, ...people, projects: await linkedProjects(owner, repo) };
+      const protection = await app.branchProtection(owner, repo, details.defaultBranch).catch((error): BranchProtection => { logger.warn("Reading branch rules failed", { repository: details.fullName, error: String(error) }); return { state: "unavailable", why: "GitHub didn't say. Try again in a minute." }; });
+      return { repository: { ...details, createdByPortal: !!await created.findOne({ _id: String(details.id) }) }, protection, ...people, projects: await linkedProjects(owner, repo) };
     }
     admin(actor);
     if (method === "github.repository.create") {
@@ -100,9 +103,11 @@ export function createRepositoryManager({ collection, app, enabledAccounts, reco
       if (problem) throw new DomainError("INVALID_REQUEST", problem);
       if (description.length > 350 || /[\u0000-\u001f]/.test(description)) throw new DomainError("INVALID_REQUEST", "Keep the description to one line of at most 350 characters.");
       if (!account || !(await enabledAccounts()).has(account)) throw new DomainError("INVALID_REQUEST", "Choose one of the GitHub accounts the dashboard uses.");
-      const details = await change("Creating the repository", () => app.createRepository(account, { name, description, readme: p.readme !== false }));
+      const template = p.template === undefined ? null : await open({ repository: p.template, repositoryId: p.templateId });
+      if (template && !template.details.template) throw new DomainError("CONFLICT", `${template.details.fullName} isn't a template. Mark it as one first.`);
+      const details = await change("Creating the repository", () => template ? app.createFromTemplate(account, template, { name, description }) : app.createRepository(account, { name, description, readme: p.readme !== false }));
       await created.updateOne({ _id: String(details.id) }, { $set: { fullName: details.fullName, createdAt: new Date(now()), createdBy: actor!.id } }, { upsert: true });
-      await record("github.repositoryCreated", details.fullName, {}, actor);
+      await record("github.repositoryCreated", details.fullName, template ? { template: template.details.fullName } : {}, actor);
       return { repository: details };
     }
     const { details, owner, repo } = await open(p);
@@ -112,7 +117,7 @@ export function createRepositoryManager({ collection, app, enabledAccounts, reco
       if (p.name !== undefined && word(p.name) !== details.name) { const problem = repositoryNameProblem(word(p.name)); if (problem) throw new DomainError("INVALID_REQUEST", problem); patch.name = word(p.name); }
       if (p.description !== undefined) { if (word(p.description).length > 350 || /[\u0000-\u001f]/.test(word(p.description))) throw new DomainError("INVALID_REQUEST", "Keep the description to one line of at most 350 characters."); patch.description = word(p.description); }
       if (p.homepage !== undefined) { const url = word(p.homepage); if (url && !/^https?:\/\/[^\s<>"]{1,250}$/i.test(url)) throw new DomainError("INVALID_REQUEST", "The website must start with http:// or https://."); patch.homepage = url; }
-      for (const [from, to] of [["issues", "has_issues"], ["wiki", "has_wiki"]] as const) if (typeof p[from] === "boolean") patch[to] = p[from];
+      for (const [from, to] of [["issues", "has_issues"], ["wiki", "has_wiki"], ["template", "is_template"]] as const) if (typeof p[from] === "boolean") patch[to] = p[from];
       if (!Object.keys(patch).length) throw new DomainError("INVALID_REQUEST", "Nothing would change.");
       const next = await change("Changing the repository", () => app.updateRepository(owner, repo, patch));
       if (next.fullName !== details.fullName) await created.updateOne({ _id: String(details.id) }, { $set: { fullName: next.fullName } });
@@ -126,6 +131,19 @@ export function createRepositoryManager({ collection, app, enabledAccounts, reco
       const next = await change("Changing who can see the repository", () => app.updateRepository(owner, repo, { private: p.private }));
       await record("github.repositoryVisibility", next.fullName, { to: p.private ? "private" : "public" }, actor);
       return { repository: next };
+    }
+    if (method === "github.repository.setProtection") {
+      notArchived(details);
+      const branch = details.defaultBranch, approvals = p.approvals ?? 0;
+      if (typeof p.on !== "boolean" || !Number.isInteger(approvals) || approvals < 0 || approvals > 6) throw new DomainError("INVALID_REQUEST", "Choose whether to protect the branch, and 0 to 6 approvals.");
+      let current: BranchProtection;
+      try { current = await app.branchProtection(owner, repo, branch); } catch (error) { return explain(error, "Reading the branch rules"); }
+      if (current.state === "unavailable") throw new DomainError("CONFLICT", `${details.fullName} can't be protected. ${current.why}`);
+      if (current.state === "on" && current.custom) throw new DomainError("CONFLICT", `${branch} in ${details.fullName} has rules set on GitHub that the portal can't keep. Change them on GitHub.`);
+      if (!p.on && current.state === "off") throw new DomainError("CONFLICT", `${branch} in ${details.fullName} isn't protected.`);
+      await change(p.on ? "Protecting the branch" : "Removing the branch rules", () => p.on ? app.protectBranch(owner, repo, branch, { approvals, admins: p.admins === true }) : app.unprotectBranch(owner, repo, branch));
+      await record(p.on ? "github.repositoryProtected" : "github.repositoryUnprotected", details.fullName, { branch, ...(p.on ? { approvals, admins: p.admins === true } : {}) }, actor);
+      return { repository: details, branch };
     }
     if (method === "github.repository.setArchived") {
       if (typeof p.archived !== "boolean") throw new DomainError("INVALID_REQUEST", "Choose whether to archive it.");

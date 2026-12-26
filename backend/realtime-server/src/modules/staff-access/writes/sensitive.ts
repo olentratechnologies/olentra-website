@@ -341,7 +341,7 @@ export const SENSITIVE_CHANGES: Record<string, ChangeRule> = {
   },
   erase_applicant: {
     page: "Applications", title: "Erase an applicant's data", level: "typed", test: "refuse", repeat: "never",
-    description: "Permanently deletes one real person's application, account and records. A few records keep their name or email; the card lists them. Admins only. For a privacy request, not for rejecting someone. It can't be undone. An active internship has to be ended first.",
+    description: "Permanently deletes one real person: the application, account and everything recorded about them, and their Zoom registrations and Quidlo account. Only the staff log stays. Admins only. For a privacy request, not for rejecting someone. It can't be undone. An active internship has to be ended first.",
     words: "delete remove gdpr privacy forget person data", methods: ["applicant.erase"], params: { application_id: applicationId }, required: ["application_id"],
     async plan(input, ctx) {
       const [row] = await applicationsFor(ctx, [input.application_id]), people = peopleOf([row!]);
@@ -350,10 +350,10 @@ export const SENSITIVE_CHANGES: Record<string, ChangeRule> = {
       const others = await ctx.collection("applications").countDocuments({ email: row!.email, _id: { $ne: row!.id } });
       return {
         params: { applicationId: row!.id, confirmEmail: row!.email }, people, phrase: row!.email, title: `Erase ${row!.name}`,
-        fields: [who(people), { label: "Application", value: `${row!.status} · ${row!.program}${row!.batch ? ` · ${row!.batch}` : ""}` }, { label: "Deleted for good", value: "The application, offers, internship, work, certificates, messages, files and emails, and every assistant chat that mentions them, this one included." }, { label: "Not deleted", value: "Their name or email stays in: meeting registrations and attendance, the AI resume review, handbook progress and confirmations, the Quidlo invite, team places, and the staff activity log. Zoom, Slack, GitHub and Quidlo keep their own records." }, ...(others ? [{ label: "Kept", value: `Their ${plural(others, "other application")}, and the account they sign in with` }] : [])],
+        fields: [who(people), { label: "Application", value: `${row!.status} · ${row!.program}${row!.batch ? ` · ${row!.batch}` : ""}` }, { label: "Deleted for good", value: "The application, offers, internship, work, certificates, messages, files, emails, attendance, AI reviews, handbook progress and team places, and every assistant chat that looked them up, this one included." }, { label: "Other services", value: "They are taken off upcoming Zoom meetings and out of Quidlo, and lose the GitHub access the portal gave them. Zoom, Slack and GitHub keep their own history." }, { label: "Stays", value: "The staff log: who did what, and when." }, ...(others ? [{ label: "Kept", value: `Their ${plural(others, "other application")}, and the account they sign in with` }] : [])],
         note: "This can't be undone. Nobody is emailed.",
       };
     },
-    outcome: () => "The application and the records listed on the card were erased. What the card lists as not deleted is still there.",
+    outcome: result => `Everything the portal held about them was erased, except the staff log.${result.notes?.length ? ` ${result.notes.join(" ")}` : ""}`,
   },
 };

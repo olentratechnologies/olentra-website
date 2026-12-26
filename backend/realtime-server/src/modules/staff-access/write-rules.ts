@@ -69,7 +69,7 @@ export type PlanContext = {
   read: (method: string, params?: Record<string, any>) => Promise<any>;
 };
 /** A file the person picked on the card and their browser uploaded. The assistant sees neither the file nor these values. */
-export type CardFile = { id: string; accessToken: string };
+export type CardFile = { id: string; /** A picture for the media library has none. */ accessToken?: string };
 /**
  * What only the person gets, in the answer to their own Approve: a private link, or the rows of a
  * download. It is never saved with the card, never logged and never sent to the assistant.
@@ -105,7 +105,7 @@ export type ChangeRule = {
   /** For an action that needs more than one command. The default runs `methods[0]` once. */
   run?(plan: Pick<Plan, "params" | "detail">, ctx: RunContext): Promise<any>;
   /** The card has a file picker, and can't be approved without a file. Only with `repeat: "never"`: the file is not kept for another try. */
-  file?: { label: string; accept: string };
+  file?: { label: string; accept: string; /** The browser resizes it and puts it in the media library, instead of the file store. */ kind?: "image" };
   /** The word on the button, when Approve says too little. */
   approveLabel?: string;
   handOver?(result: any, plan: Pick<Plan, "params" | "detail">): HandOver;

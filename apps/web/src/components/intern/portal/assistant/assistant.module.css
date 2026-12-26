@@ -195,6 +195,31 @@
   line-height: 1.5;
   font-size: .8125rem;
 }
+.fromTool {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--as-border);
+  background: color-mix(in srgb, var(--as-blue) 8%, transparent);
+  font-size: .8125rem;
+  line-height: 1.5;
+}
+.fromTool p { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.fromTool button {
+  flex: none;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--as-border);
+  border-radius: 10px;
+  background: var(--as-surface);
+  color: var(--as-text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.fromTool button:disabled { opacity: .45; cursor: default; }
 .notice p, .offline { margin: 0; }
 .notice > svg { flex: none; margin-top: 1px; color: var(--as-blue); }
 .notice button { margin-top: -7px; }

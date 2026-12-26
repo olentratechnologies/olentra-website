@@ -71,6 +71,47 @@ test("two people with the same name are told apart on the card", async () => {
   expect((await t.card()).preview).toMatchObject({ fields: [{ label: "People (3)", value: "Meera, Dev (ol-2@example.test), Dev (ol-3@example.test)" }, {}] });
 });
 
+test("another AI tool's key only prepares: everything waits in a chat of its own for the person", async () => {
+  const t = await setup(), tool = { id: "STK-1", label: "Asha · Claude Code", change: undefined };
+  // Even what the assistant's own answers may do at once.
+  expect(await t.prepare("pin", { application_ids: ["OL-1"] }, tool)).toMatchObject({ status: "waiting_for_approval", summary: expect.stringContaining("dashboard's assistant") });
+  await t.prepare("erase", { application_ids: ["OL-2"] }, tool);
+  expect(await t.prepare("pin", { application_ids: ["OL-1"] }, tool)).toMatchObject({ summary: expect.stringContaining("already waiting") });
+  expect(t.ran).toEqual([]);
+  expect(await t.db.collection("staff_assistant_conversations").findOne({ _id: "SASC-tool-STK-1" })).toMatchObject({ accountId: admin.id, scope: "real", title: "From Asha · Claude Code" });
+  expect(await t.changes.waitingFromTools(admin.id, "real")).toEqual([{ conversationId: "SASC-tool-STK-1", from: "Asha · Claude Code", count: 2 }]);
+  expect(await t.changes.waitingFromTools(admin.id, "test")).toEqual([]);
+  expect(await t.changes.waitingFromTools(other.id, "real")).toEqual([]);
+  const [pin, erase] = await t.changes.cards({ conversationId: "SASC-tool-STK-1" });
+  expect(pin).toMatchObject({ from: "Asha · Claude Code", effect: "approve", status: "proposed" });
+  expect(erase).toMatchObject({ effect: "confirm", confirmPhrase: "erase me" });
+  expect(await refusal(t.changes.approve(other, { actionId: pin!.id, version: pin!.version }))).toMatch(/NOT_FOUND/);
+  // Nobody watches it, so a card lasts a day rather than half an hour.
+  t.clock.now = new Date(t.clock.now.getTime() + 23 * 3_600_000);
+  expect((await t.changes.approve(admin, { actionId: pin!.id, version: pin!.version })).action.status).toBe("executed");
+  expect(t.ran).toHaveLength(1);
+  expect(await t.audit()).toEqual([expect.objectContaining({ from: "Asha · Claude Code", asked: "approve", result: "done" })]);
+  t.clock.now = new Date(t.clock.now.getTime() + 2 * 3_600_000);
+  expect(await refusal(t.changes.approve(admin, { actionId: erase!.id, version: erase!.version, typedText: "erase me" }))).toMatch(/expired/);
+});
+
+test("another AI tool keeps to the switches and limits, and a read-only key prepares nothing", async () => {
+  const t = await setup(), tool = { id: "STK-1", label: "Claude Code", change: undefined };
+  const found = await t.changes.find(t.key(tool), { query: "pin" });
+  expect(found.changes_off).toBeUndefined(); expect(found.actions[0]).toMatchObject({ action: "pin", confirmation: "needs approval on a card" });
+  for (let i = 0; i < CHANGE_LIMITS.waitingPerTool; i++) await t.prepare("greet", { application_ids: ["OL-1"], text: `Hi ${i}` }, tool);
+  expect(await refusal(t.prepare("greet", { application_ids: ["OL-2"] }, tool))).toMatch(/waiting already/);
+  // The assistant's own questions are counted apart.
+  expect(await t.prepare("greet")).toMatchObject({ status: "waiting_for_approval" });
+  t.limits.changes = "off";
+  expect(await refusal(t.prepare("greet", { application_ids: ["OL-3"] }, tool))).toMatch(/switched off/);
+  t.limits.changes = "on";
+  const readOnly = { ...tool, id: "STK-2", readOnly: true };
+  expect(await refusal(t.prepare("greet", { application_ids: ["OL-1"] }, readOnly))).toMatch(/only look things up/);
+  expect((await t.changes.find(t.key(readOnly), { query: "pin" })).changes_off).toBeTruthy();
+  expect(await t.db.collection("staff_assistant_conversations").countDocuments({ _id: "SASC-tool-STK-2" })).toBe(0);
+});
+
 test("what the staff API's routes get can't approve anything", async () => {
   const t = await setup();
   await t.prepare("greet");
@@ -83,8 +124,8 @@ test("what the staff API's routes get can't approve anything", async () => {
 
 test("a key made on the command line can look at the catalogue and change nothing", async () => {
   const t = await setup();
-  expect(await refusal(t.prepare("pin", undefined, { change: undefined }))).toMatch(/^FORBIDDEN: This key can only look things up/);
-  expect(await t.changes.find(t.key({ change: undefined }), { query: "greet people" })).toMatchObject({ changes_off: "This key can only look things up.", actions: [] });
+  expect(await refusal(t.prepare("pin", undefined, { change: undefined, readOnly: true }))).toMatch(/^FORBIDDEN: This key can only look things up/);
+  expect(await t.changes.find(t.key({ change: undefined, readOnly: true }), { query: "greet people" })).toMatchObject({ changes_off: "This key can only look things up.", actions: [] });
   expect(t.ran).toEqual([]);
 });
 

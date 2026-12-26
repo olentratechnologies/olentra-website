@@ -33,6 +33,7 @@ beforeAll(async () => {
   await failed("one", people["Meera Nair"]!.email, id("Meera Nair"));
   await failed("two", people["Dev Rao"]!.email, id("Dev Rao"));
   await failed("test", people.tester!.email, id("tester"));
+  w.domain.configureMedia({ store: { put: async () => {}, get: async () => { throw new Error("not read here"); }, remove: async () => {} } as any, secret: "x".repeat(32) });
   await w.c("media").insertMany([image(WORK, "Interns at work"), image(BANNER, "Old banner", { caption: "2025" }), image(ASHA, "Asha smiling", { kind: "person", consent: { subjectName: "Asha", method: "Signed consent form", notes: "", recordedAt: "2026-12-20T06:00:00.000Z", recordedBy: "Asha Admin" } })] as any);
 }, 60_000);
 afterAll(() => w?.close(), 60_000);
@@ -86,6 +87,10 @@ const pages: Sample[] = [
   { action: "edit_careers_page", input: () => ({ remove_questions: ["is it remote?"], roles_heading: { title: "Pick a role" } }), card: ["Question removed", "Pick a role"] },
   { action: "discard_careers_changes", input: () => ({}), card: ["Pick a role"], after: async () => expect((await careers()).hasUnpublishedChanges).toBe(false) },
   { action: "restore_careers_page", input: () => ({ revision: 1 }), card: ["Learn by building"], after: async () => expect((await careers()).draft.hero.tagline).not.toBe("Learn by building") },
+  { action: "add_image", file: { id: "MED-00000000-0000-4000-8000-00000000abcd" }, card: ["Team at the offsite", "Ravi Das. Consent: Signed consent form", "Staff only"],
+    // What the browser's upload leaves in the library before the card runs.
+    input: async () => { await w.c("media").insertOne({ _id: "MED-00000000-0000-4000-8000-00000000abcd", alt: "Just added from the assistant", caption: "", kind: "image", consent: null, visibility: "private", variants: [], createdAt: new Date() } as any); return { description: "Team at the offsite", caption: "Goa", shows_a_person: true, person_name: "Ravi Das", consent_given_by: "Signed consent form" }; },
+    after: async (_w, outcome) => { expect(outcome).toContain("MED-00000000-0000-4000-8000-00000000abcd"); expect(await row("media", "MED-00000000-0000-4000-8000-00000000abcd")).toMatchObject({ alt: "Team at the offsite", caption: "Goa", kind: "person", visibility: "private", consent: { subjectName: "Ravi Das", method: "Signed consent form" } }); } },
   { action: "edit_image_details", input: () => ({ image_id: WORK, description: "Two interns at a desk", shows_a_person: true, person_name: "Jaya Iyer", consent_given_by: "Written consent by email" }), card: ["Interns at work", "Two interns at a desk", "Written consent by email"], after: async () => expect(await row("media", WORK)).toMatchObject({ kind: "person", alt: "Two interns at a desk" }) },
   { action: "delete_image", input: () => ({ image_id: BANNER }), card: ["Old banner", "Nothing"], after: async () => expect(await w.c("media").countDocuments({ _id: BANNER, deletedAt: { $exists: false } } as any)).toBe(0) },
 ];
@@ -104,7 +109,7 @@ test("Test mode reaches no real person and no shared page, and a real chat no te
     ["remind_people_about_handbook", { handbook_id, application_ids: [real] }], ["mark_notifications_read", { notification_ids: ["NTF-2"] }], ["renew_invite_link", { invite_id: w.bag.invite }], ["email_application_invites", { people: [{ email: "a@example.com" }], valid_days: 7 }], ["create_application_invite", { email: "a@example.com", valid_days: 7 }], ["revoke_application_invite", { invite_id: w.bag.invite }], ["retry_failed_emails", { all_failed: true }],
     ["save_message_template", { name: "x", subject: "x", message: "x" }], ["delete_message_template", { template_id: w.bag.template }], ["edit_automated_email", { email_id: "public-assignment-sent", subject: "x" }], ["reset_automated_email", { email_id: "public-assignment-sent" }],
     ["create_handbook", { title: "x", text: "x" }], ["edit_handbook", { handbook_id, title: "x" }], ["change_handbook_audience", { handbook_id, lock_work: true }], ["publish_handbook", { handbook_id, important: true }], ["archive_handbook", { handbook_id }], ["restore_handbook", { handbook_id }], ["copy_handbook_for_schedule", { handbook_id, schedule: "part_time" }], ["delete_handbook", { handbook_id }],
-    ["save_learning_link", { title: "x", url: "https://example.com" }], ["delete_learning_link", { resource_id: w.bag.link }], ["edit_careers_page", { top: { title: "x" } }], ["publish_careers_page", {}], ["discard_careers_changes", {}], ["restore_careers_page", { revision: 2 }], ["edit_image_details", { image_id: ASHA, caption: "x" }], ["delete_image", { image_id: ASHA }],
+    ["save_learning_link", { title: "x", url: "https://example.com" }], ["delete_learning_link", { resource_id: w.bag.link }], ["edit_careers_page", { top: { title: "x" } }], ["publish_careers_page", {}], ["discard_careers_changes", {}], ["restore_careers_page", { revision: 2 }], ["add_image", { description: "x", shows_a_person: false }], ["edit_image_details", { image_id: ASHA, caption: "x" }], ["delete_image", { image_id: ASHA }],
   ];
   for (const [action, params] of attempts) { const answer = await code("test", action, params); if (!answer.startsWith("TEST_SCOPE")) through.push(`${action}: ${answer}`); }
   // A group is chosen by the chat's own side, so a real batch comes out as its test people, or nobody.
@@ -135,6 +140,8 @@ test("a request that makes no sense is refused before there is a card", async ()
   expect(await refused("publish_handbook", { handbook_id: w.bag.book })).toMatch(/Nothing has changed since version 2/);
   expect(await refused("remind_people_about_handbook", { handbook_id: w.bag.book, application_ids: [id("Meera Nair")] })).toMatch(/isn't in the audience/);
   expect(await refused("save_learning_link", { title: "Only a title" })).toMatch(/title and a url/);
+  expect(await refused("add_image", { description: "Ravi", shows_a_person: true })).toMatch(/how they agreed/);
+  expect(await refused("add_image", { description: "A desk", shows_a_person: false, person_name: "Ravi" })).toMatch(/only recorded for a photo of a person/);
   expect(await refused("edit_image_details", { image_id: WORK, person_name: "" })).toMatch(/INVALID_REQUEST|CONFLICT/);
   expect(await refused("mark_notifications_read", { notification_ids: ["NTF-1"] })).toMatch(/read already/);
 });

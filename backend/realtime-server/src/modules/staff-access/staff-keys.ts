@@ -7,8 +7,9 @@ import { isAdmin } from "../access/policy";
 type Row = Document & { _id: string };
 
 /**
- * Keys that let an AI tool read the internship portal as one staff member, through the read-only
- * staff API (`/staff/v1`). A key carries no rights of its own: every request looks the staff member
+ * Keys that let an AI tool read the internship portal as one staff member, through the staff API
+ * (`/staff/v1`). An operator may let a key prepare changes too; each one then waits until that person
+ * approves it in the dashboard (changes.ts). A key carries no rights of its own: every request looks the staff member
  * up again and applies their current role. Only the SHA-256 hash is stored; the key itself is shown
  * once, to the operator who created it. The `osk_` prefix keeps these apart from `olk_` agent keys.
  */
@@ -22,7 +23,8 @@ export type StaffKey = {
   accountId: string;
   label: string;
   scope: StaffKeyScope;
-  readOnly: true;
+  /** False when the tool may also prepare changes. No key can approve one. */
+  readOnly: boolean;
   expiresAt: Date | null;
   /** The last 4 characters of the secret, so a person can tell their keys apart. */
   tokenHint: string;
@@ -59,7 +61,7 @@ export type StaffKeys = {
   resolve(bearer: string): Promise<StaffKey | null>;
   /** For the operator CLI only. Never reachable from the staff API. */
   operator: {
-    issue(input: { email: string; label: string; scope: StaffKeyScope; expiresInDays?: number }): Promise<{ key: PublicStaffKey; secret: string }>;
+    issue(input: { email: string; label: string; scope: StaffKeyScope; expiresInDays?: number; prepareChanges?: boolean }): Promise<{ key: PublicStaffKey; secret: string }>;
     list(input?: { email?: string }): Promise<PublicStaffKey[]>;
     revoke(input: { id: string }): Promise<PublicStaffKey>;
   };
@@ -107,7 +109,7 @@ export function createStaffKeys(domain: StaffKeyDomain, options: { now?: () => D
   /** When this process last stamped each key's lastUsedAt. */
   const touched = new Map<string, number>();
 
-  const asKey = (row: Row, scope: StaffKeyScope): StaffKey => ({ id: row._id, accountId: String(row.accountId), label: String(row.label ?? ""), scope, readOnly: true, expiresAt: expiryOf(row), tokenHint: String(row.tokenHint ?? "") });
+  const asKey = (row: Row, scope: StaffKeyScope): StaffKey => ({ id: row._id, accountId: String(row.accountId), label: String(row.label ?? ""), scope, readOnly: row.readOnly !== false, expiresAt: expiryOf(row), tokenHint: String(row.tokenHint ?? "") });
   // Built field by field, so the hash can never ride along. A row whose scope can't be read is
   // listed under the narrower one; resolve() refuses such a row anyway.
   const asPublic = (row: Row, account: Row | null | undefined, at: number): PublicStaffKey => {
@@ -187,7 +189,7 @@ export function createStaffKeys(domain: StaffKeyDomain, options: { now?: () => D
     return rows.map(row => asPublic(row, people.get(String(row.accountId)), at));
   }
 
-  async function issue(input: { email: string; label: string; scope: StaffKeyScope; expiresInDays?: number }): Promise<{ key: PublicStaffKey; secret: string }> {
+  async function issue(input: { email: string; label: string; scope: StaffKeyScope; expiresInDays?: number; prepareChanges?: boolean }): Promise<{ key: PublicStaffKey; secret: string }> {
     const email = emailValue(input?.email);
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new DomainError("INVALID_REQUEST", "Give the staff member's email address.");
     // Line breaks and control characters would garble the key list in a terminal.
@@ -223,10 +225,10 @@ export function createStaffKeys(domain: StaffKeyDomain, options: { now?: () => D
 
     // Made here, returned once and never stored: only its hash and last 4 characters are.
     const secret = `osk_${token()}`;
-    const row: Row = { _id: id("STK"), accountId: account._id, label, tokenHash: digest(secret), tokenHint: secret.slice(-4), scope, readOnly: true, createdBy: OPERATOR_ID, createdAt, expiresAt: new Date(createdAt.getTime() + days * DAY) };
+    const row: Row = { _id: id("STK"), accountId: account._id, label, tokenHash: digest(secret), tokenHint: secret.slice(-4), scope, readOnly: input.prepareChanges !== true, createdBy: OPERATOR_ID, createdAt, expiresAt: new Date(createdAt.getTime() + days * DAY) };
     await transaction(async session => {
       await keys.insertOne(row, { session });
-      await audit.insertOne({ _id: id("AUD"), action: "staff.keyCreated", actorId: OPERATOR_ID, actorName: OPERATOR_NAME, targetId: row._id, detail: { label, accountId: account._id, accountName: who, staffRole: principal.staffRole, scope, readOnly: true, expiresAt: row.expiresAt, via: "cli" }, createdAt }, { session });
+      await audit.insertOne({ _id: id("AUD"), action: "staff.keyCreated", actorId: OPERATOR_ID, actorName: OPERATOR_NAME, targetId: row._id, detail: { label, accountId: account._id, accountName: who, staffRole: principal.staffRole, scope, readOnly: row.readOnly, expiresAt: row.expiresAt, via: "cli" }, createdAt }, { session });
     });
     return { key: asPublic(row, account, createdAt.getTime()), secret };
   }
@@ -257,6 +259,8 @@ export function createStaffKeys(domain: StaffKeyDomain, options: { now?: () => D
       if (found.revokedAt !== undefined) return found;
       const revokedAt = now();
       await keys.updateOne({ _id: keyId }, { $set: { revokedAt, revokedBy: OPERATOR_ID } }, { session });
+      // What it prepared and nobody approved goes with it: a key is often revoked because someone else had it.
+      await domain.collection("staff_assistant_actions").deleteMany({ "from.keyId": keyId, status: "proposed" }, { session });
       await audit.insertOne({ _id: id("AUD"), action: "staff.keyRevoked", actorId: OPERATOR_ID, actorName: OPERATOR_NAME, targetId: keyId, detail: { label: found.label, accountId: found.accountId, scope: found.scope, via: "cli" }, createdAt: revokedAt }, { session });
       return { ...found, revokedAt, revokedBy: OPERATOR_ID };
     });

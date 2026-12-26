@@ -1,3 +1,4 @@
+import { createStaffKeys } from "../../src/modules/staff-access/staff-keys";
 import { createHash } from "node:crypto";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { SENSITIVE_LOOKUPS } from "../../src/modules/staff-access/lookups/sensitive";
@@ -70,9 +71,22 @@ test("each typed action asks for the right words, and the wrong ones change noth
   }
 }, 60_000);
 
+test("another AI tool's key prepares a change, the person approves it, and revoking the key drops what still waits", async () => {
+  const keys = createStaffKeys({ collection: w.c as any, client: w.domain.client, account: w.domain.account }), { key: made, secret } = await keys.operator.issue({ email: w.admin.email, label: "Claude Code", scope: "real", prepareChanges: true });
+  const key = (await keys.resolve(secret))!;
+  expect(await w.changes.prepare(key, { action: "change_program_settings", params: { taking_applications: false } })).toMatchObject({ status: "waiting_for_approval" });
+  await w.changes.prepare(key, { action: "set_applicant_data_deletion", params: { days: 45 } });
+  const cards = await w.changes.cards({ conversationId: `SASC-tool-${made.id}` });
+  expect(cards.map(card => [card.from, card.status])).toEqual([["Claude Code", "proposed"], ["Claude Code", "proposed"]]);
+  expect((await w.changes.approve(w.admin, { actionId: cards[0]!.id, version: cards[0]!.version })).action.status).toBe("executed");
+  await keys.operator.revoke({ id: made.id });
+  expect((await w.changes.cards({ conversationId: `SASC-tool-${made.id}` })).map(card => card.status)).toEqual(["executed"]);
+  await w.make("change_program_settings", { taking_applications: true });
+}, 60_000);
+
 test("erasing removes the person, the card and nobody else", async () => {
   const { done } = await w.make("erase_applicant", { application_id: id("gone") });
-  expect(done).toMatchObject({ status: "executed", outcome: expect.stringContaining("not deleted is still there") });
+  expect(done).toMatchObject({ status: "executed", outcome: expect.stringContaining("except the staff log") });
   const left = JSON.stringify([...(await w.dump())].map(([name, rows]) => [name, [...rows]]));
   for (const trace of [id("gone"), "gita.gone@example.com", "Gita Gone"]) expect(left).not.toContain(trace);
   expect(await w.c("staff_assistant_actions").countDocuments({ people: id("gone") } as any)).toBe(0);

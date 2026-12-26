@@ -363,7 +363,7 @@ export function createStaffApi({ account, execute, collection, now = () => new D
     const { principal, staffRole } = await signIn(key);
     const at = now(), testKey = isTestKey(key);
     return {
-      key: { id: key.id, label: key.label, scope: key.scope, readOnly: !("change" in key && key.change), expiresAt: key.expiresAt ? key.expiresAt.toISOString() : null },
+      key: { id: key.id, label: key.label, scope: key.scope, readOnly: key.readOnly && !("change" in key && key.change), expiresAt: key.expiresAt ? key.expiresAt.toISOString() : null },
       staff: { name: principal.name, role: staffRole, roleName: principal.staffRoleName ?? null, admin: isAdmin(principal), mentoring: isMentoring(principal), permissions: [...(principal.permissions || [])] },
       methods: [...table.values()].filter(listed => (!testKey || TEST_VIEWS.has(listed.rule.test?.kind)) && mayUse(listed.name, principal)).map(listed => listed.name),
       today: indiaDay(at), now: at.toISOString(), limits: STAFF_API_LIMITS,

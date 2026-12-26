@@ -5,9 +5,10 @@ lets an AI tool (Claude Code, Cursor, VS Code, Codex, Gemini CLI and others) loo
 on a staff member's behalf: who is waiting for a review, what one applicant was sent, which
 interns have no project, what is overdue.
 
-Only the assistant in the dashboard can also **prepare changes**, and a person approves each one
-there ([staff-assistant.md](staff-assistant.md)). With a key made on the command line, everything is
-**read-only**. The server runs on the same machine as the realtime backend, and only programs on
+The assistant in the dashboard can also **prepare changes**, and a person approves each one there
+([staff-assistant.md](staff-assistant.md)). A key made on the command line is **read-only**, unless
+it is made with `--prepare-changes`: then that tool can prepare changes too, and every one waits in
+the dashboard's assistant until the key's owner approves it. No key can approve anything. The server runs on the same machine as the realtime backend, and only programs on
 that machine can reach it. In production that is the dashboard's assistant; how it gets there is
 in [scripts/deploy/README.md](../scripts/deploy/README.md).
 
@@ -34,7 +35,7 @@ it decides who the key belongs to, what that role may see, and which reads exist
 
 | Can | Can't |
 |---|---|
-| Answer with the same data, roles and permissions the staff member has in the dashboard | Change anything with a command-line key, or approve a change with any key |
+| Answer with the same data, roles and permissions the staff member has in the dashboard | Change anything with a read-only key, or approve a change with any key |
 | Search applications, open one applicant, list interns, offers, projects, teams, tasks, hand-ins, certificates and attendance | Show IP addresses, file or attachment ids, meeting and invite links, sign-in links or resume text, whatever is asked |
 | Show phone, location and staff notes for **one named person** when asked for them | Show phone, location or notes in lists |
 | Work with a **Test mode key**, which sees Test mode accounts only | Be reached from the internet, from a web page, or without a staff key |
@@ -65,7 +66,7 @@ descriptions and picks. `whoami` lists what each tool can do for the role behind
 | Teams | `list_teams` | Teams, their members and projects, and who is in no team | Teams or projects permission |
 | Attendance | `get_attendance` | Attendance by intern, day, team or meeting | Admins; a mentor only their own team's standup |
 | Every other page | `find_portal_actions`, `look_up_more` | Finds further lookups (messages, staff, activity log, settings, Slack and so on) and runs one by its name | Each by its own permission |
-| Any | `prepare_change` | Prepares one change that `find_portal_actions` listed | Only the dashboard's assistant, for the person who is asking |
+| Any | `prepare_change` | Prepares one change that `find_portal_actions` listed | The dashboard's assistant, and a key made with `--prepare-changes` |
 
 Batches work as in the dashboard. Browsing shows the current batch; a search by name, email or id
 with no batch named looks in every batch. Every answer says which batch it covers, and when the
@@ -121,6 +122,11 @@ bun run staff-keys -- revoke --id KEY_ID --yes
 - `--scope real` sees what the person sees in the dashboard. `--scope test` sees **Test mode
   accounts only** and is for trying things out; only an admin's account can have one.
 - `--days` is how long the key lasts: 1 to 365, 30 when left out.
+- `--prepare-changes` lets the tool prepare changes as that person, within their role and the switches
+  in Settings → Assistant. Nothing it asks for runs by itself, not even what the dashboard's
+  assistant may do at once. Its cards wait up to 24 hours in a chat called "From LABEL", at most 10
+  at a time; the assistant's button shows a dot while any wait. Text in a record can mislead an AI
+  tool, so read the card, not the tool's words. Revoking the key also drops its waiting cards.
 - `--out FILE` writes the key to a file only you can read instead of printing it. The key is shown
   once. The database stores only a hash of it and its last four characters.
 - Without `--yes`, `create` and `revoke` only show what they would do, including the database name.
